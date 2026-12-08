@@ -147,7 +147,7 @@ Ghi lại để phần làm tiếp giữ đúng hướng. Mục nào chưa hợp
 
 ## 5. Cách làm tiếp
 
-Thư mục dự án chưa dùng git. Mang về nhà thì chép cả thư mục `ClaudeMarket`, hoặc tạo kho git trước.
+Mã nguồn nằm ở kho https://github.com/phamtuyennasani/ClaudeMarket, nhánh `main`. Ở máy khác: `git clone` kho này, rồi tạo `backend/.env` từ `.env.example` (tệp `.env` không nằm trong kho).
 
 Cài và chạy:
 
