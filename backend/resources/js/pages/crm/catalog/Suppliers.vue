@@ -97,7 +97,7 @@ async function save() {
     const ok = await confirm({
         title: `Lưu thay đổi nhà cung cấp ${supplier.name}?`,
         body: 'Tên mới hiện trên các phiếu và báo cáo, kể cả phiếu cũ. Mã nhà cung cấp không đổi.',
-        tone: 'yellow',
+        tone: 'green',
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [

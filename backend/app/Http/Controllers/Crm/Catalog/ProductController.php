@@ -38,7 +38,7 @@ class ProductController extends CrmController
 
         $used = self::usedProductIds($products->modelKeys());
         $lots = DB::table('lots')->whereIn('product_id', $products->modelKeys())->where('remaining_qty', '>', 0)
-            ->groupBy('product_id')->selectRaw('product_id, COUNT(*) as c')->pluck('c', 'product_id');
+            ->groupBy('product_id')->selectRaw('product_id, COUNT(*) as c, COUNT(DISTINCT stall_id) as s')->get()->keyBy('product_id');
 
         return Inertia::render('crm/catalog/Products', [
             'products' => $products->map(fn (Product $p): array => [
@@ -48,7 +48,9 @@ class ProductController extends CrmController
                 'note' => $p->note,
                 'is_active' => $p->is_active,
                 'in_use' => isset($used[$p->id]),
-                'lots_count' => (int) ($lots[$p->id] ?? 0),
+                'lots_count' => (int) ($lots->get($p->id)?->c ?? 0),
+                // Số sạp đang giữ các lô còn hàng, hiện trong hộp X09 Ngừng sản phẩm.
+                'lots_stalls_count' => (int) ($lots->get($p->id)?->s ?? 0),
                 'updated_at' => MarketTime::iso($p->updated_at),
                 'packagings' => $p->packagings->map(fn (ProductPackaging $k): array => [
                     'id' => $k->id,

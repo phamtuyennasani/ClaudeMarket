@@ -106,7 +106,7 @@ async function save() {
     const ok = await confirm({
         title: `Lưu thay đổi ${stall.name}?`,
         body: 'Tên và mã mới hiện ngay trên CRM và trên ứng dụng của sạp. Phiếu và đơn cũ vẫn thuộc sạp này.',
-        tone: 'yellow',
+        tone: 'green',
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [

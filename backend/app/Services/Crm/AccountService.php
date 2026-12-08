@@ -24,8 +24,9 @@ class AccountService
 
     /**
      * Chuẩn hóa số điện thoại đăng nhập và kiểm chưa ai dùng. Mỗi số chỉ gắn với một tài khoản trên toàn hệ thống.
+     * $nameOwner tắt khi người gõ không được quyền biết số đó của ai: câu báo chỉ nói số đã có người dùng.
      */
-    public function phone(?string $input, ?int $exceptId = null): string
+    public function phone(?string $input, ?int $exceptId = null, bool $nameOwner = true): string
     {
         $phone = VietText::phone($input);
         if ($phone === null || strlen($phone) < 9 || strlen($phone) > 11) {
@@ -34,7 +35,9 @@ class AccountService
 
         $taken = User::query()->where('phone', $phone)->when($exceptId !== null, fn ($q) => $q->whereKeyNot($exceptId))->first();
         if ($taken !== null) {
-            throw ValidationException::withMessages(['phone' => 'Số điện thoại này đã gắn với tài khoản '.$taken->name.'.']);
+            throw ValidationException::withMessages(['phone' => $nameOwner
+                ? 'Số điện thoại này đã gắn với tài khoản '.$taken->name.'.'
+                : 'Số điện thoại này đã có trong hệ thống, hãy dùng số khác.']);
         }
 
         return $phone;

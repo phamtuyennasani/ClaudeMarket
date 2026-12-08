@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Crm\AccountController;
 use App\Http\Controllers\Crm\AdjustmentController;
 use App\Http\Controllers\Crm\Catalog\ProductController;
 use App\Http\Controllers\Crm\Catalog\StallController;
@@ -149,10 +150,16 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
 
     Route::get('/activity', [ActivityController::class, 'index'])->middleware('crm.can:activity')->name('activity.index');
 
+    // Tài khoản của tôi: ai dùng CRM cũng tự sửa thông tin và đổi mật khẩu của mình.
+    Route::get('/account', [AccountController::class, 'show'])->name('account.show');
+    Route::put('/account', [AccountController::class, 'update'])->name('account.update');
+    Route::put('/account/password', [AccountController::class, 'password'])->name('account.password');
+    // Kiểm số điện thoại lúc đang gõ; giới hạn số lần để không dò được danh sách số đang dùng.
+    Route::post('/account/phone-check', [AccountController::class, 'checkPhone'])->middleware('throttle:30,1')->name('account.phone-check');
+
     Route::middleware('crm.can:owner')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
-        Route::put('/settings/password', [SettingsController::class, 'password'])->name('settings.password');
 
         Route::get('/team', [TeamController::class, 'index'])->name('team.index');
         Route::post('/team', [TeamController::class, 'store'])->name('team.store');

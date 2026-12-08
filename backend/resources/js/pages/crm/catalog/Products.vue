@@ -51,6 +51,7 @@ type Product = {
     is_active: boolean;
     in_use: boolean;
     lots_count: number;
+    lots_stalls_count: number;
     packagings: Packaging[];
 };
 
@@ -214,7 +215,7 @@ async function save() {
     const ok = await confirm({
         title: `Lưu thay đổi sản phẩm ${product.name}?`,
         body: 'Thay đổi áp dụng cho các phiếu tạo sau. Phiếu và lô cũ giữ nguyên hệ số đã nhập.',
-        tone: 'yellow',
+        tone: 'green',
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [
@@ -276,7 +277,10 @@ async function setActive(product: Product, active: boolean) {
                   details: [
                       {
                           label: 'Lô còn hàng',
-                          value: `${product.lots_count} lô`,
+                          value:
+                              product.lots_count > 0
+                                  ? `${product.lots_count} lô ở ${product.lots_stalls_count} sạp`
+                                  : 'Không còn lô nào',
                       },
                   ],
               },

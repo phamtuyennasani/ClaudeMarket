@@ -34,7 +34,9 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('announcements', null)
             ->where('sent_count', 0)
             ->where('can_view_sent', true)
-            ->where('can_send', true));
+            ->where('can_send', true)
+            // Số nhân viên sẽ nhận ở từng sạp, hiện trong hộp xác nhận gửi thông báo chung.
+            ->where('staff_counts.'.$this->stall->id, 1));
 
         $this->getJson('/notifications/recent')->assertOk()->assertJsonPath('unread_count', 2)->assertJsonCount(2, 'data');
 
@@ -114,7 +116,8 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('tab', 'inbox')
             ->where('announcements', null)
             ->where('can_view_sent', false)
-            ->where('can_send', false));
+            ->where('can_send', false)
+            ->where('staff_counts', null));
         $this->act('post', '/announcements', $payload)->assertForbidden();
 
         // Người chỉ phụ trách Sạp A2: "tất cả" nghĩa là các sạp trong phạm vi, và không gửi được cho Sạp A1.
@@ -240,18 +243,18 @@ class SystemPagesTest extends CrmWebTestCase
         $this->admin->forceFill(['password' => $current])->save();
         $this->signIn($this->admin);
 
-        $this->act('put', '/settings/password', ['current_password' => 'sai-mat-khau', 'password' => $next, 'password_confirmation' => $next])
+        $this->act('put', '/account/password', ['current_password' => 'sai-mat-khau', 'password' => $next, 'password_confirmation' => $next])
             ->assertSessionHasErrors(['current_password' => 'Mật khẩu hiện tại không đúng.']);
-        $this->act('put', '/settings/password', ['current_password' => $current, 'password' => $next, 'password_confirmation' => $next.'x'])
+        $this->act('put', '/account/password', ['current_password' => $current, 'password' => $next, 'password_confirmation' => $next.'x'])
             ->assertSessionHasErrors('password');
         // Mật khẩu mới không được có khoảng trắng hoặc chữ có dấu.
         foreach (['mat khau moi 2026', 'mậtkhẩumới2026'] as $bad) {
-            $this->act('put', '/settings/password', ['current_password' => $current, 'password' => $bad, 'password_confirmation' => $bad])
+            $this->act('put', '/account/password', ['current_password' => $current, 'password' => $bad, 'password_confirmation' => $bad])
                 ->assertSessionHasErrors(['password' => PlainPassword::MESSAGE]);
         }
         $this->assertTrue(Hash::check($current, $this->admin->refresh()->password));
 
-        $this->act('put', '/settings/password', ['current_password' => $current, 'password' => $next, 'password_confirmation' => $next])
+        $this->act('put', '/account/password', ['current_password' => $current, 'password' => $next, 'password_confirmation' => $next])
             ->assertSessionHas('success', 'Đã đổi mật khẩu.');
         $this->assertTrue(Hash::check($next, $this->admin->refresh()->password));
         $this->assertNotNull($this->admin->password_changed_at);

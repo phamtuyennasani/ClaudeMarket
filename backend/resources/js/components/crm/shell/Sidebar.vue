@@ -55,7 +55,7 @@ const initials = computed(() => {
 async function signOut() {
     const ok = await confirm({
         title: 'Đăng xuất khỏi CRM?',
-        body: 'Bạn cần nhập lại số điện thoại và mật khẩu để vào lại.',
+        body: 'Anh cần nhập lại số điện thoại và mật khẩu để vào lại.',
         icon: IconLogout,
         confirmText: 'Đăng xuất',
     });
@@ -142,21 +142,35 @@ async function signOut() {
                 class="flex items-center gap-2.5 rounded-[10px] bg-canvas p-2"
                 :class="{ 'flex-col': collapsed }"
             >
-                <span
-                    class="flex size-8 flex-none items-center justify-center rounded-full bg-brand text-xs font-semibold text-white"
+                <!-- Bấm vào tên để mở trang Tài khoản của tôi. -->
+                <Link
+                    href="/account"
+                    title="Tài khoản của tôi"
+                    :aria-current="path === '/account' ? 'page' : undefined"
+                    class="group flex min-w-0 items-center gap-2.5 rounded-lg"
+                    :class="{ 'flex-1': !collapsed }"
+                    data-test="account-link"
+                    @click="emit('navigate')"
                 >
-                    {{ initials }}
-                </span>
-                <span v-if="!collapsed" class="min-w-0 flex-1 leading-[1.3]">
                     <span
-                        class="block truncate text-[13.5px] font-semibold text-ink"
+                        class="flex size-8 flex-none items-center justify-center rounded-full bg-brand text-xs font-semibold text-white"
                     >
-                        {{ auth.user?.name }}
+                        {{ initials }}
                     </span>
-                    <span class="block truncate text-xs text-ink-4">
-                        {{ auth.user?.role_label }}
+                    <span
+                        v-if="!collapsed"
+                        class="min-w-0 flex-1 leading-[1.3]"
+                    >
+                        <span
+                            class="block truncate text-[13.5px] font-semibold text-ink group-hover:text-brand-strong"
+                        >
+                            {{ auth.user?.name }}
+                        </span>
+                        <span class="block truncate text-xs text-ink-4">
+                            {{ auth.user?.role_label }}
+                        </span>
                     </span>
-                </span>
+                </Link>
                 <button
                     type="button"
                     class="flex size-[30px] flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-white hover:text-danger-fg"

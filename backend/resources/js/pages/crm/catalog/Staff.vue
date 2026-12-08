@@ -109,7 +109,7 @@ async function save() {
     const ok = await confirm({
         title: `Lưu thay đổi nhân viên ${account.name}?`,
         body: 'Số điện thoại là tên đăng nhập. Đổi số thì nhân viên đăng nhập bằng số mới, mật khẩu giữ nguyên.',
-        tone: 'yellow',
+        tone: 'green',
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [

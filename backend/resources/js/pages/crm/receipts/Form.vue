@@ -23,7 +23,7 @@ import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { confirm, confirmChoice } from '@/composables/useConfirm';
 import { useCrumbs } from '@/composables/useCrumbs';
-import { dateTime, isoDay, money, qty, time, today } from '@/lib/format';
+import { date, dateTime, isoDay, money, qty, time, today } from '@/lib/format';
 import {
     IconAlert,
     IconInfo,
@@ -493,8 +493,124 @@ function save(send: boolean, then?: string) {
     }
 }
 
+/**
+ * X02: các thay đổi so với phiếu đã lưu. Mỗi ô đã đổi là một dòng "trước thành sau";
+ * dòng hàng mới thêm và dòng bị bỏ gom thành hai dòng riêng.
+ */
+function receiptChanges(): { label: string; value: string }[] {
+    const receipt = props.receipt;
+
+    if (!receipt) {
+        return [];
+    }
+
+    const rows: { label: string; value: string }[] = [];
+    const push = (label: string, before: string, after: string) => {
+        if (before !== after) {
+            rows.push({ label, value: `${before} thành ${after}` });
+        }
+    };
+    const productName = (id: number | null) =>
+        productById.value.get(id ?? 0)?.name ?? 'chưa chọn sản phẩm';
+    const supplierName = (id: number | null) =>
+        supplierById.value.get(id ?? 0)?.name ?? 'chưa chọn';
+    const packaging = (productId: number | null, id: number | null) =>
+        productById.value
+            .get(productId ?? 0)
+            ?.packagings.find((k) => k.id === id);
+    const price = (value: number | null | undefined) =>
+        value === null || value === undefined ? 'chưa có' : money(value);
+    const text = (value: string | null | undefined) =>
+        (value ?? '').trim() || 'trống';
+
+    push('Ngày nhập', date(receipt.receipt_date), date(form.receipt_date));
+    push('Ghi chú phiếu', text(receipt.note), text(form.note));
+
+    const saved = new Map(receipt.lines.map((line) => [line.id, line]));
+    const kept = new Set<number>();
+    const added: string[] = [];
+
+    for (const line of filled.value) {
+        const old = line.id === null ? undefined : saved.get(line.id);
+        const pack = packaging(line.product_id, line.packaging_id);
+
+        if (!old) {
+            added.push(
+                `${productName(line.product_id)}, ${qty(line.expected_qty, pack?.unit_name)}`,
+            );
+
+            continue;
+        }
+
+        kept.add(old.id);
+
+        const name = productName(old.product_id);
+        const oldPack = packaging(old.product_id, old.packaging_id);
+
+        push(`${name}, sản phẩm`, name, productName(line.product_id));
+        push(
+            `${name}, nhà cung cấp`,
+            supplierName(old.supplier_id),
+            supplierName(line.supplier_id),
+        );
+        push(
+            `${name}, quy cách`,
+            oldPack?.label ?? 'chưa chọn',
+            pack?.label ?? 'chưa chọn',
+        );
+        push(`${name}, hệ số`, qty(old.unit_base_qty), qty(line.unit_base_qty));
+
+        if (old.expected_qty !== line.expected_qty) {
+            push(
+                `${name}, SL nhập`,
+                qty(old.expected_qty),
+                qty(line.expected_qty, pack?.unit_name),
+            );
+        }
+
+        push(
+            `${name}, giá bán mặc định`,
+            price(old.default_sale_price),
+            price(line.default_sale_price),
+        );
+        push(`${name}, giá báo`, price(old.bao_price), price(line.bao_price));
+
+        if (seesCost.value) {
+            push(
+                `${name}, giá vốn`,
+                price(old.cost_price),
+                price(line.cost_price),
+            );
+        }
+
+        push(`${name}, ghi chú`, text(old.note), text(line.note));
+    }
+
+    const removed = receipt.lines
+        .filter((line) => !kept.has(line.id))
+        .map(
+            (line) =>
+                `${productName(line.product_id)}, ${qty(line.expected_qty, packaging(line.product_id, line.packaging_id)?.unit_name)}`,
+        );
+
+    if (added.length > 0) {
+        rows.push({ label: 'Thêm dòng', value: added.join('; ') });
+    }
+
+    if (removed.length > 0) {
+        rows.push({ label: 'Bỏ dòng', value: removed.join('; ') });
+    }
+
+    return rows;
+}
+
+/** Hộp xác nhận chỉ đủ chỗ cho vài dòng: quá nhiều thay đổi thì gom phần còn lại vào dòng cuối. */
+const MAX_CHANGE_ROWS = 6;
+
 async function send() {
     if (isWaiting.value) {
+        const changes = receiptChanges();
+
         // X02: phiếu đang chờ sạp nhận, sạp có thể đang mở phiếu trên ứng dụng.
         const ok = await confirm({
             title: `Lưu thay đổi phiếu ${props.receipt?.code}?`,
@@ -502,10 +618,24 @@ async function send() {
             tone: 'yellow',
             icon: IconAlert,
             confirmText: 'Lưu thay đổi',
-            details: [
-                { label: 'Sạp nhận', value: stallName.value },
-                { label: 'Số dòng hàng', value: `${totals.value.lines} dòng` },
-            ],
+            details:
+                changes.length === 0
+                    ? [
+                          { label: 'Sạp nhận', value: stallName.value },
+                          {
+                              label: 'Số dòng hàng',
+                              value: `${totals.value.lines} dòng`,
+                          },
+                      ]
+                    : changes.length > MAX_CHANGE_ROWS
+                      ? [
+                            ...changes.slice(0, MAX_CHANGE_ROWS - 1),
+                            {
+                                label: 'Thay đổi khác',
+                                value: `${changes.length - (MAX_CHANGE_ROWS - 1)} thay đổi nữa`,
+                            },
+                        ]
+                      : changes,
         });
 
         if (ok) {

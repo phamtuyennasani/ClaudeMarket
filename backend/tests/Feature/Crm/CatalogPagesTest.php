@@ -258,8 +258,10 @@ class CatalogPagesTest extends CrmWebTestCase
             ->where('products.1.in_use', true)
             // Cột "Lô còn hàng": Cà tím có một lô có sẵn, Ớt hiểm chưa có lô nào.
             ->where('products.1.lots_count', 1)
+            ->where('products.1.lots_stalls_count', 1)
             ->where('products.3.name', 'Ớt hiểm')
-            ->where('products.3.lots_count', 0));
+            ->where('products.3.lots_count', 0)
+            ->where('products.3.lots_stalls_count', 0));
 
         $this->act('delete', '/catalog/products/'.$caTim->id)
             ->assertSessionHas('error', 'Sản phẩm đã có giao dịch nên chỉ ngừng được, không xóa.');

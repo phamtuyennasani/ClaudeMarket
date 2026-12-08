@@ -4,16 +4,14 @@ namespace App\Http\Controllers\Crm\System;
 
 use App\Http\Controllers\Crm\CrmController;
 use App\Http\Presenters\CrmPresent;
-use App\Rules\PlainPassword;
 use App\Services\Activity;
 use App\Support\MarketSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** T25 Cài đặt và H17 Đổi mật khẩu Admin. Cả trang chỉ dành cho chủ đầu mối. */
+/** T25 Cài đặt. Cả trang chỉ dành cho chủ đầu mối. H17 Đổi mật khẩu nằm ở AccountController, ai dùng CRM cũng đổi được của mình. */
 class SettingsController extends CrmController
 {
     private const TIME = ['required', 'date_format:H:i'];
@@ -57,26 +55,6 @@ class SettingsController extends CrmController
         }
 
         return back()->with('success', 'Đã lưu cài đặt.');
-    }
-
-    /** H17 Đổi mật khẩu của chính chủ đầu mối. Phiên đang dùng được giữ lại. */
-    public function password(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'current_password' => ['required', 'string', 'current_password:web'],
-            'password' => ['required', 'string', 'max:100', 'confirmed', 'different:current_password', new PlainPassword, Password::min(8)],
-        ], [
-            'password.different' => 'Mật khẩu mới phải khác mật khẩu hiện tại.',
-        ]);
-
-        $user = $this->user($request);
-        $user->forceFill(['password' => $data['password'], 'password_changed_at' => now(), 'remember_token' => null])->save();
-
-        // Giữ phiên hiện tại hợp lệ sau khi mật khẩu đổi.
-        $request->session()->put('password_hash_web', $user->getAuthPassword());
-        Activity::log(null, $user, 'auth.password_changed', $user, [], $user->name);
-
-        return back()->with('success', 'Đã đổi mật khẩu.');
     }
 
     /**

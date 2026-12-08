@@ -102,7 +102,7 @@ const rows = computed(() => [
                 </div>
 
                 <dl v-if="rows.length" class="crm-details">
-                    <div v-for="row in rows" :key="row.label">
+                    <div v-for="(row, index) in rows" :key="index">
                         <dt>{{ row.label }}</dt>
                         <dd>{{ row.value }}</dd>
                     </div>

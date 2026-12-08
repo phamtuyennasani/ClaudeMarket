@@ -2,15 +2,13 @@
 import { Head } from '@inertiajs/vue3';
 import { computed, reactive, ref, watch } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
-import Field from '@/components/crm/Field.vue';
-import Modal from '@/components/crm/Modal.vue';
+import OwnPasswordDialog from '@/components/crm/dialogs/OwnPasswordDialog.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
-import PasswordField from '@/components/crm/PasswordField.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { date, phone } from '@/lib/format';
-import { IconAlert, IconInfo, IconLock } from '@/lib/icons';
+import { IconAlert, IconLock } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
 // T25 Cài đặt chung của đầu mối và hộp H17 Đổi mật khẩu.
@@ -176,30 +174,7 @@ async function save() {
 }
 
 // H17 Đổi mật khẩu
-const passwordAction = useAction();
 const passwordOpen = ref(false);
-const password = reactive({ current: '', next: '', again: '' });
-
-function openPassword() {
-    passwordAction.clear();
-    password.current = '';
-    password.next = '';
-    password.again = '';
-    passwordOpen.value = true;
-}
-
-function changePassword() {
-    passwordAction.run(
-        'put',
-        '/settings/password',
-        {
-            current_password: password.current,
-            password: password.next,
-            password_confirmation: password.again,
-        },
-        () => (passwordOpen.value = false),
-    );
-}
 </script>
 
 <template>
@@ -342,7 +317,7 @@ function changePassword() {
                 <button
                     type="button"
                     class="crm-btn crm-btn-secondary"
-                    @click="openPassword"
+                    @click="passwordOpen = true"
                 >
                     <IconLock />
                     Đổi mật khẩu
@@ -352,94 +327,5 @@ function changePassword() {
     </section>
 
     <!-- H17 Đổi mật khẩu -->
-    <Modal
-        :open="passwordOpen"
-        title="Đổi mật khẩu"
-        :width="460"
-        :busy="passwordAction.busy.value"
-        :errors="passwordAction.errors.value"
-        @close="passwordOpen = false"
-    >
-        <form class="flex flex-col gap-3.5" @submit.prevent="changePassword">
-            <div
-                v-if="passwordAction.errors.value.domain"
-                class="crm-note crm-note-danger"
-                role="alert"
-            >
-                <IconAlert />
-                <span>{{ passwordAction.errors.value.domain }}</span>
-            </div>
-            <Field
-                label="Mật khẩu hiện tại"
-                required
-                :error="passwordAction.errors.value.current_password"
-            >
-                <PasswordField
-                    v-model="password.current"
-                    autocomplete="current-password"
-                    :invalid="!!passwordAction.errors.value.current_password"
-                />
-            </Field>
-            <Field
-                label="Mật khẩu mới"
-                required
-                :error="passwordAction.errors.value.password"
-            >
-                <PasswordField
-                    v-model="password.next"
-                    placeholder="Ít nhất 8 ký tự"
-                    :invalid="!!passwordAction.errors.value.password"
-                />
-            </Field>
-            <Field
-                label="Nhập lại mật khẩu mới"
-                required
-                :error="
-                    password.again !== '' && password.again !== password.next
-                        ? 'Hai lần nhập chưa giống nhau.'
-                        : undefined
-                "
-            >
-                <PasswordField
-                    v-model="password.again"
-                    :invalid="
-                        password.again !== '' &&
-                        password.again !== password.next
-                    "
-                />
-            </Field>
-            <div class="crm-note crm-note-info">
-                <IconInfo />
-                <span>
-                    Sau khi đổi, các máy khác đang đăng nhập tài khoản này phải
-                    đăng nhập lại.
-                </span>
-            </div>
-            <button type="submit" class="hidden" />
-        </form>
-        <template #footer>
-            <button
-                type="button"
-                class="crm-btn crm-btn-secondary"
-                :disabled="passwordAction.busy.value"
-                @click="passwordOpen = false"
-            >
-                Hủy
-            </button>
-            <button
-                type="button"
-                class="crm-btn crm-btn-primary"
-                :disabled="
-                    passwordAction.busy.value ||
-                    password.current === '' ||
-                    password.next.length < 8 ||
-                    password.next !== password.again
-                "
-                @click="changePassword"
-            >
-                <Spinner v-if="passwordAction.busy.value" />
-                Đổi mật khẩu
-            </button>
-        </template>
-    </Modal>
+    <OwnPasswordDialog :open="passwordOpen" @close="passwordOpen = false" />
 </template>

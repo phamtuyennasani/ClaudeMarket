@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm\System;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Crm\CrmController;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
@@ -32,6 +33,7 @@ class NotificationController extends CrmController
     {
         $user = $this->user($request);
         $canViewSent = CrmAccess::canView($user, 'notifications');
+        $canSend = CrmAccess::canAct($user, 'notifications');
         $tab = $request->string('tab')->toString() === 'sent' && $canViewSent ? 'sent' : 'inbox';
 
         $page = $user->notifications()
@@ -47,9 +49,31 @@ class NotificationController extends CrmController
             // Số trên thẻ Thông báo chung đã gửi, cần cả khi đang đứng ở thẻ hộp thư.
             'sent_count' => $canViewSent ? $this->visibleAnnouncements($user)->count() : 0,
             'can_view_sent' => $canViewSent,
-            'can_send' => CrmAccess::canAct($user, 'notifications'),
+            'can_send' => $canSend,
+            // Số nhân viên sẽ nhận ở từng sạp, hiện trong hộp X14 trước khi gửi.
+            'staff_counts' => $canSend ? $this->staffCounts($user) : null,
             'filters' => ['unread' => $request->boolean('unread')],
         ]);
+    }
+
+    /**
+     * Số nhân viên đang hoạt động của từng sạp đang hoạt động trong phạm vi, đúng nhóm người mà Notifier::stall gửi tới.
+     *
+     * @return array<int, int>
+     */
+    private function staffCounts(User $user): array
+    {
+        $stallIds = CrmAccess::scope(Stall::query(), $user, 'id')->where('is_active', true)->pluck('id');
+
+        return User::query()
+            ->where('role', UserRole::StallStaff)
+            ->where('is_active', true)
+            ->whereIn('stall_id', $stallIds)
+            ->groupBy('stall_id')
+            ->selectRaw('stall_id, COUNT(*) as c')
+            ->pluck('c', 'stall_id')
+            ->map(fn ($count): int => (int) $count)
+            ->all();
     }
 
     /** Bảng thả xuống trên thanh trên: vài thông báo chưa đọc mới nhất. */

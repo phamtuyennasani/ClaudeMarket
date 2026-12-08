@@ -47,6 +47,8 @@ const props = defineProps<{
         | null;
     can_view_sent: boolean;
     can_send: boolean;
+    /** Số nhân viên sẽ nhận theo mã sạp; null khi không có quyền gửi. */
+    staff_counts: Record<string, number> | null;
     filters: { unread: boolean };
 }>();
 
@@ -116,6 +118,13 @@ const targets = computed(() =>
         : stalls.value.filter((s) => form.stall_ids.includes(s.id)),
 );
 
+const recipients = computed(() =>
+    targets.value.reduce(
+        (sum, stall) => sum + (props.staff_counts?.[stall.id] ?? 0),
+        0,
+    ),
+);
+
 async function send() {
     // X14
     const ok = await confirm({
@@ -127,9 +136,11 @@ async function send() {
         details: [
             {
                 label: 'Gửi tới',
-                value: form.all
-                    ? 'Tất cả sạp trong phạm vi của bạn'
-                    : targets.value.map((s) => s.name).join(', '),
+                value: `${
+                    form.all
+                        ? 'Tất cả sạp trong phạm vi của bạn'
+                        : targets.value.map((s) => s.name).join(', ')
+                }, ${recipients.value} nhân viên`,
             },
             { label: 'Tiêu đề', value: form.title.trim() },
         ],
