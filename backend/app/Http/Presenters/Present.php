@@ -1,0 +1,355 @@
+<?php
+
+namespace App\Http\Presenters;
+
+use App\Enums\ReceiptStatus;
+use App\Models\Customer;
+use App\Models\DebtCollection;
+use App\Models\DebtEntry;
+use App\Models\Lot;
+use App\Models\Receipt;
+use App\Models\ReceiptLine;
+use App\Models\ReceiptLineMedia;
+use App\Models\Sale;
+use App\Models\SaleLine;
+use App\Models\SaleReturn;
+use App\Models\Shift;
+use App\Models\Stall;
+use App\Models\User;
+use App\Support\MarketTime;
+use App\Support\Qty;
+use App\Support\VietText;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Notifications\DatabaseNotification;
+
+/**
+ * Dựng dữ liệu JSON trả cho app. Tiền là số nguyên đồng, số lượng là số thập phân,
+ * thời gian là ISO 8601 theo giờ nghiệp vụ.
+ */
+final class Present
+{
+    /** @return array<string, mixed> */
+    public static function user(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'initials' => VietText::initials($user->name),
+            'phone' => $user->phone,
+            'role' => $user->role->value,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function stall(Stall $stall): array
+    {
+        return ['id' => $stall->id, 'code' => $stall->code, 'name' => $stall->name];
+    }
+
+    /** @return array<string, mixed> */
+    public static function shift(Shift $shift): array
+    {
+        return [
+            'id' => $shift->id,
+            'work_date' => $shift->work_date->toDateString(),
+            'label' => 'Ca ngày '.$shift->work_date->format('d/m'),
+            'status' => $shift->status->value,
+            'opened_at' => MarketTime::iso($shift->opened_at),
+            'closed_at' => MarketTime::iso($shift->closed_at),
+            'closed_by' => $shift->relationLoaded('closer') && $shift->closer !== null ? $shift->closer->name : null,
+            'orders_count' => $shift->isOpen() ? $shift->order_seq : $shift->orders_count,
+            'next_order_no' => $shift->isOpen() ? $shift->order_seq + 1 : null,
+            'revenue' => $shift->revenue,
+            'collected' => $shift->collected,
+            'shrink_qty' => Qty::num($shift->shrink_qty),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function customer(Customer $customer): array
+    {
+        return [
+            'id' => $customer->id,
+            'name' => $customer->name,
+            'initials' => VietText::initials($customer->name),
+            'phone' => $customer->phone,
+            'note' => $customer->note,
+            'debt_balance' => $customer->debt_balance,
+            'last_collected_at' => MarketTime::iso($customer->last_collected_at),
+            'is_active' => $customer->is_active,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function lot(Lot $lot): array
+    {
+        $age = MarketTime::ageDays($lot->received_at);
+
+        return [
+            'id' => $lot->id,
+            'product_id' => $lot->product_id,
+            'product_name' => $lot->product->name,
+            'base_unit' => $lot->product->base_unit,
+            'receipt_id' => $lot->receipt_id,
+            'receipt_code' => $lot->relationLoaded('receipt') ? $lot->receipt?->code : null,
+            'received_at' => MarketTime::iso($lot->received_at),
+            'age_days' => $age,
+            'is_aging' => $age > (int) config('market.aging_days', 2),
+            'packaging' => [
+                'id' => $lot->packaging_id,
+                'label' => $lot->packaging_label,
+                'unit_name' => $lot->unit_name,
+                'base_qty' => Qty::num($lot->unit_base_qty),
+            ],
+            'received_qty' => Qty::num($lot->received_qty),
+            'received_units' => Qty::num(Qty::toUnits($lot->received_qty, $lot->unit_base_qty)),
+            'remaining_qty' => Qty::num($lot->remaining_qty),
+            'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
+            'default_sale_price' => $lot->default_sale_price,
+            'bao_price' => $lot->bao_price,
+            'bao_price_locked' => $lot->isBaoPriceLocked(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function saleLine(SaleLine $line): array
+    {
+        return [
+            'id' => $line->id,
+            'lot_id' => $line->lot_id,
+            'lot_received_at' => $line->relationLoaded('lot') ? MarketTime::iso($line->lot?->received_at) : null,
+            'lot_remaining_qty' => $line->relationLoaded('lot') ? Qty::num($line->lot?->remaining_qty) : null,
+            'product_id' => $line->product_id,
+            'product_name' => $line->product->name,
+            'packaging_id' => $line->packaging_id,
+            'packaging_label' => $line->packaging_label,
+            'unit_name' => $line->unit_name,
+            'unit_base_qty' => Qty::num($line->unit_base_qty),
+            'quantity' => Qty::num($line->quantity),
+            'base_qty' => Qty::num($line->base_qty),
+            'unit_price' => $line->unit_price,
+            'amount' => $line->amount,
+            'returned_quantity' => Qty::num($line->returned_quantity),
+            'returned_amount' => $line->returned_amount,
+            'returnable_quantity' => Qty::num($line->quantity - $line->returned_quantity),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function sale(Sale $sale, bool $detail = false): array
+    {
+        $data = [
+            'id' => $sale->id,
+            'code' => $sale->code,
+            'seq' => $sale->seq,
+            'shift_id' => $sale->shift_id,
+            'created_at' => MarketTime::iso($sale->created_at),
+            'edited_at' => MarketTime::iso($sale->edited_at),
+            'seller' => $sale->seller === null ? null : ['id' => $sale->seller->id, 'name' => $sale->seller->name],
+            'customer' => $sale->customer === null ? null : self::customer($sale->customer),
+            'customer_label' => $sale->customer === null ? 'Khách lẻ' : $sale->customer->name,
+            'lines_count' => $sale->relationLoaded('lines') ? $sale->lines->count() : (int) ($sale->lines_count ?? 0),
+            'total_amount' => $sale->total_amount,
+            'paid_amount' => $sale->paid_amount,
+            'debt_amount' => $sale->debt_amount,
+            'cash_given' => $sale->cash_given,
+            'change_amount' => $sale->change_amount,
+            'payment_status' => $sale->payment_status->value,
+            'payment_status_label' => $sale->payment_status->label(),
+            'returned_amount' => $sale->returned_amount,
+            'has_returns' => $sale->returned_amount > 0,
+        ];
+
+        if ($detail) {
+            $open = $sale->shift->isOpen();
+            $data['can_edit'] = $open && $sale->returned_amount === 0;
+            $data['can_return'] = $sale->lines->contains(fn (SaleLine $l): bool => $l->quantity > $l->returned_quantity);
+            $data['lines'] = $sale->lines->map(fn (SaleLine $l): array => self::saleLine($l))->all();
+            $data['returns'] = $sale->returns->map(fn (SaleReturn $r): array => self::saleReturn($r))->all();
+        }
+
+        return $data;
+    }
+
+    /** @return array<string, mixed> */
+    public static function saleReturn(SaleReturn $return): array
+    {
+        return [
+            'id' => $return->id,
+            'sale_id' => $return->sale_id,
+            'shift_id' => $return->shift_id,
+            'created_at' => MarketTime::iso($return->created_at),
+            'total_amount' => $return->total_amount,
+            'debt_offset_amount' => $return->debt_offset_amount,
+            'cash_refund_amount' => $return->cash_refund_amount,
+            'debt_before' => $return->debt_before,
+            'debt_after' => $return->debt_after,
+            'note' => $return->note,
+            'lines' => $return->relationLoaded('lines')
+                ? $return->lines->map(fn ($l): array => [
+                    'sale_line_id' => $l->sale_line_id,
+                    'quantity' => Qty::num($l->quantity),
+                    'amount' => $l->amount,
+                ])->all()
+                : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function collection(DebtCollection $collection, ?int $openShiftId = null): array
+    {
+        return [
+            'id' => $collection->id,
+            'customer_id' => $collection->customer_id,
+            'shift_id' => $collection->shift_id,
+            'sale_id' => $collection->sale_id,
+            'amount' => $collection->amount,
+            'note' => $collection->note,
+            'collected_by' => $collection->relationLoaded('collector') ? $collection->collector?->name : null,
+            'created_at' => MarketTime::iso($collection->created_at),
+            'is_reversed' => $collection->isReversed(),
+            'reversed_at' => MarketTime::iso($collection->reversed_at),
+            'reversal_reason' => $collection->reversal_reason,
+            'can_edit' => ! $collection->isReversed() && $collection->sale_id === null && $collection->shift_id === $openShiftId,
+            'can_reverse' => ! $collection->isReversed(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function debtEntry(DebtEntry $entry, ?int $openShiftId = null): array
+    {
+        return [
+            'id' => $entry->id,
+            'type' => $entry->type->value,
+            'label' => $entry->type->label(),
+            'amount' => $entry->amount,
+            'balance_after' => $entry->balance_after,
+            'occurred_at' => MarketTime::iso($entry->occurred_at),
+            'in_open_shift' => $entry->shift_id !== null && $entry->shift_id === $openShiftId,
+            'note' => $entry->note,
+            'user' => $entry->user?->name,
+            'sale' => $entry->sale === null ? null : [
+                'id' => $entry->sale->id,
+                'code' => $entry->sale->code,
+                'payment_status' => $entry->sale->payment_status->value,
+                'payment_status_label' => $entry->sale->payment_status->label(),
+            ],
+            'collection' => $entry->collection === null ? null : self::collection($entry->collection, $openShiftId),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function receipt(Receipt $receipt, bool $detail = false): array
+    {
+        $lots = $receipt->relationLoaded('lots') ? $receipt->lots : collect();
+        $baoMissing = $lots->filter(fn (Lot $l): bool => $l->bao_price === null)->count();
+        $lines = $receipt->relationLoaded('lines') ? $receipt->lines : collect();
+        $short = $lines->filter(fn (ReceiptLine $l): bool => $l->received_qty !== null && $l->received_qty < $l->expected_qty);
+
+        $state = match (true) {
+            $receipt->status === ReceiptStatus::Waiting => 'needs_receive',
+            $receipt->status === ReceiptStatus::Cancelled => 'cancelled',
+            $receipt->status === ReceiptStatus::Completed => 'done',
+            $baoMissing > 0 => 'needs_bao_price',
+            default => 'done',
+        };
+
+        $data = [
+            'id' => $receipt->id,
+            'code' => $receipt->code,
+            'status' => $receipt->status->value,
+            'status_label' => $state === 'needs_bao_price' ? 'Cần nhập giá báo' : $receipt->status->label(),
+            'app_state' => $state,
+            'note' => $receipt->note,
+            'revision' => $receipt->revision,
+            'sent_at' => MarketTime::iso($receipt->sent_at),
+            'received_at' => MarketTime::iso($receipt->received_at),
+            'bao_price_due_at' => MarketTime::iso($receipt->bao_price_due_at),
+            'bao_price_overdue' => $baoMissing > 0 && $receipt->bao_price_due_at !== null && $receipt->bao_price_due_at->isPast(),
+            'lines_count' => $lines->count(),
+            'short_lines_count' => $short->count(),
+            'bao_missing_count' => $baoMissing,
+        ];
+
+        if ($detail) {
+            $byLine = $lots->keyBy('receipt_line_id');
+            $data['lines'] = $lines->map(fn (ReceiptLine $l): array => self::receiptLine($l, $byLine->get($l->id)))->values()->all();
+        }
+
+        return $data;
+    }
+
+    /** @return array<string, mixed> */
+    public static function receiptLine(ReceiptLine $line, ?Lot $lot = null): array
+    {
+        return [
+            'id' => $line->id,
+            'product_id' => $line->product_id,
+            'product_name' => $line->product->name,
+            'base_unit' => $line->product->base_unit,
+            'packaging' => [
+                'id' => $line->packaging_id,
+                'label' => $line->packaging_label,
+                'unit_name' => $line->unit_name,
+                'base_qty' => Qty::num($line->unit_base_qty),
+            ],
+            'expected_qty' => Qty::num($line->expected_qty),
+            'received_qty' => Qty::num($line->received_qty),
+            'short_qty' => $line->received_qty === null ? null : Qty::num(max($line->expected_qty - $line->received_qty, 0)),
+            'short_base_qty' => $line->received_qty === null
+                ? null
+                : Qty::num(Qty::toBase(max($line->expected_qty - $line->received_qty, 0), $line->unit_base_qty)),
+            'default_sale_price' => $lot === null ? $line->default_sale_price : $lot->default_sale_price,
+            'lot_id' => $lot?->id,
+            'bao_price' => $lot?->bao_price,
+            'bao_price_locked' => $lot?->isBaoPriceLocked() ?? false,
+            'media' => $line->relationLoaded('media')
+                ? $line->media->map(fn (ReceiptLineMedia $m): array => self::media($m))->all()
+                : [],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function media(ReceiptLineMedia $media): array
+    {
+        return [
+            'id' => $media->id,
+            'type' => $media->type,
+            'mime' => $media->mime,
+            'size' => $media->size,
+            'original_name' => $media->original_name,
+            'url' => route('api.v1.receipt-media.show', ['media' => $media->id]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function notification(DatabaseNotification $notification): array
+    {
+        /** @var array<string, mixed> $data */
+        $data = $notification->data;
+
+        return [
+            'id' => $notification->id,
+            'kind' => $data['kind'] ?? 'general',
+            'title' => $data['title'] ?? '',
+            'body' => $data['body'] ?? '',
+            'data' => $data['data'] ?? (object) [],
+            'read_at' => MarketTime::iso($notification->read_at),
+            'created_at' => MarketTime::iso($notification->created_at),
+        ];
+    }
+
+    /**
+     * @param  LengthAwarePaginator<int, mixed>  $page
+     * @return array<string, int>
+     */
+    public static function meta(LengthAwarePaginator $page): array
+    {
+        return [
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+        ];
+    }
+}

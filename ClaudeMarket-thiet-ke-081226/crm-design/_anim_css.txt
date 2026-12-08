@@ -1,0 +1,46 @@
+input[type=checkbox],input[type=radio]{-webkit-appearance:none;appearance:none;width:18px;height:18px;margin:0;flex:none;display:inline-grid;place-content:center;vertical-align:middle;border:1.5px solid #AEBDB5;background:#fff;cursor:pointer;transition:background-color .15s,border-color .15s,box-shadow .15s}
+input[type=checkbox]{border-radius:5px}
+input[type=radio]{border-radius:50%}
+input[type=checkbox]::before{content:"";width:10px;height:10px;background:#fff;clip-path:polygon(14% 44%,0 65%,50% 100%,100% 16%,80% 0,43% 62%);transform:scale(0);transition:transform .18s cubic-bezier(.3,1.4,.6,1)}
+input[type=radio]::before{content:"";width:8px;height:8px;border-radius:50%;background:#0D8558;transform:scale(0);transition:transform .18s cubic-bezier(.3,1.4,.6,1)}
+input[type=checkbox]:hover,input[type=radio]:hover{border-color:#0D8558}
+input[type=checkbox]:checked{background:#0D8558;border-color:#0D8558}
+input[type=radio]:checked{border-color:#0D8558}
+input[type=checkbox]:checked::before,input[type=radio]:checked::before{transform:scale(1)}
+input[type=checkbox]:disabled,input[type=radio]:disabled{background:#EEF2F0;border-color:#CBD6D0;cursor:not-allowed}
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:none;box-shadow:0 0 0 3px #D5EFE2;border-color:#0D8558}
+input[type=text],input[type=tel],input[type=password]{transition:border-color .15s,box-shadow .15s}
+input[style*="border:1px solid"]:hover{border-color:#8FA89C !important}
+input[style*="border:1px solid"]:focus{border-color:#0D8558 !important;box-shadow:0 0 0 3px #D5EFE2;outline:none}
+header label,[data-field]{transition:border-color .15s,box-shadow .15s,background-color .15s}
+header label:focus-within,[data-field]:focus-within{border-color:#0D8558 !important;box-shadow:0 0 0 3px #D5EFE2;background:#fff !important}
+header label input:focus-visible,[data-field] input:focus-visible{outline:none}
+button,a,tbody tr{transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,filter .15s,transform .12s}
+button:hover{filter:brightness(.96)}
+button:active{transform:translateY(1px)}
+tbody tr:hover{background-color:#F7FAF8}
+@keyframes rv-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.sk{background:linear-gradient(90deg,#E9EEEB 25%,#F6F8F7 40%,#E9EEEB 60%);background-size:300% 100%;animation:rv-shimmer 1.3s linear infinite}
+@keyframes rv-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes rv-fade{from{opacity:0}to{opacity:1}}
+@keyframes rv-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes rv-slide{from{opacity:0;transform:translateX(56px)}to{opacity:1;transform:none}}
+@keyframes rv-growx{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes rv-growy{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes rv-reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes rv-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.enter main>*{animation:rv-up .45s cubic-bezier(.2,.7,.2,1) backwards}
+.enter main>*:nth-child(2){animation-delay:.05s}.enter main>*:nth-child(3){animation-delay:.1s}.enter main>*:nth-child(4){animation-delay:.15s}.enter main>*:nth-child(5){animation-delay:.2s}.enter main>*:nth-child(6){animation-delay:.25s}.enter main>*:nth-child(n+7){animation-delay:.3s}
+.enter [data-grow=x]{transform-origin:left center;animation:rv-growx .8s .25s cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-grow=y]{transform-origin:center bottom;animation:rv-growy .7s .25s cubic-bezier(.2,.7,.2,1) backwards}
+.enter .rv-reveal{animation:rv-reveal 1s .2s cubic-bezier(.3,.6,.2,1) backwards}
+.enter [data-in]{animation:rv-up .5s cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-in="2"]{animation-delay:.1s}.enter [data-in="3"]{animation-delay:.2s}.enter [data-in="4"]{animation-delay:.3s}
+.enter [data-float]{animation:rv-up .5s .35s cubic-bezier(.2,.7,.2,1) backwards,rv-float 6s 1s ease-in-out infinite}
+.enter [data-float="2"]{animation-delay:.5s,1.6s}.enter [data-float="3"]{animation-delay:.65s,2.2s}
+[data-menu]{animation:rv-pop .18s cubic-bezier(.2,.8,.2,1) backwards}
+[data-menu] a:hover{background-color:#F3F6F4}
+[data-kind=backdrop]{animation:rv-fade .2s ease backwards}
+[data-kind=modal]{animation:rv-pop .28s cubic-bezier(.2,.8,.2,1) backwards}
+[data-kind=drawer]{animation:rv-slide .32s cubic-bezier(.2,.8,.2,1) backwards}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none !important;transition:none !important}}

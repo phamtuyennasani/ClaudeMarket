@@ -1,0 +1,254 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ShiftStatus;
+use App\Enums\StockMovementType;
+use App\Exceptions\DomainException;
+use App\Models\DebtEntry;
+use App\Models\Lot;
+use App\Models\Shift;
+use App\Models\ShiftCount;
+use App\Models\Stall;
+use App\Models\StockMovement;
+use App\Models\User;
+use App\Support\MarketSettings;
+use App\Support\MarketTime;
+use App\Support\Qty;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Ca làm việc của sạp. Mỗi sạp luôn có đúng một ca đang mở:
+ * chốt ca nào thì ca kế tiếp tự mở ngay.
+ */
+class ShiftService
+{
+    public function __construct(
+        private readonly StockService $stock,
+        private readonly MetricsService $metrics,
+    ) {}
+
+    /**
+     * Ca đang mở của sạp. Khi $lock bật, phải gọi bên trong transaction:
+     * khóa dòng ca để xếp hàng các lệnh ghi của cùng một sạp.
+     */
+    public function current(Stall $stall, bool $lock = false): Shift
+    {
+        $query = Shift::query()
+            ->where('stall_id', $stall->id)
+            ->where('status', ShiftStatus::Open)
+            ->orderByDesc('id');
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $shift = $query->first() ?? $this->open($stall);
+
+        return $lock ? $this->redateIfEmpty($shift) : $shift;
+    }
+
+    /**
+     * Sạp nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày của giao dịch đầu tiên,
+     * tính theo giờ chuyển ngày (giao dịch trước giờ đó thuộc ngày hôm trước).
+     */
+    private function redateIfEmpty(Shift $shift): Shift
+    {
+        $businessDate = MarketTime::now()->subMinutes(MarketSettings::minutes('rollover_time'))->startOfDay();
+        $current = CarbonImmutable::parse($shift->work_date->format('Y-m-d'), MarketTime::tz());
+
+        if (! $current->lessThan($businessDate) || $this->hasTransactions($shift)) {
+            return $shift;
+        }
+
+        $taken = Shift::query()
+            ->where('stall_id', $shift->stall_id)
+            ->whereDate('work_date', $businessDate->toDateString())
+            ->exists();
+
+        if (! $taken) {
+            $shift->forceFill(['work_date' => $businessDate->toDateString()])->save();
+        }
+
+        return $shift;
+    }
+
+    /** Ca đã có giao dịch: nhận hàng, đơn bán, thu nợ hoặc khách trả hàng. */
+    public function hasTransactions(Shift $shift): bool
+    {
+        return StockMovement::query()->where('shift_id', $shift->id)->where('type', '!=', StockMovementType::Adjustment)->exists()
+            || DebtEntry::query()->where('shift_id', $shift->id)->exists();
+    }
+
+    private function open(Stall $stall): Shift
+    {
+        $date = MarketTime::today();
+        $last = Shift::query()->where('stall_id', $stall->id)->max('work_date');
+
+        if ($last !== null) {
+            $next = CarbonImmutable::parse(substr((string) $last, 0, 10), MarketTime::tz())->addDay();
+
+            if ($next->greaterThan($date)) {
+                $date = $next;
+            }
+        }
+
+        try {
+            return Shift::create([
+                'stall_id' => $stall->id,
+                'work_date' => $date->toDateString(),
+                'status' => ShiftStatus::Open,
+                'opened_at' => now(),
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Hai máy cùng mở ca đầu tiên: dùng ca máy kia vừa tạo.
+            return Shift::query()
+                ->where('stall_id', $stall->id)
+                ->where('status', ShiftStatus::Open)
+                ->orderByDesc('id')
+                ->firstOrFail();
+        }
+    }
+
+    /**
+     * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, khóa số liệu ca và mở ca kế.
+     *
+     * @param  array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>  $lines
+     * @return array{closed: Shift, next: Shift}
+     */
+    public function close(Stall $stall, User $user, array $lines): array
+    {
+        return DB::transaction(function () use ($stall, $user, $lines) {
+            $shift = $this->current($stall, lock: true);
+
+            // Mỗi sạp mỗi ngày chỉ chốt một lần: ca mang ngày hôm nay thì sáng mai mới chốt.
+            if ($shift->work_date->format('Y-m-d') >= MarketTime::today()->toDateString()) {
+                throw DomainException::conflict(
+                    sprintf(
+                        'Ca ngày %s chốt được từ ngày %s. Mỗi ngày sạp chỉ chốt ca một lần.',
+                        $shift->work_date->format('d/m'),
+                        $shift->work_date->addDay()->format('d/m'),
+                    ),
+                    'SHIFT_NOT_DUE',
+                    ['work_date' => $shift->work_date->format('Y-m-d')],
+                );
+            }
+
+            $lots = Lot::query()
+                ->where('stall_id', $stall->id)
+                ->where(function ($q) use ($lines) {
+                    $q->where('remaining_qty', '>', 0)
+                        ->orWhereIn('id', array_map('intval', array_column($lines, 'lot_id')));
+                })
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->with('product')
+                ->get()
+                ->keyBy('id');
+
+            $input = collect($lines)->keyBy(fn (array $line): int => (int) $line['lot_id']);
+
+            $unknown = $input->keys()->diff($lots->keys());
+            if ($unknown->isNotEmpty()) {
+                throw DomainException::invalid('Có lô không thuộc sạp này.', 'LOT_NOT_FOUND', ['lot_ids' => $unknown->values()->all()]);
+            }
+
+            // Số trên sổ lúc gửi phải đúng bằng số app đã đếm theo, nếu không thì đếm lại.
+            $changed = [];
+            foreach ($lots as $lot) {
+                $line = $input->get($lot->id);
+                $seen = $line === null ? null : Qty::milli($line['book_qty']);
+
+                if ($seen !== $lot->remaining_qty && ! ($line === null && $lot->remaining_qty === 0)) {
+                    $changed[] = [
+                        'lot_id' => $lot->id,
+                        'product_name' => $lot->product->name,
+                        'book_qty' => Qty::num($lot->remaining_qty),
+                        'seen_book_qty' => Qty::num($seen),
+                    ];
+                }
+            }
+
+            if ($changed !== []) {
+                throw DomainException::conflict(
+                    'Số trên sổ của một số lô đã thay đổi vì có đơn hoặc phiếu mới. Hãy đếm lại các lô này.',
+                    'STOCK_CHANGED',
+                    ['lots' => $changed],
+                );
+            }
+
+            $shrinkTotal = 0;
+
+            foreach ($lots as $lot) {
+                $line = $input->get($lot->id);
+                if ($line === null) {
+                    continue;
+                }
+
+                $book = $lot->remaining_qty;
+                $counted = Qty::milli($line['counted_qty']);
+
+                if ($counted < 0 || $counted > $book) {
+                    throw DomainException::invalid(
+                        sprintf('%s: số đếm phải từ 0 tới tồn trên sổ. Nếu thừa hàng, báo đầu mối điều chỉnh tồn.', $lot->product->name),
+                        'COUNT_OUT_OF_RANGE',
+                        ['lot_id' => $lot->id, 'book_qty' => Qty::num($book)],
+                    );
+                }
+
+                $shrink = $book - $counted;
+                $note = isset($line['note']) && trim((string) $line['note']) !== '' ? trim((string) $line['note']) : null;
+
+                if ($shrink > 0 && $note === null) {
+                    throw DomainException::invalid(
+                        sprintf('%s: lô có hao hụt thì phải ghi chú.', $lot->product->name),
+                        'SHRINK_NOTE_REQUIRED',
+                        ['lot_id' => $lot->id],
+                    );
+                }
+
+                ShiftCount::create([
+                    'shift_id' => $shift->id,
+                    'lot_id' => $lot->id,
+                    'book_qty' => $book,
+                    'counted_qty' => $counted,
+                    'shrink_qty' => $shrink,
+                    'note' => $note,
+                ]);
+
+                if ($shrink > 0) {
+                    $this->stock->adjust($lot, -$shrink, StockMovementType::Shrinkage, $shift, $user, $shift, $note);
+                    $shrinkTotal += $shrink;
+                }
+            }
+
+            $stats = $this->metrics->forShift($shift);
+
+            $shift->forceFill([
+                'status' => ShiftStatus::Closed,
+                'closed_at' => now(),
+                'closed_by' => $user->id,
+                'orders_count' => $stats['orders_count'],
+                'revenue' => $stats['revenue'],
+                'collected' => $stats['collected'],
+                'shrink_qty' => $shrinkTotal,
+            ])->save();
+
+            $next = $this->open($stall);
+
+            Activity::log($stall->id, $user, $user->isStallStaff() ? 'shift.closed' : 'shift.closed_on_behalf', $shift, [
+                'orders_count' => $stats['orders_count'],
+                'revenue' => $stats['revenue'],
+                'collected' => $stats['collected'],
+                'shrink_qty' => Qty::num($shrinkTotal),
+                'next_shift_id' => $next->id,
+            ], 'Ca '.$shift->work_date->format('d/m'), 'Đang mở', $shrinkTotal > 0
+                ? 'Đã chốt, hao hụt '.rtrim(rtrim(number_format($shrinkTotal / Qty::SCALE, 3, ',', '.'), '0'), ',')
+                : 'Đã chốt');
+
+            return ['closed' => $shift, 'next' => $next];
+        });
+    }
+}

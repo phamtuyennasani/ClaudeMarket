@@ -1,0 +1,62 @@
+<main style="padding:20px 24px 28px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px">
+<div>
+<h1 style="margin:0;font-size:20px;font-weight:600;line-height:1.3;color:#14201A">Phiếu nhập hàng</h1>
+<div style="font-size:13px;color:#55635C">24 phiếu từ 02/12 đến 08/12/2026</div>
+</div>
+</div>
+<section style="background:#fff;border:1px solid #DFE6E2;border-radius:12px">
+<div style="display:flex;flex-wrap:wrap;gap:4px;padding:0 10px;border-bottom:1px solid #EDF1EF">
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:#0B6B47;box-shadow:inset 0 -2px 0 #0D8558">Tất cả<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#E6F4EC;color:#0B6B47">24</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Lưu nháp<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">2</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Chờ sạp nhận hàng<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">3</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Nhận thiếu hàng<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">1</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Đã nhận hàng<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">6</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Hoàn tất<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">11</span></button>
+<button style="height:44px;padding:0 10px;border:0;background:transparent;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:500;color:#55635C">Hủy<span style="font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#EEF2F0;color:#3A4741">1</span></button>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;padding:16px 20px">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#3A4741;flex:1 1 200px;max-width:260px">Tìm phiếu<input type="text" placeholder="Mã phiếu" style="height:36px;box-sizing:border-box;border:1px solid #CBD6D0;border-radius:8px;padding:0 12px;color:#14201A"></label>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#3A4741;flex:1 1 200px;max-width:240px;position:relative">Nhà cung cấp
+<button onClick="{{toggle}}" aria-label="Chọn nhà cung cấp" style="height:36px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #0D8558;box-shadow:0 0 0 3px #E6F4EC;border-radius:8px;background:#fff;color:#14201A;font-weight:400">Tất cả <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<div style="position:absolute;top:66px;left:0;width:280px;z-index:5;background:#fff;border:1px solid #DFE6E2;border-radius:12px;box-shadow:0 8px 24px rgba(16,41,31,.16);padding:8px;font-weight:400;color:#14201A;font-size:14px">
+<input type="text" aria-label="Tìm nhà cung cấp" value="don duong" style="width:100%;height:36px;box-sizing:border-box;border:1px solid #CBD6D0;border-radius:8px;padding:0 12px;margin-bottom:6px">
+<div style="padding:8px 12px;border-radius:8px;background:#E6F4EC;display:flex;justify-content:space-between"><span>HTX Đơn Dương</span><span style="color:#55635C;font-size:13px">NCC-002</span></div>
+<div style="padding:8px 12px;border-radius:8px;display:flex;justify-content:space-between"><span>Vườn Đơn Dương 2</span><span style="color:#55635C;font-size:13px">NCC-007</span></div>
+<div style="padding:6px 12px 2px;font-size:12px;color:#55635C;font-weight:400">Gõ không dấu vẫn tìm được</div>
+</div>
+</sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:#3A4741;flex:1 1 200px;max-width:240px">Khoảng ngày
+<button aria-label="Chọn khoảng ngày" style="height:36px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #CBD6D0;border-radius:8px;background:#fff;color:#14201A;font-weight:400">02/12 – 08/12/2026 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
+</div>
+<label style="display:flex;align-items:center;gap:8px;height:36px;color:#14201A"><input type="checkbox">Chỉ phiếu quá hạn giá báo</label>
+</div>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th>Mã phiếu</th><th>Ngày</th><th>Sạp</th><th>Nhà cung cấp</th><th>Trạng thái</th><th>Giá báo</th><th>Giá vốn</th><th class="r">Lợi nhuận đầu mối</th></tr></thead>
+<tbody>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-081226-03</a></td><td>08/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">A1</span>Sạp A1</span></td><td>Vườn rau Lạc Dương, +2</td><td><span style="font-size:12px;font-weight:500;color:#1D4ED8;background:#EFF6FF;border-radius:6px;padding:2px 8px">Chờ sạp nhận hàng</span></td><td style="color:#55635C">–</td><td style="color:#55635C">–</td><td class="r" style="color:#55635C">–</td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-081226-02</a></td><td>08/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">B5</span>Sạp B5</span></td><td>HTX Đơn Dương</td><td><span style="font-size:12px;font-weight:500;color:#1D4ED8;background:#EFF6FF;border-radius:6px;padding:2px 8px">Chờ sạp nhận hàng</span></td><td style="color:#55635C">–</td><td style="color:#55635C">–</td><td class="r" style="color:#55635C">–</td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-081226-01</a></td><td>08/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">A2</span>Sạp A2</span></td><td>Vựa Hai Lúa, +1</td><td><span style="font-size:12px;font-weight:500;color:#3A4741;background:#EEF2F0;border-radius:6px;padding:2px 8px">Lưu nháp</span></td><td style="color:#55635C">–</td><td style="color:#55635C">–</td><td class="r" style="color:#55635C">–</td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-071226-04</a></td><td>07/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">C3</span>Sạp C3</span></td><td>HTX Đơn Dương, +1</td><td><span style="font-size:12px;font-weight:500;color:#B45309;background:#FFF7ED;border-radius:6px;padding:2px 8px">Nhận thiếu hàng</span></td><td>0/7</td><td>0/7</td><td class="r"><span style="font-size:12px;font-weight:500;color:#92400E;background:#FEF3C7;border-radius:6px;padding:2px 8px">Thiếu giá</span></td></tr>
+<tr style="background:#F1F8F4"><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-071226-03</a></td><td>07/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">A1</span>Sạp A1</span></td><td>Vườn rau Lạc Dương, +2</td><td><span style="font-size:12px;font-weight:500;color:#0F766E;background:#F0FDFA;border-radius:6px;padding:2px 8px">Đã nhận hàng</span></td><td>6/6</td><td>3/6</td><td class="r"><span style="font-size:12px;font-weight:500;color:#92400E;background:#FEF3C7;border-radius:6px;padding:2px 8px">Thiếu giá</span></td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-061226-02</a></td><td>06/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">B5</span>Sạp B5</span></td><td>Vựa Hai Lúa</td><td><span style="font-size:12px;font-weight:500;color:#0F766E;background:#F0FDFA;border-radius:6px;padding:2px 8px">Đã nhận hàng</span></td><td>3/6 <span style="font-size:12px;font-weight:500;color:#B91C1C;background:#FEF2F2;border-radius:6px;padding:2px 8px;margin-left:4px">Quá hạn</span></td><td>0/6</td><td class="r"><span style="font-size:12px;font-weight:500;color:#92400E;background:#FEF3C7;border-radius:6px;padding:2px 8px">Thiếu giá</span></td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-061226-01</a></td><td>06/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">A2</span>Sạp A2</span></td><td>Vườn rau Lạc Dương</td><td><span style="font-size:12px;font-weight:500;color:#0B6B47;background:#E6F4EC;border-radius:6px;padding:2px 8px">Hoàn tất</span></td><td>5/5</td><td>5/5</td><td class="r">1.240.000đ</td></tr>
+<tr><td><a href="PhieuNhap-ChiTiet.dc.html" style="font-weight:500">PN-051226-03</a></td><td>05/12/2026</td><td><span style="display:flex;align-items:center;gap:8px"><span style="width:26px;height:26px;border-radius:7px;background:#E6F4EC;color:#0B6B47;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">C3</span>Sạp C3</span></td><td>HTX Đơn Dương, +2</td><td><span style="font-size:12px;font-weight:500;color:#0B6B47;background:#E6F4EC;border-radius:6px;padding:2px 8px">Hoàn tất</span></td><td>8/8</td><td>8/8</td><td class="r">1.875.000đ</td></tr>
+</tbody>
+</table>
+</div>
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;color:#55635C;font-size:13px">
+<span>Hiện 1–8 trong 24 phiếu</span>
+<div style="display:flex;gap:6px">
+<button aria-label="Trang trước" style="width:32px;height:32px;border:1px solid #CBD6D0;border-radius:8px;background:#fff;color:#3A4741">‹</button>
+<button style="width:32px;height:32px;border:1px solid #0D8558;border-radius:8px;background:#E6F4EC;color:#0B6B47;font-weight:600">1</button>
+<button style="width:32px;height:32px;border:1px solid #CBD6D0;border-radius:8px;background:#fff;color:#3A4741">2</button>
+<button style="width:32px;height:32px;border:1px solid #CBD6D0;border-radius:8px;background:#fff;color:#3A4741">3</button>
+<button aria-label="Trang sau" style="width:32px;height:32px;border:1px solid #CBD6D0;border-radius:8px;background:#fff;color:#3A4741">›</button>
+</div>
+</div>
+</section>
+</main>

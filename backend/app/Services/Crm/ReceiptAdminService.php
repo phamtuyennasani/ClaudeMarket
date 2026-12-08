@@ -1,0 +1,511 @@
+<?php
+
+namespace App\Services\Crm;
+
+use App\Enums\ReceiptStatus;
+use App\Exceptions\DomainException;
+use App\Models\Lot;
+use App\Models\Product;
+use App\Models\Receipt;
+use App\Models\ReceiptLine;
+use App\Models\Stall;
+use App\Models\Supplier;
+use App\Models\User;
+use App\Services\Activity;
+use App\Services\Notifier;
+use App\Services\ReceiptService;
+use App\Support\MarketTime;
+use App\Support\Qty;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Vòng đời phiếu nhập hàng phía đầu mối:
+ * Lưu nháp → Chờ sạp nhận hàng → (Nhận thiếu hàng →) Đã nhận hàng → Hoàn tất; hủy được khi còn nháp hoặc chờ nhận.
+ */
+class ReceiptAdminService
+{
+    public function __construct(private readonly ReceiptService $receipts) {}
+
+    /**
+     * Tạo mới hoặc sửa toàn bộ phiếu khi còn nháp hoặc đang chờ sạp nhận. $send bật thì gửi luôn cho sạp.
+     *
+     * @param  array{stall_id: int, receipt_date: string, note?: string|null, lines?: array<int, array<string, mixed>>}  $data
+     */
+    public function save(User $actor, ?Receipt $receipt, array $data, bool $send): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt, $data, $send) {
+            if ($receipt !== null) {
+                $receipt = Receipt::query()->whereKey($receipt->id)->lockForUpdate()->firstOrFail();
+                if (! $receipt->status->isEditable()) {
+                    throw DomainException::conflict(
+                        'Sạp đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Tải lại trang để xem trạng thái mới.',
+                        'RECEIPT_NOT_EDITABLE',
+                    );
+                }
+            }
+
+            $stall = Stall::query()->findOrFail((int) $data['stall_id']);
+            CrmAccess::assertStall($actor, $stall->id);
+            if (! $stall->is_active) {
+                throw ValidationException::withMessages(['stall_id' => 'Sạp này đã ngừng, không lập phiếu nhập được.']);
+            }
+
+            $lines = $this->normalizeLines($actor, array_values($data['lines'] ?? []), $send);
+            $isNew = $receipt === null;
+            $date = CarbonImmutable::parse($data['receipt_date'], MarketTime::tz())->startOfDay();
+
+            if ($isNew) {
+                $receipt = Receipt::create([
+                    'code' => self::nextCode($date),
+                    'stall_id' => $stall->id,
+                    'status' => ReceiptStatus::Draft,
+                    'receipt_date' => $date->toDateString(),
+                    'note' => $data['note'] ?? null,
+                    'created_by' => $actor->id,
+                ]);
+            } else {
+                $receipt->forceFill([
+                    'stall_id' => $stall->id,
+                    'receipt_date' => $date->toDateString(),
+                    'note' => $data['note'] ?? null,
+                ]);
+                if ($receipt->status === ReceiptStatus::Waiting) {
+                    // App của sạp so số này để biết phiếu đã đổi từ lúc sạp mở.
+                    $receipt->revision++;
+                }
+                $receipt->save();
+            }
+
+            $this->syncLines($receipt, $lines);
+
+            if ($isNew) {
+                $this->history($receipt, $actor, 'receipt.created', 'status', 'Tạo phiếu, '.count($lines).' dòng hàng', null, 'Lưu nháp');
+            } else {
+                $this->history($receipt, $actor, 'receipt.updated', 'qty', 'Sửa phiếu, '.count($lines).' dòng hàng');
+            }
+
+            if ($send && $receipt->status === ReceiptStatus::Draft) {
+                $receipt->forceFill(['status' => ReceiptStatus::Waiting, 'sent_at' => now()])->save();
+                $this->history($receipt, $actor, 'receipt.sent', 'status', 'Gửi phiếu cho sạp', 'Lưu nháp', 'Chờ sạp nhận hàng');
+                Notifier::stall($stall->id, 'receipt.new', 'Có phiếu nhập hàng mới',
+                    sprintf('%s, %d dòng hàng, chờ sạp nhận.', $receipt->code, count($lines)),
+                    ['receipt_id' => $receipt->id]);
+            }
+
+            return $receipt;
+        });
+    }
+
+    /** Mã phiếu theo ngày nhập, ví dụ PN-081226-04. */
+    public static function nextCode(CarbonImmutable $date): string
+    {
+        $prefix = 'PN-'.$date->format('dmy').'-';
+        $max = 0;
+        foreach (Receipt::query()->where('code', 'like', $prefix.'%')->lockForUpdate()->pluck('code') as $code) {
+            if (preg_match('/^(\d+)/', substr((string) $code, strlen($prefix)), $m) === 1) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+
+        return sprintf('%s%02d', $prefix, $max + 1);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $input
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeLines(User $actor, array $input, bool $send): array
+    {
+        if ($send && $input === []) {
+            throw ValidationException::withMessages(['lines' => 'Phiếu cần ít nhất một dòng hàng mới gửi được.']);
+        }
+
+        $products = Product::query()->with('packagings')->whereIn('id', array_column($input, 'product_id'))->get()->keyBy('id');
+        $suppliers = Supplier::query()->whereIn('id', array_column($input, 'supplier_id'))->get()->keyBy('id');
+        $seesCost = CrmAccess::seesCost($actor);
+        $errors = [];
+        $seen = [];
+        $lines = [];
+
+        foreach ($input as $i => $row) {
+            $product = $products->get((int) ($row['product_id'] ?? 0));
+            $supplier = $suppliers->get((int) ($row['supplier_id'] ?? 0));
+            $packaging = $product?->packagings->firstWhere('id', (int) ($row['packaging_id'] ?? 0));
+
+            if ($product === null) {
+                $errors["lines.$i.product_id"] = 'Chọn sản phẩm.';
+
+                continue;
+            }
+            if ($supplier === null) {
+                $errors["lines.$i.supplier_id"] = 'Chọn nhà cung cấp.';
+            }
+            if ($packaging === null) {
+                $errors["lines.$i.packaging_id"] = 'Chọn quy cách.';
+            }
+
+            $pair = $product->id.'|'.($supplier->id ?? 0);
+            if ($supplier !== null && isset($seen[$pair])) {
+                $errors["lines.$i.product_id"] = sprintf(
+                    '%s của %s đã có ở dòng %d. Mỗi cặp sản phẩm và nhà cung cấp chỉ nhập một dòng: gộp số lượng vào dòng %d hoặc đổi nhà cung cấp.',
+                    $product->name, $supplier->name, $seen[$pair], $seen[$pair],
+                );
+            }
+            $seen[$pair] ??= $i + 1;
+
+            $factor = Qty::milli($row['unit_base_qty'] ?? ($packaging === null ? 0 : $packaging->base_qty / Qty::SCALE));
+            if ($factor <= 0) {
+                $errors["lines.$i.unit_base_qty"] = 'Hệ số phải lớn hơn 0.';
+            }
+
+            $qty = Qty::milli($row['expected_qty'] ?? 0);
+            if ($qty < 0 || ($send && $qty <= 0)) {
+                $errors["lines.$i.expected_qty"] = 'Nhập số lượng nhập, lớn hơn 0.';
+            }
+
+            $lines[] = [
+                'id' => isset($row['id']) ? (int) $row['id'] : null,
+                'product_id' => $product->id,
+                'supplier_id' => $supplier?->id,
+                'packaging_id' => $packaging?->id,
+                'packaging_label' => $packaging->label ?? '',
+                'unit_name' => $packaging->unit_name ?? $product->base_unit,
+                'unit_base_qty' => $factor,
+                'expected_qty' => max($qty, 0),
+                'default_sale_price' => self::price($row['default_sale_price'] ?? null),
+                'bao_price' => self::price($row['bao_price'] ?? null),
+                // Người không có quyền giá vốn thì giữ nguyên giá vốn đang có của dòng.
+                'cost_price' => $seesCost ? self::price($row['cost_price'] ?? null) : false,
+                'note' => isset($row['note']) && trim((string) $row['note']) !== '' ? trim((string) $row['note']) : null,
+                'sort_order' => $i,
+            ];
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $lines;
+    }
+
+    private static function price(mixed $value): ?int
+    {
+        return $value === null || $value === '' || (int) $value <= 0 ? null : (int) $value;
+    }
+
+    /** @param  array<int, array<string, mixed>>  $lines */
+    private function syncLines(Receipt $receipt, array $lines): void
+    {
+        $existing = $receipt->lines()->get()->keyBy('id');
+        $keep = [];
+
+        // Xóa trước các dòng bị bỏ để không đụng ràng buộc một dòng cho mỗi cặp sản phẩm và nhà cung cấp.
+        foreach ($lines as $line) {
+            if ($line['id'] !== null && $existing->has($line['id'])) {
+                $keep[] = $line['id'];
+            }
+        }
+        ReceiptLine::query()->where('receipt_id', $receipt->id)->whereNotIn('id', $keep)->delete();
+
+        foreach ($lines as $line) {
+            $id = $line['id'];
+            unset($line['id']);
+            if ($line['cost_price'] === false) {
+                unset($line['cost_price']);
+            }
+
+            /** @var ReceiptLine|null $model */
+            $model = $id !== null ? $existing->get($id) : null;
+            if ($model !== null) {
+                // Đổi chỗ tạm để hai dòng hoán đổi nhà cung cấp cho nhau không vướng ràng buộc.
+                $model->forceFill(['supplier_id' => null])->saveQuietly();
+            }
+        }
+
+        foreach ($lines as $line) {
+            $id = $line['id'];
+            unset($line['id']);
+            if ($line['cost_price'] === false) {
+                unset($line['cost_price']);
+            }
+
+            /** @var ReceiptLine|null $model */
+            $model = $id !== null ? $existing->get($id) : null;
+            if ($model !== null) {
+                $model->forceFill($line)->save();
+            } else {
+                ReceiptLine::create(['receipt_id' => $receipt->id] + $line);
+            }
+        }
+    }
+
+    public function cancel(User $actor, Receipt $receipt, ?string $reason): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt, $reason) {
+            $receipt = $this->lock($actor, $receipt);
+            if (! $receipt->status->isEditable()) {
+                throw DomainException::conflict('Chỉ hủy được phiếu Lưu nháp hoặc Chờ sạp nhận hàng.', 'RECEIPT_NOT_CANCELLABLE');
+            }
+
+            $before = $receipt->status;
+            $receipt->forceFill([
+                'status' => ReceiptStatus::Cancelled,
+                'status_before_cancel' => $before->value,
+                'cancelled_at' => now(),
+                'cancelled_by' => $actor->id,
+                'cancel_reason' => $reason,
+                'revision' => $receipt->revision + 1,
+            ])->save();
+
+            $this->history($receipt, $actor, 'receipt.cancelled', 'status',
+                'Hủy phiếu'.($reason === null ? '' : ': '.$reason), $before->crmLabel(), 'Hủy');
+
+            return $receipt;
+        });
+    }
+
+    /**
+     * Nhận hàng thay sạp. Ghi nhận như sạp tự nhận: tồn tăng ngay theo số thực nhận.
+     *
+     * @param  array<int, array{line_id: int, received_qty: int|float|string}>  $lines
+     */
+    public function receiveOnBehalf(User $actor, Receipt $receipt, array $lines, ?string $note): Receipt
+    {
+        CrmAccess::assertStall($actor, $receipt->stall_id);
+
+        return $this->receipts->receive($receipt->stall, $actor, $receipt->id, $lines, null, true, $note);
+    }
+
+    /**
+     * Xác nhận phiếu thiếu hàng: phiếu sang Đã nhận hàng. Số thực nhận không sửa ở đây.
+     * Kèm theo có thể xóa các dòng không về hàng.
+     *
+     * @param  array<int, int>  $deleteLineIds
+     */
+    public function confirmShort(User $actor, Receipt $receipt, array $deleteLineIds = []): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt, $deleteLineIds) {
+            $receipt = $this->lock($actor, $receipt);
+            if ($receipt->status !== ReceiptStatus::Short) {
+                throw DomainException::conflict('Phiếu không ở trạng thái Nhận thiếu hàng.', 'RECEIPT_NOT_SHORT');
+            }
+
+            foreach ($deleteLineIds as $lineId) {
+                $this->removeEmptyLine($actor, $receipt, (int) $lineId);
+            }
+
+            $receipt->forceFill([
+                'status' => ReceiptStatus::Received,
+                'short_confirmed_at' => now(),
+                'short_confirmed_by' => $actor->id,
+            ])->save();
+
+            $this->history($receipt, $actor, 'receipt.short_confirmed', 'status', 'Xác nhận phiếu thiếu hàng', 'Nhận thiếu hàng', 'Đã nhận hàng');
+
+            return $receipt;
+        });
+    }
+
+    /** Xóa một dòng không về hàng (thực nhận bằng 0) để dòng đó không chặn việc hoàn tất. */
+    public function deleteLine(User $actor, Receipt $receipt, int $lineId): void
+    {
+        DB::transaction(function () use ($actor, $receipt, $lineId) {
+            $receipt = $this->lock($actor, $receipt);
+            if (! $receipt->status->isPricing()) {
+                throw DomainException::conflict('Chỉ xóa dòng không về hàng khi phiếu đã nhận và chưa hoàn tất.', 'RECEIPT_NOT_PRICING');
+            }
+            $this->removeEmptyLine($actor, $receipt, $lineId);
+        });
+    }
+
+    private function removeEmptyLine(User $actor, Receipt $receipt, int $lineId): void
+    {
+        $line = ReceiptLine::query()->where('receipt_id', $receipt->id)->with('product')->find($lineId);
+        if ($line === null) {
+            throw DomainException::invalid('Dòng này không thuộc phiếu.', 'RECEIPT_LINE_NOT_FOUND');
+        }
+        if ($line->received_qty !== 0) {
+            throw DomainException::conflict('Chỉ xóa được dòng không về hàng, tức thực nhận bằng 0.', 'RECEIPT_LINE_HAS_STOCK');
+        }
+        if (ReceiptLine::query()->where('receipt_id', $receipt->id)->count() <= 1) {
+            throw DomainException::conflict('Phiếu phải còn ít nhất một dòng hàng.', 'RECEIPT_NEEDS_LINE');
+        }
+
+        $this->history($receipt, $actor, 'receipt.line_deleted', 'qty', 'Xóa dòng '.$line->product->name.' không về hàng',
+            self::num($line->expected_qty).' '.$line->unit_name, 'Đã xóa');
+
+        $line->delete();
+    }
+
+    /**
+     * Nhập và sửa giá tại chỗ trên chi tiết phiếu đã nhận hàng: giá bán mặc định, giá báo, giá vốn.
+     * Chỉ ghi những ô có gửi lên và khác giá đang có.
+     *
+     * @param  array<int, array{line_id: int, default_sale_price?: int|null, bao_price?: int|null, cost_price?: int|null}>  $lines
+     */
+    public function setPrices(User $actor, Receipt $receipt, array $lines): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt, $lines) {
+            $receipt = $this->lock($actor, $receipt);
+            if (! $receipt->status->isPricing()) {
+                throw DomainException::conflict(
+                    $receipt->status === ReceiptStatus::Completed
+                        ? 'Phiếu đã hoàn tất, không sửa giá được nữa.'
+                        : 'Phiếu chưa nhận hàng: sửa giá trong màn Sửa phiếu.',
+                    'RECEIPT_NOT_PRICING',
+                );
+            }
+
+            $lots = Lot::query()->where('receipt_id', $receipt->id)->lockForUpdate()->with(['product', 'line'])->get()->keyBy('receipt_line_id');
+            $stallSetters = User::query()->whereIn('id', $lots->pluck('bao_price_set_by')->filter())->get()->keyBy('id');
+            $paid = [];
+
+            foreach ($lines as $row) {
+                /** @var Lot|null $lot */
+                $lot = $lots->get((int) $row['line_id']);
+                if ($lot === null) {
+                    throw DomainException::invalid('Dòng không về hàng nên không nhập giá.', 'RECEIPT_LINE_NOT_RECEIVED', ['line_id' => (int) $row['line_id']]);
+                }
+                $name = $lot->product->name;
+
+                if (array_key_exists('default_sale_price', $row) && self::price($row['default_sale_price']) !== null) {
+                    $price = (int) $row['default_sale_price'];
+                    if ($price !== $lot->default_sale_price) {
+                        if ($lot->remaining_qty <= 0) {
+                            throw DomainException::conflict($name.': lô đã hết hàng nên không đổi giá bán mặc định.', 'LOT_EMPTY');
+                        }
+                        $this->history($receipt, $actor, 'receipt.default_price_changed', 'default', 'Đổi giá bán mặc định '.$name.' thay sạp',
+                            self::money($lot->default_sale_price), self::money($price), $name);
+                        Notifier::stall($receipt->stall_id, 'lot.default_price_changed', 'Đầu mối đổi giá bán mặc định',
+                            sprintf('%s, %s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $name, $receipt->code, self::money($lot->default_sale_price), self::money($price)),
+                            ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
+                        $lot->default_sale_price = $price;
+                    }
+                }
+
+                if (array_key_exists('bao_price', $row) && self::price($row['bao_price']) !== null) {
+                    $price = (int) $row['bao_price'];
+                    if ($price !== $lot->bao_price) {
+                        $byStall = $lot->bao_price !== null && ($stallSetters->get($lot->bao_price_set_by)?->isStallStaff() ?? false);
+                        $this->history($receipt, $actor, $lot->bao_price === null ? 'receipt.bao_price_entered' : 'receipt.bao_price_changed', 'bao',
+                            ($lot->bao_price === null ? 'Nhập giá báo ' : 'Sửa giá báo ').$name.($byStall ? ', đã báo cho sạp' : ''),
+                            self::money($lot->bao_price), self::money($price), $name);
+                        if ($byStall) {
+                            Notifier::stall($receipt->stall_id, 'receipt.bao_price_changed', 'Đầu mối sửa giá báo',
+                                sprintf('%s, %s: %s thành %s.', $name, $receipt->code, self::money($lot->bao_price), self::money($price)),
+                                ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
+                        }
+                        $lot->forceFill(['bao_price' => $price, 'bao_price_set_at' => now(), 'bao_price_set_by' => $actor->id]);
+                    }
+                }
+
+                if (array_key_exists('cost_price', $row) && self::price($row['cost_price']) !== null) {
+                    $price = (int) $row['cost_price'];
+                    if ($price !== $lot->cost_price) {
+                        if (! CrmAccess::seesCost($actor)) {
+                            throw DomainException::forbidden('Tài khoản của bạn không có quyền nhập giá vốn.', 'COST_PRICE_FORBIDDEN');
+                        }
+                        $paid[$lot->supplier_id ?? 0] ??= PayableService::isPaid($receipt->id, $lot->supplier_id);
+                        if ($paid[$lot->supplier_id ?? 0]) {
+                            throw DomainException::conflict(
+                                $name.': khoản nhà cung cấp đã đánh dấu trả nên giá vốn bị khóa. Bỏ đánh dấu trước khi sửa.',
+                                'COST_PRICE_LOCKED',
+                            );
+                        }
+                        $this->history($receipt, $actor, $lot->cost_price === null ? 'receipt.cost_price_entered' : 'receipt.cost_price_changed', 'cost',
+                            ($lot->cost_price === null ? 'Nhập giá vốn ' : 'Sửa giá vốn ').$name,
+                            self::money($lot->cost_price), self::money($price), $name);
+                        $lot->cost_price = $price;
+                    }
+                }
+
+                if ($lot->isDirty()) {
+                    $lot->save();
+                    $lot->line?->forceFill([
+                        'default_sale_price' => $lot->default_sale_price,
+                        'bao_price' => $lot->bao_price,
+                        'cost_price' => $lot->cost_price,
+                    ])->save();
+                }
+            }
+
+            return $receipt;
+        });
+    }
+
+    /** Hoàn tất phiếu: bước cuối, sau đó không sửa giá và không điều chỉnh tồn các lô của phiếu. */
+    public function complete(User $actor, Receipt $receipt): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt) {
+            $receipt = $this->lock($actor, $receipt);
+
+            if ($receipt->status === ReceiptStatus::Short) {
+                throw DomainException::conflict('Phiếu đang Nhận thiếu hàng. Xác nhận phiếu thiếu hàng trước khi hoàn tất.', 'RECEIPT_SHORT_UNCONFIRMED');
+            }
+            if ($receipt->status !== ReceiptStatus::Received) {
+                throw DomainException::conflict('Chỉ hoàn tất được phiếu Đã nhận hàng.', 'RECEIPT_NOT_RECEIVED');
+            }
+
+            $lines = $receipt->lines()->with('product')->get();
+            $empty = $lines->filter(fn (ReceiptLine $l): bool => $l->received_qty === 0);
+            if ($empty->isNotEmpty()) {
+                throw DomainException::invalid(
+                    'Còn dòng không về hàng: '.$empty->map(fn (ReceiptLine $l): string => $l->product->name)->implode(', ').'. Xóa các dòng này khỏi phiếu rồi hoàn tất.',
+                    'RECEIPT_HAS_EMPTY_LINES',
+                );
+            }
+
+            $missing = $lines->filter(fn (ReceiptLine $l): bool => $l->bao_price === null || $l->cost_price === null);
+            if ($missing->isNotEmpty()) {
+                throw DomainException::invalid(
+                    'Còn '.$missing->count().' dòng chưa đủ giá báo và giá vốn: '.$missing->map(fn (ReceiptLine $l): string => $l->product->name)->implode(', ').'.',
+                    'RECEIPT_MISSING_PRICES',
+                );
+            }
+
+            $receipt->forceFill(['status' => ReceiptStatus::Completed, 'completed_at' => now(), 'completed_by' => $actor->id])->save();
+            $this->history($receipt, $actor, 'receipt.completed', 'status', 'Hoàn tất phiếu', 'Đã nhận hàng', 'Hoàn tất');
+
+            return $receipt;
+        });
+    }
+
+    private function lock(User $actor, Receipt $receipt): Receipt
+    {
+        $locked = Receipt::query()->whereKey($receipt->id)->lockForUpdate()->firstOrFail();
+        CrmAccess::assertStall($actor, $locked->stall_id);
+
+        return $locked;
+    }
+
+    /** Ghi một dòng lịch sử thay đổi của phiếu, cũng là một dòng nhật ký thao tác. */
+    private function history(
+        Receipt $receipt,
+        User $actor,
+        string $action,
+        string $kind,
+        string $text,
+        ?string $before = null,
+        ?string $after = null,
+        ?string $item = null,
+    ): void {
+        Activity::log(
+            $receipt->stall_id, $actor, $action, $receipt,
+            ['kind' => $kind, 'text' => $text],
+            $receipt->code.($item === null ? '' : ', '.$item),
+            $before, $after,
+        );
+    }
+
+    private static function money(?int $value): string
+    {
+        return $value === null ? 'chưa có' : number_format($value, 0, ',', '.').'đ';
+    }
+
+    private static function num(int $milli): string
+    {
+        return rtrim(rtrim(number_format($milli / Qty::SCALE, 3, ',', '.'), '0'), ',');
+    }
+}

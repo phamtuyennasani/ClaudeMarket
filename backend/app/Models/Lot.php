@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Models;
+
+use App\Casts\QtyCast;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Lot extends Model
+{
+    protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'unit_base_qty' => QtyCast::class,
+            'received_qty' => QtyCast::class,
+            'remaining_qty' => QtyCast::class,
+            'adjusted_qty' => QtyCast::class,
+            'cost_price' => 'integer',
+            'default_sale_price' => 'integer',
+            'bao_price' => 'integer',
+            'received_at' => 'datetime',
+            'bao_price_set_at' => 'datetime',
+            'bao_price_locked_at' => 'datetime',
+        ];
+    }
+
+    /** @return BelongsTo<Product, $this> */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<Receipt, $this> */
+    public function receipt(): BelongsTo
+    {
+        return $this->belongsTo(Receipt::class);
+    }
+
+    /** @return BelongsTo<Stall, $this> */
+    public function stall(): BelongsTo
+    {
+        return $this->belongsTo(Stall::class);
+    }
+
+    /** @return BelongsTo<Supplier, $this> */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    /** @return BelongsTo<ReceiptLine, $this> */
+    public function line(): BelongsTo
+    {
+        return $this->belongsTo(ReceiptLine::class, 'receipt_line_id');
+    }
+
+    /** Số thực nhận sau các lần đầu mối điều chỉnh, theo đơn vị gốc (phần nghìn). */
+    public function netReceivedQty(): int
+    {
+        return $this->received_qty + $this->adjusted_qty;
+    }
+
+    /** Giá vốn theo giá báo của một lượng đơn vị gốc, null khi lô chưa có giá báo. */
+    public function baoCostOf(int $baseMilli): ?int
+    {
+        if ($this->bao_price === null || $this->unit_base_qty <= 0) {
+            return null;
+        }
+
+        return (int) round($baseMilli * $this->bao_price / $this->unit_base_qty);
+    }
+
+    /**
+     * Sạp nhập và sửa giá báo được cho tới khi dòng có giá vốn.
+     * Lúc đó nếu chưa có giá báo thì sạp vẫn nhập được lần đầu.
+     */
+    public function isBaoPriceLocked(): bool
+    {
+        return $this->cost_price !== null && $this->bao_price !== null;
+    }
+}

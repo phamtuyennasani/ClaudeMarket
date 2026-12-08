@@ -1,0 +1,86 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PushInstallationController;
+use App\Http\Controllers\Api\V1\ReceiptController;
+use App\Http\Controllers\Api\V1\ReportController;
+use App\Http\Controllers\Api\V1\SaleController;
+use App\Http\Controllers\Api\V1\SellController;
+use App\Http\Controllers\Api\V1\ShiftController;
+use App\Http\Controllers\Api\V1\StockController;
+use App\Http\Middleware\EnsureStallStaff;
+use App\Http\Middleware\Idempotency;
+use Illuminate\Support\Facades\Route;
+
+/*
+| API cho app của nhân viên sạp (điện thoại và tablet). Mọi đường dẫn bắt đầu bằng /api/v1.
+| Sạp và ca lấy từ tài khoản trên máy chủ; app không gửi stall_id.
+*/
+
+Route::prefix('v1')->name('api.v1.')->group(function () {
+    Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
+
+    Route::middleware(['auth:sanctum', EnsureStallStaff::class, Idempotency::class])->group(function () {
+        // Tài khoản và máy
+        Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+        Route::get('me', [MeController::class, 'show'])->name('me.show');
+        Route::get('me/badges', [MeController::class, 'badges'])->name('me.badges');
+        Route::put('me/password', [MeController::class, 'updatePassword'])->name('me.password');
+        Route::delete('me/devices/{device}', [MeController::class, 'destroyDevice'])->whereNumber('device')->name('me.devices.destroy');
+        Route::put('me/push-installations/{installation}', [PushInstallationController::class, 'update'])->name('me.push.update');
+        Route::delete('me/push-installations/{installation}', [PushInstallationController::class, 'destroy'])->name('me.push.destroy');
+
+        // Bán hàng
+        Route::get('sell/products', [SellController::class, 'products'])->name('sell.products');
+        Route::get('sell/products/{product}', [SellController::class, 'product'])->whereNumber('product')->name('sell.product');
+        Route::post('sales/quote', [SaleController::class, 'quote'])->name('sales.quote');
+        Route::post('sales', [SaleController::class, 'store'])->name('sales.store');
+
+        // Đơn và trả hàng
+        Route::get('sales', [SaleController::class, 'index'])->name('sales.index');
+        Route::get('sales/{sale}', [SaleController::class, 'show'])->whereNumber('sale')->name('sales.show');
+        Route::put('sales/{sale}', [SaleController::class, 'update'])->whereNumber('sale')->name('sales.update');
+        Route::post('sales/{sale}/returns/quote', [SaleController::class, 'quoteReturn'])->whereNumber('sale')->name('sales.returns.quote');
+        Route::post('sales/{sale}/returns', [SaleController::class, 'storeReturn'])->whereNumber('sale')->name('sales.returns.store');
+
+        // Nhận hàng và giá báo
+        Route::get('receipts', [ReceiptController::class, 'index'])->name('receipts.index');
+        Route::get('receipts/{receipt}', [ReceiptController::class, 'show'])->whereNumber('receipt')->name('receipts.show');
+        Route::post('receipts/{receipt}/receive', [ReceiptController::class, 'receive'])->whereNumber('receipt')->name('receipts.receive');
+        Route::get('receipts/{receipt}/bao-prices', [ReceiptController::class, 'baoPrices'])->whereNumber('receipt')->name('receipts.bao-prices.show');
+        Route::put('receipts/{receipt}/bao-prices', [ReceiptController::class, 'saveBaoPrices'])->whereNumber('receipt')->name('receipts.bao-prices.update');
+        Route::post('receipts/{receipt}/lines/{line}/media', [ReceiptController::class, 'storeMedia'])->whereNumber(['receipt', 'line'])->name('receipts.media.store');
+        Route::get('receipt-media/{media}', [ReceiptController::class, 'showMedia'])->whereNumber('media')->name('receipt-media.show');
+        Route::delete('receipt-media/{media}', [ReceiptController::class, 'destroyMedia'])->whereNumber('media')->name('receipt-media.destroy');
+
+        // Tồn kho
+        Route::get('stock', [StockController::class, 'index'])->name('stock.index');
+        Route::get('lots/{lot}', [StockController::class, 'show'])->whereNumber('lot')->name('lots.show');
+        Route::put('lots/{lot}/default-price', [StockController::class, 'updateDefaultPrice'])->whereNumber('lot')->name('lots.default-price');
+
+        // Khách sỉ và công nợ
+        Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
+        Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');
+        Route::get('customers/{customer}', [CustomerController::class, 'show'])->whereNumber('customer')->name('customers.show');
+        Route::patch('customers/{customer}', [CustomerController::class, 'update'])->whereNumber('customer')->name('customers.update');
+        Route::post('customers/{customer}/collections', [CustomerController::class, 'storeCollection'])->whereNumber('customer')->name('collections.store');
+        Route::put('collections/{collection}', [CustomerController::class, 'updateCollection'])->whereNumber('collection')->name('collections.update');
+        Route::post('collections/{collection}/reverse', [CustomerController::class, 'reverseCollection'])->whereNumber('collection')->name('collections.reverse');
+
+        // Ca và chốt ca
+        Route::get('shifts', [ShiftController::class, 'index'])->name('shifts.index');
+        Route::get('shifts/current', [ShiftController::class, 'current'])->name('shifts.current');
+        Route::get('shifts/current/count-sheet', [ShiftController::class, 'countSheet'])->name('shifts.count-sheet');
+        Route::post('shifts/current/close', [ShiftController::class, 'close'])->name('shifts.close');
+
+        // Báo cáo và thông báo
+        Route::get('reports/summary', [ReportController::class, 'summary'])->name('reports.summary');
+        Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+        Route::get('notifications/{notification}', [NotificationController::class, 'show'])->name('notifications.show');
+        Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    });
+});

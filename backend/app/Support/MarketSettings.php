@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Setting;
+
+/**
+ * Cài đặt chung của đầu mối, chủ đầu mối sửa trên CRM. Chưa sửa thì dùng giá trị mặc định.
+ */
+final class MarketSettings
+{
+    /** @var array<string, string> */
+    public const DEFAULTS = [
+        // Giao dịch trước giờ này tính cho ngày hôm trước khi đặt ngày cho ca rỗng.
+        'rollover_time' => '06:00',
+        'close_remind_time' => '07:00',
+        'close_alert_time' => '09:00',
+        'bao_due_days' => '2',
+        'bao_remind_time' => '07:00',
+        'media_retention_months' => '2',
+        'video_max_mb' => '200',
+    ];
+
+    /** @var array<string, string>|null */
+    private static ?array $cache = null;
+
+    /** @return array<string, string> */
+    public static function all(): array
+    {
+        if (self::$cache === null) {
+            /** @var array<string, string> $stored */
+            $stored = Setting::query()->pluck('value', 'key')->all();
+            self::$cache = array_merge(
+                self::DEFAULTS,
+                ['bao_due_days' => (string) config('market.bao_price_due_days', 2)],
+                array_intersect_key($stored, self::DEFAULTS),
+            );
+        }
+
+        return self::$cache;
+    }
+
+    public static function get(string $key): string
+    {
+        return self::all()[$key] ?? '';
+    }
+
+    public static function int(string $key): int
+    {
+        return (int) self::get($key);
+    }
+
+    /** Giờ dạng "HH:MM" đổi ra số phút tính từ nửa đêm. */
+    public static function minutes(string $key): int
+    {
+        [$h, $m] = array_map('intval', explode(':', self::get($key).':0'));
+
+        return $h * 60 + $m;
+    }
+
+    /** @param  array<string, string|int>  $values */
+    public static function put(array $values): void
+    {
+        foreach (array_intersect_key($values, self::DEFAULTS) as $key => $value) {
+            Setting::query()->updateOrCreate(['key' => $key], ['value' => (string) $value]);
+        }
+        self::$cache = null;
+    }
+
+    public static function flush(): void
+    {
+        self::$cache = null;
+    }
+}

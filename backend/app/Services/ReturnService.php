@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\DebtEntryType;
+use App\Enums\StockMovementType;
+use App\Exceptions\DomainException;
+use App\Models\Lot;
+use App\Models\Sale;
+use App\Models\SaleLine;
+use App\Models\SaleReturn;
+use App\Models\SaleReturnLine;
+use App\Models\Stall;
+use App\Models\User;
+use App\Support\Qty;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Khách trả hàng. Hàng trả nhập lại đúng lô cũ và ghi vào ca đang mở.
+ *
+ * Xử lý tiền: đơn trả một phần hoặc ghi nợ thì trừ vào nợ của khách trước, phần
+ * còn lại trả tiền mặt; đơn đã trả đủ bằng tiền thì trả lại tiền, nợ để nguyên.
+ */
+class ReturnService
+{
+    public function __construct(
+        private readonly ShiftService $shifts,
+        private readonly StockService $stock,
+        private readonly DebtService $debts,
+    ) {}
+
+    /**
+     * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
+     * @return array{lines: array<int, array{line: SaleLine, quantity: int, base_qty: int, amount: int}>, total_amount: int, debt_offset_amount: int, cash_refund_amount: int, debt_before: int|null, debt_after: int|null}
+     */
+    public function quote(Sale $sale, array $lines): array
+    {
+        $sale->loadMissing('lines.product', 'customer');
+
+        return $this->compute($sale, $sale->lines, $lines, $sale->customer?->debt_balance);
+    }
+
+    /**
+     * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
+     */
+    public function create(Stall $stall, User $user, int $saleId, array $lines, ?string $note = null): SaleReturn
+    {
+        return DB::transaction(function () use ($stall, $user, $saleId, $lines, $note) {
+            $shift = $this->shifts->current($stall, lock: true);
+
+            $sale = Sale::query()->where('stall_id', $stall->id)->whereKey($saleId)->lockForUpdate()->first();
+
+            if ($sale === null) {
+                throw new DomainException('Không tìm thấy đơn này.', 'SALE_NOT_FOUND', 404);
+            }
+
+            $customer = $sale->customer_id === null ? null : $this->debts->lockCustomer($stall, $sale->customer_id);
+            $saleLines = $sale->lines()->with('product')->lockForUpdate()->get();
+            $result = $this->compute($sale, $saleLines, $lines, $customer?->debt_balance);
+            $lots = $this->stock->lockLots($stall, array_map(fn (array $r): int => $r['line']->lot_id, $result['lines']));
+
+            $return = SaleReturn::create([
+                'sale_id' => $sale->id,
+                'stall_id' => $stall->id,
+                'shift_id' => $shift->id,
+                'customer_id' => $customer?->id,
+                'user_id' => $user->id,
+                'total_amount' => $result['total_amount'],
+                'debt_offset_amount' => $result['debt_offset_amount'],
+                'cash_refund_amount' => $result['cash_refund_amount'],
+                'debt_before' => $result['debt_before'],
+                'debt_after' => $result['debt_after'],
+                'note' => $note,
+            ]);
+
+            foreach ($result['lines'] as $row) {
+                $line = $row['line'];
+                /** @var Lot $lot */
+                $lot = $lots->get($line->lot_id);
+
+                SaleReturnLine::create([
+                    'sale_return_id' => $return->id,
+                    'sale_line_id' => $line->id,
+                    'lot_id' => $line->lot_id,
+                    'quantity' => $row['quantity'],
+                    'base_qty' => $row['base_qty'],
+                    'amount' => $row['amount'],
+                ]);
+
+                $line->forceFill([
+                    'returned_quantity' => $line->returned_quantity + $row['quantity'],
+                    'returned_base_qty' => $line->returned_base_qty + $row['base_qty'],
+                    'returned_amount' => $line->returned_amount + $row['amount'],
+                ])->save();
+
+                $this->stock->adjust($lot, $row['base_qty'], StockMovementType::SaleReturn, $shift, $user, $return, 'Khách trả hàng '.$sale->code);
+            }
+
+            $sale->returned_amount += $result['total_amount'];
+            $sale->save();
+
+            if ($customer !== null && $result['debt_offset_amount'] > 0) {
+                $this->debts->post($customer, DebtEntryType::SaleReturn, -$result['debt_offset_amount'], $shift, $user, [
+                    'sale_id' => $sale->id,
+                    'sale_return_id' => $return->id,
+                ], 'Trả hàng đơn '.$sale->code);
+            }
+
+            Activity::log($stall->id, $user, 'sale.returned', $return, [
+                'sale_code' => $sale->code,
+                'total_amount' => $result['total_amount'],
+                'debt_offset_amount' => $result['debt_offset_amount'],
+                'cash_refund_amount' => $result['cash_refund_amount'],
+            ]);
+
+            return $return;
+        });
+    }
+
+    /**
+     * @param  Collection<int, SaleLine>  $saleLines
+     * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
+     * @return array{lines: array<int, array{line: SaleLine, quantity: int, base_qty: int, amount: int}>, total_amount: int, debt_offset_amount: int, cash_refund_amount: int, debt_before: int|null, debt_after: int|null}
+     */
+    private function compute(Sale $sale, Collection $saleLines, array $lines, ?int $customerDebt): array
+    {
+        $byId = $saleLines->keyBy('id');
+        $rows = [];
+        $total = 0;
+
+        foreach ($lines as $input) {
+            $qty = Qty::milli($input['quantity']);
+
+            if ($qty <= 0) {
+                continue;
+            }
+
+            $line = $byId->get((int) $input['sale_line_id']);
+
+            if ($line === null) {
+                throw DomainException::invalid('Có dòng không thuộc đơn này.', 'SALE_LINE_NOT_FOUND');
+            }
+
+            $left = $line->quantity - $line->returned_quantity;
+
+            if ($qty > $left) {
+                throw DomainException::invalid(
+                    sprintf('%s: chỉ còn trả được %s %s.', $line->product->name, Qty::num($left), $line->unit_name),
+                    'RETURN_EXCEEDS_SOLD',
+                    ['sale_line_id' => $line->id, 'max_quantity' => Qty::num($left)],
+                );
+            }
+
+            // Trả nốt phần còn lại thì lấy đúng số tiền còn lại để không lệch đồng lẻ.
+            $amount = $qty === $left ? $line->amount - $line->returned_amount : Qty::amount($qty, $line->unit_price);
+            $base = $qty === $left ? $line->base_qty - $line->returned_base_qty : Qty::toBase($qty, $line->unit_base_qty);
+
+            $rows[] = ['line' => $line, 'quantity' => $qty, 'base_qty' => $base, 'amount' => $amount];
+            $total += $amount;
+        }
+
+        if ($rows === []) {
+            throw DomainException::invalid('Chưa nhập số lượng trả ở dòng nào.', 'RETURN_EMPTY');
+        }
+
+        $offset = 0;
+
+        if ($customerDebt !== null && $sale->debt_amount > 0) {
+            $offset = min($total, max($customerDebt, 0));
+        }
+
+        return [
+            'lines' => $rows,
+            'total_amount' => $total,
+            'debt_offset_amount' => $offset,
+            'cash_refund_amount' => $total - $offset,
+            'debt_before' => $customerDebt,
+            'debt_after' => $customerDebt === null ? null : $customerDebt - $offset,
+        ];
+    }
+}

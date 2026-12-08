@@ -1,0 +1,6 @@
+.DS_Store
+# Cài đặt Claude Code riêng của từng máy
+.claude/settings.local.json
+# Tệp tạm của các script dựng bộ mẫu
+__pycache__/
+*.pyc

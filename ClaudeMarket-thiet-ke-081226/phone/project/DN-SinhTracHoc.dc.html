@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>A01 Đăng nhập, xác nhận vân tay hoặc khuôn mặt</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.45;color:#14201A;background:#DDE5E0;font-variant-numeric:tabular-nums}
+a{color:#0B6B47;text-decoration:none}
+table{width:100%;border-collapse:collapse}
+th{font-size:12.5px;font-weight:500;color:#55635C;text-align:left;padding:10px 12px;background:#F7F9F8;border-bottom:1px solid #EDF1EF;white-space:nowrap}
+td{padding:13px 12px;border-bottom:1px solid #EDF1EF}
+th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:20px}
+tbody tr:last-child td{border-bottom:0}
+.r{text-align:right}
+button{font:inherit;cursor:pointer}
+input{font:inherit;color:#14201A}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #0D8558;outline-offset:2px}
+input[type=checkbox],input[type=radio]{-webkit-appearance:none;appearance:none;width:18px;height:18px;margin:0;flex:none;display:inline-grid;place-content:center;vertical-align:middle;border:1.5px solid #AEBDB5;background:#fff;cursor:pointer;transition:background-color .15s,border-color .15s,box-shadow .15s}
+input[type=checkbox]{border-radius:5px}
+input[type=radio]{border-radius:50%}
+input[type=checkbox]::before{content:"";width:10px;height:10px;background:#fff;clip-path:polygon(14% 44%,0 65%,50% 100%,100% 16%,80% 0,43% 62%);transform:scale(0);transition:transform .18s cubic-bezier(.3,1.4,.6,1)}
+input[type=radio]::before{content:"";width:8px;height:8px;border-radius:50%;background:#0D8558;transform:scale(0);transition:transform .18s cubic-bezier(.3,1.4,.6,1)}
+input[type=checkbox]:hover,input[type=radio]:hover{border-color:#0D8558}
+input[type=checkbox]:checked{background:#0D8558;border-color:#0D8558}
+input[type=radio]:checked{border-color:#0D8558}
+input[type=checkbox]:checked::before,input[type=radio]:checked::before{transform:scale(1)}
+input[type=checkbox]:disabled,input[type=radio]:disabled{background:#EEF2F0;border-color:#CBD6D0;cursor:not-allowed}
+input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:none;box-shadow:0 0 0 3px #D5EFE2;border-color:#0D8558}
+input[type=text],input[type=tel],input[type=password]{transition:border-color .15s,box-shadow .15s}
+input[style*="border:1px solid"]:hover{border-color:#8FA89C !important}
+input[style*="border:1px solid"]:focus{border-color:#0D8558 !important;box-shadow:0 0 0 3px #D5EFE2;outline:none}
+header label,[data-field]{transition:border-color .15s,box-shadow .15s,background-color .15s}
+header label:focus-within,[data-field]:focus-within{border-color:#0D8558 !important;box-shadow:0 0 0 3px #D5EFE2;background:#fff !important}
+header label input:focus-visible,[data-field] input:focus-visible{outline:none}
+button,a,tbody tr{transition:background-color .15s,border-color .15s,color .15s,box-shadow .15s,filter .15s,transform .12s}
+button:hover{filter:brightness(.96)}
+button:active{transform:translateY(1px)}
+tbody tr:hover{background-color:#F7FAF8}
+@keyframes rv-shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.sk{background:linear-gradient(90deg,#E9EEEB 25%,#F6F8F7 40%,#E9EEEB 60%);background-size:300% 100%;animation:rv-shimmer 1.3s linear infinite}
+@keyframes rv-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes rv-fade{from{opacity:0}to{opacity:1}}
+@keyframes rv-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes rv-slide{from{opacity:0;transform:translateX(56px)}to{opacity:1;transform:none}}
+@keyframes rv-growx{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes rv-growy{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes rv-reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes rv-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.enter main>*{animation:rv-up .45s cubic-bezier(.2,.7,.2,1) backwards}
+.enter main>*:nth-child(2){animation-delay:.05s}.enter main>*:nth-child(3){animation-delay:.1s}.enter main>*:nth-child(4){animation-delay:.15s}.enter main>*:nth-child(5){animation-delay:.2s}.enter main>*:nth-child(6){animation-delay:.25s}.enter main>*:nth-child(n+7){animation-delay:.3s}
+.enter [data-grow=x]{transform-origin:left center;animation:rv-growx .8s .25s cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-grow=y]{transform-origin:center bottom;animation:rv-growy .7s .25s cubic-bezier(.2,.7,.2,1) backwards}
+.enter .rv-reveal{animation:rv-reveal 1s .2s cubic-bezier(.3,.6,.2,1) backwards}
+.enter [data-in]{animation:rv-up .5s cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-in="2"]{animation-delay:.1s}.enter [data-in="3"]{animation-delay:.2s}.enter [data-in="4"]{animation-delay:.3s}
+.enter [data-float]{animation:rv-up .5s .35s cubic-bezier(.2,.7,.2,1) backwards,rv-float 6s 1s ease-in-out infinite}
+.enter [data-float="2"]{animation-delay:.5s,1.6s}.enter [data-float="3"]{animation-delay:.65s,2.2s}
+[data-menu]{animation:rv-pop .18s cubic-bezier(.2,.8,.2,1) backwards}
+[data-menu] a:hover{background-color:#F3F6F4}
+[data-kind=backdrop]{animation:rv-fade .2s ease backwards}
+[data-kind=modal]{animation:rv-pop .28s cubic-bezier(.2,.8,.2,1) backwards}
+[data-kind=drawer]{animation:rv-slide .32s cubic-bezier(.2,.8,.2,1) backwards}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none !important;transition:none !important}}
+
+.bio::before{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid #0D8558;opacity:0;animation:bio-ring 1.8s ease-out infinite}
+@keyframes bio-ring{0%{transform:scale(.86);opacity:.6}100%{transform:scale(1.18);opacity:0}}
+.spin{animation:sp-rot .8s linear infinite}
+@keyframes sp-rot{to{transform:rotate(360deg)}}
+
+.ps{scrollbar-width:none}.ps::-webkit-scrollbar{display:none}
+main.ps>*{flex-shrink:0}
+[data-kind=sheet]{animation:ps-up .3s cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes ps-up{from{transform:translateY(48px);opacity:0}}
+
+</style>
+</helmet>
+<div class="enter" style="position:relative;width:390px;height:844px;overflow:hidden;display:flex;flex-direction:column;background:#fff;color:#14201A"><div style="flex:none;position:relative;overflow:hidden;background:#0B3B29;color:#fff;padding-bottom:46px"><img data-auth="1" src="/_blob/48d301b39779a9bc7446b333d7686693" alt="Lối đi giữa các sạp rau củ trong chợ" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 58%"><span aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,26,18,.66) 0%,rgba(6,26,18,.42) 45%,rgba(6,26,18,.74) 100%)"></span><div style="position:relative"><div aria-hidden="true" style="flex:none;height:44px;box-sizing:border-box;display:flex;align-items:flex-end;justify-content:space-between;padding:0 28px 9px;font-size:15px;font-weight:600;color:#fff"><span>13:42</span><span style="display:flex;align-items:center;gap:7px"><svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg width="26" height="12" viewBox="0 0 26 12" fill="currentColor"><rect x=".5" y=".5" width="22" height="11" rx="3.5" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="15" height="8" rx="2"/><rect x="24" y="4" width="2" height="4" rx="1" opacity=".45"/></svg></span></div></div><div data-in="1" style="position:relative;padding:18px 24px 0;display:flex;flex-direction:column;gap:22px"><div style="display:flex;align-items:center;gap:12px"><span style="width:46px;height:46px;border-radius:13px;background:#fff;color:#0B6B47;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></span><span style="line-height:1.25"><span style="display:block;font-size:17px;font-weight:600">Đầu mối rau củ</span><span style="display:block;font-size:13px;color:#D7EFE3">Ứng dụng của sạp</span></span></div><div style="font-size:19px;font-weight:600;line-height:1.35">Bán hàng, nhận hàng và chốt ca ngay tại sạp</div></div></div><main data-in="2" style="flex:1;margin-top:-22px;position:relative;background:#fff;border-radius:24px 24px 0 0;padding:22px 24px 0;display:flex;flex-direction:column;gap:13px"><h1 style="margin:0;font-size:25px;font-weight:600;letter-spacing:-.02em">Đăng nhập</h1><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span style="font-size:13.5px;font-weight:500;color:#3A4741">Số điện thoại</span><input type="text" aria-label="Số điện thoại" value="0935 555 447" style="height:52px;box-sizing:border-box;width:100%;min-width:0;border:1px solid #CBD6D0;border-radius:12px;padding:0 14px;background:#fff;font-size:16px"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span style="font-size:13.5px;font-weight:500;color:#3A4741">Mật khẩu</span><input type="password" aria-label="Mật khẩu" value="matkhau2026" style="height:52px;box-sizing:border-box;width:100%;min-width:0;border:1px solid #CBD6D0;border-radius:12px;padding:0 14px;background:#fff;font-size:16px"></div><label style="display:flex;align-items:center;gap:10px;font-size:15px"><input type="checkbox" aria-label="Ghi nhớ" checked="checked" style="width:24px;height:24px;border-radius:8px">Ghi nhớ đăng nhập trên máy này</label><a href="M-BanHang.dc.html" style="height:54px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;border-radius:12px;font-size:15.5px;white-space:nowrap;border:0;background:#0D8558;color:#fff;font-weight:600">Đăng nhập</a><div style="display:flex;align-items:center;gap:12px;font-size:13px;color:#6B7872"><span style="flex:1;height:1px;background:#DFE6E2"></span>hoặc<span style="flex:1;height:1px;background:#DFE6E2"></span></div><a href="DN-SinhTracHoc.dc.html" style="height:54px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;border-radius:12px;font-size:15.5px;white-space:nowrap;border:1px solid #CBD6D0;background:#fff;color:#14201A;font-weight:500"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>Dùng vân tay hoặc khuôn mặt</a><div style="font-size:13px;color:#55635C;line-height:1.5">Quên mật khẩu thì báo chủ đầu mối để đặt lại.</div></main><div aria-hidden="true" style="flex:none;height:22px;display:flex;align-items:center;justify-content:center;background:#fff"><span style="width:134px;height:5px;border-radius:3px;background:#14201A"></span></div><div data-kind="backdrop" style="position:absolute;inset:0;z-index:60;background:rgba(16,41,31,.5);display:flex;justify-content:center;align-items:center"><div role="dialog" data-kind="modal" aria-label="Xác nhận để đăng nhập" style="width:334px;box-sizing:border-box;background:#fff;border-radius:22px;box-shadow:0 24px 64px rgba(16,41,31,.32);padding:32px 20px 20px;display:flex;flex-direction:column;align-items:center;gap:16px"><a href="M-BanHang.dc.html" class="bio" aria-label="Đã khớp, vào Bán hàng" style="position:relative;width:92px;height:92px;border-radius:46px;background:#E6F4EC;color:#0B6B47;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg></a><div style="text-align:center"><h2 style="margin:6px 0 0;font-size:20px;font-weight:600">Xác nhận để đăng nhập</h2><div style="color:#3A4741;margin-top:4px">Chạm vào cảm biến vân tay hoặc nhìn vào máy.</div></div><div style="align-self:stretch"><div style="display:flex;flex-direction:column;border:1px solid #EDF1EF;border-radius:12px"><div style="display:flex;justify-content:space-between;gap:12px;padding:11px 14px;"><span style="color:#55635C">Tài khoản</span><span style="font-weight:600;text-align:right">Trần Thị Mai</span></div><div style="display:flex;justify-content:space-between;gap:12px;padding:11px 14px;border-top:1px solid #EDF1EF"><span style="color:#55635C">Số điện thoại</span><span style="font-weight:600;text-align:right">0935 555 447</span></div><div style="display:flex;justify-content:space-between;gap:12px;padding:11px 14px;border-top:1px solid #EDF1EF"><span style="color:#55635C">Sạp</span><span style="font-weight:600;text-align:right">Sạp A1</span></div></div></div><div style="align-self:stretch;display:flex"><a href="Main.dc.html" style="height:48px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 18px;border-radius:12px;font-size:15.5px;white-space:nowrap;border:1px solid #CBD6D0;background:#fff;color:#14201A;font-weight:500;flex:1">Dùng mật khẩu</a></div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
