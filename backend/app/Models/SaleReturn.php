@@ -21,6 +21,12 @@ class SaleReturn extends Model
         ];
     }
 
+    /** @return BelongsTo<Stall, $this> */
+    public function stall(): BelongsTo
+    {
+        return $this->belongsTo(Stall::class);
+    }
+
     /** @return BelongsTo<Sale, $this> */
     public function sale(): BelongsTo
     {

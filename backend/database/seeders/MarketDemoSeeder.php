@@ -2,8 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Enums\DebtEntryType;
-use App\Enums\ReceiptStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Lot;
@@ -12,8 +10,12 @@ use App\Models\ProductPackaging;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
 use App\Models\Stall;
+use App\Models\Supplier;
 use App\Models\User;
-use App\Notifications\MarketNotification;
+use App\Services\Crm\AdjustmentService;
+use App\Services\Crm\CrmAccess;
+use App\Services\Crm\PayableService;
+use App\Services\Crm\ReceiptAdminService;
 use App\Services\DebtService;
 use App\Services\ReceiptService;
 use App\Services\SaleService;
@@ -21,14 +23,18 @@ use App\Services\ShiftService;
 use App\Support\MarketTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 
 /**
- * Dữ liệu mẫu cho môi trường phát triển, bám theo số liệu minh họa trong mẫu giao diện
- * app sạp: Sạp A1, ba ngày nhập hàng và bán hàng, ca hôm nay đang mở, một phiếu chờ nhận.
+ * Dữ liệu mẫu cho môi trường phát triển, bám theo số liệu minh họa trong mẫu giao diện:
+ * Sạp A1 có ba ngày nhập hàng và bán hàng, ca hôm nay đang mở; Sạp A2 có một phiếu quá hạn giá báo
+ * và một ca chưa chốt. Phiếu nhập có đủ sáu trạng thái, kèm một lần điều chỉnh tồn và một khoản
+ * nhà cung cấp đã trả.
  *
- * Dữ liệu được dựng bằng chính các service nghiệp vụ nên sổ kho và sổ nợ luôn khớp.
+ * Dữ liệu được dựng bằng chính các service nghiệp vụ nên sổ kho, sổ nợ và nhật ký luôn khớp.
+ * Mọi số bắt đầu từ 0: khách không có nợ đầu kỳ, nợ chỉ sinh ra từ đơn bán.
  */
 class MarketDemoSeeder extends Seeder
 {
@@ -38,13 +44,25 @@ class MarketDemoSeeder extends Seeder
     /** @var array<string, ProductPackaging> */
     private array $packagings = [];
 
+    /** @var array<int, Supplier> */
+    private array $suppliers = [];
+
     private CarbonImmutable $day;
+
+    private User $admin;
+
+    private ReceiptAdminService $adminReceipts;
+
+    private ReceiptService $receipts;
 
     public function run(
         ShiftService $shifts,
         SaleService $sales,
         ReceiptService $receipts,
         DebtService $debts,
+        ReceiptAdminService $adminReceipts,
+        AdjustmentService $adjustments,
+        PayableService $payables,
     ): void {
         if (Stall::query()->exists()) {
             $this->command?->warn('Đã có sạp trong cơ sở dữ liệu, bỏ qua dữ liệu mẫu.');
@@ -63,128 +81,171 @@ class MarketDemoSeeder extends Seeder
             $this->command?->warn('Mật khẩu của các tài khoản mẫu: '.$password.' (đặt MARKET_DEMO_PASSWORD trong .env để cố định).');
         }
 
-        $a1 = Stall::create(['code' => 'A1', 'name' => 'Sạp A1']);
-        $a2 = Stall::create(['code' => 'A2', 'name' => 'Sạp A2']);
+        $previousNow = Date::getTestNow();
+        $this->adminReceipts = $adminReceipts;
+        $this->receipts = $receipts;
 
-        $admin = User::factory()->create([
-            'name' => 'Chủ đầu mối',
-            'email' => 'admin@example.com',
-            'password' => $password,
-        ]);
-        $admin->forceFill(['role' => UserRole::Admin, 'phone' => '0901555001'])->save();
+        try {
+            $a1 = Stall::create(['code' => 'A1', 'name' => 'Sạp A1']);
+            $a2 = Stall::create(['code' => 'A2', 'name' => 'Sạp A2']);
 
-        $mai = $this->staff('Trần Thị Mai', '0935555447', $a1, $password);
-        $hung = $this->staff('Nguyễn Văn Hùng', '0935555448', $a1, $password);
-        $this->staff('Lê Văn Tâm', '0935555449', $a2, $password);
+            $this->admin = User::factory()->create([
+                'name' => 'Chủ đầu mối',
+                'email' => 'admin@example.com',
+                'password' => $password,
+            ]);
+            $this->admin->forceFill(['role' => UserRole::Admin, 'phone' => '0901555001'])->save();
+            $admin = $this->admin;
 
-        $this->catalog();
-        $customers = $this->customers($a1, $mai, $debts, $shifts);
+            $mai = $this->staff('Trần Thị Mai', '0935555447', $a1, $password);
+            $hung = $this->staff('Nguyễn Văn Hùng', '0935555448', $a1, $password);
+            $tam = $this->staff('Lê Văn Tâm', '0935555449', $a2, $password);
 
-        // Ba ngày trước: phiếu đầu tiên, sạp nhận đủ.
-        $this->at(-3, '21:15');
-        $r1 = $this->receipt($a1, $admin, 1, [
-            ['Cà tím', 'Thùng 20 kg', 25, 340000],
-            ['Cà chua', 'Thùng 20 kg', 9, 410000],
-            ['Bí đỏ', 'Ký', 100, 14000],
-            ['Khổ qua', 'Bịch 10 kg', 10, 150000],
-        ]);
-        $this->receiveAll($receipts, $a1, $mai, $r1);
-        $this->bao($receipts, $a1, $mai, $r1, ['Cà tím' => 295000, 'Cà chua' => 365000, 'Bí đỏ' => 11500, 'Khổ qua' => 128000], lock: true);
-        $r1->forceFill(['status' => ReceiptStatus::Completed, 'completed_at' => now()])->save();
+            $this->wholesaleStaff($password, $a1, $a2);
 
-        $this->at(-2, '08:30');
-        $this->sell($sales, $a1, $mai, null, [['Cà tím', 'Thùng 20 kg', 9, 340000], ['Bí đỏ', 'Ký', 15, 14000]], 'full');
-        $this->at(-2, '09:30');
-        $debts->collect($a1, $hung, $customers['Quán cơm Út Mười']->id, 5000000);
-        $this->at(-2, '11:20');
-        $this->sell($sales, $a1, $hung, $customers['Bếp cơm Bảy Thu'], [['Cà chua', 'Thùng 20 kg', 2, 410000]], 'full');
+            $this->suppliers = [
+                Supplier::create(['code' => 'NCC-001', 'name' => 'Vườn rau Đà Lạt', 'phone' => '0901555011']),
+                Supplier::create(['code' => 'NCC-002', 'name' => 'Hợp tác xã Lâm Đồng', 'phone' => '0901555012']),
+            ];
 
-        // Hai ngày trước: phiếu thứ hai.
-        $this->at(-2, '20:50');
-        $r2 = $this->receipt($a1, $admin, 4, [
-            ['Bắp cải', 'Ký', 150, 12000],
-            ['Xà lách', 'Thùng 15 kg', 6, 280000],
-        ]);
-        $this->receiveAll($receipts, $a1, $hung, $r2);
+            $this->catalog();
+            $customers = $this->customers($a1, $mai);
 
-        $this->at(-1, '06:05');
-        $this->closeShift($shifts, $a1, $hung, []);
-        $this->at(-1, '08:15');
-        $this->bao($receipts, $a1, $mai, $r2, ['Bắp cải' => 9500, 'Xà lách' => 240000], lock: true);
-        $r2->forceFill(['status' => ReceiptStatus::Completed, 'completed_at' => now()])->save();
+            // Ba ngày trước: phiếu đầu tiên của Sạp A1, sạp nhận đủ.
+            $this->at(-3, '21:15');
+            $r1 = $this->receipt($a1, [
+                ['Cà tím', 'Thùng 20 kg', 25, 340000],
+                ['Cà chua', 'Thùng 20 kg', 9, 410000],
+                ['Bí đỏ', 'Ký', 100, 14000],
+                ['Khổ qua', 'Bịch 10 kg', 10, 150000],
+            ]);
+            $this->receiveAll($a1, $mai, $r1);
 
-        $this->at(-1, '10:10');
-        $this->sell($sales, $a1, $mai, null, [['Cà tím', 'Thùng 20 kg', 8, 335000], ['Xà lách', 'Thùng 15 kg', 4, 280000]], 'full');
-        $this->at(-1, '11:05');
-        $wrong = $debts->collect($a1, $mai, $customers['Quán cơm Út Mười']->id, 2000000);
-        $this->at(-1, '16:40');
-        $debts->reverseCollection($a1, $mai, $wrong->id, 'Ghi nhầm khách');
-        $this->at(-1, '20:35');
-        $this->sell($sales, $a1, $hung, $customers['Quán cơm Út Mười'], [
-            ['Cà tím', 'Thùng 20 kg', 4, 340000],
-            ['Bắp cải', 'Ký', 100, 12000],
-            ['Cà chua', 'Thùng 20 kg', 3, 410000],
-        ], 'partial:1000000');
+            // Sạp A2 nhận hàng cùng đêm rồi bỏ đó: phiếu quá hạn giá báo và ca chưa chốt.
+            $this->at(-3, '21:30');
+            $r5 = $this->receipt($a2, [['Cà tím', 'Thùng 20 kg', 10, 345000]]);
+            $this->receiveAll($a2, $tam, $r5);
 
-        // Hôm qua: phiếu thứ ba, Bắp cải về thiếu 20 kg.
-        $this->at(-1, '21:40');
-        $r3 = $this->receipt($a1, $admin, 3, [
-            ['Su su', 'Bịch 10 kg', 50, 95000],
-            ['Cà tím', 'Thùng 20 kg', 30, 340000],
-            ['Bắp cải', 'Ký', 400, 12000],
-            ['Cà rốt', 'Bịch 10 kg', 40, 160000],
-            ['Xà lách', 'Thùng 15 kg', 20, 280000],
-            ['Hành lá', 'Bó', 300, 6000],
-        ]);
-        $this->receiveAll($receipts, $a1, $mai, $r3, ['Bắp cải' => 380]);
+            // Hai ngày trước: sạp nhập giá báo, đầu mối nhập giá vốn rồi hoàn tất phiếu đầu tiên.
+            $this->at(-2, '07:40');
+            $this->bao($a1, $mai, $r1, ['Cà tím' => 295000, 'Cà chua' => 365000, 'Bí đỏ' => 11500, 'Khổ qua' => 128000], cost: true);
+            $adminReceipts->complete($admin, $r1);
 
-        // Sáng nay: chốt ca hôm qua, có hao hụt, ca hôm nay tự mở.
-        $this->at(0, '06:12');
-        $this->closeShift($shifts, $a1, $hung, ['Bắp cải' => [4, 'Bóc lá ngoài'], 'Xà lách' => [2, 'Dập, bỏ']]);
+            $this->at(-2, '08:30');
+            $this->sell($sales, $a1, $mai, $customers['Quán cơm Út Mười'], [['Cà tím', 'Thùng 20 kg', 9, 340000], ['Bí đỏ', 'Ký', 15, 14000]], 'partial:1000000');
+            $this->at(-2, '09:30');
+            $debts->collect($a1, $hung, $customers['Quán cơm Út Mười']->id, 500000);
+            $this->at(-2, '11:20');
+            $this->sell($sales, $a1, $hung, $customers['Bếp cơm Bảy Thu'], [['Cà chua', 'Thùng 20 kg', 2, 410000]], 'full');
 
-        $this->at(0, '07:30');
-        $this->bao($receipts, $a1, $mai, $r3, ['Su su' => 80000, 'Cà tím' => 300000], lock: true);
-        $this->bao($receipts, $a1, $mai, $r3, ['Bắp cải' => 9500, 'Cà rốt' => 138000], lock: false);
+            // Phiếu thứ hai.
+            $this->at(-2, '20:50');
+            $r2 = $this->receipt($a1, [
+                ['Bắp cải', 'Ký', 150, 12000],
+                ['Xà lách', 'Thùng 15 kg', 6, 280000],
+            ]);
+            $this->receiveAll($a1, $hung, $r2);
 
-        $this->at(0, '08:20');
-        $debts->collect($a1, $hung, $customers['Quán cơm Út Mười']->id, 2500000);
-        $this->at(0, '09:10');
-        $this->sell($sales, $a1, $mai, null, [['Su su', 'Bịch 10 kg', 20, 93000], ['Cà rốt', 'Bịch 10 kg', 12, 152000]], 'full');
-        $this->at(0, '10:02');
-        $this->sell($sales, $a1, $mai, $customers['Bếp cơm Bảy Thu'], [['Cà rốt', 'Bịch 10 kg', 6, 160000], ['Hành lá', 'Bó', 46, 6000]], 'full');
-        $this->at(0, '10:36');
-        $this->sell($sales, $a1, $hung, null, [['Cà tím', 'Thùng 20 kg', 13, 331000], ['Xà lách', 'Thùng 15 kg', 2, 262000], ['Hành lá', 'Bó', 74, 5700]], 'full');
-        $this->at(0, '11:20');
-        $this->sell($sales, $a1, $mai, null, [['Su su', 'Bịch 10 kg', 2, 95000]], 'full');
-        $this->at(0, '11:55');
-        $this->sell($sales, $a1, $mai, $customers['Quán phở Hồng'], [
-            ['Bắp cải', 'Ký', 120, 11300],
-            ['Su su', 'Bịch 10 kg', 6, 92000],
-            ['Cà rốt', 'Bịch 10 kg', 2, 152000],
-            ['Hành lá', 'Bó', 14, 6000],
-        ], 'debt');
-        $this->at(0, '12:48');
-        $this->sell($sales, $a1, $hung, null, [['Cà rốt', 'Bịch 10 kg', 2, 160000], ['Su su', 'Bịch 10 kg', 1, 95000]], 'full');
+            // Hôm qua.
+            $this->at(-1, '06:05');
+            $this->closeShift($shifts, $a1, $hung, []);
+            $this->at(-1, '08:15');
+            $this->bao($a1, $mai, $r2, ['Bắp cải' => 9500, 'Xà lách' => 240000], cost: true);
+            $adminReceipts->complete($admin, $r2);
 
-        // Phiếu mới đầu mối gửi trưa nay, sạp chưa nhận.
-        $this->at(0, '13:05');
-        $r4 = $this->receipt($a1, $admin, 3, [
-            ['Su su', 'Bịch 10 kg', 50, 95000],
-            ['Cà tím', 'Thùng 20 kg', 30, 340000],
-            ['Bắp cải', 'Ký', 400, 12000],
-            ['Cà rốt', 'Bịch 10 kg', 40, 160000],
-            ['Xà lách', 'Thùng 15 kg', 20, 280000],
-            ['Hành lá', 'Bó', 300, 6000],
-        ], 'Hàng về khoảng 21 giờ');
+            // Đầu mối trả tiền một nhà cung cấp của phiếu đầu tiên; nhà cung cấp còn lại chưa trả.
+            $this->at(-1, '09:00');
+            $payables->markPaid($admin, [['receipt_id' => $r1->id, 'supplier_id' => $this->suppliers[0]->id]],
+                MarketTime::today()->toDateString(), 'Chuyển khoản');
 
-        $this->notifications([$mai, $hung], $r4, $r3);
+            $this->at(-1, '10:10');
+            $this->sell($sales, $a1, $mai, null, [['Cà tím', 'Thùng 20 kg', 8, 335000], ['Xà lách', 'Thùng 15 kg', 4, 280000]], 'full');
+            $this->at(-1, '11:05');
+            $wrong = $debts->collect($a1, $mai, $customers['Quán cơm Út Mười']->id, 200000);
 
-        // Sạp A2 có hàng riêng để thấy rõ hai sạp không nhìn thấy tồn của nhau.
-        $this->at(-1, '21:00');
-        $r5 = $this->receipt($a2, $admin, 5, [['Cà tím', 'Thùng 20 kg', 10, 345000]]);
-        $this->receiveAll($receipts, $a2, User::query()->where('stall_id', $a2->id)->firstOrFail(), $r5);
+            // Một phiếu đã gửi cho sạp rồi bị hủy.
+            $this->at(-1, '15:00');
+            $cancelled = $this->receipt($a1, [['Khổ qua', 'Bịch 10 kg', 12, 150000]], 'Giao kèm chuyến tối');
+            $this->at(-1, '16:00');
+            $adminReceipts->cancel($admin, $cancelled, 'Nhà cung cấp hết hàng');
 
-        Date::setTestNow();
+            $this->at(-1, '16:40');
+            $debts->reverseCollection($a1, $mai, $wrong->id, 'Ghi nhầm khách');
+            $this->at(-1, '20:35');
+            $this->sell($sales, $a1, $hung, $customers['Quán cơm Út Mười'], [
+                ['Cà tím', 'Thùng 20 kg', 4, 340000],
+                ['Bắp cải', 'Ký', 100, 12000],
+                ['Cà chua', 'Thùng 20 kg', 3, 410000],
+            ], 'partial:1000000');
+
+            // Phiếu thứ ba, Bắp cải về thiếu 20 kg: phiếu dừng ở Nhận thiếu hàng, chờ đầu mối xác nhận.
+            $this->at(-1, '21:40');
+            $r3 = $this->receipt($a1, [
+                ['Su su', 'Bịch 10 kg', 50, 95000],
+                ['Cà tím', 'Thùng 20 kg', 30, 340000],
+                ['Bắp cải', 'Ký', 400, 12000],
+                ['Cà rốt', 'Bịch 10 kg', 40, 160000],
+                ['Xà lách', 'Thùng 15 kg', 20, 280000],
+                ['Hành lá', 'Bó', 300, 6000],
+            ]);
+            $this->receiveAll($a1, $mai, $r3, ['Bắp cải' => 380]);
+
+            // Sáng nay: chốt ca hôm qua, có hao hụt, ca hôm nay tự mở.
+            $this->at(0, '06:12');
+            $this->closeShift($shifts, $a1, $hung, ['Bắp cải' => [4, 'Bóc lá ngoài'], 'Xà lách' => [2, 'Dập, bỏ']]);
+
+            // Sạp nhập giá báo bốn dòng, đầu mối mới nhập giá vốn hai dòng: còn dòng thiếu giá báo và dòng thiếu giá vốn.
+            $this->at(0, '07:30');
+            $this->bao($a1, $mai, $r3, ['Su su' => 80000, 'Cà tím' => 300000], cost: true);
+            $this->bao($a1, $mai, $r3, ['Bắp cải' => 9000, 'Cà rốt' => 138000], cost: false);
+
+            // Đầu mối sửa giá báo sạp đã nhập: sạp nhận thông báo.
+            $this->at(0, '08:02');
+            $adminReceipts->setPrices($admin, $r3, [['line_id' => $this->lot($r3, 'Bắp cải')->receipt_line_id, 'bao_price' => 9500]]);
+
+            $this->at(0, '08:20');
+            $debts->collect($a1, $hung, $customers['Quán cơm Út Mười']->id, 500000);
+            $adjustments->create($admin, $this->lot($r3, 'Cà tím')->id, 1, 'Kiểm lại: sạp đã nhận thêm một thùng');
+
+            $this->at(0, '09:10');
+            $this->sell($sales, $a1, $mai, null, [['Su su', 'Bịch 10 kg', 20, 93000], ['Cà rốt', 'Bịch 10 kg', 12, 152000]], 'full');
+            $this->at(0, '10:02');
+            $this->sell($sales, $a1, $mai, $customers['Bếp cơm Bảy Thu'], [['Cà rốt', 'Bịch 10 kg', 6, 160000], ['Hành lá', 'Bó', 46, 6000]], 'full');
+            $this->at(0, '10:36');
+            $this->sell($sales, $a1, $hung, null, [['Cà tím', 'Thùng 20 kg', 13, 331000], ['Xà lách', 'Thùng 15 kg', 2, 262000], ['Hành lá', 'Bó', 74, 5700]], 'full');
+            $this->at(0, '11:20');
+            $this->sell($sales, $a1, $mai, null, [['Su su', 'Bịch 10 kg', 2, 95000]], 'full');
+            $this->at(0, '11:55');
+            $this->sell($sales, $a1, $mai, $customers['Quán phở Hồng'], [
+                ['Bắp cải', 'Ký', 120, 11300],
+                ['Su su', 'Bịch 10 kg', 6, 92000],
+                ['Cà rốt', 'Bịch 10 kg', 2, 152000],
+                ['Hành lá', 'Bó', 14, 6000],
+            ], 'debt');
+            $this->at(0, '12:48');
+            $this->sell($sales, $a1, $hung, null, [['Cà rốt', 'Bịch 10 kg', 2, 160000], ['Su su', 'Bịch 10 kg', 1, 95000]], 'full');
+
+            // Phiếu mới đầu mối gửi trưa nay, sạp chưa nhận.
+            $this->at(0, '13:05');
+            $this->receipt($a1, [
+                ['Su su', 'Bịch 10 kg', 50, 95000],
+                ['Cà tím', 'Thùng 20 kg', 30, 340000],
+                ['Bắp cải', 'Ký', 400, 12000],
+                ['Cà rốt', 'Bịch 10 kg', 40, 160000],
+                ['Xà lách', 'Thùng 15 kg', 20, 280000],
+                ['Hành lá', 'Bó', 300, 6000],
+            ], 'Hàng về khoảng 21 giờ');
+
+            // Phiếu đầu mối còn đang soạn, sạp chưa thấy.
+            $this->at(0, '13:20');
+            $this->receipt($a2, [['Su su', 'Bịch 10 kg', 10, 95000]], 'Đang soạn', send: false);
+
+            // Thông báo trước 07:45 sáng nay coi như đã đọc, để hộp thư mẫu có cả tin đã đọc lẫn chưa đọc.
+            $readBefore = $this->day->setTimeFromTimeString('07:45')->utc();
+            DatabaseNotification::query()->where('created_at', '<', $readBefore)->update(['read_at' => $readBefore]);
+        } finally {
+            Date::setTestNow($previousNow);
+        }
     }
 
     private function staff(string $name, string $phone, Stall $stall, string $password): User
@@ -198,6 +259,33 @@ class MarketDemoSeeder extends Seeder
         $user->forceFill(['role' => UserRole::StallStaff, 'stall_id' => $stall->id])->save();
 
         return $user;
+    }
+
+    /** Mỗi mẫu quyền một nhân viên đầu mối: kế toán thấy mọi sạp, thủ kho chỉ Sạp A2, người chỉ xem chỉ Sạp A1. */
+    private function wholesaleStaff(string $password, Stall $a1, Stall $a2): void
+    {
+        $people = [
+            'warehouse' => ['Phạm Văn Kho', '0901555002', [$a2->id]],
+            'accountant' => ['Đỗ Thị Thu', '0901555003', null],
+            'viewer' => ['Võ Minh Quân', '0901555004', [$a1->id]],
+        ];
+
+        foreach ($people as $key => [$name, $phone, $stallIds]) {
+            $template = CrmAccess::TEMPLATES[$key];
+            $member = User::factory()->create(['name' => $name, 'email' => $key.'@example.com', 'password' => $password]);
+            $member->forceFill([
+                'role' => UserRole::WholesaleStaff,
+                'phone' => $phone,
+                'permission_template' => $key,
+                'crm_permissions' => CrmAccess::normalize($template['levels'], $template['cost']),
+                'can_view_cost' => $template['cost'],
+                'stall_scope' => $stallIds === null ? 'all' : 'selected',
+            ])->save();
+
+            if ($stallIds !== null) {
+                $member->scopedStalls()->sync($stallIds);
+            }
+        }
     }
 
     private function catalog(): void
@@ -232,39 +320,34 @@ class MarketDemoSeeder extends Seeder
     }
 
     /**
+     * Khách sỉ của sạp, chưa ai có nợ.
+     *
      * @return array<string, Customer>
      */
-    private function customers(Stall $stall, User $user, DebtService $debts, ShiftService $shifts): array
+    private function customers(Stall $stall, User $user): array
     {
         $this->at(-3, '20:00');
-        $shift = $shifts->current($stall);
 
         $rows = [
-            'Quán cơm Út Mười' => ['0908555214', 18850000],
-            'Quán phở Hồng' => ['0902555761', 9750000],
-            'Bếp cơm Bảy Thu' => ['0914555038', 6200000],
-            'Căn tin Nguyễn Du' => ['0913555120', 4900000],
-            'Anh Sáu' => ['0977555306', 3150000],
-            'Cô Lan bún bò' => ['0986555417', 2400000],
-            'Quán Tư Lùn' => ['0918555529', 1980000],
-            'Chị Hạnh' => ['0939555472', 0],
+            'Quán cơm Út Mười' => '0908555214',
+            'Quán phở Hồng' => '0902555761',
+            'Bếp cơm Bảy Thu' => '0914555038',
+            'Căn tin Nguyễn Du' => '0913555120',
+            'Anh Sáu' => '0977555306',
+            'Cô Lan bún bò' => '0986555417',
+            'Quán Tư Lùn' => '0918555529',
+            'Chị Hạnh' => '0939555472',
         ];
 
         $customers = [];
 
-        foreach ($rows as $name => [$phone, $debt]) {
-            $customer = Customer::create([
+        foreach ($rows as $name => $phone) {
+            $customers[$name] = Customer::create([
                 'stall_id' => $stall->id,
                 'name' => $name,
                 'phone' => $phone,
                 'created_by' => $user->id,
             ]);
-
-            if ($debt > 0) {
-                $debts->post($customer, DebtEntryType::Opening, $debt, $shift, $user, [], 'Nợ đầu kỳ khi bắt đầu dùng app');
-            }
-
-            $customers[$name] = $customer;
         }
 
         return $customers;
@@ -276,42 +359,37 @@ class MarketDemoSeeder extends Seeder
     }
 
     /**
-     * @param  array<int, array{0: string, 1: string, 2: int, 3: int}>  $lines
+     * Đầu mối lập phiếu, mặc định gửi luôn cho sạp. Các dòng lần lượt thuộc hai nhà cung cấp
+     * nên mỗi phiếu nhiều dòng có hai khoản phải trả.
+     *
+     * @param  array<int, array{0: string, 1: string, 2: int, 3: int}>  $lines  [sản phẩm, quy cách, số lượng, giá bán mặc định]
      */
-    private function receipt(Stall $stall, User $admin, int $number, array $lines, ?string $note = null): Receipt
+    private function receipt(Stall $stall, array $lines, ?string $note = null, bool $send = true): Receipt
     {
-        $receipt = Receipt::create([
-            'code' => sprintf('PN-%s-%02d', MarketTime::now()->format('dmy'), $number).($stall->code === 'A1' ? '' : '-'.$stall->code),
-            'stall_id' => $stall->id,
-            'status' => ReceiptStatus::Waiting,
-            'note' => $note,
-            'sent_at' => now(),
-            'created_by' => $admin->id,
-        ]);
+        $rows = [];
 
-        foreach ($lines as $index => [$product, $label, $qty, $price]) {
-            $packaging = $this->packagings[$product.'|'.$label];
-
-            ReceiptLine::create([
-                'receipt_id' => $receipt->id,
+        foreach ($lines as $i => [$product, $label, $qty, $price]) {
+            $rows[] = [
                 'product_id' => $this->products[$product]->id,
-                'packaging_id' => $packaging->id,
-                'packaging_label' => $packaging->label,
-                'unit_name' => $packaging->unit_name,
-                'unit_base_qty' => $packaging->base_qty,
-                'expected_qty' => $qty * 1000,
+                'supplier_id' => $this->suppliers[$i % count($this->suppliers)]->id,
+                'packaging_id' => $this->packagings[$product.'|'.$label]->id,
+                'expected_qty' => $qty,
                 'default_sale_price' => $price,
-                'sort_order' => $index,
-            ]);
+            ];
         }
 
-        return $receipt;
+        return $this->adminReceipts->save($this->admin, null, [
+            'stall_id' => $stall->id,
+            'receipt_date' => MarketTime::today()->toDateString(),
+            'note' => $note,
+            'lines' => $rows,
+        ], $send);
     }
 
     /**
      * @param  array<string, int>  $overrides  Tên sản phẩm => số thực nhận khi khác số trên phiếu.
      */
-    private function receiveAll(ReceiptService $receipts, Stall $stall, User $user, Receipt $receipt, array $overrides = []): void
+    private function receiveAll(Stall $stall, User $user, Receipt $receipt, array $overrides = []): void
     {
         $lines = $receipt->lines()->with('product')->get()->map(fn (ReceiptLine $line): array => [
             'line_id' => $line->id,
@@ -319,28 +397,36 @@ class MarketDemoSeeder extends Seeder
             'default_sale_price' => $line->default_sale_price,
         ])->all();
 
-        $receipts->receive($stall, $user, $receipt->id, $lines);
+        $this->receipts->receive($stall, $user, $receipt->id, $lines);
     }
 
     /**
-     * @param  array<string, int>  $prices
+     * Sạp nhập giá báo cho các sản phẩm nêu tên. Khi $cost bật, đầu mối nhập luôn giá vốn bằng 85% giá báo.
+     *
+     * @param  array<string, int>  $prices  Tên sản phẩm => giá báo.
      */
-    private function bao(ReceiptService $receipts, Stall $stall, User $user, Receipt $receipt, array $prices, bool $lock): void
+    private function bao(Stall $stall, User $user, Receipt $receipt, array $prices, bool $cost): void
     {
-        $lots = Lot::query()->where('receipt_id', $receipt->id)->with('product')->get();
         $lines = [];
 
-        foreach ($lots as $lot) {
-            if (isset($prices[$lot->product->name])) {
-                $lines[] = ['line_id' => (int) $lot->receipt_line_id, 'bao_price' => $prices[$lot->product->name]];
-            }
+        foreach ($prices as $product => $price) {
+            $lines[] = ['line_id' => (int) $this->lot($receipt, $product)->receipt_line_id, 'bao_price' => $price];
         }
 
-        $receipts->saveBaoPrices($stall, $user, $receipt->id, $lines);
+        $this->receipts->saveBaoPrices($stall, $user, $receipt->id, $lines);
 
-        if ($lock) {
-            Lot::query()->whereIn('receipt_line_id', array_column($lines, 'line_id'))->update(['cost_price' => 1]);
+        if ($cost) {
+            $this->adminReceipts->setPrices($this->admin, $receipt, array_map(fn (array $line): array => [
+                'line_id' => $line['line_id'],
+                'cost_price' => (int) round($line['bao_price'] * 0.85, -2),
+            ], $lines));
         }
+    }
+
+    /** Lô của một sản phẩm trên phiếu. */
+    private function lot(Receipt $receipt, string $product): Lot
+    {
+        return Lot::query()->where('receipt_id', $receipt->id)->where('product_id', $this->products[$product]->id)->firstOrFail();
     }
 
     /**
@@ -413,32 +499,5 @@ class MarketDemoSeeder extends Seeder
         }
 
         $shifts->close($stall, $user, $lines);
-    }
-
-    /**
-     * @param  array<int, User>  $staff
-     */
-    private function notifications(array $staff, Receipt $waiting, Receipt $pricing): void
-    {
-        $items = [
-            [-2, '15:20', 'announcement', 'Đổi giờ giao hàng', 'Thông báo chung: từ tuần sau hàng về sớm hơn một tiếng, khoảng 20 giờ.', [], true],
-            [-1, '07:00', 'receipt.bao_price_reminder', 'Nhắc nhập giá báo', 'Còn phiếu chưa đủ giá báo, hạn là hết ngày thứ hai sau khi nhận hàng.', [], true],
-            [-1, '16:20', 'lot.default_price_changed', 'Đổi giá bán mặc định Cà tím', 'Đầu mối đổi lô nhận hôm qua: 350.000đ thành 340.000đ một thùng.', [], true],
-            [0, '07:00', 'shift.close_reminder', 'Nhắc chốt ca', 'Sạp đã chốt ca hôm qua lúc 06:12.', [], true],
-            [0, '08:02', 'receipt.bao_price_changed', 'Đầu mối sửa giá báo Bắp cải', $pricing->code.': 9.000đ thành 9.500đ một ký.', ['receipt_id' => $pricing->id], false],
-            [0, '13:05', 'receipt.sent', 'Phiếu nhập hàng mới', $waiting->code.', 6 dòng hàng, hàng về khoảng 21 giờ. Bấm để nhận hàng.', ['receipt_id' => $waiting->id], false],
-        ];
-
-        foreach ($items as [$offset, $time, $kind, $title, $body, $data, $read]) {
-            $this->at($offset, $time);
-
-            foreach ($staff as $user) {
-                $user->notify(new MarketNotification($kind, $title, $body, $data));
-
-                if ($read) {
-                    $user->unreadNotifications()->update(['read_at' => now()]);
-                }
-            }
-        }
     }
 }

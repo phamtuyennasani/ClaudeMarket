@@ -1,43 +1,97 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
-import AppLogoIcon from '@/components/AppLogoIcon.vue';
-import { home } from '@/routes';
+import { usePage } from '@inertiajs/vue3';
+import { Toaster } from '@/components/ui/sonner';
+import { IconLeaf, IconShield } from '@/lib/icons';
 
+// T01 Đăng nhập: nửa trái là thẻ ảnh chợ có lời giới thiệu, nửa phải là biểu mẫu trên nền trắng.
 defineProps<{
     title?: string;
     description?: string;
 }>();
+
+const page = usePage();
 </script>
 
 <template>
-    <div
-        class="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-10"
-    >
-        <div class="w-full max-w-sm">
-            <div class="flex flex-col gap-8">
-                <div class="flex flex-col items-center gap-4">
-                    <Link
-                        :href="home()"
-                        class="flex flex-col items-center gap-2 font-medium"
+    <div class="flex min-h-svh flex-wrap gap-3.5 bg-white p-3.5">
+        <section
+            class="relative flex min-h-[520px] min-w-0 flex-[1_1_440px] flex-col justify-between gap-8 overflow-hidden rounded-[22px] bg-[#0B3B29] px-[clamp(22px,5vw,44px)] pt-[38px] pb-[34px] text-white"
+        >
+            <img
+                src="/images/auth-market.webp"
+                alt="Lối đi giữa các sạp rau củ trong chợ"
+                class="absolute inset-0 size-full object-cover"
+            />
+            <span
+                aria-hidden="true"
+                class="absolute inset-0 bg-[linear-gradient(180deg,rgba(6,26,18,.64)_0%,rgba(6,26,18,.14)_26%,rgba(6,26,18,.2)_50%,rgba(6,26,18,.88)_100%)]"
+            />
+
+            <div class="relative flex items-center gap-3">
+                <span
+                    class="flex size-11 flex-none items-center justify-center rounded-[13px] bg-white text-brand-strong"
+                >
+                    <IconLeaf width="22" height="22" />
+                </span>
+                <span class="leading-tight">
+                    <span class="block text-[17px] font-semibold">
+                        {{ page.props.name }}
+                    </span>
+                    <span class="block text-[13px] text-[#E3F4EB]">
+                        Hệ thống quản trị
+                    </span>
+                </span>
+            </div>
+
+            <div
+                class="relative max-w-[520px] [animation:crm-up_.5s_cubic-bezier(.2,.7,.2,1)_.1s_backwards]"
+            >
+                <h2
+                    class="text-[clamp(26px,3.2vw,36px)] leading-[1.2] font-semibold tracking-[-0.02em]"
+                >
+                    Nắm tình hình đầu mối và các sạp ngay khi mở máy
+                </h2>
+                <p class="mt-3.5 text-[15.5px] leading-[1.6] text-[#E9F5EF]">
+                    Phiếu nhập hàng, tồn kho theo lô, công nợ và lợi nhuận, cập
+                    nhật theo từng ca bán của sạp.
+                </p>
+                <p
+                    class="mt-[26px] flex items-center gap-2.5 border-t border-white/30 pt-[18px] text-[13.5px] text-[#E9F5EF]"
+                >
+                    <IconShield width="20" height="20" />
+                    <span>
+                        Mỗi thao tác được ghi theo tài khoản đã đăng nhập.
+                    </span>
+                </p>
+            </div>
+        </section>
+
+        <section
+            class="flex min-w-0 flex-[1.15_1_460px] flex-col gap-7 px-[clamp(14px,4vw,40px)] pt-[26px] pb-[22px]"
+        >
+            <div
+                class="m-auto flex w-full max-w-[400px] [animation:crm-up_.5s_cubic-bezier(.2,.7,.2,1)_backwards] flex-col gap-5"
+            >
+                <div>
+                    <h1
+                        class="text-[32px] leading-[1.2] font-semibold tracking-[-0.02em] text-ink"
                     >
-                        <div
-                            class="mb-1 flex h-9 w-9 items-center justify-center rounded-md"
-                        >
-                            <AppLogoIcon
-                                class="size-9 fill-current text-[var(--foreground)] dark:text-white"
-                            />
-                        </div>
-                        <span class="sr-only">{{ title }}</span>
-                    </Link>
-                    <div class="space-y-2 text-center">
-                        <h1 class="text-xl font-medium">{{ title }}</h1>
-                        <p class="text-center text-sm text-muted-foreground">
-                            {{ description }}
-                        </p>
-                    </div>
+                        {{ title }}
+                    </h1>
+                    <p class="mt-1.5 text-[15px] text-ink-3">
+                        {{ description }}
+                    </p>
                 </div>
                 <slot />
             </div>
-        </div>
+            <div
+                class="flex flex-wrap justify-between gap-2 text-[12.5px] text-ink-3"
+            >
+                <span>Quên mật khẩu thì liên hệ đơn vị cài đặt hệ thống.</span>
+                <span>Phiên bản 1.0</span>
+            </div>
+        </section>
+
+        <Toaster position="bottom-center" rich-colors />
     </div>
 </template>

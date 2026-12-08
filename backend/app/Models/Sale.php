@@ -31,6 +31,12 @@ class Sale extends Model
         return $this->returned_amount > 0 || $this->returns()->exists();
     }
 
+    /** @return BelongsTo<Stall, $this> */
+    public function stall(): BelongsTo
+    {
+        return $this->belongsTo(Stall::class);
+    }
+
     /** @return BelongsTo<Shift, $this> */
     public function shift(): BelongsTo
     {

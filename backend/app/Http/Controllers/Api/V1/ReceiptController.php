@@ -76,7 +76,7 @@ class ReceiptController extends ApiController
 
     public function receive(Request $request, int $receipt): JsonResponse
     {
-        /** @var array{lines: array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null}>} $data */
+        /** @var array{lines: array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null, note?: string|null}>, revision?: int|string|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.line_id' => ['required', 'integer', 'distinct'],

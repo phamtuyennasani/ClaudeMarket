@@ -1,11 +1,166 @@
 <?php
 
+use App\Http\Controllers\Crm\AdjustmentController;
+use App\Http\Controllers\Crm\Catalog\ProductController;
+use App\Http\Controllers\Crm\Catalog\StallController;
+use App\Http\Controllers\Crm\Catalog\StallStaffController;
+use App\Http\Controllers\Crm\Catalog\SupplierController;
+use App\Http\Controllers\Crm\CustomerController;
+use App\Http\Controllers\Crm\DashboardController;
+use App\Http\Controllers\Crm\PayableController;
+use App\Http\Controllers\Crm\ReceiptController;
+use App\Http\Controllers\Crm\ReportController;
+use App\Http\Controllers\Crm\SaleController;
+use App\Http\Controllers\Crm\ShiftController;
+use App\Http\Controllers\Crm\StockController;
+use App\Http\Controllers\Crm\System\ActivityController;
+use App\Http\Controllers\Crm\System\NotificationController;
+use App\Http\Controllers\Crm\System\SettingsController;
+use App\Http\Controllers\Crm\System\TeamController;
 use Illuminate\Support\Facades\Route;
 
-Route::inertia('/', 'Welcome')->name('home');
+/*
+| Trang web là CRM của đầu mối. Đăng nhập và đăng xuất do Fortify đăng ký (/login, /logout).
+| Mọi trang bên trong đều qua "auth" rồi "crm"; quyền theo chức năng gắn thêm bằng
+| crm.can:<chức năng> (xem), crm.can:<chức năng>,act (thao tác) hoặc crm.can:owner.
+| Phạm vi sạp và quyền giá vốn do controller và tầng dịch vụ kiểm trên từng chứng từ.
+*/
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::inertia('dashboard', 'Dashboard')->name('dashboard');
+Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
+    // Tổng quan: ai dùng CRM cũng mở được, mỗi khối tự ẩn theo quyền.
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+    // Nhập hàng
+    Route::middleware('crm.can:receipts')->group(function () {
+        Route::get('/receipts', [ReceiptController::class, 'index'])->name('receipts.index');
+        Route::get('/receipt-media/{media}', [ReceiptController::class, 'media'])->name('receipt-media.show');
+
+        Route::middleware('crm.can:receipts,act')->group(function () {
+            Route::get('/receipts/create', [ReceiptController::class, 'create'])->name('receipts.create');
+            Route::post('/receipts', [ReceiptController::class, 'store'])->name('receipts.store');
+            Route::get('/receipts/{receipt}/edit', [ReceiptController::class, 'edit'])->name('receipts.edit');
+            Route::put('/receipts/{receipt}', [ReceiptController::class, 'update'])->name('receipts.update');
+            Route::post('/receipts/{receipt}/cancel', [ReceiptController::class, 'cancel'])->name('receipts.cancel');
+            Route::post('/receipts/{receipt}/receive', [ReceiptController::class, 'receive'])->name('receipts.receive');
+            Route::post('/receipts/{receipt}/confirm-short', [ReceiptController::class, 'confirmShort'])->name('receipts.confirm-short');
+            Route::put('/receipts/{receipt}/prices', [ReceiptController::class, 'prices'])->name('receipts.prices');
+            Route::post('/receipts/{receipt}/complete', [ReceiptController::class, 'complete'])->name('receipts.complete');
+            Route::delete('/receipts/{receipt}/lines/{line}', [ReceiptController::class, 'destroyLine'])->name('receipts.lines.destroy');
+        });
+
+        Route::get('/receipts/{receipt}', [ReceiptController::class, 'show'])->name('receipts.show');
+    });
+
+    // Kho
+    Route::middleware('crm.can:stock')->group(function () {
+        Route::get('/stock', [StockController::class, 'index'])->name('stock.index');
+        Route::get('/stock/closed', [StockController::class, 'closed'])->name('stock.closed');
+        Route::put('/stock/lots/{lot}/default-price', [StockController::class, 'updateDefaultPrice'])
+            ->middleware('crm.can:stock,act')->name('stock.default-price');
+    });
+    Route::get('/adjustments', [AdjustmentController::class, 'index'])->middleware('crm.can:adjustments')->name('adjustments.index');
+    Route::post('/adjustments', [AdjustmentController::class, 'store'])->middleware('crm.can:adjustments,act')->name('adjustments.store');
+
+    // Hoạt động của sạp. Đơn bán và khách trả hàng chỉ xem.
+    Route::middleware('crm.can:sales')->group(function () {
+        Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
+        Route::get('/returns', [SaleController::class, 'returns'])->name('returns.index');
+    });
+    Route::middleware('crm.can:shifts')->group(function () {
+        Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');
+        Route::get('/shifts/{shift}', [ShiftController::class, 'show'])->name('shifts.show');
+        Route::post('/shifts/{shift}/close', [ShiftController::class, 'close'])->middleware('crm.can:shifts,act')->name('shifts.close');
+    });
+
+    // Công nợ
+    Route::middleware('crm.can:customers')->group(function () {
+        Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
+        Route::get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
+        Route::post('/customers', [CustomerController::class, 'store'])->middleware('crm.can:customers,act')->name('customers.store');
+        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->middleware('crm.can:customers,act')->name('customers.update');
+    });
+    Route::middleware('crm.can:payables')->group(function () {
+        Route::get('/payables', [PayableController::class, 'index'])->name('payables.index');
+        Route::post('/payables/pay', [PayableController::class, 'pay'])->middleware('crm.can:payables,act')->name('payables.pay');
+        Route::post('/payables/{payment}/unmark', [PayableController::class, 'unmark'])->middleware('crm.can:payables,act')->name('payables.unmark');
+    });
+
+    // Báo cáo
+    Route::prefix('reports')->name('reports.')->group(function () {
+        Route::get('/hub-profit', [ReportController::class, 'hubProfit'])->middleware('crm.can:reports_hub')->name('hub-profit');
+        Route::middleware('crm.can:reports_stall')->group(function () {
+            Route::get('/stall-revenue', [ReportController::class, 'stallRevenue'])->name('stall-revenue');
+            Route::get('/lot-profit', [ReportController::class, 'lotProfit'])->name('lot-profit');
+            Route::get('/shrinkage', [ReportController::class, 'shrinkage'])->name('shrinkage');
+        });
+    });
+
+    // Danh mục
+    Route::prefix('catalog')->name('catalog.')->group(function () {
+        Route::middleware('crm.can:cat_stalls')->group(function () {
+            Route::get('/stalls', [StallController::class, 'index'])->name('stalls.index');
+            Route::middleware('crm.can:cat_stalls,act')->group(function () {
+                Route::post('/stalls', [StallController::class, 'store'])->name('stalls.store');
+                Route::put('/stalls/{stall}', [StallController::class, 'update'])->name('stalls.update');
+                Route::post('/stalls/{stall}/stop', [StallController::class, 'stop'])->name('stalls.stop');
+                Route::post('/stalls/{stall}/reopen', [StallController::class, 'reopen'])->name('stalls.reopen');
+            });
+        });
+
+        Route::middleware('crm.can:cat_staff')->group(function () {
+            Route::get('/staff', [StallStaffController::class, 'index'])->name('staff.index');
+            Route::middleware('crm.can:cat_staff,act')->group(function () {
+                Route::post('/staff', [StallStaffController::class, 'store'])->name('staff.store');
+                Route::put('/staff/{staff}', [StallStaffController::class, 'update'])->name('staff.update');
+                Route::post('/staff/{staff}/password', [StallStaffController::class, 'password'])->name('staff.password');
+                Route::post('/staff/{staff}/lock', [StallStaffController::class, 'lock'])->name('staff.lock');
+                Route::post('/staff/{staff}/unlock', [StallStaffController::class, 'unlock'])->name('staff.unlock');
+            });
+        });
+
+        Route::middleware('crm.can:cat_products')->group(function () {
+            Route::get('/products', [ProductController::class, 'index'])->name('products.index');
+            Route::middleware('crm.can:cat_products,act')->group(function () {
+                Route::post('/products', [ProductController::class, 'store'])->name('products.store');
+                Route::put('/products/{product}', [ProductController::class, 'update'])->name('products.update');
+                Route::post('/products/{product}/stop', [ProductController::class, 'stop'])->name('products.stop');
+                Route::post('/products/{product}/reopen', [ProductController::class, 'reopen'])->name('products.reopen');
+                Route::delete('/products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
+            });
+        });
+
+        Route::middleware('crm.can:cat_suppliers')->group(function () {
+            Route::get('/suppliers', [SupplierController::class, 'index'])->name('suppliers.index');
+            Route::middleware('crm.can:cat_suppliers,act')->group(function () {
+                Route::post('/suppliers', [SupplierController::class, 'store'])->name('suppliers.store');
+                Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->name('suppliers.update');
+                Route::post('/suppliers/{supplier}/stop', [SupplierController::class, 'stop'])->name('suppliers.stop');
+                Route::post('/suppliers/{supplier}/reopen', [SupplierController::class, 'reopen'])->name('suppliers.reopen');
+            });
+        });
+    });
+
+    // Hệ thống. Hộp thư thông báo của chính mình thì không cần quyền riêng.
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifications/recent', [NotificationController::class, 'recent'])->name('notifications.recent');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    Route::post('/announcements', [NotificationController::class, 'announce'])->middleware('crm.can:notifications,act')->name('announcements.store');
+
+    Route::get('/activity', [ActivityController::class, 'index'])->middleware('crm.can:activity')->name('activity.index');
+
+    Route::middleware('crm.can:owner')->group(function () {
+        Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
+        Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        Route::put('/settings/password', [SettingsController::class, 'password'])->name('settings.password');
+
+        Route::get('/team', [TeamController::class, 'index'])->name('team.index');
+        Route::post('/team', [TeamController::class, 'store'])->name('team.store');
+        Route::put('/team/{member}', [TeamController::class, 'update'])->name('team.update');
+        Route::post('/team/{member}/password', [TeamController::class, 'password'])->name('team.password');
+        Route::post('/team/{member}/lock', [TeamController::class, 'lock'])->name('team.lock');
+        Route::post('/team/{member}/unlock', [TeamController::class, 'unlock'])->name('team.unlock');
+        Route::get('/team/{member}/permissions', [TeamController::class, 'permissions'])->name('team.permissions.edit');
+        Route::put('/team/{member}/permissions', [TeamController::class, 'updatePermissions'])->name('team.permissions.update');
+    });
 });
-
-require __DIR__.'/settings.php';

@@ -1,0 +1,202 @@
+<?php
+
+namespace App\Services\Crm;
+
+use App\Models\Customer;
+use App\Models\Lot;
+use App\Models\Sale;
+use App\Models\SaleReturn;
+use App\Models\Shift;
+use App\Models\User;
+use App\Services\MetricsService;
+use App\Support\Qty;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
+
+/**
+ * Số liệu bán hàng của các sạp theo kỳ, dùng chung cho Tổng quan và báo cáo Doanh thu sạp.
+ * Kỳ tính theo ngày của ca. Lợi nhuận là lợi nhuận của sạp (doanh thu trừ giá báo), không dính giá vốn.
+ */
+class StallReportService
+{
+    /** Các chỉ số cộng dồn được qua nhiều ca. */
+    private const SUMS = ['orders_count', 'revenue', 'collected', 'new_debt', 'profit', 'lots_missing_bao_price'];
+
+    public function __construct(private readonly MetricsService $metrics) {}
+
+    /**
+     * Các ca có ngày nằm trong kỳ, trong phạm vi sạp của người dùng.
+     *
+     * @return Collection<int, Shift>
+     */
+    public function shifts(User $user, CarbonImmutable $from, CarbonImmutable $to, ?int $stallId = null): Collection
+    {
+        return CrmAccess::scope(Shift::query(), $user)
+            ->when($stallId !== null, fn ($q) => $q->where('stall_id', $stallId))
+            ->whereDate('work_date', '>=', $from->toDateString())
+            ->whereDate('work_date', '<=', $to->toDateString())
+            ->with(['stall:id,code,name', 'closer:id,name'])
+            ->orderBy('work_date')
+            ->orderBy('stall_id')
+            ->get();
+    }
+
+    /**
+     * Tổng của kỳ và các bảng chia theo ngày, theo sạp, theo ca.
+     * Có $from và $to thì bảng theo ngày đủ mọi ngày trong kỳ, ngày không bán mang số 0.
+     *
+     * @param  Collection<int, Shift>  $shifts
+     * @return array{totals: array<string, int|float>, by_day: array<int, array<string, mixed>>, by_stall: array<int, array<string, mixed>>, by_shift: array<int, array<string, mixed>>}
+     */
+    public function summarize(Collection $shifts, ?CarbonImmutable $from = null, ?CarbonImmutable $to = null): array
+    {
+        $stats = $this->metrics->perShift($shifts->modelKeys());
+        $zero = array_fill_keys(self::SUMS, 0) + ['shrink_qty' => 0];
+
+        $totals = $zero;
+        $byDay = [];
+        $byStall = [];
+        $byShift = [];
+
+        for ($day = $from; $day !== null && $to !== null && $day->lessThanOrEqualTo($to); $day = $day->addDay()) {
+            $byDay[$day->toDateString()] = ['date' => $day->toDateString()] + $zero;
+        }
+
+        foreach ($shifts as $shift) {
+            $row = array_intersect_key($stats[$shift->id], array_flip(self::SUMS)) + ['shrink_qty' => (int) $shift->shrink_qty];
+            $date = $shift->work_date->format('Y-m-d');
+
+            $byDay[$date] ??= ['date' => $date] + $zero;
+            $byStall[$shift->stall_id] ??= [
+                'stall_id' => $shift->stall_id,
+                'stall_code' => $shift->stall->code,
+                'stall_name' => $shift->stall->name,
+                'shifts_count' => 0,
+            ] + $zero;
+            $byStall[$shift->stall_id]['shifts_count']++;
+
+            foreach ($row as $key => $value) {
+                $totals[$key] += $value;
+                $byDay[$date][$key] += $value;
+                $byStall[$shift->stall_id][$key] += $value;
+            }
+
+            $byShift[] = [
+                'shift_id' => $shift->id,
+                'stall_id' => $shift->stall_id,
+                'stall_name' => $shift->stall->name,
+                'work_date' => $date,
+                'status' => $shift->status->value,
+                'closed_by' => $shift->closer?->name,
+            ] + self::out($row);
+        }
+
+        ksort($byDay);
+
+        return [
+            'totals' => self::out($totals),
+            'by_day' => array_map(self::out(...), array_values($byDay)),
+            'by_stall' => array_map(self::out(...), array_values($byStall)),
+            'by_shift' => $byShift,
+        ];
+    }
+
+    /**
+     * Doanh thu, lượng bán và lợi nhuận sạp theo sản phẩm, doanh thu cao trước.
+     * Lô chưa có giá báo không cộng vào lợi nhuận; missing_bao_price cho biết còn bao nhiêu lô như vậy.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return array<int, array{product_id: int, product_name: string, base_unit: string, revenue: int, base_qty: int|float|null, profit: int|null, missing_bao_price: int}>
+     */
+    public function byProduct(array $shiftIds): array
+    {
+        $rows = $this->metrics->lotRows($shiftIds);
+        $lots = Lot::query()->whereIn('id', array_unique(array_column($rows, 'lot_id')))->with('product:id,name,base_unit')->get()->keyBy('id');
+        $acc = [];
+
+        foreach ($rows as $row) {
+            $lot = $lots->get($row['lot_id']);
+            if ($lot === null) {
+                continue;
+            }
+
+            $acc[$lot->product_id] ??= [
+                'product_id' => $lot->product_id,
+                'product_name' => $lot->product->name,
+                'base_unit' => $lot->product->base_unit,
+                'revenue' => 0,
+                'base_qty' => 0,
+                'profit' => null,
+                'missing_bao_price' => 0,
+            ];
+            $acc[$lot->product_id]['revenue'] += $row['amount'];
+            $acc[$lot->product_id]['base_qty'] += $row['base_qty'];
+
+            if ($row['profit'] === null) {
+                $acc[$lot->product_id]['missing_bao_price']++;
+            } else {
+                $acc[$lot->product_id]['profit'] = ($acc[$lot->product_id]['profit'] ?? 0) + $row['profit'];
+            }
+        }
+
+        usort($acc, fn (array $a, array $b): int => [$b['revenue'], $a['product_name']] <=> [$a['revenue'], $b['product_name']]);
+
+        return array_map(fn (array $row): array => ['base_qty' => Qty::num($row['base_qty'])] + $row, $acc);
+    }
+
+    /**
+     * Số đơn, doanh thu và nợ mới theo khách, doanh thu cao trước. Đơn không gắn khách gom vào Khách lẻ.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return array<int, array{customer_id: int|null, customer_name: string, stall_id: int|null, orders_count: int, revenue: int, paid: int, new_debt: int, debt_balance: int|null}>
+     */
+    public function byCustomer(array $shiftIds): array
+    {
+        if ($shiftIds === []) {
+            return [];
+        }
+
+        $sales = Sale::query()->toBase()
+            ->whereIn('shift_id', $shiftIds)
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id, COUNT(*) as c, SUM(total_amount) as t, SUM(paid_amount) as p, SUM(debt_amount) as d')
+            ->get();
+
+        $returns = SaleReturn::query()->toBase()
+            ->whereIn('shift_id', $shiftIds)
+            ->groupBy('customer_id')
+            ->selectRaw('customer_id, SUM(total_amount) as t')
+            ->get()
+            ->mapWithKeys(fn (\stdClass $row): array => [(int) $row->customer_id => (int) $row->t]);
+
+        $customers = Customer::query()->whereIn('id', $sales->pluck('customer_id')->filter()->all())->get()->keyBy('id');
+
+        return $sales->map(function (\stdClass $row) use ($returns, $customers): array {
+            $customer = $row->customer_id === null ? null : $customers->get((int) $row->customer_id);
+
+            return [
+                'customer_id' => $customer?->id,
+                'customer_name' => $customer === null ? 'Khách lẻ' : $customer->name,
+                'stall_id' => $customer?->stall_id,
+                'orders_count' => (int) $row->c,
+                'revenue' => (int) $row->t - ($returns[(int) $row->customer_id] ?? 0),
+                'paid' => (int) $row->p,
+                'new_debt' => (int) $row->d,
+                'debt_balance' => $customer?->debt_balance,
+            ];
+        })->sortByDesc('revenue')->values()->all();
+    }
+
+    /**
+     * Đổi số lượng phần nghìn sang số thường trước khi đưa ra trang.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private static function out(array $row): array
+    {
+        $row['shrink_qty'] = Qty::num((int) $row['shrink_qty']);
+
+        return $row;
+    }
+}

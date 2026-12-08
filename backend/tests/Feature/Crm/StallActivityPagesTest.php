@@ -1,0 +1,266 @@
+<?php
+
+namespace Tests\Feature\Crm;
+
+use App\Enums\ShiftStatus;
+use App\Models\Sale;
+use App\Models\Shift;
+use App\Services\ReturnService;
+use App\Services\ShiftService;
+use Inertia\Testing\AssertableInertia;
+
+/**
+ * T08 Đơn bán, T09 Khách trả hàng (chỉ xem) và T10, T11 Ca và chốt ca qua trình duyệt.
+ */
+class StallActivityPagesTest extends CrmWebTestCase
+{
+    public function test_sales_list_with_payment_tabs_and_detail_drawer(): void
+    {
+        $sale = $this->sell();
+        $paid = $this->sell(1515000);
+
+        $this->signIn($this->admin)->get('/sales')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/sales/Index')
+            ->has('sales.data', 2)
+            ->where('sales.data.0.id', $paid->id)
+            ->where('sales.data.0.payment_status', 'paid')
+            ->where('sales.data.1.code', $sale->code)
+            ->where('sales.data.1.stall.code', 'A1')
+            ->where('sales.data.1.customer_label', 'Quán cơm Út Mười')
+            ->where('sales.data.1.total_amount', 1515000)
+            ->where('sales.data.1.debt_amount', 515000)
+            ->where('sales.data.1.lines_count', 3)
+            ->where('sales.data.1.work_date', '2026-12-08')
+            ->where('counts.0', ['value' => 'paid', 'label' => 'Trả đủ', 'count' => 1, 'total_amount' => 1515000, 'debt_amount' => 0])
+            ->where('counts.1.count', 1)
+            ->where('counts.1.debt_amount', 515000)
+            ->where('counts.2.count', 0)
+            ->where('sale', null));
+
+        $this->get('/sales?payment_status=partial')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sales.data', 1)
+            ->where('counts.0.count', 1));
+        $this->get('/sales?q='.$sale->code)->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 1));
+        $this->get('/sales?q=ut+muoi')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 2));
+        $this->get('/sales?from=2026-12-09')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 0));
+
+        // N02 Chi tiết đơn: chỉ để xem, không có cờ sửa hay trả hàng.
+        $this->get('/sales?sale='.$sale->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sale.id', $sale->id)
+            ->where('sale.seller.name', 'Trần Thị Mai')
+            ->has('sale.lines', 3)
+            ->where('sale.lines.0.product_name', 'Cà tím')
+            ->where('sale.lines.0.amount', 680000)
+            ->where('sale.returns', [])
+            ->where('sale.shift_status', 'open')
+            ->missing('sale.can_edit')
+            ->missing('sale.can_return'));
+    }
+
+    public function test_crm_has_no_route_to_create_or_change_sales(): void
+    {
+        $sale = $this->sell();
+        $this->signIn($this->admin);
+
+        $this->act('post', '/sales', $this->designOrder())->assertStatus(405);
+        $this->act('put', '/sales/'.$sale->id, [])->assertNotFound();
+        $this->act('post', '/returns', [])->assertStatus(405);
+
+        $this->assertSame(1, Sale::query()->count());
+    }
+
+    public function test_returns_list(): void
+    {
+        $sale = $this->sell();
+        $line = $sale->lines()->firstOrFail();
+        app(ReturnService::class)->create($this->stall, $this->staff, $sale->id, [['sale_line_id' => $line->id, 'quantity' => 1]], 'Hàng dập');
+
+        $this->signIn($this->admin)->get('/returns')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/returns/Index')
+            ->has('returns.data', 1)
+            ->where('returns.data.0.stall.code', 'A1')
+            ->where('returns.data.0.sale_code', $sale->code)
+            ->where('returns.data.0.customer_label', 'Quán cơm Út Mười')
+            ->where('returns.data.0.user', 'Trần Thị Mai')
+            ->where('returns.data.0.total_amount', 340000)
+            ->where('returns.data.0.note', 'Hàng dập')
+            // Cột "Ca ghi nhận" và nhãn thanh toán của đơn gốc.
+            ->where('returns.data.0.work_date', '2026-12-08')
+            ->has('returns.data.0.sale_payment_label')
+            ->where('returns.data.0.lines.0.product_name', 'Cà tím')
+            ->where('returns.data.0.lines.0.quantity', 1)
+            ->where('summary.count', 1)
+            ->where('summary.total_amount', 340000));
+
+        $this->get('/sales?sale='.$sale->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sale.returns', 1)
+            ->where('sale.returned_amount', 340000));
+    }
+
+    public function test_sales_and_returns_follow_permission_and_scope(): void
+    {
+        $sale = $this->sell();
+
+        $scoped = $this->makeWholesale('viewer', [$this->stallB]);
+        $this->signIn($scoped)->get('/sales')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 0));
+        $this->get('/sales?sale='.$sale->id)->assertNotFound();
+        $this->get('/returns?stall_id='.$this->stall->id)->assertNotFound();
+
+        $none = $this->makeWholesale('viewer', levels: ['sales' => 0]);
+        $this->signIn($none)->get('/sales')->assertForbidden()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/Forbidden')->where('title', 'Đơn bán và khách trả hàng'));
+        $this->get('/returns')->assertForbidden();
+    }
+
+    public function test_shift_list_shows_live_numbers_for_open_shifts(): void
+    {
+        $this->sell();
+        app(ShiftService::class)->current($this->stallB);
+
+        $this->signIn($this->admin)->get('/shifts')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/shifts/Index')
+            ->has('shifts.data', 2)
+            ->where('shifts.data.0.stall.code', 'A1')
+            ->where('shifts.data.0.status', 'open')
+            ->where('shifts.data.0.work_date', '2026-12-08')
+            ->where('shifts.data.0.orders_count', 1)
+            ->where('shifts.data.0.revenue', 1515000)
+            ->where('shifts.data.0.collected', 1000000)
+            // Ca mang ngày hôm nay thì sáng mai mới chốt được.
+            ->where('shifts.data.0.is_due', false)
+            ->where('shifts.data.0.can_close', false)
+            // Dải chỉ số đầu trang: hai ca đang mở, chưa ca nào tới hạn chốt, hôm nay chưa chốt ca nào.
+            ->where('summary.open_count', 2)
+            ->where('summary.open_by_day', [['date' => '2026-12-08', 'count' => 2]])
+            ->where('summary.due', [])
+            ->where('summary.closed_today.count', 0)
+            ->where('summary.closed_today.shrink_units', [])
+            ->where('shifts.data.0.shrink_units', [])
+            // Giờ báo sạp chưa chốt ca lấy từ Cài đặt, hiện trong câu mô tả đầu trang.
+            ->where('alert_time', '09:00')
+            ->where('closing', null));
+
+        $this->at('2026-12-09 09:30');
+        $this->get('/shifts?stall_id='.$this->stall->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('shifts.data', 1)
+            ->where('shifts.data.0.is_due', true)
+            ->where('shifts.data.0.can_close', true)
+            ->where('summary.open_count', 1)
+            ->where('summary.due', [['stall' => 'Sạp A1', 'work_date' => '2026-12-08']]));
+
+        // Người chỉ xem thấy ca tới hạn nhưng không có nút chốt thay.
+        $this->signIn($this->makeWholesale('viewer'))->get('/shifts')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('shifts.data.0.is_due', true)
+            ->where('shifts.data.0.can_close', false));
+    }
+
+    public function test_close_on_behalf_with_book_stock(): void
+    {
+        $this->sell();
+        $shift = app(ShiftService::class)->current($this->stall);
+        $this->at('2026-12-09 09:30');
+
+        // H11: bảng đếm mở ra với tồn trên sổ của mọi lô còn hàng.
+        $this->signIn($this->admin)->get('/shifts?close='.$shift->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('closing.shift.id', $shift->id)
+            ->has('closing.lines', 3)
+            ->where('closing.lines.0.product_name', 'Cà tím')
+            ->where('closing.lines.0.book_qty', 40));
+
+        $response = $this->act('post', '/shifts/'.$shift->id.'/close');
+        $response->assertRedirect('/shifts/'.$shift->id)->assertSessionHas('success', 'Đã chốt thay Sạp A1 ca ngày 08/12.');
+
+        $shift->refresh();
+        $this->assertSame(ShiftStatus::Closed, $shift->status);
+        $this->assertSame($this->admin->id, $shift->closed_by);
+        $this->assertSame(0, $shift->shrink_qty);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'shift.closed_on_behalf', 'user_id' => $this->admin->id]);
+        $this->assertSame(1, Shift::query()->where('stall_id', $this->stall->id)->where('status', ShiftStatus::Open)->count());
+
+        $this->get('/shifts/'.$shift->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/shifts/Show')
+            ->where('shift.status', 'closed')
+            ->where('shift.closed_by', 'Chủ đầu mối')
+            ->where('shift.revenue', 1515000)
+            ->where('stats.orders_count', 1)
+            ->where('stats.collected', 1000000)
+            ->where('stats.new_debt', 515000)
+            ->has('counts', 3)
+            ->where('counts.0.shrink_qty', 0)
+            ->has('lots', 3)
+            ->where('lots.0.product_name', 'Cà tím')
+            ->where('lots.0.amount', 680000)
+            ->where('lots.0.profit', 90000));
+
+        // Chốt lần nữa ca đã chốt: báo lỗi, không chốt nhầm ca mới của sạp.
+        $this->act('post', '/shifts/'.$shift->id.'/close')->assertRedirect('/')->assertSessionHas('error');
+        $this->assertSame(1, Shift::query()->where('stall_id', $this->stall->id)->where('status', ShiftStatus::Closed)->count());
+    }
+
+    public function test_close_on_behalf_with_counted_stock_records_shrinkage(): void
+    {
+        $shift = app(ShiftService::class)->current($this->stall);
+        $this->at('2026-12-09 09:30');
+        $this->signIn($this->admin);
+
+        $lines = [
+            ['lot_id' => $this->lots['Cà tím']->id, 'book_qty' => 80, 'counted_qty' => 80],
+            ['lot_id' => $this->lots['Su su']->id, 'book_qty' => 120, 'counted_qty' => 114],
+            ['lot_id' => $this->lots['Bắp cải']->id, 'book_qty' => 142, 'counted_qty' => 142],
+        ];
+
+        // Có hao hụt mà thiếu ghi chú thì bị từ chối.
+        $this->act('post', '/shifts/'.$shift->id.'/close', ['lines' => $lines])->assertRedirect('/')->assertSessionHas('error');
+        $this->assertSame(ShiftStatus::Open, $shift->refresh()->status);
+
+        $lines[1]['note'] = 'Héo 6 kg';
+        $this->act('post', '/shifts/'.$shift->id.'/close', ['lines' => $lines])->assertRedirect('/shifts/'.$shift->id);
+
+        $this->assertSame(6000, $shift->refresh()->shrink_qty);
+        $this->assertSame(114000, $this->remaining('Su su'));
+
+        // Danh sách ca ghi hao hụt kèm đơn vị gốc, ở dòng ca vừa chốt và ở dải chỉ số đầu trang.
+        $this->get('/shifts?status=closed')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('shifts.data', 1)
+            ->where('shifts.data.0.shrink_qty', 6)
+            ->where('shifts.data.0.shrink_units', [['unit' => 'kg', 'qty' => 6]])
+            ->where('summary.closed_today.count', 1)
+            ->where('summary.closed_today.shrink_units', [['unit' => 'kg', 'qty' => 6]]));
+
+        $this->get('/reports/shrinkage')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/reports/Shrinkage')
+            ->has('rows', 1)
+            ->where('rows.0.product_name', 'Su su')
+            ->where('rows.0.shrink_qty', 6)
+            ->where('rows.0.note', 'Héo 6 kg')
+            ->where('rows.0.closed_by', 'Chủ đầu mối')
+            ->where('rows.0.stall.code', 'A1')
+            ->where('by_stall.0.shrink_qty', 6)
+            ->has('products', 3)
+            ->where('filters.product_id', null));
+
+        // Lọc theo sản phẩm: Cà tím không hao hụt nên báo cáo trống, Su su thì còn đúng một dòng.
+        $this->get('/reports/shrinkage?product_id='.$this->products['Cà tím']->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('rows', [])
+            ->where('by_stall', []));
+        $this->get('/reports/shrinkage?product_id='.$this->products['Su su']->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('rows', 1)
+            ->where('filters.product_id', (string) $this->products['Su su']->id));
+    }
+
+    public function test_shift_close_needs_due_date_permission_and_scope(): void
+    {
+        $shift = app(ShiftService::class)->current($this->stall);
+
+        // Ca của hôm nay chưa tới lúc chốt.
+        $this->signIn($this->admin)->act('post', '/shifts/'.$shift->id.'/close')->assertRedirect('/')->assertSessionHas('error');
+
+        $this->at('2026-12-09 09:30');
+        $this->signIn($this->makeWholesale('warehouse'))->act('post', '/shifts/'.$shift->id.'/close')->assertForbidden();
+        $this->signIn($this->makeWholesale('warehouse', [$this->stallB], ['shifts' => 2]))->act('post', '/shifts/'.$shift->id.'/close')->assertNotFound();
+        $this->get('/shifts/'.$shift->id)->assertNotFound();
+        $this->get('/shifts?close='.$shift->id)->assertNotFound();
+
+        $this->assertSame(ShiftStatus::Open, $shift->refresh()->status);
+    }
+}

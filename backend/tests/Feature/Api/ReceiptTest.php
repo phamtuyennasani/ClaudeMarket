@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\ReceiptStatus;
 use App\Enums\UserRole;
 use App\Models\Lot;
 use App\Models\Receipt;
@@ -193,5 +194,72 @@ class ReceiptTest extends MarketTestCase
 
         $this->deleteJson('/api/v1/receipt-media/'.$media['id'])->assertOk();
         $this->getJson('/api/v1/receipts/'.$this->receipt->id)->assertOk()->assertJsonCount(0, 'data.lines.0.media');
+    }
+
+    public function test_draft_and_cancelled_receipts_are_hidden_from_the_stall(): void
+    {
+        $draft = $this->makeReceipt($this->stall, 'PN-081226-04', [['Su su', 'Bịch 10 kg', 10]]);
+        $draft->forceFill(['status' => ReceiptStatus::Draft, 'sent_at' => null])->save();
+        $cancelled = $this->makeReceipt($this->stall, 'PN-081226-05', [['Su su', 'Bịch 10 kg', 10]]);
+        $cancelled->forceFill(['status' => ReceiptStatus::Cancelled])->save();
+
+        foreach (['todo', 'done'] as $tab) {
+            $list = $this->getJson('/api/v1/receipts?tab='.$tab)->assertOk()
+                ->assertJsonPath('counts.todo', 1)
+                ->assertJsonPath('counts.done', 0)
+                ->json('data');
+
+            $this->assertNotContains($draft->id, array_column($list, 'id'));
+            $this->assertNotContains($cancelled->id, array_column($list, 'id'));
+        }
+
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('badges.receipts_todo', 1);
+
+        // Phiếu nháp coi như chưa tồn tại với sạp.
+        $this->getJson('/api/v1/receipts/'.$draft->id)
+            ->assertNotFound()->assertJsonPath('code', 'RECEIPT_NOT_FOUND');
+        $this->postJson('/api/v1/receipts/'.$draft->id.'/receive', [
+            'lines' => [['line_id' => $draft->lines()->firstOrFail()->id, 'received_qty' => 10, 'default_sale_price' => 95000]],
+        ])->assertNotFound()->assertJsonPath('code', 'RECEIPT_NOT_FOUND');
+        $this->putJson('/api/v1/receipts/'.$draft->id.'/bao-prices', [
+            'lines' => [['line_id' => $draft->lines()->firstOrFail()->id, 'bao_price' => 80000]],
+        ])->assertNotFound()->assertJsonPath('code', 'RECEIPT_NOT_FOUND');
+
+        // Phiếu đã hủy: sạp mở lại từ thông báo cũ thì được báo rõ là đã hủy.
+        $this->getJson('/api/v1/receipts/'.$cancelled->id)
+            ->assertStatus(410)->assertJsonPath('code', 'RECEIPT_CANCELLED');
+        $this->getJson('/api/v1/receipts/'.$cancelled->id.'/bao-prices')
+            ->assertStatus(410)->assertJsonPath('code', 'RECEIPT_CANCELLED');
+        $this->postJson('/api/v1/receipts/'.$cancelled->id.'/receive', [
+            'lines' => [['line_id' => $cancelled->lines()->firstOrFail()->id, 'received_qty' => 10, 'default_sale_price' => 95000]],
+        ])->assertJsonPath('code', 'RECEIPT_CANCELLED');
+
+        $this->assertSame(0, Lot::query()->whereIn('receipt_id', [$draft->id, $cancelled->id])->count());
+    }
+
+    public function test_receiving_is_refused_when_the_wholesaler_changed_the_receipt_meanwhile(): void
+    {
+        $revision = $this->getJson('/api/v1/receipts/'.$this->receipt->id)->assertOk()->json('data.revision');
+        $this->assertSame(0, $revision);
+
+        // Đầu mối sửa phiếu trong lúc sạp đang kiểm hàng.
+        $this->receipt->forceFill(['revision' => 1])->save();
+
+        $payload = ['lines' => $this->lines(['Su su' => [50, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [400, 12000]])];
+
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', $payload + ['revision' => $revision])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'RECEIPT_CHANGED')
+            ->assertJsonPath('meta.revision', 1);
+
+        $this->assertSame(0, Lot::query()->where('receipt_id', $this->receipt->id)->count());
+        $this->assertSame('waiting', $this->receipt->refresh()->status->value);
+
+        // Sạp tải lại phiếu, gửi đúng phiên bản mới thì nhận được.
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', $payload + ['revision' => 1])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'received');
+
+        $this->assertSame(3, Lot::query()->where('receipt_id', $this->receipt->id)->count());
     }
 }

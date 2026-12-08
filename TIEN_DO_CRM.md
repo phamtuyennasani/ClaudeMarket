@@ -1,7 +1,7 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 08/12/2026, lúc dừng giữa chừng để làm tiếp sau.
-- **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
+- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt).
+- **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
 ## 1. Tóm tắt
@@ -9,14 +9,21 @@
 | Phần | Tình trạng |
 |---|---|
 | API cho app sạp (44 đường dẫn `/api/v1`) | Xong, có test |
-| CRM, tầng dữ liệu và quy tắc nghiệp vụ | Xong khoảng một nửa: có bảng, mô hình, phân quyền, 3 dịch vụ chính. Chưa có test riêng |
-| CRM, controller và đường dẫn web | Chưa làm |
-| CRM, giao diện Vue (28 trang, 20 hộp thoại, 6 ngăn kéo) | Chưa làm |
+| CRM, tầng dữ liệu, dịch vụ và quy tắc nghiệp vụ | Xong, có test (mục 2.2 đến 2.5) |
+| CRM, đăng nhập và khung web | Xong, có test (mục 2.6) |
+| CRM, controller và đường dẫn web (74 đường dẫn `crm.*`) | Xong, có test (mục 2.7) |
+| CRM, giao diện Vue (29 trang, hộp thoại, ngăn kéo, 23 hộp xác nhận) | Xong, đã mở từng trang trên trình duyệt và so với bộ mẫu (mục 2.8) |
 | App Flutter | Chưa làm |
 
-Kết quả test lúc dừng: **91 trên 92 đạt**. Test hỏng là `EmailVerificationTest::test_unverified_users_are_redirected_to_the_email_verification_prompt` của bộ khởi tạo. Nó hỏng vì đã bỏ xác minh email khỏi `User`, và sẽ bị xóa cùng các trang đăng ký, quên mật khẩu ở bước 3.2.
+Kết quả kiểm tra lúc dừng:
 
-Pint và PHPStan chưa chạy lại sau các thay đổi hôm nay.
+- `php artisan test`: **234 trên 234 đạt** (4.015 phép kiểm).
+- `vendor/bin/pint --test`: sạch.
+- `vendor/bin/phpstan analyse`: 0 lỗi.
+- `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
+- `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
+
+Các thay đổi của mục 3.1 đến 3.4 **chưa commit**.
 
 ## 2. Đã làm xong
 
@@ -25,7 +32,7 @@ Pint và PHPStan chưa chạy lại sau các thay đổi hôm nay.
 - Đăng nhập bằng số điện thoại, bán hàng, sửa đơn, trả hàng, nhận hàng, giá báo, tồn, khách sỉ và công nợ, ca và chốt ca, báo cáo, thông báo.
 - Tài liệu bàn giao cho Flutter: `backend/docs/api-app-sap.md`. **Chưa cập nhật** các thay đổi ở mục 2.3.
 
-### 2.2 Tầng dữ liệu cho CRM (hôm nay)
+### 2.2 Tầng dữ liệu cho CRM
 
 Sửa thẳng vào các migration có sẵn, vì chưa có dữ liệu thật:
 
@@ -41,6 +48,7 @@ Sửa thẳng vào các migration có sẵn, vì chưa có dữ liệu thật:
 | `lots` | `code` (dạng `L071226-03-02`), `supplier_id`, `adjusted_qty`, `cost_price` |
 | `activity_logs` | `target`, `before_text`, `after_text` để trang Nhật ký hiện thẳng |
 | Migration mới `2026_12_08_100400_create_market_crm_tables.php` | `stock_adjustments`, `supplier_payments`, `announcements`, `settings` |
+| Migration mới `2026_12_08_100500_create_market_notification_dispatches_table.php` | `market_notification_dispatches`: mỗi cặp loại nhắc và đối tượng (ca, phiếu) một dòng, để lệnh chạy theo lịch không gửi trùng |
 
 Mô hình mới: `Supplier`, `StockAdjustment`, `SupplierPayment`, `Announcement`, `Setting`. Đã bổ sung quan hệ cho `Receipt`, `ReceiptLine`, `Lot`, `Stall`, `User`.
 
@@ -51,18 +59,21 @@ Mô hình mới: `Supplier`, `StockAdjustment`, `SupplierPayment`, `Announcement
 | Sạp chốt ca nhiều lần một ngày | Ca mang ngày hôm nay thì hôm sau mới chốt (`SHIFT_NOT_DUE`) | Có |
 | Hao hụt không bắt ghi chú | Lô có hao hụt phải có ghi chú (`SHRINK_NOTE_REQUIRED`) | Có |
 | Giá báo khóa cứng | Sạp sửa được tới khi dòng có giá vốn; chưa có giá báo thì vẫn nhập lần đầu | Có |
-| Ca rỗng không đổi ngày | Ca rỗng lấy ngày của giao dịch đầu tiên, theo giờ chuyển ngày 06:00 | Chưa |
-| Sạp thấy phiếu đã hủy | Sạp không thấy phiếu nháp và phiếu hủy; mở phiếu hủy trả `RECEIPT_CANCELLED` | Chưa |
-| Không kiểm phiếu đã đổi lúc sạp nhận | App gửi `revision`, lệch thì trả `RECEIPT_CHANGED` | Chưa |
+| Ca rỗng không đổi ngày | Ca rỗng lấy ngày của giao dịch đầu tiên, theo giờ chuyển ngày 06:00 | Có |
+| Sạp thấy phiếu đã hủy | Sạp không thấy phiếu nháp và phiếu hủy; mở phiếu hủy trả `RECEIPT_CANCELLED` | Có |
+| Không kiểm phiếu đã đổi lúc sạp nhận | App gửi `revision`, lệch thì trả `RECEIPT_CHANGED` | Có |
+| Chưa tự xóa ảnh, video sau 2 tháng | Lệnh `market:prune-receipt-media` chạy 02:00 mỗi ngày, xóa cả tệp lẫn dòng dữ liệu | Có |
+| `MarketDemoSeeder` tạo nợ đầu kỳ | Viết lại, mọi số bắt đầu từ 0 (mục 2.5) | Có |
+
+Lưu ý về ca rỗng: ca chỉ đổi ngày ở giao dịch đầu tiên (bán, nhận hàng, thu nợ, trả hàng). Chỉ mở màn hình ca thì ca vẫn hiện ngày cũ. Bán lúc 05:59 thuộc ngày bán hôm trước, từ 06:00 thuộc ngày hôm đó.
 
 Còn lệch, chưa sửa:
 
 - Sửa đơn chưa thêm được dòng mới.
 - Giảm đơn mới chỉ trừ nợ của chính đơn đó, chưa cấn vào tổng nợ của khách như trả hàng.
-- Chưa giới hạn một video mỗi dòng và chưa tự xóa ảnh, video sau 2 tháng.
-- `MarketDemoSeeder` còn tạo nợ đầu kỳ, trong khi plan quy định mọi số bắt đầu từ 0.
+- Chưa giới hạn một video mỗi dòng.
 
-### 2.4 Dịch vụ CRM đã viết (mới qua kiểm cú pháp, chưa có test)
+### 2.4 Dịch vụ CRM (đã có test)
 
 | Tệp | Việc |
 |---|---|
@@ -72,32 +83,159 @@ Còn lệch, chưa sửa:
 | `app/Services/Crm/AdjustmentService.php` | Điều chỉnh tồn theo lô; chặn khi phiếu đã hoàn tất hoặc khoản đã trả |
 | `app/Services/Notifier.php` | Gửi thông báo tới đầu mối (theo phạm vi sạp) và tới nhân viên một sạp |
 | `app/Support/MarketSettings.php` | Bảy cài đặt của trang Cài đặt, có giá trị mặc định |
-| `app/Http/Middleware/EnsureCrmUser.php`, `EnsureCrmAccess.php` | Chặn tài khoản không dùng CRM; kiểm quyền theo chức năng. **Chưa đăng ký** trong `bootstrap/app.php` |
+| `app/Http/Middleware/EnsureCrmUser.php`, `EnsureCrmAccess.php` | Chặn tài khoản không dùng CRM; kiểm quyền theo chức năng. Đã đăng ký thành `crm` và `crm.can` (mục 2.6) |
 | `app/Exceptions/DomainException.php` | Với form Inertia thì quay lại trang kèm câu báo lỗi, không trả JSON |
+
+Ba lỗi thật tìm ra lúc viết test, đã sửa:
+
+- `ReceiptAdminService::save`: sửa phiếu có sẵn mà không kiểm phạm vi sạp của chính phiếu đó. Nhân viên ngoài phạm vi có thể sửa phiếu của sạp khác bằng cách gửi mã sạp mình được gán. Giờ kiểm cả sạp cũ lẫn sạp mới.
+- `ReceiptAdminService::save`: sửa phiếu đang chờ sạp nhận thì chỉ kiểm lỏng như phiếu nháp, nên phiếu đã gửi có thể bị lưu thiếu dữ liệu. Giờ kiểm chặt như lúc gửi.
+- `ReceiptService`: sạp gọi nhận hàng hoặc nhập giá báo trên phiếu nháp thì nhận `RECEIPT_NOT_WAITING`, tức để lộ là phiếu có tồn tại. Giờ trả `RECEIPT_NOT_FOUND` 404, giống lúc xem phiếu. Đầu mối nhận thay thì không bị ảnh hưởng.
+
+Điểm cần nhớ khi làm 3.3: các dịch vụ chỉ tự kiểm **phạm vi sạp**. Mức quyền theo chức năng (xem hay thao tác) là việc của middleware `crm.can` và controller.
+
+### 2.5 Phần làm ở mục 3.1
+
+| Tệp | Việc |
+|---|---|
+| `app/Services/Crm/TodoService.php` | Số đếm và danh sách năm nhóm việc: phiếu chờ sạp nhận, phiếu nhận thiếu chờ xác nhận, quá hạn giá báo, thiếu giá vốn, sạp chưa chốt ca. Theo phạm vi sạp; nhóm nào không có quyền thì ẩn; nhóm thiếu giá vốn cần quyền giá vốn. Dùng cho Tổng quan, thanh bên, thông báo |
+| `app/Services/Crm/HubProfitService.php` | Lợi nhuận đầu mối theo lô: (giá báo − giá vốn) × số thực nhận sau điều chỉnh. Lô thiếu một trong hai giá thì lợi nhuận là `null` ("thiếu giá") và không cộng vào tổng. Có tổng theo sạp, theo ngày, bộ lọc; không có quyền thì `HUB_PROFIT_FORBIDDEN` |
+| `app/Services/Crm/ScheduledNotificationService.php` | Bốn loại nhắc, mỗi đối tượng chỉ gửi một lần |
+| `app/Console/Commands/*.php` | `market:remind-shift-close`, `market:alert-unclosed-shifts`, `market:remind-bao-prices`, `market:alert-overdue-bao-prices`, `market:prune-receipt-media` |
+| `routes/console.php` | Bốn lệnh nhắc chạy mỗi phút và tự kiểm giờ theo trang Cài đặt (đổi giờ không phải sửa lịch); lệnh xóa ảnh, video chạy 02:00 |
+| `app/Listeners/RecordCrmLogin.php` | Ghi `last_login_at`, `last_login_device = web` khi chủ hoặc nhân viên đầu mối đăng nhập CRM |
+| `app/Http/Controllers/Api/V1/AuthController.php` | Ghi `last_login_at` và tên thiết bị (cắt còn 30 ký tự) khi app sạp đăng nhập thành công |
+| `database/seeders/MarketDemoSeeder.php` | Viết lại: nhà cung cấp, giá vốn, chủ đầu mối và ba nhân viên theo ba mẫu quyền, phiếu ở đủ sáu trạng thái, một khoản đã trả nhà cung cấp, một lần điều chỉnh tồn; bỏ nợ đầu kỳ và tồn đầu kỳ tạo tay |
+
+Test mới (78 test): thư mục `tests/Feature/Crm/` có `CrmAccessTest`, `ReceiptAdminServiceTest`, `PayableServiceTest`, `AdjustmentServiceTest`, `TodoServiceTest`, `HubProfitServiceTest`, `ScheduledCommandsTest`, `LoginTrackingTest`, dùng chung `CrmTestCase`. Bổ sung vào `Api/ShiftTest`, `Api/ReceiptTest`, `Api/DemoSeederTest`.
+
+Để lệnh theo lịch chạy thật trên máy chủ, cần một dòng cron gọi `php artisan schedule:run` mỗi phút.
+
+### 2.6 Phần làm ở mục 3.2
+
+| Tệp | Việc |
+|---|---|
+| `config/fortify.php` | Tên đăng nhập là `phone`; trang sau đăng nhập là `/`; đăng xuất về `/login`; danh sách tính năng để rỗng (không đăng ký, quên mật khẩu, xác minh email, 2FA, passkey) |
+| `app/Providers/FortifyServiceProvider.php` | Tra tài khoản theo số điện thoại đã chuẩn hóa (`0901 555 001`, `+84 901 555 001` đều ra một số). Chỉ nhận chủ đầu mối và nhân viên đầu mối đang hoạt động. Giới hạn 5 lần thử một phút cho mỗi số trên mỗi địa chỉ mạng |
+| `routes/web.php` | Nhóm `auth` + `crm`, tên route `crm.*`. Mới có `/` (`crm.dashboard`) là trang khung của Tổng quan |
+| `bootstrap/app.php` | Đăng ký `crm` (`EnsureCrmUser`) và `crm.can` (`EnsureCrmAccess`) |
+| `app/Http/Middleware/HandleInertiaRequests.php` | Chia sẻ `auth.user` (mã, tên, số điện thoại, vai trò, tên vai trò, có phải chủ), `auth.can` (mức 0, 1, 2 của 15 chức năng), `auth.sees_cost`, `auth.stalls`, `nav.todo` (số việc chờ theo nhóm), `nav.unread_notifications`, `flash.success`, `flash.error`. Trang đăng nhập nhận các mục này là `null` |
+| `resources/js/pages/auth/Login.vue` | Form số điện thoại, mật khẩu, ghi nhớ đăng nhập, chữ tiếng Việt. Bố cục theo mẫu T01 làm ở mục 3.4 |
+| `resources/js/pages/crm/Dashboard.vue`, `crm/Forbidden.vue` | Trang khung Tổng quan và trang "chưa được cấp quyền" (middleware `crm.can` trả trang này kèm mã 403) |
+| `resources/js/types/auth.ts`, `types/global.d.ts`, `lib/flashToast.ts` | Kiểu của dữ liệu chia sẻ; câu báo `success` và `error` hiện thành thông báo ngắn sau mỗi lần chuyển trang |
+
+Câu báo lỗi khi đăng nhập:
+
+| Trường hợp | Câu báo |
+|---|---|
+| Sai số điện thoại hoặc mật khẩu | "Số điện thoại hoặc mật khẩu không đúng." |
+| Nhân viên sạp, mật khẩu đúng | "Tài khoản này dùng cho app của sạp, không đăng nhập CRM được." |
+| Tài khoản bị khóa, mật khẩu đúng | "Tài khoản đã bị khóa. Hãy báo chủ đầu mối." |
+| Quá 5 lần một phút | "Nhập sai nhiều lần. Chờ 60 giây rồi thử lại." |
+
+Lý do bị từ chối chỉ nói ra khi mật khẩu đã đúng, để người lạ không dò được số nào có tài khoản.
+
+Đã xóa của bộ khởi tạo: trang `Welcome`, `Dashboard`, `auth/Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `TwoFactorChallenge`, `ConfirmPassword`, `settings/*`; các thành phần 2FA, passkey, xóa tài khoản, đổi giao diện; `Settings\ProfileController`, `Settings\SecurityController`, bốn form request, `Actions/Fortify`, `app/Concerns`, `routes/settings.php`; test tương ứng.
+
+Còn giữ lại, chưa dùng: hai migration của 2FA và passkey, các trait `TwoFactorAuthenticatable`, `PasskeyAuthenticatable` trên `User`, và các gói `@laravel/passkeys`, `vue-input-otp` trong `package.json`. Gỡ hẳn thì phải sửa migration và `composer.json`, để lúc dọn cuối ở mục 3.5.
+
+Test mới (34 test): `tests/Feature/Auth/AuthenticationTest` (14), `tests/Feature/Crm/CrmMiddlewareTest` (11), `tests/Feature/Crm/SharedPropsTest` (9), dùng chung `CrmWebTestCase`. Test controller ở mục 3.3 nên kế thừa `CrmWebTestCase` và gọi `signIn($user)`.
+
+### 2.7 Phần làm ở mục 3.3
+
+Mọi controller của CRM nằm ở `app/Http/Controllers/Crm/`, kế thừa `CrmController` (lấy người dùng, phân trang, ô lọc sạp và ngày trên thanh địa chỉ, ô chọn sản phẩm và nhà cung cấp). Quyền theo chức năng gắn ở `routes/web.php` bằng `crm.can`; phạm vi sạp và quyền giá vốn kiểm trong controller và tầng dịch vụ trên từng chứng từ.
+
+| Tệp | Việc |
+|---|---|
+| `Crm/DashboardController` | T02: lọc khoảng ngày và sạp, so với kỳ trước dài bằng kỳ này. Mỗi khối (bán hàng, lợi nhuận đầu mối, phiếu, khách nợ, nợ nhà cung cấp, nhật ký) là `null` khi người xem không có quyền ở mục đó |
+| `Crm/ReceiptController` | T03 danh sách có số đếm theo trạng thái; T04 tạo và sửa; T05 chi tiết kèm lịch sử, khoản nhà cung cấp, bảng `can` cho biết nút nào được bấm; hủy, nhận thay (H14), xác nhận thiếu (H06), xóa dòng không về, nhập giá tại chỗ, hoàn tất (H07); xem ảnh và video (H13) |
+| `Crm/StockController`, `AdjustmentController` | T06 tồn theo sạp và sản phẩm, N01 chi tiết lô qua `?lot=`, thẻ Tồn đã chốt, đổi giá bán mặc định thay sạp (có báo sạp); T07 và H05 điều chỉnh tồn |
+| `Crm/SaleController`, `ShiftController` | T08, T09 chỉ xem, N02 qua `?sale=`; T10, T11, H11 chốt ca thay qua `?close=` (không gửi dòng nào thì lấy tồn trên sổ) |
+| `Crm/CustomerController`, `PayableController` | T12, T13, H18; T14, H09, H10 |
+| `Crm/ReportController` | T15 đến T18 |
+| `Crm/Catalog/*` | T19 sạp (H01, H15), T20 nhân viên sạp (H02, H03, H16), T21 sản phẩm và quy cách (N03), T22 nhà cung cấp (H04) |
+| `Crm/System/*` | T23 thông báo và soạn thông báo chung (H12), T24 nhật ký, T25 cài đặt và đổi mật khẩu chủ (H17), T26 nhân viên đầu mối (H19 đến H21), T27 phân quyền |
+| `app/Http/Presenters/CrmPresent.php` | Dựng dữ liệu cho trang CRM. Giá vốn và lợi nhuận đầu mối chỉ có khi nơi gọi truyền `$cost` bật |
+| `app/Services/Crm/StallReportService.php` | Số liệu bán hàng theo kỳ: tổng, theo ngày, theo sạp, theo ca, theo sản phẩm, theo khách. Tổng quan và báo cáo Doanh thu sạp dùng chung |
+| `app/Services/Crm/AccountService.php` | Số điện thoại đăng nhập không trùng trên toàn hệ thống, đặt lại mật khẩu, khóa và mở khóa; thu hồi token của app, máy nhận thông báo đẩy và phiên web |
+| `app/Services/CustomerService.php` | Thêm và sửa khách sỉ, tách từ `Api/V1/CustomerController` để app và CRM dùng chung một luật |
+| `lang/vi/validation.php`, `config/app.php` | Câu báo lỗi nhập liệu bằng tiếng Việt; ngôn ngữ đặt cứng là `vi` |
+| `resources/js/pages/crm/**` | 26 trang tạm (chỉ có tiêu đề) để test chạy được; giao diện thật đã viết ở mục 3.4 (mục 2.8) |
+
+Tên dữ liệu mỗi trang nhận (để viết giao diện ở mục 3.4) xem trong lời gọi `Inertia::render` của từng controller.
+
+Những điểm cần nhớ khi viết giao diện:
+
+- **Ngăn kéo mở bằng tham số trên thanh địa chỉ:** `/stock?lot=ID` trả thêm `lot`, `/sales?sale=ID` trả thêm `sale`, `/shifts?close=ID` trả thêm `closing` (bảng đếm). Đóng ngăn kéo thì bỏ tham số.
+- **Dữ liệu chỉ tải khi hỏi:** `products` ở `/stock` và `lots` ở `/adjustments` là `Inertia::optional`, gọi `router.reload({ only: [...] })` khi mở ô chọn.
+- **Lỗi nghiệp vụ** (ví dụ phiếu chưa đủ giá) quay về trang trước với `flash.error` và `errors.domain`; lỗi nhập liệu nằm ở `errors.<tên ô>`.
+- **Thanh trên:** `GET /notifications/recent` trả JSON năm thông báo chưa đọc mới nhất cho bảng thả xuống.
+- **Phân trang:** các danh sách dài trả `{ data, meta: { current_page, last_page, per_page, total } }`.
+
+Quyền giá vốn được kiểm ở máy chủ, có test cho từng nơi: chi tiết phiếu, form sửa phiếu, tồn kho, chi tiết lô, lợi nhuận theo lô, danh mục nhà cung cấp, Tổng quan, lịch sử phiếu và Nhật ký (dòng "nhập giá vốn", "đánh dấu đã trả" không trả về cho người không có quyền). Người không có quyền giá vốn gửi giá vốn lên thì bị từ chối; sửa phiếu thì giá vốn đang có được giữ nguyên.
+
+Test mới (71 test) trong `tests/Feature/Crm/`: `DashboardPageTest` (5), `ReceiptPagesTest` (14), `StockPagesTest` (9), `StallActivityPagesTest` (8), `DebtPagesTest` (6), `ReportPagesTest` (5), `CatalogPagesTest` (11), `SystemPagesTest` (11), `PageFiltersTest` (2). `CrmWebTestCase` có thêm `act($method, $uri, $data)` để gửi thao tác ghi như trình duyệt chạy Inertia, và `sell()` để tạo đơn mẫu.
+
+### 2.8 Phần làm ở mục 3.4
+
+Giao diện viết theo bộ mẫu và đã so từng màn hình với bản xuất `ClaudeMarket-thiet-ke-081226/crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` bằng ảnh chụp rộng 1440px: 37 trang và trạng thái của ứng dụng, 21 hộp thoại và ngăn kéo, trang không có quyền, trạng thái lỗi trong hộp thoại. Riêng H13 Xem ảnh và video chưa mở được trên trình duyệt vì dữ liệu mẫu không có ảnh. Liên kết bản thiết kế trên claude.ai không mở được từ phiên làm việc (bị từ chối truy cập), nên bản xuất này là chuẩn đối chiếu.
+
+Các luồng ghi dữ liệu đã chạy thử trên trình duyệt với cơ sở dữ liệu tạm: thêm sạp, thêm nhân viên sạp, khóa và mở khóa, sửa sản phẩm và quy cách, thêm nhà cung cấp, gửi thông báo chung, đánh dấu và bỏ đánh dấu đã trả, lưu cài đặt, thêm nhân viên đầu mối và lưu quyền, sửa khách sỉ, nhập giá tại chỗ trên phiếu, nhận hàng thay có dòng thiếu, xác nhận phiếu thiếu, hoàn tất phiếu, hủy phiếu, điều chỉnh tồn, chốt ca thay.
+
+| Tệp (trong `resources/`) | Việc |
+|---|---|
+| `css/app.css` | Biến màu, chữ Inter, số cùng bề rộng; các lớp dùng chung `crm-panel`, `crm-btn-*`, `crm-input`, `crm-field`, `crm-filters`, `crm-table`, `crm-stats`, `crm-details`, `crm-note-*`, `crm-seg`, `crm-skeleton`; chuyển động tắt khi máy bật giảm chuyển động |
+| `js/layouts/app/CrmLayout.vue`, `js/components/crm/shell/*` | Khung: thanh bên 240px có số việc chờ, thanh trên 56px có tìm chức năng (Ctrl K), menu Tạo mới, chuông thông báo, trợ giúp, đăng xuất (X16) |
+| `js/components/crm/*` | 26 thành phần dùng chung: `PageHeader`, `StatStrip`, `TabBar`, `FilterField`, `SearchInput`, `Segmented`, `StallSelect`, `Combobox`, `DateField`, `DateRange`, `MoneyInput`, `PasswordField`, `Field`, `Modal`, `Drawer`, `ConfirmHost`, `DetailList`, `StatusBadge`, `StallCode`, `Pagination`, `EmptyState`, `Banner`, `BarChart`, `LineChart`, `ActivityFeed`, `ReportFilters` |
+| `js/components/crm/dialogs/*` | Hộp dùng ở nhiều trang: `CustomerDialog` (H18), `PasswordDialog` (H03, H20), `LockDialog` (H16, H21), `PayDialog` (H09) |
+| `js/composables/*` | `useAction` (gửi thao tác rồi ở lại trang, lỗi theo từng ô), `useConfirm` (hộp xác nhận ba mức, đủ X01 đến X23), `useFilters` (ô lọc ghi lên thanh địa chỉ), `useCrumbs` (đường dẫn có tên động), `usePasswordGuard` |
+| `js/lib/*` | `format.ts` (tiền, số lượng, ngày, số điện thoại), `icons.ts`, `nav.ts` (cây thanh bên), `status.ts`, `notifications.ts`, `flashToast.ts` |
+| `js/pages/auth/Login.vue`, `js/pages/crm/**` | 29 trang theo bảng ở mục 3.3 |
+
+Controller được bổ sung dữ liệu để trang có đủ số như bộ mẫu (đều có test): dải chỉ số của Tồn kho, Ca, Công nợ nhà cung cấp, Sổ nợ khách; thẻ Chưa trả, Đã trả, Tất cả và ô tìm phiếu ở Công nợ nhà cung cấp; hao hụt của ca cộng theo đơn vị gốc (`shrink_units`) và giờ báo sạp chưa chốt (`alert_time`); `created_at` của sạp, `lots_count` của sản phẩm, `next_code` của nhà cung cấp, `sent_count` của thông báo, ô tìm `q` ở Nhật ký, lọc sản phẩm ở báo cáo Hao hụt. Bốn báo cáo mặc định xem 7 ngày gần nhất (trước là 30). Câu báo lỗi nhập liệu viết hoa chữ đầu ("Mã đã được dùng.") và gọi đúng tên ô nằm trong dòng của bảng ("Giá vốn tối đa ...", khai ở mục `attributes` của `lang/vi/validation.php`).
+
+Quy ước khi sửa giao diện:
+
+- Mỗi trang gồm `PageHeader`, một `section.crm-panel`, hàng lọc `div.crm-filters` với `FilterField`, bảng `crm-table`, `Pagination`.
+- Màu nhãn trạng thái lấy từ `StatusBadge` (ok, teal, info, warn, amber, danger, violet, idle), không đặt màu riêng trong trang.
+- Thao tác ghi đi qua `useAction().run(...)`; thao tác cần hỏi lại thì gọi `confirm({...})`.
+- Hộp thoại biểu mẫu truyền `:errors` cho `Modal` để cuối hộp hiện dòng "Sửa N ô báo đỏ rồi bấm lại ..." như màn hình TT-LoiHopThoai.
+- Tải lại một phần (`router.reload({ only })`) không hiện lại câu báo của lần trước.
+
+Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
+
+- **Khung:** tên ở đầu thanh bên lấy từ `APP_NAME`; chữ "Admin" của mẫu ghi là "đầu mối" hoặc "Chủ đầu mối". Hộp thoại cách mép trên `min(150px, 14vh)` thay vì 150px cố định, để vừa màn hình thấp.
+- **Tổng quan:** các nút chọn kỳ tính lùi từ hôm nay.
+- **Phiếu nhập:** ô lọc sạp ở danh sách chỉ hiện khi địa chỉ có `stall_id`; form ghi "lưu lúc HH:mm" và phiếu mới chưa có mã cho tới khi lưu; thanh các bước bỏ bước "Nhận thiếu hàng" khi phiếu không có dòng thiếu; ô giá tự lưu từng ô khi rời ô.
+- **Đơn bán, khách trả hàng, ca:** danh sách đơn không có thẻ "Có trả hàng" và ô chọn "Khách"; trang trả hàng ghi tổng thành một dòng chữ; chi tiết ca giữ bảng "Bán theo lô trong ca" và thiếu vài cột của mẫu; danh sách ca để khoảng ngày "Tất cả".
+- **Công nợ:** danh sách khách không có ô "Sắp xếp" và cột "Đơn ghi nợ gần nhất"; sổ nợ giữ hai nút "Xem đơn của khách", "Sửa khách".
+- **Báo cáo:** bảng doanh thu theo ca chỉ liệt kê ngày có phát sinh, cột "Chưa thu" là nợ mới ghi trong kỳ; Lợi nhuận theo lô không có dải chỉ số và ô lọc sản phẩm; Hao hụt ghi "N ca có hao hụt" dưới mỗi sạp.
+- **Danh mục:** trang Sạp không có ô tìm và vẫn hỏi lại khi sửa; trang Sản phẩm ẩn cột "Đơn vị bán" (suy từ tên quy cách), đơn vị gốc là ô gõ chữ, sản phẩm chưa dùng có nút thùng rác; ngừng và mở lại nhà cung cấp nằm trong hộp Sửa.
+- **Hệ thống:** thẻ hộp thư tên "Gửi tới đầu mối", không có ô "chỉ chưa đọc" và cột người gửi; giờ ở Cài đặt chọn theo bước 30 phút, số điện thoại chủ chỉ đọc; trang Phân quyền lưu tên và số điện thoại cùng nút "Lưu quyền".
 
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
 
-### 3.1 Hoàn thiện tầng dịch vụ
+### 3.1 Hoàn thiện tầng dịch vụ (xong)
 
-- [ ] `TodoService`: bốn nhóm phiếu đang chờ và sạp chưa chốt ca; dùng cho Tổng quan, số đếm ở thanh bên và thông báo.
-- [ ] Truy vấn lợi nhuận đầu mối theo lô: (giá báo − giá vốn) × số thực nhận sau điều chỉnh; thiếu giá thì ghi "thiếu giá", không coi bằng 0.
-- [ ] Lệnh chạy theo lịch: nhắc sạp chốt ca 07:00, báo Admin 09:00, nhắc giá báo, báo quá hạn giá báo, xóa ảnh và video quá 2 tháng.
-- [ ] Ghi `last_login_at` khi đăng nhập CRM và app.
-- [ ] Viết lại `MarketDemoSeeder`: thêm nhà cung cấp, giá vốn, nhân viên đầu mối, phiếu ở đủ sáu trạng thái; bỏ nợ đầu kỳ.
-- [ ] Test cho bốn dịch vụ ở mục 2.4 và ba quy tắc chưa có test ở mục 2.3.
+- [x] `TodoService`: bốn nhóm phiếu đang chờ và sạp chưa chốt ca; dùng cho Tổng quan, số đếm ở thanh bên và thông báo.
+- [x] Truy vấn lợi nhuận đầu mối theo lô: (giá báo − giá vốn) × số thực nhận sau điều chỉnh; thiếu giá thì ghi "thiếu giá", không coi bằng 0.
+- [x] Lệnh chạy theo lịch: nhắc sạp chốt ca 07:00, báo Admin 09:00, nhắc giá báo, báo quá hạn giá báo, xóa ảnh và video quá 2 tháng.
+- [x] Ghi `last_login_at` khi đăng nhập CRM và app.
+- [x] Viết lại `MarketDemoSeeder`: thêm nhà cung cấp, giá vốn, nhân viên đầu mối, phiếu ở đủ sáu trạng thái; bỏ nợ đầu kỳ.
+- [x] Test cho bốn dịch vụ ở mục 2.4 và ba quy tắc chưa có test ở mục 2.3.
 
-### 3.2 Đăng nhập và khung web
+### 3.2 Đăng nhập và khung web (xong)
 
-- [ ] Fortify: đăng nhập bằng `phone`, chỉ nhận chủ đầu mối và nhân viên đầu mối đang hoạt động; tắt đăng ký, quên mật khẩu, xác minh email, 2FA, passkey.
-- [ ] Xóa trang và test của bộ khởi tạo không còn dùng: `Welcome`, `Dashboard`, `auth/Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `TwoFactorChallenge`, `ConfirmPassword`, `settings/*`.
-- [ ] Đăng ký middleware `crm` và `crm.can:<chức năng>[,act]`.
-- [ ] `HandleInertiaRequests` chia sẻ: người dùng, bảng quyền, danh sách sạp trong phạm vi, số đếm thanh bên, thông báo chưa đọc, câu báo thành công và lỗi.
+- [x] Fortify: đăng nhập bằng `phone`, chỉ nhận chủ đầu mối và nhân viên đầu mối đang hoạt động; tắt đăng ký, quên mật khẩu, xác minh email, 2FA, passkey.
+- [x] Xóa trang và test của bộ khởi tạo không còn dùng: `Welcome`, `Dashboard`, `auth/Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `TwoFactorChallenge`, `ConfirmPassword`, `settings/*`.
+- [x] Đăng ký middleware `crm` và `crm.can:<chức năng>[,act]`.
+- [x] `HandleInertiaRequests` chia sẻ: người dùng, bảng quyền, danh sách sạp trong phạm vi, số đếm thanh bên, thông báo chưa đọc, câu báo thành công và lỗi.
 
-### 3.3 Controller và đường dẫn
+### 3.3 Controller và đường dẫn (xong)
 
-Đường dẫn dự kiến, tên route `crm.*`, trang Vue đặt ở `resources/js/pages/crm/`:
+Đường dẫn, tên route `crm.*`, trang Vue đặt ở `resources/js/pages/crm/`. Danh sách đầy đủ: `php artisan route:list --name=crm`.
 
 | Nhóm | Đường dẫn | Màn hình |
 |---|---|---|
@@ -110,27 +248,28 @@ Thứ tự dưới đây là thứ tự nên làm.
 | Danh mục | `/catalog/stalls`, `/catalog/staff`, `/catalog/products`, `/catalog/suppliers` | T19 đến T22, H01 đến H04, H15, H16, N03 |
 | Hệ thống | `/notifications`, `/activity`, `/settings`, `/team`, `/team/{id}/permissions` | T23 đến T27, H12, H17, H19 đến H21 |
 
-- [ ] Viết controller cho từng nhóm, kèm test quyền: không quyền, chỉ xem, ngoài phạm vi sạp, không có quyền giá vốn.
-- [ ] Người không có quyền giá vốn: máy chủ không trả giá vốn và lợi nhuận đầu mối, không chỉ ẩn cột.
+- [x] Viết controller cho từng nhóm, kèm test quyền: không quyền, chỉ xem, ngoài phạm vi sạp, không có quyền giá vốn.
+- [x] Người không có quyền giá vốn: máy chủ không trả giá vốn và lợi nhuận đầu mối, không chỉ ẩn cột.
 
-### 3.4 Giao diện Vue
+### 3.4 Giao diện Vue (xong)
 
-- [ ] Biến màu và kiểu chữ theo mục 5 của `THIET_KE_GIAO_DIEN_CRM.md` (xanh `#0D8558`, nền `#F3F6F4`, Inter, số cùng bề rộng).
-- [ ] Khung: thanh bên 240px, thanh trên 56px có tìm chức năng (Ctrl K), menu Tạo mới, bảng thông báo.
-- [ ] Thành phần dùng chung: bảng, phân trang, thẻ tab có số đếm, hàng bộ lọc, dải chỉ số, nhãn trạng thái, ô mã sạp, ô chọn có tìm kiếm, ô chọn khoảng ngày, ô nhập tiền, hộp thoại, ngăn kéo, hộp xác nhận ba mức, thông báo ngắn, trạng thái trống, đang tải, lỗi, không có quyền.
-- [ ] Trang Đăng nhập (T01), Tổng quan (T02).
-- [ ] Phiếu nhập: danh sách, form tạo và sửa (đi bằng bàn phím, Tab và Enter), chi tiết theo năm trạng thái.
-- [ ] Các trang còn lại theo bảng ở mục 3.3.
-- [ ] 23 hộp xác nhận X01 đến X23.
-- [ ] Chuyển động theo mục 6 của tài liệu thiết kế; tắt khi máy bật giảm chuyển động.
+- [x] Biến màu và kiểu chữ theo mục 5 của `THIET_KE_GIAO_DIEN_CRM.md` (xanh `#0D8558`, nền `#F3F6F4`, Inter, số cùng bề rộng).
+- [x] Khung: thanh bên 240px, thanh trên 56px có tìm chức năng (Ctrl K), menu Tạo mới, bảng thông báo.
+- [x] Thành phần dùng chung: bảng, phân trang, thẻ tab có số đếm, hàng bộ lọc, dải chỉ số, nhãn trạng thái, ô mã sạp, ô chọn có tìm kiếm, ô chọn khoảng ngày, ô nhập tiền, hộp thoại, ngăn kéo, hộp xác nhận ba mức, thông báo ngắn, trạng thái trống, đang tải, lỗi, không có quyền.
+- [x] Trang Đăng nhập (T01), Tổng quan (T02).
+- [x] Phiếu nhập: danh sách, form tạo và sửa (đi bằng bàn phím, Tab và Enter), chi tiết theo năm trạng thái.
+- [x] Các trang còn lại theo bảng ở mục 3.3.
+- [x] 23 hộp xác nhận X01 đến X23.
+- [x] Chuyển động theo mục 6 của tài liệu thiết kế; tắt khi máy bật giảm chuyển động.
 
 ### 3.5 Kiểm tra cuối
 
-- [ ] `php artisan test`, `vendor/bin/pint`, `vendor/bin/phpstan analyse`.
-- [ ] `npm run types:check`, `npm run build`.
-- [ ] Mở từng trang trên trình duyệt, so với bộ mẫu.
+- [x] `php artisan test`, `vendor/bin/pint`, `vendor/bin/phpstan analyse` (chạy lại sau khi xong các việc còn lại bên dưới).
+- [x] `npm run types:check`, `npm run build`.
+- [x] Mở từng trang trên trình duyệt, so với bộ mẫu (mục 2.8).
 - [ ] Chạy migration trên MySQL. Tới giờ mới chạy trên SQLite, vì tài khoản `root` không mật khẩu trong `.env.example` bị MySQL trên máy này từ chối.
-- [ ] Cập nhật `backend/docs/api-app-sap.md`: `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, và quy tắc khóa giá báo mới.
+- [ ] Cập nhật `backend/docs/api-app-sap.md`: `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới.
+- [ ] Gỡ phần 2FA và passkey còn giữ lại của bộ khởi tạo (mục 2.6).
 
 ## 4. Quyết định đã chọn trong lúc làm
 
@@ -144,6 +283,27 @@ Ghi lại để phần làm tiếp giữ đúng hướng. Mục nào chưa hợp
 - **Điều chỉnh tồn:** nhập số chênh theo quy cách của lô (thùng, bịch), hệ thống đổi ra đơn vị gốc.
 - **Mã phiếu:** `PN-ddmmyy-nn`, đánh số theo ngày nhập. Mã lô lấy từ mã phiếu và thứ tự dòng.
 - **Quy tắc chốt ca chặt hơn plan một điểm:** plan ghi "mỗi ngày chốt một lần" và "ca mang ngày lúc nó mở". Tôi suy ra ca mang ngày hôm nay thì chưa chốt được trong hôm nay. Nếu app cần cho chốt ca ngay trong ngày đầu dùng thì phải nới quy tắc này.
+- **Nhắc theo lịch chỉ gửi một lần cho mỗi đối tượng:** mỗi ca nhận một lần nhắc chốt và một lần báo Admin; mỗi phiếu nhận một lần nhắc giá báo và một lần báo quá hạn. Việc chưa xử lý không bị nhắc lại hằng ngày, nhưng vẫn nằm ở Tổng quan và số đếm thanh bên cho tới khi xong. Muốn nhắc lại mỗi ngày thì đổi khóa chống trùng trong `ScheduledNotificationService`.
+- **Sạp chưa chốt ca:** chỉ tính ca đã có giao dịch. Ca của hôm qua hiện ở Tổng quan từ giờ báo Admin (mặc định 09:00); ca cũ hơn hôm qua thì hiện ngay.
+- **Hạn giá báo:** hết ngày thứ hai sau ngày nhận hàng. Lệnh nhắc gửi cho sạp trong ngày tới hạn, lệnh báo quá hạn gửi cho đầu mối sau khi ngày đó kết thúc. Dòng không về hàng thì không cần giá.
+- **Test trang web không cần dựng giao diện:** `tests/TestCase.php` gọi `withoutVite()`, nên `php artisan test` chạy được khi chưa có `npm run build`.
+- **Trang chủ CRM là `/`** (route `crm.dashboard`). Đăng nhập xong về đây, đăng xuất về `/login`.
+- **Không có trang quên mật khẩu:** nhân viên quên thì chủ đầu mối đặt lại ở trang Nhân viên đầu mối. Chủ đầu mối quên thì hiện chưa có cách tự đặt lại trên web, phải đặt lại trong cơ sở dữ liệu.
+- **Giới hạn đăng nhập đếm mọi lần thử**, cả lần đúng, theo số điện thoại đã chuẩn hóa cộng địa chỉ mạng: 5 lần một phút.
+- **Câu báo sau thao tác:** controller trả `back()->with('success', '...')` hoặc `->with('error', '...')`; giao diện hiện thành thông báo ngắn.
+- **Trang không có quyền:** yêu cầu mở trang (GET) nhận trang `crm/Forbidden` với mã 403; yêu cầu ghi hoặc JSON nhận 403 kèm câu báo.
+- **Câu báo lỗi nhập liệu bằng tiếng Việt:** nằm ở `lang/vi/validation.php`. Ngôn ngữ đặt cứng là `vi` trong `config/app.php` vì `.env` đang ghi `APP_LOCALE=en`. Thêm ô nhập mới thì thêm tên ô vào mục `attributes` của tệp này.
+- **Người không có quyền ở một mục vẫn mở được Tổng quan:** khối tương ứng để trống. Hộp thư thông báo của chính mình cũng không cần quyền riêng; quyền Thông báo chỉ chi phối thẻ "đã gửi" và việc soạn thông báo chung.
+- **Người bị giới hạn sạp:** không thêm được sạp mới (sạp mới sẽ nằm ngoài phạm vi của chính họ); "gửi tất cả sạp" nghĩa là mọi sạp trong phạm vi; Nhật ký chỉ có dòng gắn với sạp của họ, không có dòng chung như danh mục hay cài đặt. Sản phẩm và nhà cung cấp là danh mục dùng chung nên họ vẫn thấy đủ.
+- **Hủy phiếu đã gửi cho sạp phải có lý do;** hủy phiếu nháp thì không bắt buộc.
+- **Ngừng sạp không bị chặn** dù sạp còn tồn, còn khách nợ hay ca đang dở: trang Sạp trả ba số này để hộp H15 nêu rõ trước khi bấm. Muốn chặn hẳn thì thêm điều kiện ở `StallController::setActive`.
+- **Nhân viên sạp không chuyển sạp:** trang sửa chỉ đổi tên và số điện thoại.
+- **Quy cách bị bỏ khỏi sản phẩm:** chưa có chứng từ dùng thì xóa, đã dùng thì chỉ ngừng. Tên sản phẩm và nhà cung cấp so trùng sau khi bỏ dấu và viết thường.
+- **Chốt ca thay:** chỉ chốt đúng ca đang mở của sạp và ca đó phải tới hạn, cùng luật với app. Chốt thay chưa gửi thông báo cho sạp.
+- **Đặt lại mật khẩu hoặc khóa tài khoản:** thu hồi token của app và máy nhận thông báo đẩy; phiên web bị xóa ngay nếu phiên lưu ở cơ sở dữ liệu (mặc định), kiểu lưu khác thì tài khoản bị khóa bị đăng xuất ở lần bấm kế tiếp.
+- **Tài khoản chủ đầu mối** không sửa, không khóa, không đổi quyền ở trang Nhân viên đầu mối; chủ tự đổi mật khẩu ở Cài đặt.
+- **Bộ mẫu là chuẩn của giao diện:** tài liệu và bộ mẫu lệch nhau thì theo bộ mẫu. Chỗ nào giao diện cố ý khác bộ mẫu thì ghi ở cuối mục 2.8.
+- **Hao hụt không cộng lẫn đơn vị:** danh sách ca và báo cáo Hao hụt ghi tổng theo từng đơn vị gốc (kg, bó).
 
 ## 5. Cách làm tiếp
 
@@ -156,6 +316,10 @@ cd backend && composer install && npm install
 ```
 
 ```bash
+php artisan key:generate
+```
+
+```bash
 php artisan test
 ```
 
@@ -165,9 +329,15 @@ Dựng lại cơ sở dữ liệu sau khi đổi migration:
 php artisan migrate:fresh --seed
 ```
 
-Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc TIEN_DO_CRM.md và làm tiếp từ mục 3.1".
+Xem giao diện với dữ liệu mẫu: đặt `MARKET_DEMO_PASSWORD` trong `.env`, chạy `php artisan migrate:fresh --seed`, `npm run build`, `php artisan serve`, rồi đăng nhập bằng số của chủ đầu mối trong `MarketDemoSeeder`.
+
+Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc TIEN_DO_CRM.md và làm tiếp từ mục 3.5".
 
 ## 6. Lưu ý
 
 - Hai tệp `PLAN_CRM_FLUTTER.md` và `PLAN_CRM_FLUTTER_V2.md` không còn ở thư mục gốc `ClaudeMarket`. Bản V2 đang nằm trong `ClaudeMarket-thiet-ke-081226/`. Tôi không xóa hay di chuyển hai tệp này.
 - Mật khẩu tài khoản mẫu lấy từ biến `MARKET_DEMO_PASSWORD` trong `.env`, để trống thì seeder tạo mật khẩu ngẫu nhiên và in ra một lần. Mã nguồn không ghi sẵn mật khẩu.
+- `backend/.env` trên máy đang làm để trống `APP_KEY`. Test cần `APP_KEY`: chạy `php artisan key:generate` một lần. Trong các phiên vừa rồi tôi không sửa `.env` mà đặt khóa tạm qua biến môi trường mỗi lần chạy test. `node_modules` đã cài bằng `npm ci`.
+- Ba thư mục `resources/js/routes`, `resources/js/actions`, `resources/js/wayfinder` do Wayfinder sinh ra và không nằm trong kho. `npm run build` và `npm run dev` tự sinh lại; muốn sinh riêng thì chạy `php artisan wayfinder:generate --with-form`. Thêm route mới mà `npm run types:check` báo thiếu thì chạy lệnh này trước.
+- Giao diện đã soát trên trình duyệt bằng cơ sở dữ liệu SQLite tạm và dữ liệu mẫu của `MarketDemoSeeder` (2 sạp). Bộ mẫu vẽ 4 sạp với số liệu khác, nên phần so là bố cục, màu, chữ và cách hiện số, không so từng con số. Cơ sở dữ liệu tạm và công cụ chụp ảnh đã xóa sau khi soát; **chưa chạy trên MySQL**.
+- Liên kết bản thiết kế trên claude.ai không mở được từ phiên làm việc (bị từ chối truy cập). Nếu bản trên đó có thay đổi sau lần xuất ra `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` thì cần xuất lại rồi so lại.

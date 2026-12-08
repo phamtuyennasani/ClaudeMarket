@@ -38,6 +38,8 @@ class ReceiptAdminService
         return DB::transaction(function () use ($actor, $receipt, $data, $send) {
             if ($receipt !== null) {
                 $receipt = Receipt::query()->whereKey($receipt->id)->lockForUpdate()->firstOrFail();
+                // Kiểm cả sạp hiện tại của phiếu, không chỉ sạp gửi lên: người ngoài phạm vi không được kéo phiếu về sạp của mình.
+                CrmAccess::assertStall($actor, $receipt->stall_id);
                 if (! $receipt->status->isEditable()) {
                     throw DomainException::conflict(
                         'Sạp đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Tải lại trang để xem trạng thái mới.',
@@ -52,7 +54,9 @@ class ReceiptAdminService
                 throw ValidationException::withMessages(['stall_id' => 'Sạp này đã ngừng, không lập phiếu nhập được.']);
             }
 
-            $lines = $this->normalizeLines($actor, array_values($data['lines'] ?? []), $send);
+            // Phiếu đã gửi thì sạp đang thấy: sửa cũng phải đủ dòng và đủ số lượng như lúc gửi.
+            $strict = $send || $receipt?->status === ReceiptStatus::Waiting;
+            $lines = $this->normalizeLines($actor, array_values($data['lines'] ?? []), $strict);
             $isNew = $receipt === null;
             $date = CarbonImmutable::parse($data['receipt_date'], MarketTime::tz())->startOfDay();
 

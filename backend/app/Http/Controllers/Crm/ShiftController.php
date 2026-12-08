@@ -1,0 +1,242 @@
+<?php
+
+namespace App\Http\Controllers\Crm;
+
+use App\Enums\ShiftStatus;
+use App\Exceptions\DomainException;
+use App\Http\Presenters\CrmPresent;
+use App\Http\Presenters\Present;
+use App\Models\Lot;
+use App\Models\Shift;
+use App\Models\ShiftCount;
+use App\Models\User;
+use App\Services\Crm\CrmAccess;
+use App\Services\MetricsService;
+use App\Services\ShiftService;
+use App\Support\MarketSettings;
+use App\Support\MarketTime;
+use App\Support\Qty;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/** T10 Ca và chốt ca, H11 Chốt ca thay, T11 Chi tiết ca. */
+class ShiftController extends CrmController
+{
+    public function __construct(
+        private readonly ShiftService $shifts,
+        private readonly MetricsService $metrics,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        $user = $this->user($request);
+        $stallId = $this->stallFilter($request);
+        $from = $this->day($request, 'from');
+        $to = $this->day($request, 'to');
+        $status = ShiftStatus::tryFrom($request->string('status')->toString());
+
+        $page = CrmAccess::scope(Shift::query(), $user)
+            ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
+            ->when($status !== null, fn ($b) => $b->where('status', $status))
+            ->when($from !== null, fn ($b) => $b->whereDate('work_date', '>=', $from->toDateString()))
+            ->when($to !== null, fn ($b) => $b->whereDate('work_date', '<=', $to->toDateString()))
+            ->with(['stall', 'closer'])
+            ->orderByDesc('work_date')
+            ->orderBy('stall_id')
+            ->paginate($this->perPage($request))
+            ->withQueryString();
+
+        // Ca đang mở chưa có số liệu chốt: tính số đơn, doanh thu, tiền đã thu tới lúc này.
+        $openIds = collect($page->items())->filter(fn (Shift $s): bool => $s->isOpen())->map(fn (Shift $s): int => $s->id)->values()->all();
+        $live = $this->metrics->perShift($openIds);
+        $canClose = CrmAccess::canAct($user, 'shifts');
+
+        // Dải chỉ số ở đầu trang: tính trên mọi ca trong phạm vi, không phụ thuộc trang đang xem.
+        $today = MarketTime::today();
+        $scoped = fn () => CrmAccess::scope(Shift::query(), $user)->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId));
+        $open = $scoped()->where('status', ShiftStatus::Open)->with('stall')->orderByDesc('work_date')->orderBy('stall_id')->get();
+        $due = $open->filter(fn (Shift $s): bool => $s->work_date->toDateString() < $today->toDateString())->values();
+        $closedToday = $scoped()->where('status', ShiftStatus::Closed)->where('closed_at', '>=', $today->utc())->orderBy('closed_at')->get();
+
+        $closedIds = $closedToday->map(fn (Shift $s): int => $s->id)->all();
+        $shrink = $this->shrinkCounts(array_values(array_unique([...array_map(fn (Shift $s): int => $s->id, $page->items()), ...$closedIds])));
+
+        return Inertia::render('crm/shifts/Index', [
+            // Giờ CRM bắt đầu báo sạp chưa chốt ca, hiện trong câu mô tả đầu trang.
+            'alert_time' => MarketSettings::get('close_alert_time'),
+            'summary' => [
+                'open_count' => $open->count(),
+                'open_by_day' => $open->groupBy(fn (Shift $s): string => $s->work_date->toDateString())
+                    ->map(fn ($items, string $day): array => ['date' => $day, 'count' => $items->count()])->values()->all(),
+                'due' => $due->map(fn (Shift $s): array => ['stall' => $s->stall?->name, 'work_date' => $s->work_date->toDateString()])->all(),
+                'closed_today' => [
+                    'count' => $closedToday->count(),
+                    'first' => MarketTime::iso($closedToday->first()?->closed_at),
+                    'last' => MarketTime::iso($closedToday->last()?->closed_at),
+                    'work_date' => $closedToday->max(fn (Shift $s): string => $s->work_date->toDateString()),
+                    'shrink_qty' => Qty::num((int) $closedToday->sum('shrink_qty')),
+                    'shrink_units' => self::unitTotals($shrink->whereIn('shift_id', $closedIds)),
+                ],
+            ],
+            'shifts' => $this->paged($page, fn (Shift $shift): array => $this->row($shift, $live[$shift->id] ?? null, $canClose)
+                + ['shrink_units' => self::unitTotals($shrink->where('shift_id', $shift->id))]),
+            'closing' => $request->integer('close') > 0 ? $this->countSheet($user, $request->integer('close')) : null,
+            'filters' => $this->filters($request, ['stall_id', 'status', 'from', 'to']),
+        ]);
+    }
+
+    public function show(Request $request, Shift $shift): Response
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $shift->stall_id);
+        $shift->load(['stall', 'closer', 'counts.lot.product']);
+
+        $stats = $this->metrics->forShift($shift);
+
+        // Bán ròng và lợi nhuận sạp theo từng lô trong ca. Lô chưa có giá báo thì lợi nhuận để trống.
+        $rows = $this->metrics->lotRows([$shift->id]);
+        $lots = Lot::query()->whereIn('id', array_column($rows, 'lot_id'))->with('product')->get()->keyBy('id');
+
+        return Inertia::render('crm/shifts/Show', [
+            'shift' => $this->row($shift, $shift->isOpen() ? $stats : null, CrmAccess::canAct($user, 'shifts')),
+            'stats' => $stats,
+            'counts' => $shift->counts->map(fn (ShiftCount $count): array => StockController::count($count))->all(),
+            'lots' => collect($rows)->map(function (array $row) use ($lots): array {
+                /** @var Lot|null $lot */
+                $lot = $lots->get($row['lot_id']);
+
+                return [
+                    'lot_id' => $row['lot_id'],
+                    'lot_code' => $lot?->code,
+                    'product_name' => $lot?->product->name,
+                    'base_unit' => $lot?->product->base_unit,
+                    'sold_qty' => Qty::num($row['base_qty']),
+                    'amount' => $row['amount'],
+                    'profit' => $row['profit'],
+                ];
+            })->sortByDesc('amount')->values()->all(),
+        ]);
+    }
+
+    /**
+     * H11 Chốt ca thay sạp. Không gửi dòng nào thì lấy tồn trên sổ làm số chốt, tức không có hao hụt.
+     * Có gửi thì mỗi lô còn hàng phải có số trên sổ đã thấy và số đếm, lô hao hụt phải kèm ghi chú.
+     */
+    public function close(Request $request, Shift $shift): RedirectResponse
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $shift->stall_id);
+
+        /** @var array{lines?: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>|null} $data */
+        $data = $request->validate([
+            'lines' => ['nullable', 'array', 'max:1000'],
+            'lines.*.lot_id' => ['required', 'integer', 'distinct'],
+            'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
+            'lines.*.counted_qty' => ['required', 'numeric', 'min:0'],
+            'lines.*.note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $stall = $shift->stall()->firstOrFail();
+        if (! $shift->isOpen() || $this->shifts->current($stall)->id !== $shift->id) {
+            throw DomainException::conflict('Ca này đã được chốt. Tải lại trang để xem ca đang mở của sạp.', 'SHIFT_ALREADY_CLOSED');
+        }
+
+        $lines = $data['lines'] ?? null;
+        $lines ??= Lot::query()->where('stall_id', $stall->id)->where('remaining_qty', '>', 0)->get()
+            ->map(fn (Lot $lot): array => [
+                'lot_id' => $lot->id,
+                'book_qty' => Qty::num($lot->remaining_qty),
+                'counted_qty' => Qty::num($lot->remaining_qty),
+            ])->all();
+
+        $closed = $this->shifts->close($stall, $user, $lines)['closed'];
+
+        return redirect()->route('crm.shifts.show', $closed)
+            ->with('success', sprintf('Đã chốt thay %s ca ngày %s.', $stall->name, $closed->work_date->format('d/m')));
+    }
+
+    /**
+     * @param  array<string, int>|null  $live  Số liệu tới lúc này của ca đang mở.
+     * @return array<string, mixed>
+     */
+    private function row(Shift $shift, ?array $live, bool $canClose): array
+    {
+        $data = Present::shift($shift);
+        if ($live !== null) {
+            $data['orders_count'] = $live['orders_count'];
+            $data['revenue'] = $live['revenue'];
+            $data['collected'] = $live['collected'];
+        }
+
+        // Ca mang ngày hôm nay thì sáng mai mới chốt được, giống luật trên app của sạp.
+        $due = $shift->isOpen() && $shift->work_date->format('Y-m-d') < MarketTime::today()->toDateString();
+
+        return $data + [
+            'stall' => CrmPresent::stallRef($shift->stall),
+            'is_due' => $due,
+            'can_close' => $canClose && $due,
+        ];
+    }
+
+    /**
+     * Các dòng đếm có hao hụt của những ca đã cho.
+     *
+     * @param  list<int>  $shiftIds
+     * @return Collection<int, ShiftCount>
+     */
+    private function shrinkCounts(array $shiftIds): Collection
+    {
+        if ($shiftIds === []) {
+            return new Collection;
+        }
+
+        return ShiftCount::query()->whereIn('shift_id', $shiftIds)->where('shrink_qty', '>', 0)->with('lot.product')->get();
+    }
+
+    /**
+     * Hao hụt cộng theo đơn vị gốc, vì không cộng lẫn kg với bó được.
+     *
+     * @param  Collection<int, ShiftCount>  $counts
+     * @return list<array{unit: string, qty: int|float|null}>
+     */
+    private static function unitTotals(Collection $counts): array
+    {
+        return array_values($counts
+            ->groupBy(fn (ShiftCount $count): string => (string) $count->lot?->product?->base_unit)
+            ->map(fn (Collection $items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('shrink_qty'))])
+            ->sortKeys()
+            ->all());
+    }
+
+    /**
+     * Bảng đếm để chốt thay: mọi lô còn hàng của sạp kèm số trên sổ lúc này.
+     *
+     * @return array<string, mixed>
+     */
+    private function countSheet(User $user, int $shiftId): array
+    {
+        $shift = Shift::query()->with('stall')->findOrFail($shiftId);
+        CrmAccess::assertStall($user, $shift->stall_id);
+
+        $lots = $shift->isOpen()
+            ? Lot::query()->where('stall_id', $shift->stall_id)->where('remaining_qty', '>', 0)->with('product')
+                ->orderBy('product_id')->orderBy('received_at')->orderBy('id')->get()
+            : collect();
+
+        return [
+            'shift' => $this->row($shift, $shift->isOpen() ? $this->metrics->forShift($shift) : null, CrmAccess::canAct($user, 'shifts')),
+            'lines' => $lots->map(fn (Lot $lot): array => [
+                'lot_id' => $lot->id,
+                'lot_code' => $lot->code,
+                'product_name' => $lot->product->name,
+                'base_unit' => $lot->product->base_unit,
+                'packaging_label' => $lot->packaging_label,
+                'received_at' => MarketTime::iso($lot->received_at),
+                'book_qty' => Qty::num($lot->remaining_qty),
+            ])->values()->all(),
+        ];
+    }
+}

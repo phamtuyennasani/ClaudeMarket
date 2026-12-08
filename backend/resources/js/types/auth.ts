@@ -1,29 +1,47 @@
+// Dữ liệu khung do HandleInertiaRequests chia sẻ cho mọi trang.
+
 export type User = {
     id: number;
     name: string;
-    email: string;
-    avatar?: string;
-    email_verified_at: string | null;
-    two_factor_enabled?: boolean;
-    created_at: string;
-    updated_at: string;
-    [key: string]: unknown;
+    phone: string | null;
+    role: 'admin' | 'wholesale_staff';
+    role_label: string;
+    is_owner: boolean;
 };
+
+export type StallOption = {
+    id: number;
+    code: string;
+    name: string;
+    is_active: boolean;
+};
+
+/** Mức quyền của một chức năng: 0 không, 1 xem, 2 thao tác. */
+export type AccessLevel = 0 | 1 | 2;
 
 export type Auth = {
-    user: User;
+    user: User | null;
+    can: Record<string, AccessLevel> | null;
+    sees_cost: boolean;
+    stalls: StallOption[] | null;
 };
 
-export type Passkey = {
-    id: number;
-    name: string;
-    authenticator: string | null;
-    created_at_diff: string;
-    last_used_at_diff: string | null;
+export type Nav = {
+    /** Số việc đang chờ theo nhóm; nhóm người dùng không được thấy thì không có khóa. */
+    todo: Partial<
+        Record<
+            | 'waiting'
+            | 'short'
+            | 'bao_overdue'
+            | 'missing_cost'
+            | 'unclosed_shifts',
+            number
+        >
+    > | null;
+    unread_notifications: number | null;
 };
 
-export type TwoFactorConfigContent = {
-    title: string;
-    description: string;
-    buttonText: string;
+export type Flash = {
+    success: string | null;
+    error: string | null;
 };

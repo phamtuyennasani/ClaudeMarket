@@ -65,12 +65,12 @@ class PayableService
         $suppliers = Supplier::query()->pluck('name', 'id');
 
         return $this->query()->where('lots.receipt_id', $receipt->id)->orderBy('lots.supplier_id')->get()
-            ->map(fn (object $row): array => self::present($row, (string) ($suppliers[$row->supplier_id] ?? '')))
+            ->map(fn (\stdClass $row): array => self::present($row, (string) ($suppliers[$row->supplier_id] ?? '')))
             ->all();
     }
 
     /** @return array<string, mixed> */
-    public static function present(object $row, string $supplierName, ?string $payerName = null): array
+    public static function present(\stdClass $row, string $supplierName, ?string $payerName = null): array
     {
         $status = $row->payment_id !== null ? 'paid' : ((int) $row->missing_cost > 0 ? 'waiting' : 'unpaid');
 

@@ -2,6 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Services\Crm\CrmAccess;
+use App\Services\Crm\TodoService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -27,21 +30,60 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * Define the props that are shared by default.
-     *
-     * @see https://inertiajs.com/shared-data
+     * Dữ liệu khung dùng chung cho mọi trang CRM. Trang đăng nhập nhận các mục này là null.
+     * Giao diện chỉ dựa vào đây để ẩn hiện; quyền thật vẫn kiểm trên máy chủ ở từng route.
      *
      * @return array<string, mixed>
      */
     public function share(Request $request): array
     {
+        $user = $this->crmUser($request);
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user === null ? null : [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'phone' => $user->phone,
+                    'role' => $user->role->value,
+                    'role_label' => $this->roleLabel($user),
+                    'is_owner' => $user->isOwner(),
+                ],
+                // Mức quyền từng chức năng: 0 không, 1 xem, 2 thao tác.
+                'can' => fn (): ?array => $user === null ? null : CrmAccess::levels($user),
+                'sees_cost' => $user !== null && CrmAccess::seesCost($user),
+                // Các sạp trong phạm vi, dùng cho ô lọc và ô chọn sạp.
+                'stalls' => fn (): ?array => $user === null ? null : CrmAccess::stalls($user),
+            ],
+            'nav' => [
+                // Số việc đang chờ hiện bên phải các mục của thanh bên.
+                'todo' => fn (): ?array => $user === null ? null : app(TodoService::class)->counts($user),
+                'unread_notifications' => fn (): ?int => $user?->unreadNotifications()->count(),
+            ],
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
+    }
+
+    /** Người đang đăng nhập, nếu còn dùng được CRM. */
+    private function crmUser(Request $request): ?User
+    {
+        $user = $request->user();
+
+        return $user instanceof User && $user->is_active && $user->usesCrm() ? $user : null;
+    }
+
+    private function roleLabel(User $user): string
+    {
+        if ($user->isOwner()) {
+            return 'Chủ đầu mối';
+        }
+
+        return CrmAccess::TEMPLATES[$user->permission_template ?? '']['label'] ?? 'Nhân viên đầu mối';
     }
 }

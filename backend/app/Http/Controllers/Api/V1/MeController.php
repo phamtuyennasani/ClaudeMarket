@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Exceptions\DomainException;
 use App\Models\PushInstallation;
+use App\Rules\PlainPassword;
 use App\Services\Activity;
 use App\Services\AppContext;
 use Illuminate\Http\JsonResponse;
@@ -35,7 +36,7 @@ class MeController extends ApiController
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', 'confirmed', Password::min(8)],
+            'password' => ['required', 'string', 'confirmed', new PlainPassword, Password::min(8)],
         ]);
 
         $user = $this->user($request);

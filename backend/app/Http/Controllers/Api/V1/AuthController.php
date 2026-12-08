@@ -79,6 +79,11 @@ class AuthController extends ApiController
             'platform' => $data['platform'] ?? null,
         ])->save();
 
+        $user->forceFill([
+            'last_login_at' => now(),
+            'last_login_device' => mb_substr($token->accessToken->name, 0, 30),
+        ])->save();
+
         Activity::log($stall->id, $user, 'auth.login', null, ['device' => $token->accessToken->name]);
 
         return response()->json([

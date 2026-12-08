@@ -189,7 +189,11 @@ final class CrmAccess
         return $levels;
     }
 
-    /** Mẫu quyền khớp với bảng quyền, hoặc "custom". */
+    /**
+     * Mẫu quyền khớp với bảng quyền, hoặc "custom".
+     *
+     * @param  array<string, mixed>  $levels
+     */
     public static function templateOf(array $levels, bool $cost): string
     {
         foreach (self::TEMPLATES as $key => $tpl) {

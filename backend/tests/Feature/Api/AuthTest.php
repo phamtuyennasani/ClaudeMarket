@@ -95,6 +95,16 @@ class AuthTest extends MarketTestCase
             'password_confirmation' => 'matkhau-moi-2026',
         ])->assertStatus(422)->assertJsonPath('code', 'CURRENT_PASSWORD_INVALID');
 
+        // Mật khẩu mới không được có khoảng trắng hoặc chữ có dấu; các máy khác chưa bị đăng xuất.
+        foreach (['mat khau moi 2026', 'mậtkhẩumới2026'] as $bad) {
+            $this->asToken($phone)->putJson('/api/v1/me/password', [
+                'current_password' => 'matkhau-thu-nghiem',
+                'password' => $bad,
+                'password_confirmation' => $bad,
+            ])->assertStatus(422);
+        }
+        $this->asToken($tablet)->getJson('/api/v1/me')->assertOk();
+
         $this->asToken($phone)->putJson('/api/v1/me/password', [
             'current_password' => 'matkhau-thu-nghiem',
             'password' => 'matkhau-moi-2026',

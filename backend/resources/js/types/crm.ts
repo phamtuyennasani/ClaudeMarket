@@ -1,0 +1,187 @@
+// Kiểu dữ liệu dùng chung giữa các trang CRM. Tên trường theo đúng dữ liệu controller trả về.
+
+export type StallRef = {
+    id: number;
+    code: string;
+    name: string;
+};
+
+export type PageMeta = {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+};
+
+export type Paged<T> = {
+    data: T[];
+    meta: PageMeta;
+};
+
+export type Option = {
+    id: number;
+    name: string;
+};
+
+export type SupplierOption = Option & {
+    code: string;
+    is_active: boolean;
+};
+
+export type PackagingOption = {
+    id: number;
+    label: string;
+    unit_name: string;
+    base_qty: number;
+};
+
+export type ProductOption = Option & {
+    base_unit: string;
+    is_active: boolean;
+    packagings: PackagingOption[];
+};
+
+/** Tông màu của nhãn trạng thái. */
+export type Tone =
+    | 'ok'
+    | 'teal'
+    | 'info'
+    | 'warn'
+    | 'amber'
+    | 'danger'
+    | 'violet'
+    | 'idle';
+
+export type ReceiptStatus =
+    | 'draft'
+    | 'waiting'
+    | 'short'
+    | 'received'
+    | 'completed'
+    | 'cancelled';
+
+export type ActivityRow = {
+    id: number;
+    action: string;
+    action_label: string;
+    group: string;
+    kind: string | null;
+    text: string | null;
+    user: { id: number; name: string; is_stall_staff: boolean } | null;
+    stall: StallRef | null;
+    subject_type: string | null;
+    subject_id: number | null;
+    target: string | null;
+    before: string | null;
+    after: string | null;
+    created_at: string;
+};
+
+export type LotRow = {
+    id: number;
+    code: string | null;
+    product_id: number;
+    product_name: string;
+    base_unit: string;
+    receipt_id: number | null;
+    receipt_code: string | null;
+    receipt_status: ReceiptStatus | null;
+    received_at: string;
+    age_days: number;
+    is_aging: boolean;
+    packaging: {
+        id: number | null;
+        label: string;
+        unit_name: string;
+        base_qty: number;
+    };
+    stall: StallRef | null;
+    supplier_id: number | null;
+    supplier_name: string | null;
+    received_qty: number;
+    received_units: number;
+    adjusted_qty: number;
+    net_received_qty: number;
+    remaining_qty: number;
+    remaining_units: number;
+    default_sale_price: number | null;
+    bao_price: number | null;
+    bao_price_locked: boolean;
+    sold_qty?: number;
+    sold_units?: number;
+    sold_amount?: number;
+    avg_sale_price?: number | null;
+    stall_profit?: number | null;
+    shrink_qty?: number;
+    /** Chỉ có khi người xem có quyền giá vốn. */
+    cost_price?: number | null;
+    hub_profit?: number | null;
+};
+
+export type CountLine = {
+    lot_id: number;
+    lot_code: string | null;
+    product_name: string | null;
+    base_unit: string | null;
+    packaging_label: string | null;
+    received_at: string | null;
+    book_qty: number;
+    counted_qty: number;
+    shrink_qty: number;
+    note: string | null;
+};
+
+export type ShiftRow = {
+    id: number;
+    work_date: string;
+    label: string;
+    status: 'open' | 'closed';
+    opened_at: string | null;
+    closed_at: string | null;
+    closed_by: string | null;
+    orders_count: number | null;
+    revenue: number | null;
+    collected: number | null;
+    shrink_qty: number | null;
+    /** Hao hụt lúc chốt cộng theo đơn vị gốc; chỉ có ở danh sách ca. */
+    shrink_units?: UnitQty[];
+    stall: StallRef | null;
+    is_due: boolean;
+    can_close: boolean;
+};
+
+export type UnitQty = { unit: string; qty: number };
+
+export type CustomerRow = {
+    id: number;
+    name: string;
+    initials: string;
+    phone: string | null;
+    note: string | null;
+    debt_balance: number;
+    last_collected_at: string | null;
+    is_active: boolean;
+    stall: StallRef | null;
+};
+
+export type AccountRow = {
+    id: number;
+    name: string;
+    initials: string;
+    phone: string | null;
+    role: 'admin' | 'wholesale_staff' | 'stall_staff';
+    is_active: boolean;
+    last_login_at: string | null;
+    last_login_device: string | null;
+    password_changed_at: string | null;
+    created_at: string | null;
+    stall?: StallRef | null;
+    devices_count?: number;
+    is_owner?: boolean;
+    template?: string;
+    template_label?: string;
+    can_view_cost?: boolean;
+    stall_scope?: 'all' | 'selected';
+    stall_ids?: number[] | null;
+    summary?: { act: number; view: number; none: number };
+};

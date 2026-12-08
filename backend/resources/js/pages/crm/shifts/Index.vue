@@ -1,0 +1,584 @@
+<script setup lang="ts">
+import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, reactive, ref, watch } from 'vue';
+import DateRange from '@/components/crm/DateRange.vue';
+import Drawer from '@/components/crm/Drawer.vue';
+import EmptyState from '@/components/crm/EmptyState.vue';
+import FilterField from '@/components/crm/FilterField.vue';
+import PageHeader from '@/components/crm/PageHeader.vue';
+import Pagination from '@/components/crm/Pagination.vue';
+import StallCode from '@/components/crm/StallCode.vue';
+import StallSelect from '@/components/crm/StallSelect.vue';
+import StatStrip from '@/components/crm/StatStrip.vue';
+import type { Stat } from '@/components/crm/StatStrip.vue';
+import StatusBadge from '@/components/crm/StatusBadge.vue';
+import { Spinner } from '@/components/ui/spinner';
+import { useAction } from '@/composables/useAction';
+import { useFilters, visitWith } from '@/composables/useFilters';
+import { date, dayMonth, money, number, qty, time } from '@/lib/format';
+import { IconAlert, IconClock } from '@/lib/icons';
+import type { Paged, ShiftRow, UnitQty } from '@/types';
+
+// T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay sạp.
+defineOptions({
+    layout: {
+        breadcrumbs: [
+            { title: 'Hoạt động của sạp' },
+            { title: 'Ca và chốt ca', href: '/shifts' },
+        ],
+    },
+});
+
+type SheetLine = {
+    lot_id: number;
+    lot_code: string | null;
+    product_name: string;
+    base_unit: string;
+    packaging_label: string | null;
+    received_at: string | null;
+    book_qty: number;
+};
+
+const props = defineProps<{
+    shifts: Paged<ShiftRow>;
+    summary: {
+        open_count: number;
+        open_by_day: { date: string; count: number }[];
+        due: { stall: string | null; work_date: string }[];
+        closed_today: {
+            count: number;
+            first: string | null;
+            last: string | null;
+            work_date: string | null;
+            shrink_qty: number;
+            shrink_units: UnitQty[];
+        };
+    };
+    /** Giờ CRM bắt đầu báo sạp chưa chốt ca, lấy từ Cài đặt. */
+    alert_time: string;
+    closing: { shift: ShiftRow; lines: SheetLine[] } | null;
+    filters: {
+        stall_id: string | null;
+        status: string | null;
+        from: string | null;
+        to: string | null;
+    };
+}>();
+
+const filters = useFilters(props.filters, { keep: ['close'] });
+
+/** "08/12 06:12", cách ghi thời điểm trong bảng của bộ mẫu. */
+function stamp(value: string | null): string {
+    return value ? `${dayMonth(value)} ${time(value)}` : '–';
+}
+
+/** "13 kg" hoặc "13 kg, 4 bó": hao hụt không cộng lẫn đơn vị. */
+function shrinkText(units: UnitQty[] | undefined): string {
+    return (units ?? []).map((u) => qty(u.qty, u.unit)).join(', ');
+}
+
+const stats = computed<Stat[]>(() => {
+    const s = props.summary;
+    const closed = s.closed_today;
+    const dueDay = s.due[0]?.work_date ?? null;
+
+    return [
+        {
+            label: 'Ca đang mở',
+            value: `${s.open_count} ca`,
+            sub:
+                s.open_by_day
+                    .map((d) => `${d.count} ca ngày ${dayMonth(d.date)}`)
+                    .join(', ') || 'không có ca nào đang mở',
+        },
+        {
+            label: dueDay ? `Chưa chốt ca ${dayMonth(dueDay)}` : 'Chưa chốt ca',
+            value: `${s.due.length} sạp`,
+            sub:
+                s.due.map((d) => d.stall).join(', ') ||
+                'mọi sạp đã chốt ca hôm trước',
+            tone: s.due.length > 0 ? 'warn' : 'default',
+        },
+        {
+            label: 'Đã chốt sáng nay',
+            value: `${closed.count} sạp`,
+            sub: closed.first
+                ? `sớm nhất ${time(closed.first)}, muộn nhất ${time(closed.last)}`
+                : 'chưa có sạp nào chốt',
+        },
+        {
+            label: closed.work_date
+                ? `Hao hụt ca ${dayMonth(closed.work_date)}`
+                : 'Hao hụt lúc chốt',
+            value: shrinkText(closed.shrink_units) || '0',
+            sub: `ở ${closed.count} sạp đã chốt`,
+        },
+    ];
+});
+
+function tone(shift: ShiftRow) {
+    if (shift.status === 'closed') {
+        return 'ok' as const;
+    }
+
+    return shift.is_due ? ('warn' as const) : ('info' as const);
+}
+
+function label(shift: ShiftRow): string {
+    if (shift.status === 'closed') {
+        return 'Đã chốt';
+    }
+
+    return shift.is_due ? 'Chưa chốt' : 'Đang mở';
+}
+
+// H11 Chốt ca thay
+const action = useAction();
+const mode = ref<'book' | 'count'>('book');
+const counted = reactive<Record<number, { qty: number | null; note: string }>>(
+    {},
+);
+
+watch(
+    () => props.closing,
+    (closing) => {
+        action.clear();
+        mode.value = 'book';
+
+        for (const key of Object.keys(counted)) {
+            delete counted[Number(key)];
+        }
+
+        for (const line of closing?.lines ?? []) {
+            counted[line.lot_id] = { qty: line.book_qty, note: '' };
+        }
+    },
+    { immediate: true },
+);
+
+function shrink(line: SheetLine): number {
+    const row = counted[line.lot_id];
+    const value =
+        row?.qty === null || row?.qty === undefined
+            ? line.book_qty
+            : Number(row.qty);
+
+    return Math.max(Math.round((line.book_qty - value) * 1000) / 1000, 0);
+}
+
+const shrinkLines = computed(() =>
+    mode.value === 'count'
+        ? (props.closing?.lines ?? []).filter((line) => shrink(line) > 0)
+        : [],
+);
+
+const problem = computed(() => {
+    if (mode.value !== 'count') {
+        return null;
+    }
+
+    for (const line of props.closing?.lines ?? []) {
+        const row = counted[line.lot_id];
+
+        if (row && Number(row.qty) > line.book_qty) {
+            return `${line.product_name}: tồn chốt không được lớn hơn tồn trên sổ.`;
+        }
+
+        if (shrink(line) > 0 && row.note.trim() === '') {
+            return `${line.product_name}: lô có hao hụt phải có ghi chú.`;
+        }
+    }
+
+    return null;
+});
+
+function submit() {
+    const closing = props.closing;
+
+    if (!closing) {
+        return;
+    }
+
+    action.run(
+        'post',
+        `/shifts/${closing.shift.id}/close`,
+        mode.value === 'book'
+            ? {}
+            : {
+                  lines: closing.lines.map((line) => ({
+                      lot_id: line.lot_id,
+                      book_qty: line.book_qty,
+                      counted_qty: Math.max(line.book_qty - shrink(line), 0),
+                      note: counted[line.lot_id].note.trim() || null,
+                  })),
+              },
+    );
+}
+
+function reloadSheet() {
+    router.reload({ only: ['closing'] });
+}
+</script>
+
+<template>
+    <Head title="Ca và chốt ca" />
+
+    <PageHeader
+        title="Ca và chốt ca"
+        :description="`Ca tự mở sau khi chốt ca trước. Sạp chốt vào buổi sáng; từ ${alert_time} CRM báo sạp chưa chốt.`"
+    />
+
+    <StatStrip :items="stats" />
+
+    <section class="crm-panel" style="--px: 12px; --py: 11px">
+        <div class="crm-filters">
+            <FilterField label="Sạp" :basis="160" :max="200">
+                <StallSelect
+                    :model-value="filters.state.stall_id"
+                    @update:model-value="
+                        (id) => filters.set('stall_id', id ? String(id) : null)
+                    "
+                />
+            </FilterField>
+            <FilterField label="Trạng thái" :basis="160" :max="200">
+                <select
+                    class="crm-input"
+                    :value="filters.state.status ?? ''"
+                    @change="
+                        filters.set(
+                            'status',
+                            ($event.target as HTMLSelectElement).value || null,
+                        )
+                    "
+                >
+                    <option value="">Tất cả</option>
+                    <option value="open">Đang mở</option>
+                    <option value="closed">Đã chốt</option>
+                </select>
+            </FilterField>
+            <FilterField label="Khoảng ngày" :basis="160" :max="220">
+                <DateRange
+                    :from="filters.state.from"
+                    :to="filters.state.to"
+                    clearable
+                    @change="
+                        (range) => {
+                            filters.state.from = range.from;
+                            filters.state.to = range.to;
+                            filters.apply();
+                        }
+                    "
+                />
+            </FilterField>
+        </div>
+
+        <EmptyState
+            v-if="shifts.data.length === 0"
+            :filtered="filters.active.value"
+            :icon="IconClock"
+            title="Chưa có ca nào"
+            description="Ca đầu tiên tự mở khi sạp được tạo."
+            @reset="filters.reset()"
+        />
+
+        <div v-else class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Ca ngày</th>
+                        <th>Sạp</th>
+                        <th>Trạng thái</th>
+                        <th>Mở lúc</th>
+                        <th>Chốt lúc</th>
+                        <th>Người chốt</th>
+                        <th class="r">Số đơn</th>
+                        <th class="r">Doanh thu</th>
+                        <th class="r">Hao hụt</th>
+                        <th />
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr
+                        v-for="shift in shifts.data"
+                        :key="shift.id"
+                        class="is-link"
+                        :class="{ '!bg-[#fff9f2]': shift.is_due }"
+                        @click="router.visit(`/shifts/${shift.id}`)"
+                    >
+                        <td>
+                            <Link
+                                :href="`/shifts/${shift.id}`"
+                                class="crm-link"
+                                @click.stop
+                            >
+                                Ca {{ dayMonth(shift.work_date) }}
+                            </Link>
+                        </td>
+                        <td><StallCode :stall="shift.stall" with-name /></td>
+                        <td>
+                            <StatusBadge
+                                :tone="tone(shift)"
+                                dot
+                                class="font-semibold"
+                            >
+                                {{ label(shift) }}
+                            </StatusBadge>
+                        </td>
+                        <td>{{ stamp(shift.opened_at) }}</td>
+                        <td>
+                            <template v-if="shift.closed_at">
+                                {{ stamp(shift.closed_at) }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td>
+                            <template v-if="shift.closed_by">
+                                {{ shift.closed_by }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td class="r">{{ number(shift.orders_count) }}</td>
+                        <td class="r">{{ money(shift.revenue) }}</td>
+                        <td class="r">
+                            <template
+                                v-if="
+                                    shift.status === 'closed' &&
+                                    (shift.shrink_qty ?? 0) > 0
+                                "
+                            >
+                                {{
+                                    shrinkText(shift.shrink_units) ||
+                                    qty(shift.shrink_qty)
+                                }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td>
+                            <button
+                                v-if="shift.can_close"
+                                type="button"
+                                class="crm-btn crm-btn-secondary crm-btn-sm"
+                                @click.stop="
+                                    visitWith({ close: shift.id }, ['closing'])
+                                "
+                            >
+                                Chốt thay
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <Pagination
+            v-if="shifts.data.length > 0"
+            :meta="shifts.meta"
+            unit="ca"
+        />
+    </section>
+
+    <!-- H11 Chốt ca thay -->
+    <Drawer
+        :open="closing !== null"
+        :title="
+            closing
+                ? `Chốt ca thay ${closing.shift.stall?.name ?? 'sạp'}`
+                : 'Chốt ca thay'
+        "
+        :description="
+            closing
+                ? `Ca ngày ${dayMonth(closing.shift.work_date)}, mở lúc ${date(closing.shift.opened_at)} ${time(closing.shift.opened_at)}, ${number(closing.shift.orders_count)} đơn, ${closing.lines.length} lô còn hàng`
+                : undefined
+        "
+        :width="800"
+        :busy="action.busy.value"
+        @close="visitWith({ close: null }, ['closing'])"
+    >
+        <template v-if="closing">
+            <div
+                v-if="action.message.value"
+                class="crm-note crm-note-danger"
+                role="alert"
+            >
+                <IconAlert />
+                <span class="flex-1">{{ action.message.value }}</span>
+                <button
+                    type="button"
+                    class="flex-none font-medium underline"
+                    @click="reloadSheet"
+                >
+                    Tải lại số trên sổ
+                </button>
+            </div>
+            <div v-if="!closing.shift.can_close" class="crm-note crm-note-warn">
+                <IconAlert />
+                <span>Ca này chưa tới lúc chốt hoặc đã được chốt.</span>
+            </div>
+
+            <div role="radiogroup" class="flex flex-col gap-0.5">
+                <label class="flex h-[34px] cursor-pointer items-center gap-2">
+                    <input
+                        v-model="mode"
+                        type="radio"
+                        name="cachchot"
+                        value="book"
+                    />
+                    Lấy tồn trên sổ làm tồn chốt, không ghi hao hụt
+                </label>
+                <label class="flex h-[34px] cursor-pointer items-center gap-2">
+                    <input
+                        v-model="mode"
+                        type="radio"
+                        name="cachchot"
+                        value="count"
+                    />
+                    Nhập tồn đếm thực tế của từng lô để ghi hao hụt
+                </label>
+            </div>
+
+            <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Lô</th>
+                            <th>Sản phẩm</th>
+                            <th class="r">Tồn trên sổ</th>
+                            <th class="r">Tồn chốt</th>
+                            <th class="r">Hao hụt</th>
+                            <th>Ghi chú hao hụt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr
+                            v-for="line in closing.lines"
+                            :key="line.lot_id"
+                            :class="{
+                                '!bg-[#fff9f2]':
+                                    mode === 'count' && shrink(line) > 0,
+                            }"
+                        >
+                            <td>
+                                <Link
+                                    :href="`/stock?lot=${line.lot_id}`"
+                                    class="crm-link"
+                                >
+                                    {{ line.lot_code ?? `Lô ${line.lot_id}` }}
+                                </Link>
+                            </td>
+                            <td :title="line.packaging_label ?? undefined">
+                                {{ line.product_name }}
+                            </td>
+                            <td class="r">
+                                {{ qty(line.book_qty, line.base_unit) }}
+                            </td>
+                            <td class="r">
+                                <span
+                                    v-if="
+                                        mode === 'count' && counted[line.lot_id]
+                                    "
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <input
+                                        v-model.number="
+                                            counted[line.lot_id].qty
+                                        "
+                                        type="number"
+                                        min="0"
+                                        step="0.001"
+                                        :max="line.book_qty"
+                                        class="crm-input h-8 w-[76px] px-2"
+                                        :class="{
+                                            '!border-[#c2410c]':
+                                                shrink(line) > 0,
+                                        }"
+                                        :aria-label="`Tồn chốt của ${line.product_name}`"
+                                    />
+                                    {{ line.base_unit }}
+                                </span>
+                                <template v-else>
+                                    {{ qty(line.book_qty, line.base_unit) }}
+                                </template>
+                            </td>
+                            <td class="r">
+                                <span
+                                    v-if="mode === 'count' && shrink(line) > 0"
+                                    class="font-medium text-danger-fg"
+                                >
+                                    {{ qty(shrink(line), line.base_unit) }}
+                                </span>
+                                <span v-else class="text-ink-3">0</span>
+                            </td>
+                            <td>
+                                <input
+                                    v-if="
+                                        mode === 'count' && counted[line.lot_id]
+                                    "
+                                    v-model="counted[line.lot_id].note"
+                                    type="text"
+                                    maxlength="500"
+                                    class="crm-input w-[170px]"
+                                    placeholder="Chỉ cần khi có hao hụt"
+                                    :aria-invalid="
+                                        shrink(line) > 0 &&
+                                        counted[line.lot_id].note.trim() === ''
+                                            ? 'true'
+                                            : undefined
+                                    "
+                                />
+                            </td>
+                        </tr>
+                        <tr v-if="closing.lines.length === 0">
+                            <td colspan="6" class="text-center text-ink-3">
+                                Sạp không còn lô nào có hàng.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="text-[12.5px] text-ink-3">
+                Có {{ closing.lines.length }} lô còn hàng.
+                <template v-if="mode === 'count'">
+                    Lô không sửa thì tồn chốt bằng tồn trên sổ. Đang ghi hao hụt
+                    ở {{ shrinkLines.length }} lô.
+                </template>
+            </div>
+            <div v-if="problem" class="crm-note crm-note-danger" role="alert">
+                <IconAlert />
+                <span>{{ problem }}</span>
+            </div>
+            <div class="crm-note crm-note-warn">
+                <IconAlert />
+                <span>
+                    Hao hụt không vượt quá tồn trên sổ và lô có hao hụt phải có
+                    ghi chú. Sau khi chốt, sạp không sửa được đơn và lần thu nợ
+                    của ca này; ca kế tiếp tự mở.
+                </span>
+            </div>
+        </template>
+
+        <template v-if="closing" #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="visitWith({ close: null }, ['closing'])"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="
+                    action.busy.value ||
+                    !closing.shift.can_close ||
+                    problem !== null
+                "
+                @click="submit"
+            >
+                <Spinner v-if="action.busy.value" />
+                Chốt ca
+            </button>
+        </template>
+    </Drawer>
+</template>

@@ -5,13 +5,15 @@
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 
-@custom-variant dark (&:is(.dark *));
-
+/*
+ | Màu, chữ và bo góc theo mục 5 của THIET_KE_GIAO_DIEN_CRM.md và bộ mẫu crm-design.
+ | CRM chỉ có một giao diện sáng. Các biến kiểu shadcn (--primary, --border...) giữ nguyên tên
+ | để thành phần trong components/ui dùng được, nhưng mang màu của bộ mẫu.
+ */
 @theme inline {
     --font-sans:
-        'Instrument Sans', ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+        'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
@@ -59,77 +61,72 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
+
+    /* Màu riêng của CRM. */
+    --color-canvas: #f3f6f4;
+    --color-line: #edf1ef;
+    --color-subtle: #f7f9f8;
+    --color-hover: #f1f5f3;
+    --color-ink: #14201a;
+    --color-ink-2: #3a4741;
+    --color-ink-3: #55635c;
+    --color-ink-4: #6b7872;
+    --color-brand: #0d8558;
+    --color-brand-strong: #0b6b47;
+    --color-brand-soft: #e6f4ec;
+    --color-brand-ring: #d5efe2;
+    --color-field: #cbd6d0;
+    --color-gap: #e6ece8;
+
+    /* Cặp nền và chữ của nhãn trạng thái. */
+    --color-ok-bg: #ddf3e6;
+    --color-ok-fg: #0b6b47;
+    --color-info-bg: #e0eaff;
+    --color-info-fg: #1d4ed8;
+    --color-warn-bg: #ffe8d4;
+    --color-warn-fg: #9a3412;
+    --color-amber-bg: #fff1c7;
+    --color-amber-fg: #8a5a00;
+    --color-danger-bg: #fde4e1;
+    --color-danger-fg: #b42318;
+    --color-idle-bg: #eef2f0;
+    --color-idle-fg: #3a4741;
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.87 0 0);
-    --chart-1: oklch(0.646 0.222 41.116);
-    --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
-    --chart-4: oklch(0.828 0.189 84.429);
-    --chart-5: oklch(0.769 0.188 70.08);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.87 0 0);
-}
-
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.145 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.145 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.985 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.396 0.141 25.723);
-    --destructive-foreground: oklch(0.637 0.237 25.331);
-    --border: oklch(0.269 0 0);
-    --input: oklch(0.269 0 0);
-    --ring: oklch(0.439 0 0);
-    --chart-1: oklch(0.488 0.243 264.376);
-    --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
-    --chart-4: oklch(0.627 0.265 303.9);
-    --chart-5: oklch(0.645 0.246 16.439);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.985 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(0.269 0 0);
-    --sidebar-ring: oklch(0.439 0 0);
+    --background: #ffffff;
+    --foreground: #14201a;
+    --card: #ffffff;
+    --card-foreground: #14201a;
+    --popover: #ffffff;
+    --popover-foreground: #14201a;
+    --primary: #0d8558;
+    --primary-foreground: #ffffff;
+    --secondary: #f3f6f4;
+    --secondary-foreground: #14201a;
+    --muted: #f7f9f8;
+    --muted-foreground: #55635c;
+    --accent: #f1f5f3;
+    --accent-foreground: #14201a;
+    --destructive: #b42318;
+    --destructive-foreground: #b42318;
+    --border: #dfe6e2;
+    --input: #dfe6e2;
+    --ring: #0d8558;
+    --chart-1: #0d8558;
+    --chart-2: #2563eb;
+    --chart-3: #ea580c;
+    --chart-4: #7c3aed;
+    --chart-5: #94a3a0;
+    --radius: 0.5rem;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #14201a;
+    --sidebar-primary: #0d8558;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e6f4ec;
+    --sidebar-accent-foreground: #0b6b47;
+    --sidebar-border: #dfe6e2;
+    --sidebar-ring: #0d8558;
 }
 
 @layer base {
@@ -137,7 +134,525 @@
         @apply border-border outline-ring/50;
     }
 
+    html {
+        background-color: #f3f6f4;
+    }
+
     body {
-        @apply bg-background text-foreground;
+        @apply bg-canvas text-ink;
+        font-size: 14px;
+        line-height: 1.5;
+        /* Chữ số cùng bề rộng để các cột số thẳng hàng. */
+        font-variant-numeric: tabular-nums;
+    }
+
+    a,
+    button,
+    tbody tr {
+        transition:
+            background-color 0.15s,
+            border-color 0.15s,
+            color 0.15s,
+            box-shadow 0.15s;
+    }
+
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
+    }
+
+    /* Checkbox và radio tự vẽ, không dùng kiểu mặc định của trình duyệt. */
+    input[type='checkbox'],
+    input[type='radio'] {
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        flex: none;
+        display: inline-grid;
+        place-content: center;
+        vertical-align: middle;
+        border: 1.5px solid #aebdb5;
+        background: #fff;
+        cursor: pointer;
+        transition:
+            background-color 0.15s,
+            border-color 0.15s,
+            box-shadow 0.15s;
+    }
+
+    input[type='checkbox'] {
+        border-radius: 5px;
+    }
+
+    input[type='radio'] {
+        border-radius: 50%;
+    }
+
+    input[type='checkbox']::before {
+        content: '';
+        width: 10px;
+        height: 10px;
+        background: #fff;
+        clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%);
+        transform: scale(0);
+        transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.6, 1);
+    }
+
+    input[type='radio']::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #0d8558;
+        transform: scale(0);
+        transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.6, 1);
+    }
+
+    input[type='checkbox']:hover,
+    input[type='radio']:hover {
+        border-color: #0d8558;
+    }
+
+    input[type='checkbox']:checked {
+        background: #0d8558;
+        border-color: #0d8558;
+    }
+
+    input[type='radio']:checked {
+        border-color: #0d8558;
+    }
+
+    input[type='checkbox']:checked::before,
+    input[type='radio']:checked::before {
+        transform: scale(1);
+    }
+
+    input[type='checkbox']:disabled,
+    input[type='radio']:disabled {
+        background: #eef2f0;
+        border-color: #cbd6d0;
+        cursor: not-allowed;
+    }
+
+    input[type='checkbox']:focus-visible,
+    input[type='radio']:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 3px #d5efe2;
+        border-color: #0d8558;
+    }
+}
+
+@layer components {
+    /* Khối trắng trong trang: chỉ có viền, không đổ bóng. */
+    .crm-panel {
+        @apply rounded-xl border border-border bg-card;
+    }
+
+    .crm-panel-title {
+        @apply text-[15px] font-semibold text-ink;
+    }
+
+    /* Nút theo bộ mẫu: cao 36, bo 8, chữ 13,5. Rê chuột thì tối đi một chút, bấm thì lún 1px. */
+    .crm-btn {
+        @apply inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13.5px] whitespace-nowrap;
+        transition:
+            background-color 0.15s,
+            border-color 0.15s,
+            color 0.15s,
+            box-shadow 0.15s,
+            filter 0.15s,
+            transform 0.12s;
+    }
+
+    .crm-btn:hover:not(:disabled) {
+        filter: brightness(0.96);
+    }
+
+    .crm-btn:active:not(:disabled) {
+        transform: translateY(1px);
+    }
+
+    .crm-btn:focus-visible {
+        outline: 2px solid #0d8558;
+        outline-offset: 2px;
+    }
+
+    .crm-btn:disabled {
+        @apply cursor-not-allowed;
+    }
+
+    .crm-btn-primary {
+        @apply bg-brand font-semibold text-white;
+    }
+
+    .crm-btn-primary:disabled {
+        @apply bg-[#a7d8c2] font-medium text-[#0b3b28];
+    }
+
+    .crm-btn-secondary {
+        @apply border border-field bg-white font-medium text-ink;
+    }
+
+    .crm-btn-secondary:disabled {
+        @apply bg-subtle text-ink-4;
+    }
+
+    .crm-btn-danger {
+        @apply bg-danger-fg font-semibold text-white;
+    }
+
+    .crm-btn-danger:disabled {
+        @apply bg-[#e8b4ae];
+    }
+
+    .crm-btn-danger-outline {
+        @apply border border-[#e8b4ae] bg-white font-medium text-danger-fg;
+    }
+
+    .crm-btn-brand-outline {
+        @apply border border-brand bg-white font-medium text-brand-strong;
+    }
+
+    .crm-btn-link {
+        @apply bg-transparent font-medium text-brand-strong;
+    }
+
+    .crm-btn-sm {
+        @apply h-8 px-2.5;
+    }
+
+    /* Nút chỉ có biểu tượng: 30 trong hộp thoại và bảng, 32 có viền ở đầu trang. */
+    .crm-icon-btn {
+        @apply flex size-[30px] flex-none items-center justify-center rounded-[7px] text-ink-3 hover:bg-hover hover:text-ink;
+    }
+
+    .crm-icon-btn-line {
+        @apply flex size-8 flex-none items-center justify-center rounded-lg border border-border bg-white text-ink-2 hover:bg-hover;
+    }
+
+    /* Ô nhập và ô chọn: cao 34, viền đổi màu khi rê chuột, viền xanh kèm quầng sáng khi đang nhập. */
+    .crm-input {
+        @apply h-[34px] w-full min-w-0 rounded-lg border border-field bg-white px-2.5 text-sm font-normal text-ink outline-none placeholder:text-ink-4;
+        transition:
+            border-color 0.15s,
+            box-shadow 0.15s;
+    }
+
+    .crm-input:hover:not(:disabled) {
+        border-color: #8fa89c;
+    }
+
+    .crm-input:focus,
+    .crm-input:focus-within,
+    .crm-input[data-open='true'] {
+        border-color: #0d8558;
+        box-shadow: 0 0 0 3px #d5efe2;
+    }
+
+    .crm-input:disabled,
+    .crm-input[aria-disabled='true'] {
+        @apply cursor-not-allowed bg-subtle text-ink-4;
+    }
+
+    .crm-input[aria-invalid='true'] {
+        border-color: #b42318;
+        box-shadow: none;
+    }
+
+    .crm-input[aria-invalid='true']:focus,
+    .crm-input[aria-invalid='true']:focus-within {
+        box-shadow: 0 0 0 3px #fde4e1;
+    }
+
+    /* Ô cao 36 dùng ở vài biểu mẫu lớn của bộ mẫu. */
+    .crm-input-lg {
+        @apply h-9 px-3;
+    }
+
+    textarea.crm-input {
+        @apply h-auto min-h-[60px] px-2.5 py-2;
+    }
+
+    select.crm-input {
+        @apply cursor-pointer pr-8;
+        appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2355635C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+    }
+
+    /* Nhãn nằm trên ô nhập, cách ô 4px. */
+    .crm-field {
+        @apply flex min-w-0 flex-col gap-1 text-[13px] font-medium text-ink-2;
+    }
+
+    .crm-label {
+        @apply mb-1 block text-[13px] font-medium text-ink-2;
+    }
+
+    /* Hàng bộ lọc ở đầu danh sách. */
+    .crm-filters {
+        @apply flex flex-wrap items-end gap-3.5 px-5 py-3.5;
+    }
+
+    /* Nhóm nút chọn một: nền xám xanh, nút đang chọn nền trắng. */
+    .crm-seg {
+        @apply inline-flex flex-wrap gap-0.5 rounded-[9px] bg-gap p-[3px];
+    }
+
+    .crm-seg > button {
+        @apply h-[30px] rounded-[7px] px-3 text-[13px] font-medium whitespace-nowrap text-ink-3;
+    }
+
+    .crm-seg > button[aria-checked='true'] {
+        @apply bg-white text-ink;
+        box-shadow: 0 1px 2px rgba(16, 41, 31, 0.16);
+    }
+
+    /* Dải chỉ số: các ô trắng liền nhau, ngăn bằng khe 1px. */
+    .crm-stats {
+        @apply flex flex-wrap gap-px overflow-hidden rounded-xl border border-border bg-gap;
+    }
+
+    .crm-stat {
+        @apply min-w-0 flex-[1_1_200px] bg-white px-5 py-3.5;
+    }
+
+    .crm-stat-label {
+        @apply text-[13px] text-ink-3;
+    }
+
+    .crm-stat-value {
+        @apply text-lg leading-[1.4] font-semibold text-ink;
+    }
+
+    .crm-stat-sub {
+        @apply text-xs text-ink-3;
+    }
+
+    /* Bảng nhãn và giá trị trong hộp thoại, ngăn kéo. */
+    .crm-details {
+        @apply flex flex-col rounded-[10px] border border-line;
+    }
+
+    .crm-details > div {
+        @apply flex justify-between gap-3 border-t border-line px-3 py-[9px] text-[13.5px];
+    }
+
+    .crm-details > div:first-child {
+        @apply border-t-0;
+    }
+
+    .crm-details > div > :first-child {
+        @apply flex-none text-ink-3;
+    }
+
+    .crm-details > div > :last-child {
+        @apply text-right font-medium;
+    }
+
+    /* Bảng: tiêu đề nền nhạt, số canh phải, dòng đổi nền khi rê chuột. Lề ô đổi theo trang qua --px và --py. */
+    .crm-table {
+        @apply w-full border-collapse text-sm;
+    }
+
+    .crm-table th {
+        @apply border-y border-line bg-subtle text-left text-xs font-medium whitespace-nowrap text-ink-3;
+        padding: 9px var(--px, 14px);
+    }
+
+    .crm-table td {
+        @apply border-b border-line align-middle whitespace-nowrap;
+        padding: var(--py, 11px) var(--px, 14px);
+    }
+
+    .crm-table th:first-child,
+    .crm-table td:first-child {
+        @apply pl-5;
+    }
+
+    .crm-table th:last-child,
+    .crm-table td:last-child {
+        @apply pr-5;
+    }
+
+    .crm-table tbody tr:last-child td {
+        @apply border-b-0;
+    }
+
+    .crm-table tbody tr:hover {
+        background-color: #f7faf8;
+    }
+
+    .crm-table .r {
+        @apply text-right;
+    }
+
+    .crm-table td.wrap {
+        @apply whitespace-normal;
+    }
+
+    .crm-table tr.is-link {
+        @apply cursor-pointer;
+    }
+
+    /* Dòng con của bảng gộp nhóm và dòng đang chọn. */
+    .crm-table tr.is-sub {
+        background-color: #f7f9f8;
+    }
+
+    .crm-table tr.is-picked {
+        background-color: #f1f8f4;
+    }
+
+    .crm-link {
+        @apply font-medium text-brand-strong hover:text-[#084f35];
+    }
+
+    /* Dòng ghi chú có nền màu trong hộp thoại và trang chi tiết. */
+    .crm-note {
+        @apply flex gap-2 rounded-lg px-3 py-2.5 text-[13px] leading-[1.45];
+    }
+
+    .crm-note > svg {
+        @apply mt-0.5 flex-none;
+    }
+
+    .crm-note-danger {
+        @apply bg-[#fdecec] text-[#8f1d14];
+    }
+
+    .crm-note-warn {
+        @apply bg-[#fff4e0] text-[#7a4a00];
+    }
+
+    .crm-note-info {
+        @apply bg-[#f1f8f4] text-[#2f4a3d];
+    }
+
+    /* Khung xám chạy sáng lúc đang tải. */
+    .crm-skeleton {
+        background: linear-gradient(
+            90deg,
+            #e9eeeb 25%,
+            #f6f8f7 40%,
+            #e9eeeb 60%
+        );
+        background-size: 300% 100%;
+        animation: crm-shimmer 1.3s linear infinite;
+        @apply rounded-md;
+    }
+}
+
+/* Chuyển động theo bộ mẫu: khối trượt nhẹ lên lần lượt, biểu đồ vẽ dần, cột mọc từ gốc. */
+@keyframes crm-shimmer {
+    from {
+        background-position: 100% 0;
+    }
+    to {
+        background-position: 0 0;
+    }
+}
+
+@keyframes crm-up {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes crm-pop {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes crm-grow-x {
+    from {
+        transform: scaleX(0);
+    }
+    to {
+        transform: scaleX(1);
+    }
+}
+
+@keyframes crm-grow-y {
+    from {
+        transform: scaleY(0);
+    }
+    to {
+        transform: scaleY(1);
+    }
+}
+
+@keyframes crm-reveal {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+.crm-enter > * {
+    animation: crm-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.crm-enter > *:nth-child(2) {
+    animation-delay: 0.05s;
+}
+
+.crm-enter > *:nth-child(3) {
+    animation-delay: 0.1s;
+}
+
+.crm-enter > *:nth-child(4) {
+    animation-delay: 0.15s;
+}
+
+.crm-enter > *:nth-child(5) {
+    animation-delay: 0.2s;
+}
+
+.crm-enter > *:nth-child(n + 6) {
+    animation-delay: 0.25s;
+}
+
+.crm-pop {
+    animation: crm-pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.crm-grow-x {
+    transform-origin: left center;
+    animation: crm-grow-x 0.8s 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.crm-grow-y {
+    transform-origin: center bottom;
+    transform-box: fill-box;
+    animation: crm-grow-y 0.7s 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.crm-reveal {
+    animation: crm-reveal 1s 0.2s cubic-bezier(0.3, 0.6, 0.2, 1) backwards;
+}
+
+/* Máy bật giảm chuyển động thì tắt toàn bộ hiệu ứng. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
     }
 }

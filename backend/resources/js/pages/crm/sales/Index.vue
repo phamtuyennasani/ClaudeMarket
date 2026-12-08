@@ -1,0 +1,559 @@
+<script setup lang="ts">
+import { Head, Link } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import DateRange from '@/components/crm/DateRange.vue';
+import Drawer from '@/components/crm/Drawer.vue';
+import EmptyState from '@/components/crm/EmptyState.vue';
+import FilterField from '@/components/crm/FilterField.vue';
+import PageHeader from '@/components/crm/PageHeader.vue';
+import Pagination from '@/components/crm/Pagination.vue';
+import SearchInput from '@/components/crm/SearchInput.vue';
+import StallCode from '@/components/crm/StallCode.vue';
+import StallSelect from '@/components/crm/StallSelect.vue';
+import StatStrip from '@/components/crm/StatStrip.vue';
+import StatusBadge from '@/components/crm/StatusBadge.vue';
+import TabBar from '@/components/crm/TabBar.vue';
+import { useFilters, visitWith } from '@/composables/useFilters';
+import {
+    date,
+    dayMonth,
+    money,
+    moneyShort,
+    number,
+    phone,
+    qty,
+    time,
+} from '@/lib/format';
+import { IconInfo, IconReceipt } from '@/lib/icons';
+import { PAYMENT_STATUS } from '@/lib/status';
+import type { Paged, StallRef } from '@/types';
+
+// T08 Đơn bán: đầu mối chỉ xem. Bấm một đơn để mở N02 Chi tiết đơn.
+defineOptions({
+    layout: {
+        breadcrumbs: [
+            { title: 'Hoạt động của sạp' },
+            { title: 'Đơn bán', href: '/sales' },
+        ],
+    },
+});
+
+type SaleRow = {
+    id: number;
+    code: string;
+    shift_id: number;
+    created_at: string;
+    edited_at: string | null;
+    seller: { id: number; name: string } | null;
+    customer_id: number | null;
+    customer_label: string;
+    lines_count: number;
+    total_amount: number;
+    paid_amount: number;
+    debt_amount: number;
+    cash_given: number | null;
+    change_amount: number | null;
+    payment_status: string;
+    payment_status_label: string;
+    returned_amount: number;
+    has_returns: boolean;
+    stall: StallRef | null;
+    work_date: string | null;
+};
+
+type SaleDetail = SaleRow & {
+    customer: {
+        id: number;
+        name: string;
+        initials: string;
+        phone: string | null;
+        debt_balance: number;
+    } | null;
+    shift_status: string;
+    lines: {
+        id: number;
+        lot_id: number;
+        product_name: string;
+        packaging_label: string;
+        unit_name: string;
+        quantity: number;
+        unit_price: number;
+        amount: number;
+        returned_quantity: number;
+        returned_amount: number;
+    }[];
+    returns: {
+        id: number;
+        created_at: string;
+        total_amount: number;
+        debt_offset_amount: number;
+        cash_refund_amount: number;
+        note: string | null;
+    }[];
+};
+
+const props = defineProps<{
+    sales: Paged<SaleRow>;
+    counts: {
+        value: string;
+        label: string;
+        count: number;
+        total_amount: number;
+        debt_amount: number;
+    }[];
+    sale: SaleDetail | null;
+    filters: {
+        q: string | null;
+        stall_id: string | null;
+        customer_id: string | null;
+        shift_id: string | null;
+        payment_status: string | null;
+        from: string | null;
+        to: string | null;
+    };
+}>();
+
+const filters = useFilters(props.filters, { keep: ['sale'] });
+
+const totals = computed(() => ({
+    count: props.counts.reduce((sum, c) => sum + c.count, 0),
+    amount: props.counts.reduce((sum, c) => sum + c.total_amount, 0),
+    debt: props.counts.reduce((sum, c) => sum + c.debt_amount, 0),
+}));
+
+const stats = computed(() => [
+    {
+        label:
+            props.filters.from && props.filters.to
+                ? `Số đơn, ${dayMonth(props.filters.from)} – ${dayMonth(props.filters.to)}`
+                : 'Số đơn',
+        value: `${number(totals.value.count)} đơn`,
+        sub: 'theo bộ lọc đang chọn',
+    },
+    {
+        label: 'Doanh thu',
+        value: moneyShort(totals.value.amount),
+        sub: 'gồm cả phần ghi nợ',
+    },
+    {
+        label: 'Khách đã trả lúc mua',
+        value: moneyShort(totals.value.amount - totals.value.debt),
+        sub: 'chưa tính các lần thu nợ',
+    },
+    {
+        label: 'Ghi nợ mới',
+        value: moneyShort(totals.value.debt),
+        sub: `${number(props.counts.filter((c) => c.value !== 'paid').reduce((sum, c) => sum + c.count, 0))} đơn có ghi nợ`,
+    },
+]);
+
+const tabs = computed(() => [
+    { value: null, label: 'Tất cả', count: totals.value.count },
+    ...props.counts.map((c) => ({
+        value: c.value as string,
+        label: c.label,
+        count: c.count,
+    })),
+]);
+
+/** Dòng thời gian của một đơn: tạo đơn, lần sửa cuối, các lần khách trả hàng; mới nhất ở trên. */
+const timeline = computed(() => {
+    const sale = props.sale;
+
+    if (!sale) {
+        return [];
+    }
+
+    const stamp = (value: string) => `${dayMonth(value)} ${time(value)}`;
+    const who = sale.seller?.name ? `, ${sale.seller.name}` : '';
+    const events: { when: string; text: string; sub?: string; at: string }[] = [
+        {
+            when: sale.created_at,
+            text: `Tạo đơn, khách đưa ${money(sale.cash_given ?? sale.paid_amount)}`,
+            at: `${stamp(sale.created_at)}${who}`,
+        },
+    ];
+
+    if (sale.edited_at) {
+        events.push({
+            when: sale.edited_at,
+            text: 'Sạp sửa đơn trong ca',
+            at: stamp(sale.edited_at),
+        });
+    }
+
+    for (const item of sale.returns) {
+        const parts = [
+            item.debt_offset_amount > 0
+                ? `cấn nợ ${money(item.debt_offset_amount)}`
+                : null,
+            item.cash_refund_amount > 0
+                ? `trả lại tiền ${money(item.cash_refund_amount)}`
+                : null,
+            item.note,
+        ].filter(Boolean);
+
+        events.push({
+            when: item.created_at,
+            text: `Khách trả hàng ${money(item.total_amount)}`,
+            sub: parts.join(', ') || undefined,
+            at: stamp(item.created_at),
+        });
+    }
+
+    return events.sort((a, b) => b.when.localeCompare(a.when));
+});
+
+function openSale(id: number) {
+    visitWith({ sale: id }, ['sale']);
+}
+</script>
+
+<template>
+    <Head title="Đơn bán" />
+
+    <PageHeader
+        title="Đơn bán"
+        description="Đầu mối chỉ xem. Đơn không hủy; sai sót xử lý bằng sửa trong ca hoặc trả hàng."
+    />
+
+    <StatStrip :items="stats" />
+
+    <section class="crm-panel" style="--px: 12px; --py: 11px">
+        <TabBar
+            :tabs="tabs"
+            :model-value="filters.state.payment_status"
+            @update:model-value="
+                (value) => filters.set('payment_status', value)
+            "
+        />
+
+        <div class="crm-filters">
+            <FilterField label="Tìm đơn">
+                <SearchInput
+                    v-model="filters.state.q"
+                    placeholder="Mã đơn hoặc tên khách"
+                    @update:model-value="filters.applyLater()"
+                />
+            </FilterField>
+            <FilterField label="Sạp" :basis="160" :max="200">
+                <StallSelect
+                    :model-value="filters.state.stall_id"
+                    @update:model-value="
+                        (id) => filters.set('stall_id', id ? String(id) : null)
+                    "
+                />
+            </FilterField>
+            <FilterField label="Khoảng ngày" :basis="160" :max="220">
+                <DateRange
+                    :from="filters.state.from"
+                    :to="filters.state.to"
+                    clearable
+                    @change="
+                        (range) => {
+                            filters.state.from = range.from;
+                            filters.state.to = range.to;
+                            filters.apply();
+                        }
+                    "
+                />
+            </FilterField>
+            <span
+                v-if="filters.state.shift_id || filters.state.customer_id"
+                class="flex h-[34px] items-center gap-2"
+            >
+                <StatusBadge v-if="filters.state.shift_id" tone="info">
+                    Đang lọc theo một ca
+                    <button
+                        type="button"
+                        class="underline"
+                        @click="filters.set('shift_id', null)"
+                    >
+                        bỏ lọc
+                    </button>
+                </StatusBadge>
+                <StatusBadge v-if="filters.state.customer_id" tone="info">
+                    Đang lọc theo một khách
+                    <button
+                        type="button"
+                        class="underline"
+                        @click="filters.set('customer_id', null)"
+                    >
+                        bỏ lọc
+                    </button>
+                </StatusBadge>
+            </span>
+        </div>
+
+        <EmptyState
+            v-if="sales.data.length === 0"
+            :filtered="filters.active.value"
+            :icon="IconReceipt"
+            title="Chưa có đơn bán nào"
+            description="Đơn do nhân viên sạp tạo trên ứng dụng sẽ hiện ở đây."
+            @reset="filters.reset()"
+        />
+
+        <div v-else class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Mã đơn</th>
+                        <th>Thời gian</th>
+                        <th>Sạp</th>
+                        <th>Khách</th>
+                        <th class="r">Số dòng</th>
+                        <th class="r">Tổng tiền</th>
+                        <th class="r">Khách đưa</th>
+                        <th class="r">Ghi nợ</th>
+                        <th>Thanh toán</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr
+                        v-for="row in sales.data"
+                        :key="row.id"
+                        class="is-link"
+                        :class="{ 'is-picked': sale?.id === row.id }"
+                        @click="openSale(row.id)"
+                    >
+                        <td>
+                            <button
+                                type="button"
+                                class="crm-link"
+                                @click.stop="openSale(row.id)"
+                            >
+                                {{ row.code }}
+                            </button>
+                        </td>
+                        <td>
+                            {{ dayMonth(row.created_at) }}
+                            {{ time(row.created_at) }}
+                        </td>
+                        <td><StallCode :stall="row.stall" with-name /></td>
+                        <td :class="{ 'text-ink-3': row.customer_id === null }">
+                            {{ row.customer_label }}
+                        </td>
+                        <td class="r">{{ row.lines_count }}</td>
+                        <td class="r font-semibold">
+                            {{ money(row.total_amount) }}
+                        </td>
+                        <td class="r">
+                            <template v-if="row.paid_amount > 0">
+                                {{ money(row.paid_amount) }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td class="r">
+                            <template v-if="row.debt_amount > 0">
+                                {{ money(row.debt_amount) }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td>
+                            <StatusBadge
+                                class="font-semibold"
+                                :tone="
+                                    PAYMENT_STATUS[row.payment_status]?.tone ??
+                                    'idle'
+                                "
+                            >
+                                {{ row.payment_status_label }}
+                            </StatusBadge>
+                            <StatusBadge
+                                v-if="row.has_returns"
+                                tone="idle"
+                                class="ml-1.5"
+                            >
+                                Có trả hàng
+                            </StatusBadge>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <Pagination
+            v-if="sales.data.length > 0"
+            :meta="sales.meta"
+            unit="đơn"
+        />
+    </section>
+
+    <!-- N02 Chi tiết đơn -->
+    <Drawer
+        :open="sale !== null"
+        :title="sale ? `Đơn ${sale.code}` : 'Chi tiết đơn'"
+        :description="
+            sale
+                ? `${sale.stall?.name ?? ''}, ${date(sale.created_at)} ${time(sale.created_at)}, ca ngày ${dayMonth(sale.work_date)}`
+                : undefined
+        "
+        :width="620"
+        @close="visitWith({ sale: null }, ['sale'])"
+    >
+        <template v-if="sale">
+            <div class="flex items-center justify-between gap-2.5">
+                <span class="flex min-w-0 items-center gap-2.5">
+                    <span
+                        class="flex size-[30px] flex-none items-center justify-center rounded-full bg-idle-bg text-[11px] font-semibold text-idle-fg"
+                    >
+                        {{ sale.customer?.initials ?? 'KL' }}
+                    </span>
+                    <span class="flex min-w-0 flex-col">
+                        <span class="font-medium">
+                            {{ sale.customer_label }}
+                        </span>
+                        <span class="text-xs text-ink-3">
+                            <template v-if="sale.customer">
+                                Khách sỉ của {{ sale.stall?.name
+                                }}<template v-if="sale.customer.phone"
+                                    >,
+                                    {{ phone(sale.customer.phone) }}</template
+                                >
+                            </template>
+                            <template v-else>Khách lẻ, trả đủ lúc mua</template>
+                        </span>
+                    </span>
+                </span>
+                <StatusBadge
+                    class="font-semibold"
+                    :tone="PAYMENT_STATUS[sale.payment_status]?.tone ?? 'idle'"
+                >
+                    {{ sale.payment_status_label }}
+                </StatusBadge>
+            </div>
+
+            <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Sản phẩm và lô</th>
+                            <th class="r">Số lượng</th>
+                            <th class="r">Giá bán</th>
+                            <th class="r">Thành tiền</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="line in sale.lines" :key="line.id">
+                            <td>
+                                <span class="font-medium">
+                                    {{ line.product_name }},
+                                    {{ line.packaging_label }}
+                                </span>
+                                <br />
+                                <Link
+                                    :href="`/stock?lot=${line.lot_id}`"
+                                    class="text-xs text-ink-3 hover:text-brand-strong hover:underline"
+                                >
+                                    Xem lô
+                                </Link>
+                            </td>
+                            <td class="r">
+                                {{ qty(line.quantity) }}
+                                <div
+                                    v-if="line.returned_quantity > 0"
+                                    class="text-xs text-[#b45309]"
+                                >
+                                    trả {{ qty(line.returned_quantity) }}
+                                </div>
+                            </td>
+                            <td class="r">{{ money(line.unit_price) }}</td>
+                            <td class="r">{{ money(line.amount) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="crm-details">
+                <div>
+                    <span>Tổng tiền</span>
+                    <span class="text-base !font-semibold">
+                        {{ money(sale.total_amount) }}
+                    </span>
+                </div>
+                <div>
+                    <span>Khách đưa lúc mua</span>
+                    <span>
+                        {{ money(sale.cash_given ?? sale.paid_amount)
+                        }}<template v-if="(sale.change_amount ?? 0) > 0"
+                            >, thối lại
+                            {{ money(sale.change_amount) }}</template
+                        >
+                    </span>
+                </div>
+                <div>
+                    <span>Ghi nợ từ đơn này</span>
+                    <span>
+                        {{
+                            sale.debt_amount > 0 ? money(sale.debt_amount) : '–'
+                        }}
+                    </span>
+                </div>
+                <div v-if="sale.customer">
+                    <span>Nợ hiện tại của khách</span>
+                    <span>{{ money(sale.customer.debt_balance) }}</span>
+                </div>
+                <div>
+                    <span>Người bán</span>
+                    <span>{{ sale.seller?.name ?? '–' }}</span>
+                </div>
+            </div>
+
+            <div class="text-[13px] font-semibold">Lịch sử</div>
+            <ol class="flex flex-col text-[13.5px]">
+                <li
+                    v-for="(event, index) in timeline"
+                    :key="index"
+                    class="flex gap-2.5"
+                >
+                    <span
+                        class="flex w-2 flex-none flex-col items-center pt-1.5"
+                    >
+                        <span class="size-2 flex-none rounded-full bg-brand" />
+                        <span
+                            v-if="index < timeline.length - 1"
+                            class="mt-1 w-px flex-1 bg-border"
+                        />
+                    </span>
+                    <span class="flex min-w-0 flex-1 flex-col pb-3">
+                        <span>{{ event.text }}</span>
+                        <span v-if="event.sub" class="text-xs text-ink-3">
+                            {{ event.sub }}
+                        </span>
+                        <span class="text-xs text-ink-4">{{ event.at }}</span>
+                    </span>
+                </li>
+            </ol>
+
+            <div class="crm-note crm-note-info">
+                <IconInfo />
+                <span>
+                    Đầu mối chỉ xem.
+                    <template v-if="sale.returns.length === 0">
+                        Đơn này chưa có lần trả hàng nào.
+                    </template>
+                    <template v-if="sale.shift_status === 'open'">
+                        Ca còn mở nên sạp vẫn sửa được đơn.
+                    </template>
+                </span>
+            </div>
+        </template>
+
+        <template v-if="sale" #footer>
+            <Link
+                :href="`/shifts/${sale.shift_id}`"
+                class="crm-btn crm-btn-secondary"
+            >
+                Mở ca của đơn
+            </Link>
+            <Link
+                v-if="sale.customer"
+                :href="`/customers/${sale.customer.id}`"
+                class="crm-btn crm-btn-secondary"
+            >
+                Mở sổ nợ của khách
+            </Link>
+        </template>
+    </Drawer>
+</template>

@@ -2,99 +2,94 @@
 
 namespace App\Providers;
 
-use App\Actions\Fortify\CreateNewUser;
-use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
+use App\Support\VietText;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
+/**
+ * Đăng nhập CRM: chỉ còn đăng nhập và đăng xuất, tra tài khoản theo số điện thoại.
+ * Đăng ký, quên mật khẩu, xác minh thư, mã hai lớp và passkey đều tắt ở config/fortify.php;
+ * tài khoản do chủ đầu mối tạo và đặt lại mật khẩu trong CRM.
+ */
 class FortifyServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
         //
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        $this->configureActions();
+        $this->configureAuthentication();
         $this->configureViews();
         $this->configureRateLimiting();
     }
 
     /**
-     * Configure Fortify actions.
+     * Chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động vào được CRM.
+     * Lý do bị từ chối chỉ nói ra sau khi mật khẩu đã đúng, để người lạ không dò được số nào có tài khoản.
      */
-    private function configureActions(): void
+    private function configureAuthentication(): void
     {
-        Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
-        Fortify::createUsersUsing(CreateNewUser::class);
+        Fortify::authenticateUsing(function (Request $request): User {
+            $phone = VietText::phone($request->string(Fortify::username())->toString());
+            $user = $phone === null ? null : User::query()->where('phone', $phone)->first();
+
+            if ($user === null || ! Hash::check($request->string('password')->toString(), $user->password)) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => 'Số điện thoại hoặc mật khẩu không đúng.',
+                ]);
+            }
+
+            if (! $user->usesCrm()) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => 'Tài khoản này dùng cho app của sạp, không đăng nhập CRM được.',
+                ]);
+            }
+
+            if (! $user->is_active) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => 'Tài khoản đã bị khóa. Hãy báo chủ đầu mối.',
+                ]);
+            }
+
+            return $user;
+        });
     }
 
-    /**
-     * Configure Fortify views.
-     */
     private function configureViews(): void
     {
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/Login', [
-            'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
         ]));
 
-        Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/ResetPassword', [
-            'email' => $request->email,
-            'token' => $request->route('token'),
-            'passwordRules' => Password::defaults()->toPasswordRulesString(),
-        ]));
-
-        Fortify::requestPasswordResetLinkView(fn (Request $request) => Inertia::render('auth/ForgotPassword', [
-            'status' => $request->session()->get('status'),
-        ]));
-
-        Fortify::verifyEmailView(fn (Request $request) => Inertia::render('auth/VerifyEmail', [
-            'status' => $request->session()->get('status'),
-        ]));
-
-        Fortify::registerView(fn () => Inertia::render('auth/Register', [
-            'passwordRules' => Password::defaults()->toPasswordRulesString(),
-        ]));
-
-        Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/TwoFactorChallenge'));
-
-        Fortify::confirmPasswordView(fn () => Inertia::render('auth/ConfirmPassword'));
+        // CRM không có bước nhập lại mật khẩu; route này Fortify luôn đăng ký nên trả 404 cho gọn.
+        Fortify::confirmPasswordView(fn () => abort(404));
     }
 
-    /**
-     * Configure rate limiting.
-     */
+    /** Mỗi số điện thoại trên mỗi địa chỉ mạng được thử 5 lần một phút. */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
-        });
-
         RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+            $phone = VietText::phone($request->string(Fortify::username())->toString()) ?? '';
 
-            return Limit::perMinute(5)->by($throttleKey);
-        });
-
-        RateLimiter::for('passkeys', function (Request $request) {
-            return Limit::perMinute(10)->by(
-                ($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip(),
-            );
+            return Limit::perMinute(5)
+                ->by($phone.'|'.$request->ip())
+                ->response(function (Request $request, array $headers): never {
+                    throw ValidationException::withMessages([
+                        Fortify::username() => sprintf(
+                            'Nhập sai nhiều lần. Chờ %d giây rồi thử lại.',
+                            max(1, (int) ($headers['Retry-After'] ?? 60)),
+                        ),
+                    ])->status(429);
+                });
         });
     }
 }

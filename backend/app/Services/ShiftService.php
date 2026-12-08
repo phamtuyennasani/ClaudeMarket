@@ -5,17 +5,16 @@ namespace App\Services;
 use App\Enums\ShiftStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
-use App\Models\DebtEntry;
 use App\Models\Lot;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Models\Stall;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\MarketSettings;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -78,8 +77,20 @@ class ShiftService
     /** Ca đã có giao dịch: nhận hàng, đơn bán, thu nợ hoặc khách trả hàng. */
     public function hasTransactions(Shift $shift): bool
     {
-        return StockMovement::query()->where('shift_id', $shift->id)->where('type', '!=', StockMovementType::Adjustment)->exists()
-            || DebtEntry::query()->where('shift_id', $shift->id)->exists();
+        return self::withTransactionsQuery()->whereKey($shift->id)->exists();
+    }
+
+    /**
+     * Cùng tiêu chí với hasTransactions, lọc nhiều ca trong một truy vấn.
+     *
+     * @return Builder<Shift>
+     */
+    public static function withTransactionsQuery(): Builder
+    {
+        return Shift::query()->where(fn ($q) => $q
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('stock_movements')
+                ->whereColumn('stock_movements.shift_id', 'shifts.id')->where('type', '!=', StockMovementType::Adjustment->value))
+            ->orWhereExists(fn ($q) => $q->selectRaw('1')->from('debt_entries')->whereColumn('debt_entries.shift_id', 'shifts.id')));
     }
 
     private function open(Stall $stall): Shift

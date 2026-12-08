@@ -1,0 +1,476 @@
+<script setup lang="ts">
+import { Head, Link, usePage } from '@inertiajs/vue3';
+import { computed, reactive } from 'vue';
+import BarChart from '@/components/crm/BarChart.vue';
+import EmptyState from '@/components/crm/EmptyState.vue';
+import PageHeader from '@/components/crm/PageHeader.vue';
+import ReportFilters from '@/components/crm/ReportFilters.vue';
+import StallCode from '@/components/crm/StallCode.vue';
+import StatStrip from '@/components/crm/StatStrip.vue';
+import { useFilters } from '@/composables/useFilters';
+import {
+    date,
+    dayMonth,
+    millions,
+    money,
+    moneyShort,
+    number,
+    percent,
+} from '@/lib/format';
+import { IconChart } from '@/lib/icons';
+
+// T16 Báo cáo doanh thu và lợi nhuận sạp. Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán, tính theo ca.
+defineOptions({
+    layout: {
+        breadcrumbs: [
+            { title: 'Báo cáo' },
+            { title: 'Doanh thu sạp', href: '/reports/stall-revenue' },
+        ],
+    },
+});
+
+type Sums = {
+    orders_count: number;
+    revenue: number;
+    collected: number;
+    new_debt: number;
+    profit: number;
+    lots_missing_bao_price: number;
+    shrink_qty: number;
+};
+
+const props = defineProps<{
+    report: {
+        totals: Sums;
+        by_day: (Sums & { date: string })[];
+        by_stall: (Sums & {
+            stall_id: number;
+            stall_code: string;
+            stall_name: string;
+            shifts_count: number;
+        })[];
+        by_shift: (Sums & {
+            shift_id: number;
+            stall_id: number;
+            stall_name: string;
+            work_date: string;
+            status: string;
+            closed_by: string | null;
+        })[];
+        by_product: {
+            product_id: number;
+            product_name: string;
+            base_unit: string;
+            revenue: number;
+            base_qty: number;
+            profit: number | null;
+            missing_bao_price: number;
+        }[];
+        by_customer: {
+            customer_id: number | null;
+            customer_name: string | null;
+            stall_id: number;
+            orders_count: number;
+            revenue: number;
+            paid: number;
+            new_debt: number;
+            debt_balance: number | null;
+        }[];
+    };
+    filters: { stall_id: string | null; from: string; to: string };
+}>();
+
+const page = usePage();
+const filters = useFilters(props.filters);
+
+function change(patch: Record<string, string | null>) {
+    Object.assign(filters.state, patch);
+    filters.apply();
+}
+
+function margin(row: { profit: number | null; revenue: number }): string {
+    return row.profit === null || row.revenue <= 0
+        ? ''
+        : percent((row.profit / row.revenue) * 100).replace('+', '');
+}
+
+const stats = computed(() => {
+    const t = props.report.totals;
+
+    return [
+        {
+            label: 'Số đơn',
+            value: `${number(t.orders_count)} đơn`,
+            sub: `của ${props.report.by_stall.length} sạp`,
+        },
+        {
+            label: 'Doanh thu',
+            value: moneyShort(t.revenue),
+            sub: 'gồm cả phần ghi nợ',
+        },
+        {
+            label: 'Tiền đã thu',
+            value: moneyShort(t.collected),
+            sub:
+                t.revenue > 0
+                    ? `${Math.round((t.collected / t.revenue) * 100)}% doanh thu`
+                    : 'tiền bán, cộng thu nợ, trừ tiền trả lại',
+        },
+        {
+            label: 'Lợi nhuận các sạp',
+            value: moneyShort(t.profit),
+            sub:
+                t.lots_missing_bao_price > 0
+                    ? `chưa gồm ${t.lots_missing_bao_price} lô chưa có giá báo`
+                    : margin(t)
+                      ? `biên ${margin(t)}`
+                      : 'chưa có doanh thu trong kỳ',
+        },
+    ];
+});
+
+const empty = computed(() => props.report.by_shift.length === 0);
+/** Bảng chỉ liệt kê ca ngày có phát sinh; biểu đồ vẫn vẽ đủ mọi ngày của kỳ. */
+const activeDays = computed(() =>
+    props.report.by_day.filter(
+        (day) =>
+            day.orders_count > 0 ||
+            day.revenue !== 0 ||
+            day.collected !== 0 ||
+            day.new_debt !== 0,
+    ),
+);
+const period = computed(() =>
+    props.filters.from.slice(0, 4) === props.filters.to.slice(0, 4)
+        ? `${dayMonth(props.filters.from)} – ${date(props.filters.to)}`
+        : `${date(props.filters.from)} – ${date(props.filters.to)}`,
+);
+
+const stallOf = (id: number) =>
+    (page.props.auth.stalls ?? []).find((stall) => stall.id === id) ?? null;
+
+// Bảng xếp hạng dài thì chỉ hiện phần đầu, bấm để xem hết.
+const TOP = 8;
+const more = reactive({ product: false, customer: false });
+
+const productRows = computed(() =>
+    [...props.report.by_product].sort((a, b) => b.revenue - a.revenue),
+);
+
+/** Khách lẻ của các sạp gộp thành một dòng ở đầu bảng, khách sỉ xếp theo doanh thu. */
+const customerRows = computed(() => {
+    const walkIns = props.report.by_customer.filter(
+        (row) => row.customer_id === null,
+    );
+    const named = props.report.by_customer
+        .filter((row) => row.customer_id !== null)
+        .sort((a, b) => b.revenue - a.revenue);
+    const rows: {
+        key: string;
+        customer_id: number | null;
+        name: string;
+        stall_id: number | null;
+        revenue: number;
+    }[] = [];
+
+    if (walkIns.length > 0) {
+        rows.push({
+            key: 'walk-in',
+            customer_id: null,
+            name:
+                walkIns.length === 1
+                    ? 'Khách lẻ'
+                    : `Khách lẻ, cả ${walkIns.length} sạp`,
+            stall_id: walkIns.length === 1 ? walkIns[0].stall_id : null,
+            revenue: walkIns.reduce((sum, row) => sum + row.revenue, 0),
+        });
+    }
+
+    for (const row of named) {
+        rows.push({
+            key: `${row.stall_id}-${row.customer_id}`,
+            customer_id: row.customer_id,
+            name: row.customer_name ?? '',
+            stall_id: row.stall_id,
+            revenue: row.revenue,
+        });
+    }
+
+    return rows;
+});
+</script>
+
+<template>
+    <Head title="Doanh thu sạp" />
+
+    <PageHeader
+        title="Doanh thu và lợi nhuận sạp"
+        description="Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán. Tính theo ca."
+    />
+
+    <StatStrip :items="stats" />
+
+    <section class="crm-panel overflow-hidden" style="--px: 14px; --py: 11px">
+        <div class="flex flex-wrap items-baseline gap-2.5 px-5 pt-3.5">
+            <h2 class="crm-panel-title">Doanh thu theo ca</h2>
+            <span class="text-xs text-ink-3">triệu đồng</span>
+        </div>
+
+        <ReportFilters :filters="filters.state" @change="change" />
+
+        <EmptyState
+            v-if="empty"
+            :icon="IconChart"
+            title="Chưa có ca nào trong kỳ"
+            description="Đổi khoảng ngày hoặc chọn sạp khác để xem số liệu."
+        />
+
+        <template v-else>
+            <div class="px-5 pt-1 pb-4">
+                <BarChart
+                    :key="`${filters.state.from}-${filters.state.to}`"
+                    :items="
+                        report.by_day.map((day) => ({
+                            label: dayMonth(day.date),
+                            title: date(day.date),
+                            value: day.revenue,
+                        }))
+                    "
+                    :format="millions"
+                />
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Ca ngày</th>
+                            <th class="r">Số đơn</th>
+                            <th class="r">Doanh thu</th>
+                            <th class="r">Tiền đã thu</th>
+                            <th class="r">Chưa thu</th>
+                            <th class="r">Lợi nhuận sạp</th>
+                            <th class="r">Biên</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in activeDays" :key="row.date">
+                            <td>Ca {{ date(row.date) }}</td>
+                            <td class="r">{{ number(row.orders_count) }}</td>
+                            <td class="r">{{ money(row.revenue) }}</td>
+                            <td class="r">{{ money(row.collected) }}</td>
+                            <td class="r">{{ money(row.new_debt) }}</td>
+                            <td class="r font-semibold">
+                                {{ money(row.profit) }}
+                            </td>
+                            <td class="r">{{ margin(row) }}</td>
+                        </tr>
+                        <tr class="bg-subtle font-semibold">
+                            <td>Cộng</td>
+                            <td class="r">
+                                {{ number(report.totals.orders_count) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.revenue) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.collected) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.new_debt) }}
+                            </td>
+                            <td class="r">{{ money(report.totals.profit) }}</td>
+                            <td class="r">{{ margin(report.totals) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </template>
+    </section>
+
+    <template v-if="!empty">
+        <section
+            class="crm-panel overflow-hidden"
+            style="--px: 14px; --py: 11px"
+        >
+            <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+                <h2 class="crm-panel-title">Theo sạp</h2>
+                <span class="text-xs text-ink-3">cùng kỳ {{ period }}</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Sạp</th>
+                            <th class="r">Số đơn</th>
+                            <th class="r">Doanh thu</th>
+                            <th class="r">Tiền đã thu</th>
+                            <th class="r">Chưa thu</th>
+                            <th class="r">Lợi nhuận sạp</th>
+                            <th class="r">Biên</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in report.by_stall" :key="row.stall_id">
+                            <td>
+                                <StallCode
+                                    :stall="{
+                                        id: row.stall_id,
+                                        code: row.stall_code,
+                                        name: row.stall_name,
+                                    }"
+                                    with-name
+                                />
+                            </td>
+                            <td class="r">{{ number(row.orders_count) }}</td>
+                            <td class="r">{{ money(row.revenue) }}</td>
+                            <td class="r">{{ money(row.collected) }}</td>
+                            <td class="r">{{ money(row.new_debt) }}</td>
+                            <td class="r">
+                                <span class="font-semibold">
+                                    {{ money(row.profit) }}
+                                </span>
+                                <div
+                                    v-if="row.lots_missing_bao_price > 0"
+                                    class="text-xs text-ink-3"
+                                >
+                                    chưa gồm {{ row.lots_missing_bao_price }} lô
+                                    chưa có giá báo
+                                </div>
+                            </td>
+                            <td class="r">{{ margin(row) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <div class="flex flex-wrap items-start gap-4">
+            <section
+                class="crm-panel flex-[1_1_320px] overflow-hidden"
+                style="--px: 14px; --py: 11px"
+            >
+                <h2 class="crm-panel-title px-5 py-3.5">Theo sản phẩm</h2>
+                <div class="overflow-x-auto">
+                    <table class="crm-table">
+                        <thead>
+                            <tr>
+                                <th>Sản phẩm</th>
+                                <th class="r">Doanh thu</th>
+                                <th class="r">Lợi nhuận sạp</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="row in more.product
+                                    ? productRows
+                                    : productRows.slice(0, TOP)"
+                                :key="row.product_id"
+                            >
+                                <td class="wrap">{{ row.product_name }}</td>
+                                <td class="r">{{ money(row.revenue) }}</td>
+                                <td class="r">
+                                    <span
+                                        v-if="row.profit === null"
+                                        class="text-ink-3"
+                                    >
+                                        Chưa có giá báo
+                                    </span>
+                                    <span v-else class="font-semibold">
+                                        {{ money(row.profit) }}
+                                    </span>
+                                </td>
+                            </tr>
+                            <tr v-if="productRows.length === 0">
+                                <td colspan="3" class="text-ink-3">
+                                    Chưa bán sản phẩm nào trong kỳ.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button
+                    v-if="productRows.length > TOP"
+                    type="button"
+                    class="crm-link block w-full border-t border-line px-5 py-2.5 text-left text-[13px]"
+                    @click="more.product = !more.product"
+                >
+                    {{
+                        more.product
+                            ? 'Thu gọn'
+                            : `Xem cả ${productRows.length} sản phẩm`
+                    }}
+                </button>
+            </section>
+
+            <section
+                class="crm-panel flex-[1_1_320px] overflow-hidden"
+                style="--px: 14px; --py: 11px"
+            >
+                <h2 class="crm-panel-title px-5 py-3.5">Theo khách</h2>
+                <div class="overflow-x-auto">
+                    <table class="crm-table">
+                        <thead>
+                            <tr>
+                                <th>Khách</th>
+                                <th>Sạp</th>
+                                <th class="r">Doanh thu</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="row in more.customer
+                                    ? customerRows
+                                    : customerRows.slice(0, TOP)"
+                                :key="row.key"
+                            >
+                                <td class="wrap">
+                                    <Link
+                                        v-if="row.customer_id"
+                                        :href="`/customers/${row.customer_id}`"
+                                        class="hover:text-brand-strong"
+                                    >
+                                        {{ row.name }}
+                                    </Link>
+                                    <span v-else class="text-ink-3">
+                                        {{ row.name }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <StallCode
+                                        v-if="
+                                            row.stall_id &&
+                                            stallOf(row.stall_id)
+                                        "
+                                        :stall="stallOf(row.stall_id)"
+                                        with-name
+                                    />
+                                </td>
+                                <td class="r font-semibold">
+                                    {{ money(row.revenue) }}
+                                </td>
+                            </tr>
+                            <tr v-if="customerRows.length === 0">
+                                <td colspan="3" class="text-ink-3">
+                                    Chưa có đơn nào trong kỳ.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button
+                    v-if="customerRows.length > TOP"
+                    type="button"
+                    class="crm-link block w-full border-t border-line px-5 py-2.5 text-left text-[13px]"
+                    @click="more.customer = !more.customer"
+                >
+                    {{
+                        more.customer
+                            ? 'Thu gọn'
+                            : `Xem cả ${customerRows.length} dòng`
+                    }}
+                </button>
+            </section>
+        </div>
+    </template>
+</template>

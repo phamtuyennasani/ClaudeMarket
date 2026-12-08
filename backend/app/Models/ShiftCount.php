@@ -19,6 +19,12 @@ class ShiftCount extends Model
         ];
     }
 
+    /** @return BelongsTo<Shift, $this> */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
     /** @return BelongsTo<Lot, $this> */
     public function lot(): BelongsTo
     {

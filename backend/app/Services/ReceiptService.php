@@ -42,7 +42,7 @@ class ReceiptService
     ): Receipt {
         return DB::transaction(function () use ($stall, $user, $receiptId, $lines, $revision, $onBehalf, $note) {
             $shift = $this->shifts->current($stall, lock: true);
-            $receipt = $this->lockReceipt($stall, $receiptId);
+            $receipt = $this->lockReceipt($stall, $receiptId, hideDraft: ! $onBehalf);
 
             if ($receipt->status === ReceiptStatus::Cancelled) {
                 throw DomainException::conflict('Đầu mối đã hủy phiếu này.', 'RECEIPT_CANCELLED');
@@ -258,11 +258,12 @@ class ReceiptService
         });
     }
 
-    private function lockReceipt(Stall $stall, int $receiptId): Receipt
+    private function lockReceipt(Stall $stall, int $receiptId, bool $hideDraft = true): Receipt
     {
         $receipt = Receipt::query()->where('stall_id', $stall->id)->whereKey($receiptId)->lockForUpdate()->first();
 
-        if ($receipt === null) {
+        // Phiếu nháp chưa gửi thì với sạp coi như chưa có, giống lúc xem phiếu.
+        if ($receipt === null || ($hideDraft && $receipt->status === ReceiptStatus::Draft)) {
             throw new DomainException('Không tìm thấy phiếu nhập này.', 'RECEIPT_NOT_FOUND', 404);
         }
 

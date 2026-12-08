@@ -1,0 +1,2001 @@
+<script setup lang="ts">
+import { Head, Link, usePage } from '@inertiajs/vue3';
+import {
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogOverlay,
+    DialogPortal,
+    DialogRoot,
+    DialogTitle,
+} from 'reka-ui';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
+import ActivityFeed from '@/components/crm/ActivityFeed.vue';
+import Banner from '@/components/crm/Banner.vue';
+import DetailList from '@/components/crm/DetailList.vue';
+import PayDialog from '@/components/crm/dialogs/PayDialog.vue';
+import type { PayItem } from '@/components/crm/dialogs/PayDialog.vue';
+import Drawer from '@/components/crm/Drawer.vue';
+import Field from '@/components/crm/Field.vue';
+import Modal from '@/components/crm/Modal.vue';
+import MoneyInput from '@/components/crm/MoneyInput.vue';
+import PageHeader from '@/components/crm/PageHeader.vue';
+import Segmented from '@/components/crm/Segmented.vue';
+import StatStrip from '@/components/crm/StatStrip.vue';
+import type { Stat } from '@/components/crm/StatStrip.vue';
+import StatusBadge from '@/components/crm/StatusBadge.vue';
+import { Spinner } from '@/components/ui/spinner';
+import { useAction } from '@/composables/useAction';
+import { confirm } from '@/composables/useConfirm';
+import { useCrumbs } from '@/composables/useCrumbs';
+import { date, dayMonth, money, qty, time } from '@/lib/format';
+import {
+    IconAlert,
+    IconCheck,
+    IconEdit,
+    IconHistory,
+    IconImage,
+    IconInfo,
+    IconLeft,
+    IconPlay,
+    IconRight,
+    IconX,
+} from '@/lib/icons';
+import { canAct } from '@/lib/nav';
+import { PAYABLE_STATUS, RECEIPT_STATUS } from '@/lib/status';
+import type { ActivityRow, ReceiptStatus, StallRef } from '@/types';
+
+// T05 Chi tiết phiếu nhập hàng, cùng các hộp H06, H07, H08, H09, H13, H14 và ngăn N04.
+// Mỗi trạng thái của phiếu có một bộ chỉ số, một bộ cột và các nút riêng, theo đúng năm màn của bộ mẫu.
+
+type Media = {
+    id: number;
+    type: string;
+    mime: string | null;
+    original_name: string | null;
+    url: string;
+};
+
+type Line = {
+    id: number;
+    product_name: string;
+    base_unit: string;
+    supplier_id: number | null;
+    supplier_name: string | null;
+    packaging: { label: string; unit_name: string; base_qty: number };
+    expected_qty: number;
+    received_qty: number | null;
+    short_qty: number | null;
+    note: string | null;
+    stall_note: string | null;
+    default_sale_price: number | null;
+    bao_price: number | null;
+    media: Media[];
+    lot: {
+        id: number;
+        code: string | null;
+        net_received_units: number;
+        adjusted_units: number;
+        remaining_units: number;
+        sold_units: number;
+        sold_amount: number;
+        avg_sale_price: number | null;
+        stall_profit: number | null;
+        cost_value?: number | null;
+        hub_profit?: number | null;
+    } | null;
+    cost_price?: number | null;
+    payable_paid?: boolean;
+};
+
+type PriceField = 'default_sale_price' | 'bao_price' | 'cost_price';
+
+type Payable = {
+    supplier_id: number;
+    supplier_name: string;
+    lines_count: number;
+    status: string;
+    amount: number | null;
+    paid_on: string | null;
+};
+
+const props = defineProps<{
+    receipt: {
+        id: number;
+        code: string;
+        status: ReceiptStatus;
+        status_label: string;
+        stall: StallRef | null;
+        receipt_date: string;
+        note: string | null;
+        lines_count: number;
+        short_lines_count: number;
+        suppliers: string[];
+        created_by: string | null;
+        created_at: string | null;
+        sent_at: string | null;
+        received_at: string | null;
+        received_by: string | null;
+        received_on_behalf: boolean;
+        receive_note: string | null;
+        short_confirmed_at: string | null;
+        completed_at: string | null;
+        cancelled_at: string | null;
+        cancelled_by: string | null;
+        cancel_reason: string | null;
+        bao_price_due_at: string | null;
+        bao_missing_count: number;
+        bao_price_overdue: boolean;
+        lines: Line[];
+        hub_profit?: { profit: number | null; missing_prices: number };
+    };
+    payables: Payable[] | null;
+    history: ActivityRow[];
+    can: {
+        edit: boolean;
+        cancel: boolean;
+        receive: boolean;
+        confirm_short: boolean;
+        set_prices: boolean;
+        set_cost: boolean;
+        delete_line: boolean;
+        complete: boolean;
+    };
+}>();
+
+const page = usePage();
+const seesCost = computed(() => page.props.auth.sees_cost);
+const status = computed(() => props.receipt.status);
+const stallName = computed(() => props.receipt.stall?.name ?? 'sạp');
+const action = useAction();
+
+useCrumbs(() => [
+    { title: 'Nhập hàng' },
+    { title: 'Phiếu nhập hàng', href: '/receipts' },
+    { title: props.receipt.code },
+]);
+
+/** "07/12/2026 21:40", cách ghi thời điểm ở đầu trang và dải chỉ số của bộ mẫu. */
+function full(value: string | null): string {
+    return value ? `${date(value)} ${time(value)}` : '–';
+}
+
+function cap(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** "07/12 21:40", cách ghi thời điểm ở cột lịch sử. */
+function stamp(value: string): string {
+    return `${dayMonth(value)} ${time(value)}`;
+}
+
+// Thanh các bước. Phiếu đã qua bước nhận hàng mà không thiếu thì bỏ bước "Nhận thiếu hàng".
+const steps = computed(() => {
+    const passed = ['received', 'completed'].includes(status.value);
+    const wentShort =
+        status.value === 'short' || props.receipt.short_confirmed_at !== null;
+    const order: ReceiptStatus[] = [
+        'draft',
+        'waiting',
+        ...(!passed || wentShort ? (['short'] as ReceiptStatus[]) : []),
+        'received',
+        'completed',
+    ];
+    const at = order.indexOf(status.value);
+
+    return order.map((value, index) => ({
+        value,
+        label: RECEIPT_STATUS[value].label,
+        done: at > index || status.value === 'completed',
+        current: at === index && status.value !== 'completed',
+    }));
+});
+
+const lots = computed(() => props.receipt.lines.filter((l) => l.lot !== null));
+const baoDone = computed(
+    () => lots.value.filter((l) => l.bao_price !== null).length,
+);
+const costDone = computed(
+    () => lots.value.filter((l) => (l.cost_price ?? null) !== null).length,
+);
+const shortLines = computed(() =>
+    props.receipt.lines.filter((l) => (l.short_qty ?? 0) > 0),
+);
+
+const headline = computed(() => {
+    const r = props.receipt;
+
+    switch (r.status) {
+        case 'draft':
+            return `${stallName.value}, tạo ${full(r.created_at)}, sạp chưa thấy phiếu này`;
+        case 'waiting':
+            return `${stallName.value}, gửi ${full(r.sent_at)}, ${r.lines_count} dòng hàng của ${r.suppliers.join(', ') || 'chưa rõ nhà cung cấp'}`;
+        case 'short':
+            return `${stallName.value}, gửi ${full(r.sent_at)}, ${r.received_on_behalf ? 'nhận thay' : 'sạp nhận'} ${full(r.received_at)}${r.received_by ? ` bởi ${r.received_by}` : ''}`;
+        case 'completed':
+            return `${stallName.value}, nhận hàng ${full(r.received_at)}, hoàn tất ${full(r.completed_at)}`;
+        case 'cancelled':
+            return `${stallName.value}, tạo ${full(r.created_at)}, hủy ${full(r.cancelled_at)}${r.cancelled_by ? ` bởi ${r.cancelled_by}` : ''}`;
+        default:
+            return '';
+    }
+});
+
+const shortText = computed(() =>
+    shortLines.value
+        .map((l) =>
+            l.received_qty === 0
+                ? `${l.product_name} không về`
+                : `${l.product_name} thiếu ${qty(l.short_qty, l.packaging.unit_name)}`,
+        )
+        .join(', '),
+);
+
+const stats = computed<Stat[]>(() => {
+    const r = props.receipt;
+    const all = r.lines_count;
+    const n = lots.value.length;
+    const profit = r.hub_profit;
+
+    switch (r.status) {
+        case 'draft':
+        case 'waiting': {
+            const priced = r.lines.filter(
+                (l) => l.default_sale_price !== null,
+            ).length;
+
+            return [
+                {
+                    label: 'Sạp nhận',
+                    value: stallName.value,
+                    sub: r.sent_at
+                        ? `gửi ${full(r.sent_at)}`
+                        : `tạo ${full(r.created_at)}`,
+                },
+                {
+                    label: 'Số dòng hàng',
+                    value: `${all} dòng`,
+                    sub: `${r.suppliers.length} nhà cung cấp`,
+                },
+                {
+                    label: 'Giá bán mặc định',
+                    value:
+                        priced === all
+                            ? `Đủ ${all} dòng`
+                            : `${priced} trên ${all} dòng`,
+                    sub: 'sạp đổi được sau khi nhận',
+                },
+                {
+                    label: seesCost.value ? 'Giá báo và giá vốn' : 'Giá báo',
+                    value: 'Chưa nhập',
+                    sub: 'nhập sau khi sạp nhận hàng',
+                },
+            ];
+        }
+        case 'short':
+            return [
+                {
+                    label: 'Dòng đủ hàng',
+                    value: `${all - shortLines.value.length} trên ${all} dòng`,
+                    sub: r.received_on_behalf
+                        ? 'đầu mối nhận thay sạp'
+                        : 'sạp đã tích Đủ',
+                },
+                {
+                    label: 'Dòng thiếu',
+                    value: `${shortLines.value.length} dòng`,
+                    sub: shortText.value,
+                },
+                {
+                    label: 'Giá báo',
+                    value: `${baoDone.value} trên ${n} dòng`,
+                    sub: r.bao_price_due_at
+                        ? `${r.bao_price_overdue ? 'quá hạn từ' : 'hạn nhập'} ${date(r.bao_price_due_at)}`
+                        : 'sạp nhập sau khi bán',
+                    tone: r.bao_price_overdue ? 'danger' : 'default',
+                },
+                ...(seesCost.value
+                    ? [
+                          {
+                              label: 'Giá vốn',
+                              value: `${costDone.value} trên ${n} dòng`,
+                              sub: 'nhập được sau khi xác nhận hoặc ngay bây giờ',
+                          },
+                      ]
+                    : []),
+            ];
+        case 'received':
+            return [
+                {
+                    label: 'Sạp nhận',
+                    value: stallName.value,
+                    sub: `Gửi ${full(r.sent_at)}`,
+                },
+                {
+                    label: 'Nhận hàng',
+                    value: full(r.received_at),
+                    sub: `${r.received_on_behalf ? `${r.received_by ?? 'Đầu mối'} nhận thay sạp` : `${r.received_by ?? 'Sạp'} nhận`}${shortLines.value.length > 0 ? `, thiếu ${shortLines.value.length} dòng đã xác nhận` : ', đủ hàng'}`,
+                },
+                {
+                    label: 'Giá báo',
+                    value: `${baoDone.value}/${n} dòng`,
+                    sub: r.bao_price_overdue
+                        ? `Quá hạn từ ${full(r.bao_price_due_at)}`
+                        : baoDone.value === n
+                          ? 'Sạp đã nhập. Đầu mối sửa được, sạp sẽ nhận thông báo'
+                          : r.bao_price_due_at
+                            ? `Hạn nhập ${full(r.bao_price_due_at)}`
+                            : 'Sạp nhập sau khi bán',
+                    tone: r.bao_price_overdue
+                        ? 'danger'
+                        : baoDone.value < n
+                          ? 'warn'
+                          : 'default',
+                },
+                ...(seesCost.value
+                    ? [
+                          {
+                              label: 'Giá vốn',
+                              value: `${costDone.value}/${n} dòng`,
+                              sub: props.can.set_cost
+                                  ? 'Tab sang ô kế, Enter xuống dòng dưới'
+                                  : 'Đầu mối nhập',
+                              tone:
+                                  costDone.value < n
+                                      ? ('warn' as const)
+                                      : ('default' as const),
+                          },
+                      ]
+                    : []),
+            ];
+        case 'completed':
+            return [
+                {
+                    label: 'Sạp nhận',
+                    value: stallName.value,
+                    sub:
+                        shortLines.value.length > 0
+                            ? `nhận ${n} dòng, thiếu ${shortLines.value.length} dòng`
+                            : `nhận đủ ${n} dòng`,
+                },
+                {
+                    label: 'Giá báo',
+                    value: `Đủ ${baoDone.value} dòng`,
+                    sub: 'sạp nhập sau khi bán',
+                },
+                ...(seesCost.value
+                    ? [
+                          {
+                              label: 'Giá vốn',
+                              value: `Đủ ${costDone.value} dòng`,
+                              sub: 'đầu mối nhập',
+                          },
+                          {
+                              label: 'Lợi nhuận đầu mối',
+                              value: money(profit?.profit),
+                              sub: 'giá báo trừ giá vốn, theo số thực nhận',
+                              tone: 'ok' as const,
+                          },
+                      ]
+                    : []),
+            ];
+        default: {
+            const wasSent = r.sent_at !== null;
+
+            return [
+                {
+                    label: 'Sạp nhận',
+                    value: stallName.value,
+                    sub: 'chưa nhận dòng nào',
+                },
+                {
+                    label: 'Trạng thái trước khi hủy',
+                    value: wasSent
+                        ? RECEIPT_STATUS.waiting.label
+                        : RECEIPT_STATUS.draft.label,
+                    sub: wasSent
+                        ? `gửi lúc ${full(r.sent_at)}`
+                        : `tạo lúc ${full(r.created_at)}`,
+                },
+                {
+                    label: 'Người hủy',
+                    value: r.cancelled_by ?? '–',
+                    sub: full(r.cancelled_at),
+                },
+                {
+                    label: 'Lý do hủy',
+                    value: r.cancel_reason ?? 'Không ghi',
+                    sub: 'ghi khi hủy phiếu',
+                },
+            ];
+        }
+    }
+});
+
+// Các cột của bảng theo từng trạng thái.
+const show = computed(() => {
+    const s = status.value;
+    const before = s === 'draft' || s === 'waiting';
+
+    return {
+        supplier: s !== 'completed',
+        pack: before || s === 'cancelled',
+        received: !before,
+        result: s === 'short',
+        profit: seesCost.value && (s === 'received' || s === 'completed'),
+        note: before || s === 'cancelled' || s === 'short',
+        media: s === 'short' || s === 'received',
+        remove:
+            props.can.delete_line &&
+            props.receipt.lines.some((l) => l.received_qty === 0),
+    };
+});
+
+const priceCols = computed(() => {
+    const s = status.value;
+    const out: { key: PriceField | 'avg'; label: string }[] = [];
+
+    if (s !== 'short') {
+        out.push({
+            key: 'default_sale_price',
+            label: s === 'received' ? 'Giá mặc định' : 'Giá bán mặc định',
+        });
+    }
+
+    if (s === 'received' || s === 'completed') {
+        out.push({ key: 'avg', label: 'Bán bình quân' });
+    }
+
+    if (s !== 'cancelled') {
+        out.push({ key: 'bao_price', label: 'Giá báo' });
+
+        if (seesCost.value) {
+            out.push({ key: 'cost_price', label: 'Giá vốn' });
+        }
+    }
+
+    return out;
+});
+
+/** Số cột đứng trước cột lợi nhuận, để dòng tổng ở chân bảng nằm đúng cột. */
+const leadCols = computed(
+    () =>
+        2 +
+        (show.value.supplier ? 1 : 0) +
+        (show.value.pack ? 1 : 0) +
+        (show.value.received ? 1 : 0) +
+        (show.value.result ? 1 : 0) +
+        priceCols.value.length,
+);
+
+const tablePad = computed(() =>
+    status.value === 'received'
+        ? '--px: 10px; --py: 10px'
+        : status.value === 'short'
+          ? '--px: 10px; --py: 11px'
+          : '--px: 12px; --py: 11px',
+);
+
+const panelNote = computed(() => {
+    const r = props.receipt;
+
+    switch (r.status) {
+        case 'short':
+            return 'dòng thiếu được tô nền';
+        case 'completed':
+            return r.suppliers.join(', ');
+        case 'cancelled':
+            return `${r.lines_count} dòng, chưa nhận`;
+        default:
+            return '';
+    }
+});
+
+// Nhập giá tại chỗ như bộ mẫu: gõ xong rời ô (Tab, Enter) là lưu, không có nút lưu riêng.
+const FIELDS: PriceField[] = ['default_sale_price', 'bao_price', 'cost_price'];
+type Draft = Record<PriceField, number | null>;
+const drafts = reactive<Record<number, Draft>>({});
+/** Giá máy chủ đang giữ, để biết ô nào người dùng đã gõ mà chưa lưu. */
+const saved: Record<number, Draft> = {};
+
+function syncDrafts() {
+    const alive = new Set(props.receipt.lines.map((l) => l.id));
+
+    for (const key of Object.keys(drafts)) {
+        if (!alive.has(Number(key))) {
+            delete drafts[Number(key)];
+            delete saved[Number(key)];
+        }
+    }
+
+    for (const line of props.receipt.lines) {
+        const next: Draft = {
+            default_sale_price: line.default_sale_price,
+            bao_price: line.bao_price,
+            cost_price: line.cost_price ?? null,
+        };
+        const draft = drafts[line.id];
+        const prev = saved[line.id];
+
+        if (!draft || !prev) {
+            drafts[line.id] = { ...next };
+        } else {
+            // Ô đang gõ dở thì giữ nguyên, chỉ cập nhật các ô chưa bị đụng tới.
+            for (const field of FIELDS) {
+                if (draft[field] === prev[field]) {
+                    draft[field] = next[field];
+                }
+            }
+        }
+
+        saved[line.id] = next;
+    }
+}
+
+syncDrafts();
+watch(() => props.receipt.lines, syncDrafts);
+
+function canEdit(line: Line, field: PriceField): boolean {
+    if (line.lot === null) {
+        return false;
+    }
+
+    if (field === 'cost_price') {
+        return props.can.set_cost && !line.payable_paid;
+    }
+
+    if (field === 'default_sale_price') {
+        return props.can.set_prices && line.lot.remaining_units > 0;
+    }
+
+    return props.can.set_prices;
+}
+
+// Các ô vừa đổi được gom lại và gửi từng lượt một, lượt sau chờ lượt trước xong.
+const queue = new Map<number, Record<string, number | null>>();
+
+function flush() {
+    if (action.busy.value || queue.size === 0) {
+        return;
+    }
+
+    const lines = [...queue.values()];
+    queue.clear();
+    action.run('put', `/receipts/${props.receipt.id}/prices`, { lines });
+}
+
+watch(
+    () => action.busy.value,
+    (busy) => {
+        if (!busy) {
+            flush();
+        }
+    },
+);
+
+async function commit(line: Line, field: PriceField) {
+    const before = saved[line.id]?.[field] ?? null;
+    const after = drafts[line.id][field];
+
+    if (after === before || !canEdit(line, field)) {
+        return;
+    }
+
+    // X05 và X18: sửa giá sạp đã thấy thì hỏi lại, kèm giá trước và sau.
+    if (before !== null && field !== 'cost_price') {
+        const isBao = field === 'bao_price';
+        const ok = await confirm({
+            title: isBao
+                ? 'Sửa giá báo sạp đã nhập?'
+                : 'Đổi giá bán mặc định thay sạp?',
+            body: isBao
+                ? 'Sạp sẽ nhận thông báo về giá mới. Lần sửa được lưu vào lịch sử thay đổi của phiếu.'
+                : 'Sạp sẽ nhận thông báo. Giá mới chỉ áp dụng cho các đơn tạo sau, đơn đã bán không đổi.',
+            tone: 'yellow',
+            icon: IconEdit,
+            confirmText: isBao ? 'Sửa giá báo' : 'Đổi giá',
+            details: [
+                isBao
+                    ? {
+                          label: 'Dòng hàng',
+                          value: `${line.product_name}, ${props.receipt.code}`,
+                      }
+                    : {
+                          label: 'Lô',
+                          value: `${line.product_name}, ${props.receipt.code}, ${stallName.value}`,
+                      },
+            ],
+            before: money(before),
+            after: money(after),
+            beforeLabel: isBao ? 'Giá sạp đã nhập' : 'Giá đang dùng',
+            afterLabel: 'Giá mới',
+        });
+
+        if (!ok) {
+            drafts[line.id][field] = before;
+
+            return;
+        }
+    }
+
+    const row = queue.get(line.id) ?? { line_id: line.id };
+    row[field] = after;
+    queue.set(line.id, row);
+    flush();
+}
+
+const table = ref<HTMLElement | null>(null);
+
+/** Enter trong ô giá: xuống cùng cột ở dòng dưới. */
+function nextRow(event: KeyboardEvent, row: number, field: PriceField) {
+    event.preventDefault();
+    void nextTick(() => {
+        for (let next = row + 1; next < props.receipt.lines.length; next++) {
+            const input = table.value?.querySelector<HTMLInputElement>(
+                `[data-row="${next}"] [data-cell="${field}"] input:not(:disabled)`,
+            );
+
+            if (input) {
+                input.focus();
+                input.select();
+
+                return;
+            }
+        }
+
+        // Hết dòng thì rời ô để giá vừa gõ được lưu.
+        (event.target as HTMLElement).blur();
+    });
+}
+
+function result(
+    line: Line,
+): { text: string; tone: 'ok' | 'warn' | 'danger' } | null {
+    if (line.received_qty === null) {
+        return null;
+    }
+
+    if (line.received_qty === 0) {
+        return { text: 'Không về hàng', tone: 'danger' };
+    }
+
+    return (line.short_qty ?? 0) > 0
+        ? { text: `Thiếu ${qty(line.short_qty)}`, tone: 'warn' }
+        : { text: 'Đủ', tone: 'ok' };
+}
+
+// X04 Xóa dòng không về hàng
+async function deleteLine(line: Line) {
+    const ok = await confirm({
+        title: `Xóa dòng ${line.product_name} khỏi phiếu?`,
+        body: 'Dòng này có số thực nhận bằng 0. Hàng giao bù sau phải tạo phiếu mới.',
+        tone: 'red',
+        confirmText: 'Xóa dòng',
+        details: [
+            {
+                label: 'Phiếu',
+                value: `${props.receipt.code}, ${stallName.value}`,
+            },
+            {
+                label: 'Dòng hàng',
+                value: `${line.product_name}, ${qty(line.expected_qty, line.packaging.unit_name)}, ${line.supplier_name ?? ''}`,
+            },
+        ],
+    });
+
+    if (ok) {
+        action.run('delete', `/receipts/${props.receipt.id}/lines/${line.id}`);
+    }
+}
+
+// H08 Hủy phiếu
+const cancelOpen = ref(false);
+const cancelReason = ref('');
+
+function cancelReceipt() {
+    action.run(
+        'post',
+        `/receipts/${props.receipt.id}/cancel`,
+        { reason: cancelReason.value.trim() },
+        () => (cancelOpen.value = false),
+    );
+}
+
+// H14 Nhận hàng thay sạp
+const receiveOpen = ref(false);
+const receiveNote = ref('');
+const receiveRows = reactive<
+    Record<number, { full: boolean; qty: number | null }>
+>({});
+
+function openReceive() {
+    action.clear();
+    receiveNote.value = '';
+
+    for (const line of props.receipt.lines) {
+        receiveRows[line.id] = { full: true, qty: line.expected_qty };
+    }
+
+    receiveOpen.value = true;
+}
+
+function receivedOf(line: Line): number {
+    const row = receiveRows[line.id];
+
+    if (!row || row.full) {
+        return line.expected_qty;
+    }
+
+    return Math.min(Math.max(Number(row.qty) || 0, 0), line.expected_qty);
+}
+
+const receiveShort = computed(() =>
+    props.receipt.lines.filter((l) => receivedOf(l) < l.expected_qty),
+);
+
+async function submitReceive() {
+    // X06
+    const ok = await confirm({
+        title: `Xác nhận nhận hàng thay ${stallName.value}?`,
+        body: 'Tồn kho của sạp tăng ngay theo số thực nhận. Sau bước này số thực nhận không sửa trên phiếu được, chỉ sửa bằng điều chỉnh tồn.',
+        tone: 'yellow',
+        confirmText: 'Xác nhận đã nhận',
+        details: [
+            {
+                label: 'Dòng đủ',
+                value: `${props.receipt.lines.length - receiveShort.value.length} dòng`,
+            },
+            {
+                label: 'Dòng thiếu',
+                value:
+                    receiveShort.value.length === 0
+                        ? 'Không có'
+                        : receiveShort.value
+                              .map(
+                                  (l) =>
+                                      `${l.product_name}, thiếu ${qty(l.expected_qty - receivedOf(l), l.packaging.unit_name)}`,
+                              )
+                              .join('; '),
+            },
+        ],
+    });
+
+    if (!ok) {
+        return;
+    }
+
+    action.run(
+        'post',
+        `/receipts/${props.receipt.id}/receive`,
+        {
+            lines: props.receipt.lines.map((l) => ({
+                line_id: l.id,
+                received_qty: receivedOf(l),
+            })),
+            note:
+                receiveNote.value.trim() === ''
+                    ? null
+                    : receiveNote.value.trim(),
+        },
+        () => (receiveOpen.value = false),
+    );
+}
+
+// H06 Xác nhận phiếu thiếu hàng
+const shortOpen = ref(false);
+const shortDelete = ref<number[]>([]);
+const emptyLines = computed(() =>
+    shortLines.value.filter((l) => l.received_qty === 0),
+);
+
+function openShort() {
+    action.clear();
+    // Dòng không về hàng được tích sẵn để xóa khỏi phiếu, như bộ mẫu.
+    shortDelete.value = emptyLines.value.map((l) => l.id);
+    shortOpen.value = true;
+}
+
+function submitShort() {
+    action.run(
+        'post',
+        `/receipts/${props.receipt.id}/confirm-short`,
+        { delete_line_ids: shortDelete.value },
+        () => (shortOpen.value = false),
+    );
+}
+
+// H07 Hoàn tất phiếu
+const completeOpen = ref(false);
+const baoReady = computed(() => baoDone.value === lots.value.length);
+const costReady = computed(
+    () => !seesCost.value || costDone.value === lots.value.length,
+);
+const readyToComplete = computed(() => baoReady.value && costReady.value);
+
+const completeHint = computed(() => {
+    if (readyToComplete.value) {
+        return '';
+    }
+
+    return baoReady.value
+        ? `Cần đủ giá vốn cho ${lots.value.length - costDone.value} dòng còn lại`
+        : `Cần đủ giá báo cho ${lots.value.length - baoDone.value} dòng còn lại`;
+});
+
+const payableText = computed(() => {
+    const rows = props.payables ?? [];
+
+    if (rows.length === 0) {
+        return null;
+    }
+
+    const paid = rows.filter((row) => row.status === 'paid').length;
+    const total = rows.reduce((sum, row) => sum + (row.amount ?? 0), 0);
+
+    return `${money(total)}, ${paid === rows.length ? 'đã trả' : paid === 0 ? 'chưa trả' : `đã trả ${paid} trên ${rows.length} khoản`}`;
+});
+
+function submitComplete() {
+    action.run('post', `/receipts/${props.receipt.id}/complete`, {}, () => {
+        completeOpen.value = false;
+    });
+}
+
+// H09 Đánh dấu đã trả ngay trên phiếu
+const mayPay = computed(() => canAct(page.props.auth, 'payables'));
+const paying = ref<PayItem[]>([]);
+
+function openPay(row: Payable) {
+    if (row.amount === null) {
+        return;
+    }
+
+    paying.value = [
+        {
+            receipt_id: props.receipt.id,
+            supplier_id: row.supplier_id,
+            receipt_code: props.receipt.code,
+            supplier_name: row.supplier_name,
+            amount: row.amount,
+        },
+    ];
+}
+
+// H13 Xem ảnh và video
+const viewer = ref<{ line: Line; index: number } | null>(null);
+const viewing = computed(() =>
+    viewer.value ? viewer.value.line.media[viewer.value.index] : null,
+);
+
+function isVideo(media: Media): boolean {
+    return media.type === 'video' || (media.mime ?? '').startsWith('video/');
+}
+
+function mediaLabel(line: Line): string {
+    const videos = line.media.filter(isVideo).length;
+    const images = line.media.length - videos;
+
+    return [
+        images > 0 ? `${images} ảnh` : null,
+        videos > 0 ? `${videos} video` : null,
+    ]
+        .filter(Boolean)
+        .join(', ');
+}
+
+function stepMedia(step: number) {
+    if (!viewer.value) {
+        return;
+    }
+
+    const size = viewer.value.line.media.length;
+    viewer.value.index = (viewer.value.index + step + size) % size;
+}
+
+// N04 Lịch sử thay đổi
+const historyOpen = ref(false);
+const historyKind = ref<string | null>(null);
+const historyKinds = computed(() => [
+    { value: null, label: 'Tất cả' },
+    { value: 'bao', label: 'Giá báo' },
+    ...(seesCost.value ? [{ value: 'cost', label: 'Giá vốn' }] : []),
+    { value: 'qty', label: 'Số lượng' },
+    { value: 'status', label: 'Trạng thái' },
+]);
+const historyRows = computed(() =>
+    historyKind.value === null
+        ? props.history
+        : props.history.filter((row) => row.kind === historyKind.value),
+);
+
+/** Một dòng của khối Lịch sử trên trang: tên người làm rồi tới việc đã làm. */
+function historyLine(row: ActivityRow): string {
+    const text =
+        row.text ?? `${row.action_label}${row.target ? ` ${row.target}` : ''}`;
+
+    return `${row.user?.name ?? 'Hệ thống'} ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+}
+</script>
+
+<template>
+    <Head :title="`Phiếu ${receipt.code}`" />
+
+    <PageHeader :title="receipt.code" :description="headline">
+        <template #badge>
+            <StatusBadge
+                :tone="RECEIPT_STATUS[receipt.status].tone"
+                :dot="status !== 'received'"
+                :class="{ 'font-semibold': status !== 'received' }"
+            >
+                {{ RECEIPT_STATUS[receipt.status].label }}
+            </StatusBadge>
+        </template>
+
+        <span
+            v-if="can.complete && completeHint"
+            class="text-[13px] text-ink-3"
+        >
+            {{ completeHint }}
+        </span>
+        <button
+            v-if="can.cancel"
+            type="button"
+            class="crm-btn crm-btn-danger-outline"
+            @click="
+                action.clear();
+                cancelOpen = true;
+            "
+        >
+            Hủy phiếu
+        </button>
+        <Link
+            v-if="can.edit"
+            :href="`/receipts/${receipt.id}/edit`"
+            class="crm-btn crm-btn-secondary"
+        >
+            <IconEdit />
+            Sửa phiếu
+        </Link>
+        <button
+            v-if="status !== 'waiting' && status !== 'draft'"
+            type="button"
+            class="crm-btn crm-btn-secondary"
+            @click="historyOpen = true"
+        >
+            <IconHistory />
+            Lịch sử thay đổi
+        </button>
+        <button
+            v-if="can.receive"
+            type="button"
+            class="crm-btn crm-btn-primary"
+            @click="openReceive"
+        >
+            <IconCheck />
+            Nhận hàng thay
+        </button>
+        <button
+            v-if="can.confirm_short"
+            type="button"
+            class="crm-btn crm-btn-primary"
+            @click="openShort"
+        >
+            <IconCheck />
+            Xác nhận phiếu thiếu hàng
+        </button>
+        <button
+            v-if="can.complete"
+            type="button"
+            class="crm-btn crm-btn-primary px-4"
+            :disabled="!readyToComplete"
+            @click="
+                action.clear();
+                completeOpen = true;
+            "
+        >
+            Hoàn tất
+        </button>
+    </PageHeader>
+
+    <Banner v-if="status === 'waiting'" tone="blue" title="Sạp chưa nhận hàng.">
+        Ở trạng thái này đầu mối còn sửa được toàn bộ phiếu, hủy phiếu, hoặc
+        nhận hàng thay khi sạp không tự nhận được.
+        <template v-if="can.receive" #action>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                @click="openReceive"
+            >
+                <IconCheck />
+                Nhận hàng thay
+            </button>
+        </template>
+    </Banner>
+    <Banner
+        v-else-if="status === 'short'"
+        tone="warn"
+        :title="`Sạp báo nhận thiếu ${shortLines.length} trên ${receipt.lines_count} dòng, đang chờ đầu mối xác nhận.`"
+    >
+        Kiểm tra số thực nhận bên dưới rồi bấm xác nhận để phiếu chuyển sang Đã
+        nhận hàng. Tồn kho của sạp đã tăng theo số thực nhận từ lúc sạp nhận.
+        <template v-if="can.confirm_short" #action>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                @click="openShort"
+            >
+                <IconCheck />
+                Xác nhận phiếu thiếu hàng
+            </button>
+        </template>
+    </Banner>
+    <Banner
+        v-else-if="status === 'completed'"
+        tone="locked"
+        title="Phiếu đã hoàn tất, chỉ xem."
+    >
+        Không sửa giá báo, giá vốn và không điều chỉnh tồn các lô của phiếu này.
+    </Banner>
+    <Banner
+        v-else-if="status === 'cancelled'"
+        tone="locked"
+        title="Phiếu đã hủy, chỉ xem."
+    >
+        Sạp không còn thấy phiếu này. Phiếu vẫn nằm trong danh sách ở thẻ Hủy và
+        không khôi phục được; cần giao hàng thì tạo phiếu mới.
+    </Banner>
+    <Banner v-else-if="status === 'draft'" tone="locked" title="Phiếu nháp.">
+        Sạp chưa thấy phiếu này. Tài khoản của bạn chỉ được xem.
+    </Banner>
+
+    <ol
+        v-if="status !== 'cancelled'"
+        class="crm-panel flex flex-wrap items-center gap-2 px-5 py-3.5"
+    >
+        <template v-for="(step, index) in steps" :key="step.value">
+            <li
+                v-if="index > 0"
+                class="h-0.5 flex-[1_1_24px]"
+                :class="step.done || step.current ? 'bg-brand' : 'bg-border'"
+                aria-hidden="true"
+            />
+            <li
+                class="flex items-center gap-2"
+                :class="
+                    step.current
+                        ? 'font-semibold text-ink'
+                        : step.done
+                          ? 'text-ink'
+                          : 'text-ink-3'
+                "
+                :aria-current="step.current ? 'step' : undefined"
+            >
+                <span
+                    class="flex size-[22px] flex-none items-center justify-center rounded-full text-xs"
+                    :class="
+                        step.done
+                            ? 'bg-brand text-white'
+                            : step.current
+                              ? status === 'short'
+                                  ? 'border-2 border-[#c2410c] bg-white font-medium text-[#c2410c]'
+                                  : 'border-2 border-brand bg-white font-medium text-brand-strong'
+                              : 'bg-idle-bg font-normal text-ink-3'
+                    "
+                >
+                    <IconCheck v-if="step.done" width="13" height="13" />
+                    <template v-else>{{ index + 1 }}</template>
+                </span>
+                {{ step.label }}
+            </li>
+        </template>
+    </ol>
+
+    <StatStrip :items="stats" />
+
+    <Banner
+        v-if="
+            action.message.value &&
+            !cancelOpen &&
+            !receiveOpen &&
+            !shortOpen &&
+            !completeOpen
+        "
+        tone="error"
+        title="Chưa lưu được."
+    >
+        {{ action.message.value }}
+    </Banner>
+
+    <section class="crm-panel overflow-hidden" :style="tablePad">
+        <div
+            class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
+        >
+            <div class="flex items-baseline gap-2.5">
+                <h2 class="crm-panel-title">Hàng trong phiếu</h2>
+                <span v-if="panelNote" class="text-xs text-ink-3">
+                    {{ panelNote }}
+                </span>
+            </div>
+            <span
+                v-if="receipt.note || receipt.receive_note"
+                class="text-xs text-ink-3"
+            >
+                <template v-if="receipt.note">
+                    Ghi chú cho sạp: {{ receipt.note }}
+                </template>
+                <template v-if="receipt.note && receipt.receive_note">
+                    ·
+                </template>
+                <template v-if="receipt.receive_note">
+                    Ghi chú nhận hàng: {{ receipt.receive_note }}
+                </template>
+            </span>
+        </div>
+
+        <div ref="table" class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Sản phẩm</th>
+                        <th v-if="show.supplier">Nhà cung cấp</th>
+                        <th v-if="show.pack">Quy cách và hệ số</th>
+                        <th class="r">SL nhập</th>
+                        <th v-if="show.received" class="r">Thực nhận</th>
+                        <th v-if="show.result">Kết quả</th>
+                        <th v-for="col in priceCols" :key="col.key" class="r">
+                            {{ col.label }}
+                        </th>
+                        <th v-if="show.profit" class="r">
+                            {{
+                                status === 'completed'
+                                    ? 'Lợi nhuận đầu mối'
+                                    : 'Lợi nhuận'
+                            }}
+                        </th>
+                        <th v-if="show.note">
+                            {{
+                                status === 'short'
+                                    ? 'Ghi chú của sạp'
+                                    : 'Ghi chú'
+                            }}
+                        </th>
+                        <th v-if="show.media">Đính kèm</th>
+                        <th v-if="show.remove" />
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr
+                        v-for="(line, row) in receipt.lines"
+                        :key="line.id"
+                        :data-row="row"
+                        class="focus-within:!bg-[#f1f8f4]"
+                        :class="{
+                            '!bg-[#fff7ed]':
+                                status === 'short' && (line.short_qty ?? 0) > 0,
+                        }"
+                        :title="
+                            show.note
+                                ? undefined
+                                : [line.note, line.stall_note]
+                                      .filter(Boolean)
+                                      .join(' · ') || undefined
+                        "
+                    >
+                        <td>
+                            <span class="font-medium">
+                                {{ line.product_name }}
+                            </span>
+                            <template v-if="!show.pack">
+                                <br />
+                                <span class="text-[13px] text-ink-3">
+                                    {{ line.packaging.label }}
+                                </span>
+                            </template>
+                        </td>
+                        <td v-if="show.supplier">
+                            {{ line.supplier_name ?? '–' }}
+                        </td>
+                        <td v-if="show.pack">
+                            {{ cap(line.packaging.unit_name) }},
+                            {{ qty(line.packaging.base_qty, line.base_unit) }}
+                        </td>
+                        <td class="r">{{ qty(line.expected_qty) }}</td>
+                        <td v-if="show.received" class="r">
+                            <span
+                                v-if="line.received_qty === null"
+                                class="text-ink-3"
+                            >
+                                –
+                            </span>
+                            <template v-else>
+                                <span
+                                    :class="{
+                                        'font-semibold': status === 'short',
+                                    }"
+                                >
+                                    {{ qty(line.received_qty) }}
+                                </span>
+                                <div
+                                    v-if="
+                                        status !== 'short' &&
+                                        (line.short_qty ?? 0) > 0
+                                    "
+                                >
+                                    <StatusBadge tone="warn">
+                                        Thiếu {{ qty(line.short_qty) }}
+                                    </StatusBadge>
+                                </div>
+                            </template>
+                        </td>
+                        <td v-if="show.result">
+                            <StatusBadge
+                                v-if="result(line)"
+                                :tone="result(line)!.tone"
+                                class="font-semibold"
+                            >
+                                {{ result(line)!.text }}
+                            </StatusBadge>
+                        </td>
+                        <td
+                            v-for="col in priceCols"
+                            :key="col.key"
+                            class="r"
+                            :data-cell="col.key"
+                        >
+                            <template v-if="col.key === 'avg'">
+                                {{
+                                    line.lot?.avg_sale_price === null ||
+                                    line.lot?.avg_sale_price === undefined
+                                        ? '–'
+                                        : money(line.lot.avg_sale_price)
+                                }}
+                            </template>
+                            <label
+                                v-else-if="canEdit(line, col.key)"
+                                class="inline-flex items-center gap-1"
+                                @keydown.enter="nextRow($event, row, col.key)"
+                            >
+                                <MoneyInput
+                                    v-model="drafts[line.id][col.key]"
+                                    class="w-24"
+                                    compact
+                                    suffix=""
+                                    placeholder="Nhập giá"
+                                    :aria-label="`${col.label} ${line.product_name}`"
+                                    @commit="commit(line, col.key)"
+                                />
+                                đ
+                            </label>
+                            <template v-else>
+                                <span
+                                    v-if="(line[col.key] ?? null) === null"
+                                    class="text-ink-4"
+                                >
+                                    {{
+                                        status === 'cancelled' ||
+                                        line.received_qty === 0
+                                            ? '–'
+                                            : 'Chưa có'
+                                    }}
+                                </span>
+                                <template v-else>
+                                    {{ money(line[col.key]) }}
+                                </template>
+                            </template>
+                        </td>
+                        <td v-if="show.profit" class="r">
+                            <template v-if="line.lot === null">–</template>
+                            <StatusBadge
+                                v-else-if="
+                                    (line.lot.hub_profit ?? null) === null
+                                "
+                                tone="amber"
+                            >
+                                Thiếu giá
+                            </StatusBadge>
+                            <span
+                                v-else
+                                :class="{
+                                    'font-medium text-brand-strong':
+                                        status === 'completed',
+                                }"
+                            >
+                                {{ money(line.lot.hub_profit) }}
+                            </span>
+                        </td>
+                        <td v-if="show.note" class="wrap max-w-64">
+                            {{
+                                status === 'short'
+                                    ? line.stall_note
+                                    : [line.note, line.stall_note]
+                                          .filter(Boolean)
+                                          .join(' · ')
+                            }}
+                        </td>
+                        <td v-if="show.media">
+                            <button
+                                v-if="line.media.length > 0"
+                                type="button"
+                                class="crm-link"
+                                @click="viewer = { line, index: 0 }"
+                            >
+                                {{ mediaLabel(line) }}
+                            </button>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td v-if="show.remove" class="r">
+                            <button
+                                v-if="line.received_qty === 0"
+                                type="button"
+                                class="crm-btn crm-btn-danger-outline crm-btn-sm"
+                                @click="deleteLine(line)"
+                            >
+                                Xóa dòng
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+                <tfoot v-if="status === 'received' && show.profit">
+                    <tr>
+                        <td
+                            :colspan="leadCols"
+                            class="r border-t border-line !py-3.5 text-ink-3"
+                        >
+                            {{
+                                receipt.hub_profit?.missing_prices
+                                    ? `Lợi nhuận đầu mối tạm tính, ${lots.length - receipt.hub_profit.missing_prices}/${lots.length} dòng`
+                                    : 'Lợi nhuận đầu mối'
+                            }}
+                        </td>
+                        <td
+                            class="r border-t border-line !py-3.5 text-base font-semibold"
+                        >
+                            {{ money(receipt.hub_profit?.profit) }}
+                        </td>
+                        <td
+                            :colspan="
+                                (show.media ? 1 : 0) + (show.remove ? 1 : 0)
+                            "
+                            class="border-t border-line"
+                        />
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+
+    <div v-if="status === 'short'" class="crm-note crm-note-info">
+        <IconInfo />
+        <span>
+            Hàng giao bù sau phải tạo phiếu mới. Nếu sạp đếm sai, sửa bằng Điều
+            chỉnh tồn trước khi hoàn tất phiếu. Dòng không về hàng có thể xóa
+            khỏi phiếu.
+        </span>
+    </div>
+
+    <div
+        v-if="payables || status === 'received'"
+        class="flex flex-wrap items-start gap-4"
+    >
+        <section
+            v-if="payables"
+            class="crm-panel min-w-0 flex-[3_1_520px] overflow-hidden"
+            style="--px: 12px; --py: 11px"
+        >
+            <h2 class="crm-panel-title px-5 pt-[18px] pb-3.5">
+                Khoản phải trả nhà cung cấp
+            </h2>
+            <div class="overflow-x-auto">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Nhà cung cấp</th>
+                            <th class="r">Số dòng</th>
+                            <th class="r">Số tiền</th>
+                            <th>Trạng thái</th>
+                            <th v-if="payables.some((row) => row.paid_on)">
+                                Ngày trả
+                            </th>
+                            <th
+                                v-if="
+                                    mayPay &&
+                                    payables.some(
+                                        (row) => row.status === 'unpaid',
+                                    )
+                                "
+                            />
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in payables" :key="row.supplier_id">
+                            <td class="font-medium">
+                                {{ row.supplier_name }}
+                            </td>
+                            <td class="r">{{ row.lines_count }}</td>
+                            <td class="r">
+                                <StatusBadge
+                                    v-if="row.amount === null"
+                                    tone="amber"
+                                >
+                                    Thiếu giá
+                                </StatusBadge>
+                                <template v-else>
+                                    {{ money(row.amount) }}
+                                </template>
+                            </td>
+                            <td>
+                                <span
+                                    v-if="row.status === 'waiting'"
+                                    class="text-ink-3"
+                                >
+                                    Chờ đủ giá vốn
+                                </span>
+                                <StatusBadge
+                                    v-else
+                                    :tone="PAYABLE_STATUS[row.status].tone"
+                                >
+                                    {{ PAYABLE_STATUS[row.status].label }}
+                                </StatusBadge>
+                            </td>
+                            <td v-if="payables.some((item) => item.paid_on)">
+                                {{ row.paid_on ? date(row.paid_on) : '' }}
+                            </td>
+                            <td
+                                v-if="
+                                    mayPay &&
+                                    payables.some(
+                                        (item) => item.status === 'unpaid',
+                                    )
+                                "
+                                class="r"
+                            >
+                                <button
+                                    v-if="row.status === 'unpaid'"
+                                    type="button"
+                                    class="crm-btn crm-btn-brand-outline crm-btn-sm px-3"
+                                    @click="openPay(row)"
+                                >
+                                    Đánh dấu đã trả
+                                </button>
+                            </td>
+                        </tr>
+                        <tr v-if="payables.length === 0">
+                            <td colspan="6" class="text-center text-ink-3">
+                                Chưa có khoản nào.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section
+            v-if="status === 'received'"
+            class="crm-panel flex min-w-0 flex-[2_1_360px] flex-col gap-2.5 px-5 py-4"
+        >
+            <h2 class="crm-panel-title">Lịch sử</h2>
+            <p v-if="history.length === 0" class="text-[13px] text-ink-3">
+                Chưa có thay đổi nào được ghi.
+            </p>
+            <div
+                v-for="row in history.slice(0, 6)"
+                :key="row.id"
+                class="flex gap-3"
+            >
+                <span class="flex-[0_0_84px] text-[13px] text-ink-3">
+                    {{ stamp(row.created_at) }}
+                </span>
+                <span class="min-w-0">{{ historyLine(row) }}</span>
+            </div>
+            <button
+                v-if="history.length > 6"
+                type="button"
+                class="crm-link self-start text-[13px]"
+                @click="historyOpen = true"
+            >
+                Xem tất cả {{ history.length }} lần thay đổi
+            </button>
+        </section>
+    </div>
+
+    <!-- H08 Hủy phiếu -->
+    <Modal
+        :open="cancelOpen"
+        :title="`Hủy phiếu ${receipt.code}?`"
+        :busy="action.busy.value"
+        @close="cancelOpen = false"
+    >
+        <DetailList
+            :rows="[
+                { label: 'Sạp nhận', value: stallName },
+                { label: 'Trạng thái', value: receipt.status_label },
+                { label: 'Số dòng hàng', value: `${receipt.lines_count} dòng` },
+            ]"
+        />
+        <Field
+            label="Lý do hủy"
+            :required="status === 'waiting'"
+            :error="action.errors.value.reason ?? action.errors.value.domain"
+        >
+            <textarea
+                v-model="cancelReason"
+                rows="2"
+                maxlength="500"
+                class="crm-input"
+                :placeholder="
+                    status === 'waiting'
+                        ? 'Sạp đang thấy phiếu nên cần ghi lý do'
+                        : 'Không bắt buộc'
+                "
+            />
+        </Field>
+        <div class="crm-note crm-note-danger">
+            <IconAlert />
+            <span>
+                Chỉ hủy được phiếu Lưu nháp hoặc Chờ sạp nhận hàng. Phiếu đã hủy
+                vẫn nằm trong danh sách và không khôi phục được.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="cancelOpen = false"
+            >
+                Giữ phiếu
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-danger"
+                :disabled="action.busy.value"
+                @click="cancelReceipt"
+            >
+                Hủy phiếu
+            </button>
+        </template>
+    </Modal>
+
+    <!-- H14 Nhận hàng thay sạp -->
+    <Drawer
+        :open="receiveOpen"
+        title="Nhận hàng thay sạp"
+        :description="`${receipt.code}, ${stallName}. Ghi nhận như sạp tự nhận: tồn kho tăng ngay theo số thực nhận.`"
+        :width="640"
+        :busy="action.busy.value"
+        @close="receiveOpen = false"
+    >
+        <div
+            v-if="action.message.value"
+            class="crm-note crm-note-danger"
+            role="alert"
+        >
+            <IconAlert />
+            <span>{{ action.message.value }}</span>
+        </div>
+        <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Sản phẩm</th>
+                        <th class="r">SL nhập</th>
+                        <th>Đủ</th>
+                        <th class="r">Thực nhận</th>
+                        <th>Kết quả</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="line in receipt.lines" :key="line.id">
+                        <td>
+                            <span class="font-medium">
+                                {{ line.product_name }}
+                            </span>
+                            <br />
+                            <span class="text-xs text-ink-3">
+                                {{ line.packaging.label }}
+                            </span>
+                        </td>
+                        <td class="r">{{ qty(line.expected_qty) }}</td>
+                        <td>
+                            <input
+                                v-if="receiveRows[line.id]"
+                                v-model="receiveRows[line.id].full"
+                                type="checkbox"
+                                :aria-label="`Đủ ${line.product_name}`"
+                            />
+                        </td>
+                        <td class="r">
+                            <input
+                                v-if="receiveRows[line.id]"
+                                v-model.number="receiveRows[line.id].qty"
+                                type="number"
+                                min="0"
+                                step="0.001"
+                                :max="line.expected_qty"
+                                class="crm-input ml-auto h-8 w-[84px] px-2 text-right"
+                                :aria-label="`Thực nhận ${line.product_name}`"
+                                :disabled="receiveRows[line.id].full"
+                            />
+                        </td>
+                        <td>
+                            <StatusBadge
+                                class="font-semibold"
+                                :tone="
+                                    receivedOf(line) >= line.expected_qty
+                                        ? 'ok'
+                                        : receivedOf(line) === 0
+                                          ? 'danger'
+                                          : 'warn'
+                                "
+                            >
+                                {{
+                                    receivedOf(line) >= line.expected_qty
+                                        ? 'Đủ'
+                                        : receivedOf(line) === 0
+                                          ? 'Không về hàng'
+                                          : `Thiếu ${qty(line.expected_qty - receivedOf(line))}`
+                                }}
+                            </StatusBadge>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="crm-note crm-note-info">
+            <IconInfo />
+            <span>
+                Tích Đủ khi nhận đúng số nhập. Dòng không về hàng thì nhập 0. Số
+                nhận nhiều hơn số nhập được tính bằng số nhập.
+            </span>
+        </div>
+        <Field label="Ghi chú nhận hàng">
+            <textarea
+                v-model="receiveNote"
+                rows="2"
+                maxlength="500"
+                class="crm-input"
+            />
+        </Field>
+        <div v-if="receiveShort.length > 0" class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Có {{ receiveShort.length }} dòng thiếu nên phiếu sẽ sang Nhận
+                thiếu hàng và chờ đầu mối xác nhận.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="receiveOpen = false"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="action.busy.value"
+                @click="submitReceive"
+            >
+                <Spinner v-if="action.busy.value" />
+                Cập nhật đã nhận hàng
+            </button>
+        </template>
+    </Drawer>
+
+    <!-- H06 Xác nhận phiếu thiếu hàng -->
+    <Modal
+        :open="shortOpen"
+        title="Xác nhận phiếu thiếu hàng"
+        :description="`${receipt.code}, ${stallName} nhận lúc ${full(receipt.received_at)}`"
+        :width="580"
+        :busy="action.busy.value"
+        @close="shortOpen = false"
+    >
+        <div
+            v-if="action.message.value"
+            class="crm-note crm-note-danger"
+            role="alert"
+        >
+            <IconAlert />
+            <span>{{ action.message.value }}</span>
+        </div>
+        <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Sản phẩm</th>
+                        <th class="r">SL nhập</th>
+                        <th class="r">Thực nhận</th>
+                        <th class="r">Thiếu</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="line in shortLines" :key="line.id">
+                        <td>
+                            <span class="font-medium">
+                                {{ line.product_name }}
+                            </span>
+                            <br />
+                            <span class="text-xs text-ink-3">
+                                {{ line.packaging.label
+                                }}<template v-if="line.supplier_name"
+                                    >, {{ line.supplier_name }}</template
+                                >
+                            </span>
+                        </td>
+                        <td class="r">{{ qty(line.expected_qty) }}</td>
+                        <td class="r">{{ qty(line.received_qty) }}</td>
+                        <td class="r font-medium text-danger-fg">
+                            {{ qty(line.short_qty) }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <label
+            v-for="line in emptyLines"
+            :key="line.id"
+            class="flex cursor-pointer items-center gap-2 text-[13.5px]"
+        >
+            <input v-model="shortDelete" type="checkbox" :value="line.id" />
+            Xóa dòng {{ line.product_name }} không về hàng khỏi phiếu
+        </label>
+        <div class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Tồn kho và lợi nhuận đầu mối tính theo số thực nhận. Hàng giao
+                bù sau phải tạo phiếu mới.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="shortOpen = false"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="action.busy.value"
+                @click="submitShort"
+            >
+                <Spinner v-if="action.busy.value" />
+                Xác nhận, chuyển sang Đã nhận hàng
+            </button>
+        </template>
+    </Modal>
+
+    <!-- H07 Hoàn tất phiếu -->
+    <Modal
+        :open="completeOpen"
+        :title="`Hoàn tất phiếu ${receipt.code}`"
+        :description="`${stallName}, nhận hàng ngày ${date(receipt.received_at)}`"
+        :width="520"
+        :busy="action.busy.value"
+        @close="completeOpen = false"
+    >
+        <div
+            v-if="action.message.value"
+            class="crm-note crm-note-danger"
+            role="alert"
+        >
+            <IconAlert />
+            <span>{{ action.message.value }}</span>
+        </div>
+        <div class="rounded-[10px] border border-line text-[13.5px]">
+            <div class="px-3 py-[9px] font-semibold">Điều kiện hoàn tất</div>
+            <div
+                v-for="item in [
+                    {
+                        label: 'Giá báo',
+                        ok: baoReady,
+                        done: baoDone,
+                    },
+                    ...(seesCost
+                        ? [{ label: 'Giá vốn', ok: costReady, done: costDone }]
+                        : []),
+                ]"
+                :key="item.label"
+                class="flex items-center gap-2.5 border-t border-line px-3 py-[9px]"
+            >
+                <span
+                    class="flex size-5 flex-none items-center justify-center rounded-full"
+                    :class="
+                        item.ok
+                            ? 'bg-brand-soft text-brand-strong'
+                            : 'bg-[#fef3c7] text-[#92400e]'
+                    "
+                >
+                    <component
+                        :is="item.ok ? IconCheck : IconAlert"
+                        width="12"
+                        height="12"
+                    />
+                </span>
+                <span class="flex-1">{{ item.label }}</span>
+                <span class="font-medium">
+                    {{ item.ok ? 'Đủ' : 'Mới có' }} {{ item.done }} trên
+                    {{ lots.length }} dòng
+                </span>
+            </div>
+        </div>
+        <div v-if="seesCost" class="crm-details">
+            <div>
+                <span>Lợi nhuận đầu mối của phiếu</span>
+                <span class="text-base !font-semibold">
+                    {{ money(receipt.hub_profit?.profit) }}
+                </span>
+            </div>
+            <div v-if="payableText">
+                <span>Khoản phải trả nhà cung cấp</span>
+                <span>{{ payableText }}</span>
+            </div>
+        </div>
+        <div class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Hoàn tất là bước cuối. Sau đó không sửa giá báo, giá vốn và
+                không điều chỉnh tồn các lô của phiếu này.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="completeOpen = false"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="action.busy.value || !readyToComplete"
+                @click="submitComplete"
+            >
+                <Spinner v-if="action.busy.value" />
+                Hoàn tất phiếu
+            </button>
+        </template>
+    </Modal>
+
+    <!-- H09 Đánh dấu đã trả -->
+    <PayDialog :open="paying.length > 0" :items="paying" @close="paying = []" />
+
+    <!-- H13 Xem ảnh và video sạp chụp lúc nhận hàng: phủ kín màn hình, nền tối -->
+    <DialogRoot
+        :open="viewer !== null"
+        @update:open="(value) => !value && (viewer = null)"
+    >
+        <DialogPortal>
+            <DialogOverlay
+                class="fixed inset-0 z-50 bg-[rgba(10,24,18,0.86)]"
+            />
+            <DialogContent
+                v-if="viewer && viewing"
+                class="fixed inset-0 z-50 flex flex-col items-center gap-4 overflow-y-auto px-6 py-8 text-white outline-none"
+                @keydown.left="stepMedia(-1)"
+                @keydown.right="stepMedia(1)"
+            >
+                <div
+                    class="flex w-full max-w-[980px] items-center justify-between gap-3"
+                >
+                    <div class="min-w-0">
+                        <DialogTitle class="text-base font-semibold">
+                            {{ viewer.line.product_name }},
+                            {{ viewer.line.packaging.label }}
+                        </DialogTitle>
+                        <DialogDescription class="text-[13px] text-[#c3d3cb]">
+                            {{ receipt.code }}, {{ stallName }} chụp lúc nhận
+                            hàng {{ full(receipt.received_at) }}
+                        </DialogDescription>
+                    </div>
+                    <div class="flex flex-none items-center gap-2">
+                        <span class="text-[13px] text-[#c3d3cb]">
+                            {{ isVideo(viewing) ? 'Video' : 'Ảnh' }}
+                            {{ viewer.index + 1 }} trên
+                            {{ viewer.line.media.length }}
+                        </span>
+                        <DialogClose
+                            class="flex size-9 items-center justify-center rounded-lg bg-white/[0.14] text-white hover:bg-white/25"
+                            aria-label="Đóng"
+                        >
+                            <IconX />
+                        </DialogClose>
+                    </div>
+                </div>
+                <div class="flex w-full max-w-[980px] items-center gap-3">
+                    <button
+                        type="button"
+                        class="flex size-10 flex-none items-center justify-center rounded-full bg-white/[0.14] text-white hover:bg-white/25 disabled:opacity-40"
+                        aria-label="Ảnh trước"
+                        :disabled="viewer.line.media.length < 2"
+                        @click="stepMedia(-1)"
+                    >
+                        <IconLeft />
+                    </button>
+                    <div
+                        class="flex h-[min(560px,calc(100vh-260px))] min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl bg-[#1b2f26]"
+                    >
+                        <video
+                            v-if="isVideo(viewing)"
+                            :key="viewing.id"
+                            :src="viewing.url"
+                            controls
+                            class="max-h-full max-w-full"
+                        />
+                        <img
+                            v-else
+                            :key="`image-${viewing.id}`"
+                            :src="viewing.url"
+                            :alt="`Ảnh ${viewer.index + 1} của ${viewer.line.product_name}`"
+                            class="max-h-full max-w-full object-contain"
+                        />
+                    </div>
+                    <button
+                        type="button"
+                        class="flex size-10 flex-none items-center justify-center rounded-full bg-white/[0.14] text-white hover:bg-white/25 disabled:opacity-40"
+                        aria-label="Ảnh sau"
+                        :disabled="viewer.line.media.length < 2"
+                        @click="stepMedia(1)"
+                    >
+                        <IconRight />
+                    </button>
+                </div>
+                <div class="flex flex-wrap justify-center gap-2.5">
+                    <button
+                        v-for="(media, index) in viewer.line.media"
+                        :key="media.id"
+                        type="button"
+                        class="flex h-[54px] w-[72px] items-center justify-center overflow-hidden rounded-lg bg-[#2a4035] text-[#c3d3cb]"
+                        :class="
+                            index === viewer.index
+                                ? 'shadow-[0_0_0_2px_#fff]'
+                                : 'opacity-70 hover:opacity-100'
+                        "
+                        :aria-label="`${isVideo(media) ? 'Video' : 'Ảnh'} ${index + 1}`"
+                        @click="viewer.index = index"
+                    >
+                        <IconPlay v-if="isVideo(media)" />
+                        <img
+                            v-else-if="media.url"
+                            :src="media.url"
+                            alt=""
+                            class="size-full object-cover"
+                        />
+                        <IconImage v-else />
+                    </button>
+                </div>
+                <div class="text-xs text-[#c3d3cb]">
+                    Ảnh và video lưu 2 tháng kể từ ngày nhận hàng, video tối đa
+                    200 MB
+                </div>
+            </DialogContent>
+        </DialogPortal>
+    </DialogRoot>
+
+    <!-- N04 Lịch sử thay đổi -->
+    <Drawer
+        :open="historyOpen"
+        title="Lịch sử thay đổi"
+        :description="`${receipt.code}, ${stallName}`"
+        :width="540"
+        @close="historyOpen = false"
+    >
+        <div class="flex">
+            <Segmented v-model="historyKind" :options="historyKinds" />
+        </div>
+        <p
+            v-if="historyRows.length === 0"
+            class="py-10 text-center text-[13px] text-ink-3"
+        >
+            Không có thay đổi nào thuộc nhóm này.
+        </p>
+        <ActivityFeed v-else :items="historyRows" :show-stall="false" />
+    </Drawer>
+</template>

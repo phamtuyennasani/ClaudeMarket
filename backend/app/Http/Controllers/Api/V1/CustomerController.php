@@ -8,7 +8,7 @@ use App\Http\Presenters\Present;
 use App\Models\Customer;
 use App\Models\DebtCollection;
 use App\Models\DebtEntry;
-use App\Services\Activity;
+use App\Services\CustomerService;
 use App\Services\DebtService;
 use App\Services\ShiftService;
 use App\Support\VietText;
@@ -20,6 +20,7 @@ class CustomerController extends ApiController
     public function __construct(
         private readonly DebtService $debts,
         private readonly ShiftService $shifts,
+        private readonly CustomerService $customers,
     ) {}
 
     /**
@@ -66,22 +67,9 @@ class CustomerController extends ApiController
     /** Thêm khách sỉ của sạp. Khách mới bắt đầu với nợ bằng 0. */
     public function store(Request $request): JsonResponse
     {
-        $data = $this->validated($request);
-        $name = $request->string('name')->squish()->toString();
-        $stall = $this->stall($request);
-        $this->assertPhoneFree($stall->id, $data['phone'] ?? null);
+        $customer = $this->customers->create($this->stall($request), $this->user($request), $this->customers->validate($request));
 
-        $customer = Customer::create([
-            'stall_id' => $stall->id,
-            'name' => $name,
-            'phone' => $data['phone'] ?? null,
-            'note' => $data['note'] ?? null,
-            'created_by' => $this->user($request)->id,
-        ]);
-
-        Activity::log($stall->id, $this->user($request), 'customer.created', $customer, ['name' => $customer->name]);
-
-        return response()->json(['data' => Present::customer($customer->refresh())], 201);
+        return response()->json(['data' => Present::customer($customer)], 201);
     }
 
     /** Sổ nợ một khách: số dư, số liệu trong ca đang mở và các dòng sổ mới nhất trước. */
@@ -124,22 +112,13 @@ class CustomerController extends ApiController
     /** Sửa tên, điện thoại, ghi chú hoặc ngừng khách. Khách đã có giao dịch thì chỉ ngừng, không xóa. */
     public function update(Request $request, int $customer): JsonResponse
     {
-        $model = $this->find($request, $customer);
-        $data = $this->validated($request, partial: true);
+        $model = $this->customers->update(
+            $this->find($request, $customer),
+            $this->user($request),
+            $this->customers->validate($request, partial: true),
+        );
 
-        if (array_key_exists('phone', $data)) {
-            $this->assertPhoneFree($model->stall_id, $data['phone'], $model->id);
-        }
-
-        if (($data['is_active'] ?? true) === false && $model->debt_balance > 0) {
-            throw DomainException::conflict('Khách còn nợ nên chưa ngừng được.', 'CUSTOMER_HAS_DEBT', ['debt_balance' => $model->debt_balance]);
-        }
-
-        $model->fill(array_intersect_key($data, array_flip(['name', 'phone', 'note', 'is_active'])))->save();
-
-        Activity::log($model->stall_id, $this->user($request), 'customer.updated', $model, ['changes' => array_keys($data)]);
-
-        return response()->json(['data' => Present::customer($model->refresh())]);
+        return response()->json(['data' => Present::customer($model)]);
     }
 
     public function storeCollection(Request $request, int $customer): JsonResponse
@@ -197,46 +176,5 @@ class CustomerController extends ApiController
         }
 
         return $customer;
-    }
-
-    /**
-     * @return array{name?: string, phone?: string|null, note?: string|null, is_active?: bool}
-     */
-    private function validated(Request $request, bool $partial = false): array
-    {
-        /** @var array{name?: string, phone?: string|null, note?: string|null, is_active?: bool} $data */
-        $data = $request->validate([
-            'name' => [$partial ? 'sometimes' : 'required', 'string', 'min:2', 'max:120'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30', 'regex:/^[0-9+().\s-]{8,30}$/'],
-            'note' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
-
-        if (array_key_exists('phone', $data)) {
-            $data['phone'] = VietText::phone($data['phone']);
-        }
-
-        return $data;
-    }
-
-    private function assertPhoneFree(int $stallId, ?string $phone, ?int $exceptId = null): void
-    {
-        if ($phone === null) {
-            return;
-        }
-
-        $taken = Customer::query()
-            ->where('stall_id', $stallId)
-            ->where('phone', $phone)
-            ->when($exceptId !== null, fn ($q) => $q->whereKeyNot($exceptId))
-            ->first();
-
-        if ($taken !== null) {
-            throw DomainException::invalid(
-                'Số điện thoại này đã có ở khách '.$taken->name.'.',
-                'CUSTOMER_PHONE_TAKEN',
-                ['customer_id' => $taken->id],
-            );
-        }
     }
 }

@@ -1,0 +1,156 @@
+<?php
+
+namespace App\Http\Controllers\Crm\Catalog;
+
+use App\Enums\ShiftStatus;
+use App\Exceptions\DomainException;
+use App\Http\Controllers\Crm\CrmController;
+use App\Models\Customer;
+use App\Models\Lot;
+use App\Models\Shift;
+use App\Models\Stall;
+use App\Services\Activity;
+use App\Services\Crm\CrmAccess;
+use App\Services\ShiftService;
+use App\Support\MarketTime;
+use App\Support\VietText;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/** T19 Sạp: H01 thêm và sửa, H15 ngừng, mở lại. */
+class StallController extends CrmController
+{
+    public function __construct(private readonly ShiftService $shifts) {}
+
+    public function index(Request $request): Response
+    {
+        $user = $this->user($request);
+        $q = VietText::fold($request->string('q')->toString());
+
+        $stalls = CrmAccess::scope(Stall::query(), $user, 'id')
+            ->withCount(['users as staff_count' => fn ($b) => $b->where('is_active', true)])
+            ->orderBy('code')
+            ->get()
+            ->filter(fn (Stall $s): bool => $q === '' || str_contains(VietText::fold($s->code.' '.$s->name), $q))
+            ->values();
+        $ids = $stalls->modelKeys();
+
+        $open = Shift::query()->whereIn('stall_id', $ids)->where('status', ShiftStatus::Open)->orderBy('id')->get()->keyBy('stall_id');
+        $busy = ShiftService::withTransactionsQuery()->whereIn('id', $open->pluck('id'))->pluck('id')->flip();
+        $lots = Lot::query()->toBase()->whereIn('stall_id', $ids)->where('remaining_qty', '>', 0)
+            ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c')->pluck('c', 'stall_id');
+        $debts = Customer::query()->toBase()->whereIn('stall_id', $ids)->where('debt_balance', '>', 0)
+            ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c, SUM(debt_balance) as d')->get()->keyBy('stall_id');
+        $today = MarketTime::today()->toDateString();
+
+        return Inertia::render('crm/catalog/Stalls', [
+            'stalls' => $stalls->map(function (Stall $stall) use ($open, $busy, $lots, $debts, $today): array {
+                /** @var Shift|null $shift */
+                $shift = $open->get($stall->id);
+
+                return [
+                    'id' => $stall->id,
+                    'code' => $stall->code,
+                    'name' => $stall->name,
+                    'note' => $stall->note,
+                    'created_at' => MarketTime::iso($stall->created_at),
+                    'is_active' => $stall->is_active,
+                    'staff_count' => (int) $stall->getAttribute('staff_count'),
+                    'open_shift' => $shift === null ? null : [
+                        'id' => $shift->id,
+                        'work_date' => $shift->work_date->format('Y-m-d'),
+                        'is_due' => $shift->work_date->format('Y-m-d') < $today,
+                        'has_transactions' => $busy->has($shift->id),
+                    ],
+                    // Ba số nêu trong hộp Ngừng sạp để người bấm biết sạp còn gì dang dở.
+                    'lots_count' => (int) ($lots[$stall->id] ?? 0),
+                    'owing_customers_count' => (int) ($debts->get($stall->id)->c ?? 0),
+                    'customer_debt' => (int) ($debts->get($stall->id)->d ?? 0),
+                ];
+            })->all(),
+            // Người chỉ phụ trách một số sạp không thêm sạp mới: sạp mới sẽ nằm ngoài phạm vi của chính họ.
+            'can_create' => CrmAccess::canAct($user, 'cat_stalls') && CrmAccess::stallIds($user) === null,
+            'filters' => $this->filters($request, ['q']),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $user = $this->user($request);
+        if (CrmAccess::stallIds($user) !== null) {
+            throw DomainException::forbidden('Tài khoản của bạn chỉ phụ trách một số sạp nên không thêm sạp mới được.', 'STALL_SCOPE_LIMITED');
+        }
+
+        $data = $this->validated($request);
+
+        $stall = DB::transaction(function () use ($data, $user): Stall {
+            $stall = Stall::create($data);
+            // Sạp mới có ngay ca đầu tiên để nhận hàng và bán được trong ngày.
+            $this->shifts->current($stall);
+            Activity::log($stall->id, $user, 'stall.created', $stall, [], $stall->code.', '.$stall->name);
+
+            return $stall;
+        });
+
+        return back()->with('success', 'Đã thêm '.$stall->name.'.');
+    }
+
+    public function update(Request $request, Stall $stall): RedirectResponse
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $stall->id);
+
+        $before = $stall->code.', '.$stall->name;
+        $stall->fill($this->validated($request, $stall))->save();
+        Activity::log($stall->id, $user, 'stall.updated', $stall, [], $stall->code.', '.$stall->name, $before, $stall->code.', '.$stall->name);
+
+        return back()->with('success', 'Đã lưu '.$stall->name.'.');
+    }
+
+    /** H15 Ngừng sạp: nhân viên sạp không đăng nhập app được nữa, dữ liệu cũ vẫn xem được trên CRM. */
+    public function stop(Request $request, Stall $stall): RedirectResponse
+    {
+        return $this->setActive($request, $stall, false);
+    }
+
+    public function reopen(Request $request, Stall $stall): RedirectResponse
+    {
+        return $this->setActive($request, $stall, true);
+    }
+
+    private function setActive(Request $request, Stall $stall, bool $active): RedirectResponse
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $stall->id);
+
+        if ($stall->is_active !== $active) {
+            $stall->forceFill(['is_active' => $active])->save();
+            Activity::log($stall->id, $user, $active ? 'stall.reopened' : 'stall.stopped', $stall, [], $stall->code.', '.$stall->name,
+                $active ? 'Đã ngừng' : 'Đang hoạt động', $active ? 'Đang hoạt động' : 'Đã ngừng');
+        }
+
+        return back()->with('success', ($active ? 'Đã mở lại ' : 'Đã ngừng ').$stall->name.'.');
+    }
+
+    /** @return array{code: string, name: string, note: string|null} */
+    private function validated(Request $request, ?Stall $stall = null): array
+    {
+        $request->merge([
+            'code' => mb_strtoupper(trim((string) $request->input('code'))),
+            'name' => trim((string) preg_replace('/\s+/u', ' ', (string) $request->input('name'))),
+        ]);
+
+        /** @var array{code: string, name: string, note?: string|null} $data */
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:20', 'regex:/^[A-Z0-9][A-Z0-9._-]*$/', Rule::unique('stalls', 'code')->ignore($stall?->id)],
+            'name' => ['required', 'string', 'min:2', 'max:120'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        return ['code' => $data['code'], 'name' => $data['name'], 'note' => $data['note'] ?? null];
+    }
+}

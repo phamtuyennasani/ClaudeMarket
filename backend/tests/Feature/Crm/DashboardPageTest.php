@@ -1,0 +1,142 @@
+<?php
+
+namespace Tests\Feature\Crm;
+
+use App\Services\Crm\CrmAccess;
+use Inertia\Testing\AssertableInertia;
+
+/**
+ * T02 Tổng quan: ai dùng CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
+ * có quyền ở chức năng tương ứng và chỉ tính các sạp trong phạm vi.
+ */
+class DashboardPageTest extends CrmWebTestCase
+{
+    public function test_owner_sees_every_block_for_the_last_seven_days(): void
+    {
+        $this->sell();
+
+        $this->signIn($this->admin)->get('/')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/Dashboard')
+            ->where('filters.from', '2026-12-02')
+            ->where('filters.to', '2026-12-08')
+            ->where('filters.previous_from', '2026-11-25')
+            ->where('filters.previous_to', '2026-12-01')
+            ->where('filters.stall_id', null)
+            ->where('sales.totals.orders_count', 1)
+            ->where('sales.totals.revenue', 1515000)
+            ->where('sales.totals.collected', 1000000)
+            ->where('sales.totals.new_debt', 515000)
+            ->where('sales.previous.revenue', 0)
+            ->has('sales.by_day', 7)
+            ->where('sales.by_day.6.date', '2026-12-08')
+            ->where('sales.by_day.6.revenue', 1515000)
+            ->where('sales.by_day.0.revenue', 0)
+            ->has('sales.previous_by_day', 7)
+            ->where('sales.by_stall.0.stall_code', 'A1')
+            ->where('sales.by_product.0.name', 'Cà tím')
+            ->where('sales.by_product.0.revenue', 680000)
+            ->where('sales.other_products_revenue', 0)
+            // Chưa có phiếu nào nhận hàng trong kỳ nên chưa có lợi nhuận đầu mối, không phải bằng 0.
+            ->where('hub.profit', null)
+            ->where('hub.lots_count', 0)
+            ->has('stalls', 2)
+            ->where('stalls.0.code', 'A1')
+            ->where('stalls.0.staff_count', 1)
+            ->where('stalls.0.customer_debt', 18915000)
+            ->where('stalls.0.lots_count', 3)
+            // Lô Cà tím nhận ngày 05/12 đã tồn quá 2 ngày.
+            ->where('stalls.0.aging_lots_count', 1)
+            ->where('stalls.0.open_shift.work_date', '2026-12-08')
+            ->where('stalls.0.open_shift.is_due', false)
+            ->where('receipts.total', 0)
+            ->where('debtors.total', 18915000)
+            ->where('debtors.top.0.name', 'Quán cơm Út Mười')
+            ->where('debtors.top.0.stall.code', 'A1')
+            ->where('payables', ['count' => 0, 'amount' => 0, 'waiting_count' => 0])
+            ->where('activity.0.action', 'sale.created'));
+    }
+
+    public function test_date_range_and_stall_filter_come_from_the_query_string(): void
+    {
+        $this->sell();
+
+        $this->signIn($this->admin)->get('/?from=2026-12-01&to=2026-12-03&stall_id='.$this->stall->id)
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('filters.from', '2026-12-01')
+                ->where('filters.to', '2026-12-03')
+                ->where('filters.previous_from', '2026-11-28')
+                ->where('filters.previous_to', '2026-11-30')
+                ->where('filters.stall_id', $this->stall->id)
+                ->where('sales.totals.revenue', 0)
+                ->has('sales.by_day', 3)
+                ->has('stalls', 1));
+
+        // Ngày gõ sai thì bỏ qua, không báo lỗi.
+        $this->get('/?from=khong-phai-ngay&to=2026-13-40')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('filters.to', '2026-12-08'));
+    }
+
+    public function test_staff_without_cost_permission_gets_no_hub_profit_or_payables(): void
+    {
+        $this->sell();
+        $receipt = $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]);
+        $this->assertNotNull($receipt->received_at);
+
+        $this->signIn($this->makeWholesale('warehouse'))->get('/')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hub', null)
+            ->where('payables', null)
+            ->where('activity', null)
+            ->where('sales.totals.revenue', 1515000)
+            ->where('receipts.by_status.received', 1)
+            ->where('debtors.total', 18915000));
+
+        // Kế toán có quyền giá vốn: 5 bịch, giá báo 80.000đ, giá vốn 60.000đ.
+        $this->signIn($this->makeWholesale('accountant'))->get('/')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hub.profit', 100000)
+            ->where('hub.missing_prices', 0)
+            ->where('payables', ['count' => 1, 'amount' => 300000, 'waiting_count' => 0])
+            // Kế toán xem được Nhật ký, kể cả dòng về giá vốn.
+            ->has('activity'));
+    }
+
+    public function test_blocks_only_cover_stalls_in_scope(): void
+    {
+        $this->sell();
+        $this->sendReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt']]);
+        $user = $this->makeWholesale('viewer', [$this->stallB]);
+
+        $this->signIn($user)->get('/')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('stalls', 1)
+            ->where('stalls.0.code', 'A2')
+            ->where('stalls.0.customer_debt', 0)
+            ->where('sales.totals.revenue', 0)
+            ->where('sales.by_stall', [])
+            ->where('receipts.total', 0)
+            ->where('debtors.total', 0)
+            ->where('debtors.top', [])
+            ->where('todo.waiting', []));
+
+        // Lọc theo sạp ngoài phạm vi: coi như sạp không tồn tại.
+        $this->get('/?stall_id='.$this->stall->id)->assertNotFound();
+    }
+
+    public function test_staff_with_no_permission_still_opens_an_empty_dashboard(): void
+    {
+        $none = array_fill_keys(array_keys(CrmAccess::FEATURES), 0);
+        $user = $this->makeWholesale('viewer', levels: $none);
+
+        $this->signIn($user)->get('/')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('crm/Dashboard')
+            ->where('todo', [])
+            ->where('sales', null)
+            ->where('hub', null)
+            ->where('receipts', null)
+            ->where('debtors', null)
+            ->where('payables', null)
+            ->where('activity', null)
+            ->has('stalls', 2)
+            ->missing('stalls.0.customer_debt')
+            ->missing('stalls.0.lots_count')
+            ->missing('stalls.0.open_shift'));
+    }
+}
