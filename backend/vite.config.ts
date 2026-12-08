@@ -10,6 +10,8 @@ export default defineConfig({
     plugins: lazyPlugins(() => [
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.ts'],
+            // Thư mục công khai là public_html, khớp với web root của shared hosting.
+            publicDirectory: 'public_html',
             refresh: true,
             fonts: [
                 bunny('Inter', {
@@ -46,7 +48,7 @@ export default defineConfig({
         ignorePatterns: [
             'vendor/**',
             'node_modules/**',
-            'public/**',
+            'public_html/**',
             'bootstrap/ssr/**',
             'tailwind.config.js',
             'resources/js/actions/**',

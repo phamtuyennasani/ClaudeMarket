@@ -35,4 +35,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
-    })->create();
+    })->create()
+    // Thư mục công khai là public_html, khớp với web root của shared hosting.
+    ->usePublicPath(dirname(__DIR__).'/public_html');
