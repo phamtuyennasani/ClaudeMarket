@@ -1,0 +1,76 @@
+{
+ "shift": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": null,
+  "shrink_by_unit": null
+ },
+ "period": {
+  "kind": "shift",
+  "shift_id": 4,
+  "range": "shift",
+  "from": "2026-12-08",
+  "to": "2026-12-08",
+  "shifts_count": 1
+ },
+ "filtered": true,
+ "summary": {
+  "orders_count": 1,
+  "debt_orders_count": 0,
+  "revenue": 190000,
+  "collected": null,
+  "debt_collected": null,
+  "new_debt": 0,
+  "debt_customers_count": 0,
+  "paid_amount": 190000
+ },
+ "data": [
+  {
+   "id": 8,
+   "code": "DB-A1-081226-004",
+   "seq": 4,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:20:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 1,
+   "total_amount": 190000,
+   "paid_amount": 190000,
+   "debt_amount": 0,
+   "cash_given": 190000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "payment_method": "transfer",
+   "payment_method_label": "Chuyển khoản",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 50,
+  "total": 1
+ }
+}

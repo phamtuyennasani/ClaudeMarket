@@ -29,6 +29,8 @@
   "change_amount": 0,
   "payment_status": "partial",
   "payment_status_label": "Trả một phần",
+  "payment_method": "cash",
+  "payment_method_label": "Tiền mặt",
   "returned_amount": 0,
   "has_returns": false,
   "can_edit": false,

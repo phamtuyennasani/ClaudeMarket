@@ -263,6 +263,35 @@ class SalePeriodTest extends MarketTestCase
         $this->getJson('/api/v1/sales?payment=no')->assertStatus(422)->assertJsonValidationErrors('payment');
     }
 
+    public function test_orders_carry_and_filter_by_payment_method(): void
+    {
+        $lan = $this->makeCustomer($this->stall, 'Chị Lan', '0909555123');
+
+        $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated()
+            ->assertJsonPath('data.payment_method', 'cash')
+            ->assertJsonPath('data.payment_method_label', 'Tiền mặt');                     // 001 tiền mặt, trả một phần
+        $this->retail('Bắp cải', 10, 12000);                                               // 002 khách lẻ, sẽ đổi sang chuyển khoản
+        $this->wholesale($lan, 'Su su', 2, 95000, 0);                                       // 003 ghi nợ hết, không đưa tiền
+        Sale::where('code', 'DB-A1-081226-002')->update(['payment_method' => 'transfer']);
+
+        $codes = fn (string $query): array => array_column($this->getJson('/api/v1/sales?'.$query)->assertOk()->json('data'), 'code');
+
+        $this->getJson('/api/v1/sales')->assertOk()
+            ->assertJsonPath('filtered', false)
+            ->assertJsonPath('data.1.payment_method', 'transfer')
+            ->assertJsonPath('data.1.payment_method_label', 'Chuyển khoản');
+        $this->assertSame(['DB-A1-081226-002'], $codes('method=transfer'));
+        // Đơn ghi nợ hết không tính là tiền mặt.
+        $this->assertSame(['DB-A1-081226-001'], $codes('method=cash'));
+        $this->assertSame([], $codes('method=transfer&payment=partial'));
+
+        $this->getJson('/api/v1/sales?method=transfer')->assertOk()
+            ->assertJsonPath('filtered', true)
+            ->assertJsonPath('summary.orders_count', 1)
+            ->assertJsonPath('summary.paid_amount', 120000);
+        $this->getJson('/api/v1/sales?method=card')->assertStatus(422)->assertJsonValidationErrors('method');
+    }
+
     public function test_filtered_revenue_subtracts_returns_across_shifts(): void
     {
         $sale = $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated()->json('data');

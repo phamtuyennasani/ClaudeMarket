@@ -242,7 +242,10 @@ class OrderDetailBody extends StatelessWidget {
         SummaryBox(
           lines: [
             SummaryLine('Tổng tiền', money(sale.total), emphasis: true),
-            SummaryLine('Khách đưa', money(sale.cashGiven)),
+            // Ghi nợ hết (khách không đưa tiền) thì không có hình thức trả.
+            if (sale.cashGiven > 0)
+              SummaryLine('Hình thức trả', sale.method.label),
+            SummaryLine(sale.paidByLabel, money(sale.cashGiven)),
             if (sale.change > 0) SummaryLine('Tiền thối', money(sale.change)),
             if (sale.oldDebtPaid > 0)
               SummaryLine('Trả nợ cũ', money(sale.oldDebtPaid)),

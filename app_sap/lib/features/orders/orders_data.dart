@@ -30,16 +30,21 @@ extension SaleLabels on Sale {
     SalePayment.debt => TagTone.orange,
   };
 
-  /// "Khách đưa 1.000.000đ, ghi nợ 515.000đ" (dòng dưới cùng của thẻ đơn B01).
+  /// "Tiền mặt 1.000.000đ, ghi nợ 515.000đ", "Chuyển khoản 430.000đ", "Ghi nợ 2.295.000đ"
+  /// (dòng dưới cùng của thẻ đơn B01).
   String get paymentNote {
     final parts = <String>[
-      if (cashGiven > 0 || debt == 0) 'Khách đưa ${money(cashGiven)}',
+      if (cashGiven > 0 || debt == 0) '${method.label} ${money(cashGiven)}',
       if (debt > 0)
         cashGiven > 0 ? 'ghi nợ ${money(debt)}' : 'Ghi nợ ${money(debt)}',
       if (change > 0) 'thối ${money(change)}',
     ];
     return parts.join(', ');
   }
+
+  /// Nhãn số tiền khách trả trong chi tiết đơn: "Khách đưa" (tiền mặt), "Khách chuyển".
+  String get paidByLabel =>
+      method == SalePaymentMethod.transfer ? 'Khách chuyển' : 'Khách đưa';
 
   /// "Khách sỉ, 0908 555 214"; khách lẻ không có dòng này.
   String? get customerNote {

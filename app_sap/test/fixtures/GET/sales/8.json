@@ -20,6 +20,8 @@
   "change_amount": 0,
   "payment_status": "paid",
   "payment_status_label": "Trả đủ",
+  "payment_method": "transfer",
+  "payment_method_label": "Chuyển khoản",
   "returned_amount": 0,
   "has_returns": false,
   "can_edit": true,

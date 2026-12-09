@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
@@ -31,11 +32,14 @@ class SaleController extends CrmController
         $folded = VietText::fold($q);
         $customerId = $request->integer('customer_id');
         $shiftId = $request->integer('shift_id');
+        $method = PaymentMethod::tryFrom($request->string('payment_method')->toString());
 
         $base = CrmAccess::scope(Sale::query(), $user)
             ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
             ->when($customerId > 0, fn ($b) => $b->where('customer_id', $customerId))
             ->when($shiftId > 0, fn ($b) => $b->where('shift_id', $shiftId))
+            // Như app sạp: đơn ghi nợ hết (khách không đưa tiền) không thuộc hình thức nào.
+            ->when($method !== null, fn ($b) => $b->where('payment_method', $method)->where('cash_given', '>', 0))
             ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w
                 ->where('code', 'like', '%'.$q.'%')
                 ->orWhereHas('customer', fn ($c) => $c->where('search_name', 'like', '%'.$folded.'%'))));
@@ -64,7 +68,7 @@ class SaleController extends CrmController
                 'debt_amount' => (int) ($counts->get($s->value)->d ?? 0),
             ])->all(),
             'sale' => $request->integer('sale') > 0 ? $this->detail($user, $request->integer('sale')) : null,
-            'filters' => $this->filters($request, ['q', 'stall_id', 'customer_id', 'shift_id', 'payment_status', 'from', 'to']),
+            'filters' => $this->filters($request, ['q', 'stall_id', 'customer_id', 'shift_id', 'payment_status', 'payment_method', 'from', 'to']),
         ]);
     }
 

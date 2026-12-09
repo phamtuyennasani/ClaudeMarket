@@ -29,6 +29,22 @@ enum SalePayment {
   };
 }
 
+/// Hình thức khách trả phần tiền lúc mua (`payment_method`).
+enum SalePaymentMethod {
+  cash,
+  transfer;
+
+  /// Bản API cũ chưa gửi thì coi là tiền mặt (trước đây sạp chỉ nhận tiền mặt).
+  static SalePaymentMethod parse(String? v) =>
+      v == 'transfer' ? SalePaymentMethod.transfer : SalePaymentMethod.cash;
+
+  /// "Tiền mặt", "Chuyển khoản".
+  String get label => switch (this) {
+    SalePaymentMethod.cash => 'Tiền mặt',
+    SalePaymentMethod.transfer => 'Chuyển khoản',
+  };
+}
+
 /// Khách sỉ của đơn (`customer`); khách lẻ thì đơn không có mục này.
 class SaleCustomer {
   const SaleCustomer({
@@ -227,6 +243,7 @@ class Sale {
     required this.paymentLabel,
     required this.returnedAmount,
     required this.hasReturns,
+    this.method = SalePaymentMethod.cash,
     this.shift,
     this.canEdit = false,
     this.canReturn = false,
@@ -254,6 +271,7 @@ class Sale {
       change: j.integerOrNull('change_amount') ?? 0,
       payment: SalePayment.parse(j.str('payment_status')),
       paymentLabel: j.str('payment_status_label'),
+      method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
       returnedAmount: j.integerOrNull('returned_amount') ?? 0,
       hasReturns: j.flag('has_returns'),
       shift: switch (j.objOrNull('shift')) {
@@ -295,6 +313,9 @@ class Sale {
 
   /// "Trả đủ", "Trả một phần", "Ghi nợ".
   final String paymentLabel;
+
+  /// Hình thức khách trả phần [cashGiven].
+  final SalePaymentMethod method;
   final int returnedAmount;
   final bool hasReturns;
 
@@ -377,6 +398,7 @@ class SalesQuery {
     this.period = const Period.current(),
     this.customer = const CustomerFilter.all(),
     this.payment,
+    this.method,
     this.code = '',
   });
 
@@ -384,25 +406,33 @@ class SalesQuery {
   final CustomerFilter customer;
   final SalePayment? payment;
 
+  /// Hình thức trả (`method` của `GET /sales`); `null` là tất cả.
+  final SalePaymentMethod? method;
+
   /// Mã đơn gõ ở ô tìm (khớp một phần).
   final String code;
 
   /// Đang lọc gì đó ngoài ca đang mở (hiện nút "Xóa bộ lọc").
   bool get isFiltered => this != const SalesQuery();
 
-  /// Lọc theo khách, cách trả hoặc mã đơn (số liệu tính trên các đơn khớp).
+  /// Lọc theo khách, cách trả, hình thức trả hoặc mã đơn (số liệu tính trên các đơn khớp).
   bool get narrowsOrders =>
-      !customer.isAll || payment != null || code.trim().isNotEmpty;
+      !customer.isAll ||
+      payment != null ||
+      method != null ||
+      code.trim().isNotEmpty;
 
   SalesQuery copyWith({
     Period? period,
     CustomerFilter? customer,
     SalePayment? Function()? payment,
+    SalePaymentMethod? Function()? method,
     String? code,
   }) => SalesQuery(
     period: period ?? this.period,
     customer: customer ?? this.customer,
     payment: payment == null ? this.payment : payment(),
+    method: method == null ? this.method : method(),
     code: code ?? this.code,
   );
 
@@ -410,6 +440,7 @@ class SalesQuery {
     ...period.query,
     'customer': customer.queryValue,
     'payment': payment?.name,
+    'method': method?.name,
     'q': code.trim(),
   };
 
@@ -419,10 +450,12 @@ class SalesQuery {
       other.period == period &&
       other.customer == customer &&
       other.payment == payment &&
+      other.method == method &&
       other.code.trim() == code.trim();
 
   @override
-  int get hashCode => Object.hash(period, customer, payment, code.trim());
+  int get hashCode =>
+      Object.hash(period, customer, payment, method, code.trim());
 }
 
 /// Một trang của `GET /sales`.

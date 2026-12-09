@@ -54,8 +54,9 @@ String _keyOf(CustomerFilter f) => switch (f.kind) {
 
 // ------------------------------------------------------------------ tablet
 
-/// Thanh lọc của tablet (B01, B06, I09): ô tìm mã đơn, nút thời gian, nút khách
-/// và thanh chọn cách trả. Hẹp hơn 1000 điểm thì thanh chọn cách trả xuống dòng.
+/// Thanh lọc của tablet (B01, B06, I09): hàng trên là ô tìm mã đơn, nút thời gian,
+/// nút khách; hàng dưới là hai thanh chọn "Thanh toán" (cách trả) và "Hình thức"
+/// (tiền mặt, chuyển khoản), thiếu chỗ thì thanh thứ hai xuống dòng.
 class OrderFilterBar extends StatefulWidget {
   const OrderFilterBar({
     super.key,
@@ -155,23 +156,63 @@ class _OrderFilterBarState extends State<OrderFilterBar> {
       labelOf: (p) => p?.label ?? 'Tất cả',
       onChanged: (p) => widget.onChanged(q.copyWith(payment: () => p)),
     );
-    // Không dùng LayoutBuilder: thanh lọc nằm trong khung trống I03/I09 (cần đo chiều cao).
-    // Bề rộng nội dung = màn hình trừ thanh bên 92 và lề 2 × 20.
-    final wide = MediaQuery.sizeOf(context).width - 132 >= 1000;
-    final row = Row(
+    final method = SegmentedTabs<SalePaymentMethod?>(
+      fill: false,
+      options: const [null, ...SalePaymentMethod.values],
+      selected: q.method,
+      labelOf: (m) => m?.label ?? 'Tất cả',
+      onChanged: (m) => widget.onChanged(q.copyWith(method: () => m)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: search),
-        const SizedBox(width: 10),
-        period,
-        const SizedBox(width: 10),
-        customer,
-        if (wide) ...[const SizedBox(width: 10), payment],
+        Row(
+          children: [
+            Expanded(child: search),
+            const SizedBox(width: 10),
+            period,
+            const SizedBox(width: 10),
+            customer,
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 34,
+          runSpacing: 10,
+          children: [
+            _LabeledSegment(label: 'Thanh toán', child: payment),
+            _LabeledSegment(label: 'Hình thức', child: method),
+          ],
+        ),
       ],
     );
-    if (wide) return row;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [row, const SizedBox(height: 10), payment],
+  }
+}
+
+/// Nhãn "Thanh toán", "Hình thức" đứng trước thanh chọn trên thanh lọc tablet.
+class _LabeledSegment extends StatelessWidget {
+  const _LabeledSegment({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: AppText.s(
+            14,
+            w: AppText.medium,
+            c: AppColors.textLabel,
+            lh: 20.5,
+          ),
+        ),
+        const SizedBox(width: 10),
+        child,
+      ],
     );
   }
 }
@@ -405,8 +446,8 @@ class _PeriodCard extends StatelessWidget {
 
 // ------------------------------------------------------------------ điện thoại
 
-/// Hàng nút lọc của điện thoại (B01, B06, I09): thời gian, khách, thanh toán.
-/// Bấm nút nào cũng mở ngăn "Lọc đơn".
+/// Hàng nút lọc của điện thoại (B01, B06, I09): thời gian, khách, thanh toán
+/// (nút thứ ba ghi cả cách trả và hình thức trả đang lọc). Bấm nút nào cũng mở ngăn "Lọc đơn".
 class OrderFilterChips extends StatelessWidget {
   const OrderFilterChips({
     super.key,
@@ -417,9 +458,18 @@ class OrderFilterChips extends StatelessWidget {
   final SalesQuery query;
   final VoidCallback onOpen;
 
+  /// "Trả đủ", "Tiền mặt", "Trả đủ, tiền mặt"; `null` khi không lọc.
+  static String? _paymentLabel(SalesQuery q) {
+    final p = q.payment?.label;
+    final m = q.method?.label;
+    if (p == null) return m;
+    return m == null ? p : '$p, ${m.toLowerCase()}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = query;
+    final pay = _paymentLabel(q);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -444,8 +494,8 @@ class OrderFilterChips extends StatelessWidget {
           const SizedBox(width: 8),
           FilterButton(
             compact: true,
-            label: q.payment?.label ?? 'Thanh toán',
-            active: q.payment != null,
+            label: pay ?? 'Thanh toán',
+            active: pay != null,
             onTap: onOpen,
           ),
         ],
@@ -454,8 +504,8 @@ class OrderFilterChips extends StatelessWidget {
   }
 }
 
-/// B05 điện thoại "Lọc đơn": thời gian, khách, cách trả. Nút chính ghi số đơn khớp
-/// ("Xem 6 đơn"). Trả về bộ lọc mới, `null` khi đóng.
+/// B05 điện thoại "Lọc đơn": thời gian, khách, cách trả, hình thức trả. Nút chính ghi
+/// số đơn khớp ("Xem 6 đơn"). Trả về bộ lọc mới, `null` khi đóng.
 Future<SalesQuery?> showOrderFilterSheet(
   BuildContext context,
   SalesQuery current,
@@ -487,7 +537,7 @@ Future<SalesQuery?> showOrderFilterSheet(
   return showAppModal<SalesQuery>(
     context,
     title: 'Lọc đơn',
-    subtitle: 'Chọn thời gian, khách và cách thanh toán',
+    subtitle: 'Chọn thời gian, khách, thanh toán và hình thức trả',
     builder: (context) => DisposeOnUnmount(
       notifiers: [pending, count],
       child: ListenableBuilder(
@@ -581,6 +631,20 @@ class _OrderFilterBody extends StatelessWidget {
                 label: p?.label ?? 'Tất cả',
                 selected: value.payment == p,
                 onTap: () => onChanged(value.copyWith(payment: () => p)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const FilterSectionLabel('Hình thức trả'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in const [null, ...SalePaymentMethod.values])
+              PillButton(
+                label: m?.label ?? 'Tất cả',
+                selected: value.method == m,
+                onTap: () => onChanged(value.copyWith(method: () => m)),
               ),
           ],
         ),

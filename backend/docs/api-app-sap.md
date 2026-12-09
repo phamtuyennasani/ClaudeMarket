@@ -115,6 +115,7 @@ Lọc thêm:
 - `q`: mã đơn, khớp một phần, không phân biệt hoa thường, bỏ dấu cách hai đầu. `071226-099` khớp `DB-A1-071226-099`.
 - `customer`: `retail` (khách lẻ) | `wholesale` (mọi khách sỉ) | id khách sỉ của sạp. Khách của sạp khác: 404 `CUSTOMER_NOT_FOUND`.
 - `payment`: `paid` | `partial` | `debt`.
+- `method`: `cash` (tiền mặt) | `transfer` (chuyển khoản). Chỉ lấy đơn khách có đưa tiền (`cash_given` > 0); đơn ghi nợ hết không thuộc hình thức nào.
 - Giữ `page`, `per_page`.
 
 ```json
@@ -132,7 +133,8 @@ Lọc thêm:
 ```
 
 - `shift` có khi đang xem đúng một ca (`period.kind = shift`), khoảng nhiều ca thì `null`.
-- `filtered` là `true` khi có `q`, `customer` hoặc `payment`.
+- `filtered` là `true` khi có `q`, `customer`, `payment` hoặc `method`.
+- Mỗi đơn có `payment_method` (`cash` | `transfer`) và `payment_method_label` ("Tiền mặt", "Chuyển khoản"): hình thức khách trả phần `cash_given`. Đơn cũ và đơn lưu từ app hiện nay đều là `cash` (app mới nhận tiền mặt).
 - Không lọc: `summary` là số của các ca trong khoảng cộng lại (một ca thì đúng bằng số của ca). Hàng trả tính vào ca ghi trả. `paid_amount` là tiền khách trả lúc mua. `debt_customers_count` đếm mỗi khách một lần dù nợ ở nhiều ca.
 - Có lọc: `summary` tính trên mọi đơn khớp lọc (mọi trang). `revenue` = Σ(`total_amount` − `returned_amount`), `new_debt` = Σ `debt_amount`, `debt_orders_count` và `debt_customers_count` tính đơn có `debt_amount` > 0. `collected` và `debt_collected` là `null` vì tiền thu không chia được theo đơn.
 - Mỗi đơn có `shift` gọn để hiện "Ca 07/12" khi xem nhiều ca.

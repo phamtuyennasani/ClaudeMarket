@@ -23,18 +23,19 @@ import 'widgets/order_filters.dart';
 import 'widgets/shift_stats.dart';
 
 /// Cột bảng đơn của một ca trên tablet (B01, H02). Tỉ lệ theo bề rộng cột trong Figma.
+/// "Khách trả": tiền khách đưa hoặc chuyển, dòng dưới ghi hình thức trả.
 const _tableColumns = [
   TableCol('Mã đơn', flex: 2020),
   TableCol('Giờ', flex: 715),
   TableCol('Khách', flex: 1660),
   TableCol('Dòng', flex: 595, align: TextAlign.right),
   TableCol('Tổng tiền', flex: 1165, align: TextAlign.right),
-  TableCol('Khách đưa', flex: 1165, align: TextAlign.right),
+  TableCol('Khách trả', flex: 1165, align: TextAlign.right),
   TableCol('Ghi nợ', flex: 1165, align: TextAlign.right),
   TableCol('Thanh toán', flex: 1970),
 ];
 
-/// Bảng hẹp (tablet 1024): không có "Khách đưa"; cột có độ dài biết trước
+/// Bảng hẹp (tablet 1024): không có "Khách trả"; cột có độ dài biết trước
 /// (mã đơn, giờ, tiền, nhãn) giữ bề rộng cố định, cột Khách nhận phần còn lại.
 const _narrowColumns = [
   TableCol('Mã đơn', width: 204),
@@ -53,12 +54,12 @@ const _rangeColumns = [
   TableCol('Ca', flex: 1565),
   TableCol('Dòng', flex: 570, align: TextAlign.right),
   TableCol('Tổng tiền', flex: 1115, align: TextAlign.right),
-  TableCol('Khách đưa', flex: 1115, align: TextAlign.right),
+  TableCol('Khách trả', flex: 1115, align: TextAlign.right),
   TableCol('Ghi nợ', flex: 1115, align: TextAlign.right),
   TableCol('Thanh toán', flex: 1885),
 ];
 
-/// Nhiều ca, nhiều khách: cần cả Ca và Khách nên bỏ Dòng và Khách đưa
+/// Nhiều ca, nhiều khách: cần cả Ca và Khách nên bỏ Dòng và Khách trả
 /// (xem được trong chi tiết đơn).
 const _rangeCustomerColumns = [
   TableCol('Mã đơn', width: 190),
@@ -375,8 +376,9 @@ class _OrderListScreenState extends State<OrderListScreen> {
           onBack: () => goBack(context, NavTab.more.path),
           showPhoneNav: true,
           background: AppColors.bg,
+          // I09: nút "Xóa bộ lọc" nằm giữa khung trống nên đầu trang không lặp lại.
           phoneActions: [
-            if (query.isFiltered)
+            if (query.isFiltered && !noResult)
               AppButton(
                 label: 'Xóa lọc',
                 variant: ButtonVariant.ghost,
@@ -387,26 +389,28 @@ class _OrderListScreenState extends State<OrderListScreen> {
               ),
           ],
           tabletActions: [
-            if (query.isFiltered)
-              AppButton(
-                label: 'Xóa bộ lọc',
-                icon: AppIcons.x,
-                variant: ButtonVariant.secondary,
-                height: 44,
-                fontSize: 14,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                onPressed: _clearFilters,
-              )
-            else
-              AppButton(
-                label: 'Bán hàng',
-                icon: AppIcons.plus,
-                height: 44,
-                fontSize: 14,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                onPressed: () => context.go(NavTab.sell.path),
-              ),
-            const SizedBox(width: 10),
+            if (!noResult) ...[
+              if (query.isFiltered)
+                AppButton(
+                  label: 'Xóa bộ lọc',
+                  icon: AppIcons.x,
+                  variant: ButtonVariant.secondary,
+                  height: 44,
+                  fontSize: 14,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  onPressed: _clearFilters,
+                )
+              else
+                AppButton(
+                  label: 'Bán hàng',
+                  icon: AppIcons.plus,
+                  height: 44,
+                  fontSize: 14,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  onPressed: () => context.go(NavTab.sell.path),
+                ),
+              const SizedBox(width: 10),
+            ],
             const ShiftChip(),
             const SizedBox(width: 10),
             const StaffChip(),
@@ -425,6 +429,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
 
   /// Dòng phụ đầu trang: "Ca 08/12 đang mở, 15 đơn, doanh thu 10.640.000đ",
   /// "7 ngày gần nhất, Quán cơm Út Mười, 6 đơn", "30 ngày gần nhất, không có đơn khớp".
+  /// Điện thoại có danh sách thì viết gọn "7 ngày" cho đủ chỗ (B06); trống thì đủ chữ như I09.
   static String _subtitle({
     required SalesQuery query,
     required SalesPage? page,
@@ -437,14 +442,15 @@ class _OrderListScreenState extends State<OrderListScreen> {
       PeriodKind.current =>
         open == null ? 'Ca đang mở' : 'Ca ${dayMonth(open)} đang mở',
       PeriodKind.shift => 'Ca ${dayMonth(p.date!)} đã chốt',
-      PeriodKind.days7 ||
-      PeriodKind.days30 => tablet ? '${p.label()} gần nhất' : p.label(),
+      PeriodKind.days7 || PeriodKind.days30 =>
+        tablet || empty ? '${p.label()} gần nhất' : p.label(),
       _ => p.label(),
     };
     final parts = [
       when,
       if (!query.customer.isAll) query.customer.label,
       if (query.payment != null) query.payment!.label.toLowerCase(),
+      if (query.method != null) query.method!.label.toLowerCase(),
     ];
     if (empty) {
       parts.add(query.isFiltered ? 'không có đơn khớp' : 'chưa có đơn');
@@ -484,13 +490,13 @@ class _OrderListScreenState extends State<OrderListScreen> {
   }
 }
 
-/// Đọc bộ lọc trên đường dẫn `/don?ky=7d&khach=le&tt=debt&q=071226`
+/// Đọc bộ lọc trên đường dẫn `/don?ky=7d&khach=le&tt=debt&ht=cash&q=071226`
 /// (`ky`: `7d`, `30d`; `ca`: id ca đã chốt kèm `ngay`; `tu`, `den`: yyyy-mm-dd;
-/// `khach`: `le`, `si` hoặc id khách sỉ; `tt`: `paid`, `partial`, `debt`).
-/// Không có tham số nào thì `null`.
+/// `khach`: `le`, `si` hoặc id khách sỉ; `tt`: `paid`, `partial`, `debt`;
+/// `ht`: `cash`, `transfer`). Không có tham số nào thì `null`.
 SalesQuery? salesQueryFromUri(Uri uri) {
   final p = uri.queryParameters;
-  const keys = {'ky', 'ca', 'tu', 'den', 'khach', 'tt', 'q'};
+  const keys = {'ky', 'ca', 'tu', 'den', 'khach', 'tt', 'ht', 'q'};
   if (!p.keys.any(keys.contains)) return null;
   DateTime? day(String? v) => v == null ? null : DateTime.tryParse(v);
   final from = day(p['tu']);
@@ -522,6 +528,11 @@ SalesQuery? salesQueryFromUri(Uri uri) {
       'paid' => SalePayment.paid,
       'partial' => SalePayment.partial,
       'debt' => SalePayment.debt,
+      _ => null,
+    },
+    method: switch (p['ht']) {
+      'cash' => SalePaymentMethod.cash,
+      'transfer' => SalePaymentMethod.transfer,
       _ => null,
     },
     code: p['q'] ?? '',
@@ -919,15 +930,45 @@ class _TabletBody extends StatelessWidget {
       ),
       'Dòng' => cellText('${o.linesCount}'),
       'Tổng tiền' => cellText(money(o.total), w: AppText.semibold),
-      'Khách đưa' =>
-        o.cashGiven > 0
-            ? cellText(money(o.cashGiven))
-            : cellText('–', color: muted),
+      'Khách trả' =>
+        o.cashGiven > 0 ? _PaidCell(o) : cellText('–', color: muted),
       'Ghi nợ' =>
         o.debt > 0 ? cellText(money(o.debt)) : cellText('–', color: muted),
       _ => FittedBox(fit: BoxFit.scaleDown, child: OrderTags(o, gap: 4)),
     };
     return [for (final c in columns) cell(c.label)];
+  }
+}
+
+/// Ô "Khách trả": số tiền, dòng dưới là hình thức trả ("Tiền mặt", "Chuyển khoản").
+/// Cao 43 để dòng có ô này cách dòng sau 64 như Figma (dòng một hàng chữ là 51).
+class _PaidCell extends StatelessWidget {
+  const _PaidCell(this.sale);
+  final Sale sale;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 43,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            money(sale.cashGiven),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(15, lh: 19.5),
+          ),
+          Text(
+            sale.method.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+          ),
+        ],
+      ),
+    );
   }
 }
 

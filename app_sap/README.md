@@ -171,7 +171,8 @@ và `android/app/src/main/res/`. Máy ảo iOS hay giữ icon cũ: xóa app trê
 Bộ lọc đọc được từ đường dẫn (để mở thẳng một khung khi soát giao diện):
 
 - Đơn hàng: `ky=7d|30d`, hoặc `ca=<id ca>&ngay=<yyyy-mm-dd>`, hoặc `tu=<yyyy-mm-dd>&den=<yyyy-mm-dd>`;
-  `khach=le|si|<id khách sỉ>`; `tt=paid|partial|debt`; `q=<mã đơn>`. Ví dụ `/don?ky=7d&khach=1`.
+  `khach=le|si|<id khách sỉ>`; `tt=paid|partial|debt`; `ht=cash|transfer` (hình thức trả); `q=<mã đơn>`.
+  Ví dụ `/don?ky=7d&khach=1`.
 - Báo cáo: `xem=san-pham|khach` (thẻ), `ky=shift|30d` (mặc định 7 ngày), `sp=<id sản phẩm>` (lặp được),
   `khach=le|si|<id khách sỉ>`. Ví dụ `/bao-cao?sp=1&khach=si`.
 
@@ -190,6 +191,10 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Sổ nợ có nút sửa thông tin khách.
 - Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
 - Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.
+- Đơn hàng có bộ lọc "Hình thức" (tiền mặt, chuyển khoản) và cột "Khách trả" ghi hình thức như Figma, nhưng
+  màn Thanh toán của app vẫn chỉ nhận tiền mặt, nên mọi đơn lưu từ app hiện là tiền mặt. Đơn ghi nợ hết
+  (khách không đưa tiền) không thuộc hình thức nào: cột "Khách trả" là "–", chi tiết không có dòng "Hình thức trả".
+- Khung chờ của bảng đơn (H02) giữ bề rộng cột như bảng thật (Figma vẽ hơi khác) để cột không nhảy khi tải xong.
 - Đơn của ca đã chốt chỉ xem (B07), không có nút trả hàng, theo Figma. API vẫn cho ghi trả hàng
   với các đơn này (`can_return`), nên muốn mở lại thì chỉ cần sửa app.
 - Báo cáo: ô chọn Khách (Figma chưa vẽ riêng) làm giống ô chọn sản phẩm: ô tìm, chọn nhiều bằng ô tích,

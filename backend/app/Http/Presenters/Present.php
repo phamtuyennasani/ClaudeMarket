@@ -242,6 +242,8 @@ final class Present
             'change_amount' => $sale->change_amount,
             'payment_status' => $sale->payment_status->value,
             'payment_status_label' => $sale->payment_status->label(),
+            'payment_method' => $sale->payment_method->value,
+            'payment_method_label' => $sale->payment_method->label(),
             'returned_amount' => $sale->returned_amount,
             'has_returns' => $sale->returned_amount > 0,
         ];

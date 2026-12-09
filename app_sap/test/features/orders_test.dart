@@ -95,11 +95,12 @@ void main() {
     expect(find.text('6 đơn'), findsOneWidget);
     expect(find.text('1 đơn có ghi nợ'), findsOneWidget);
     expect(find.text('13.069.800đ'), findsOneWidget);
-    expect(find.text('gồm 500.000đ thu nợ'), findsOneWidget);
+    expect(find.text('tiền bán cộng thu nợ'), findsOneWidget);
     expect(find.text('DB-A1-081226-006'), findsOneWidget);
     expect(find.text('11:55, Quán phở Hồng, 4 dòng'), findsOneWidget);
     expect(find.text('Ghi nợ 2.296.000đ'), findsWidgets);
-    expect(find.text('Khách đưa 415.000đ'), findsOneWidget);
+    expect(find.text('Tiền mặt 415.000đ'), findsOneWidget);
+    expect(find.text('Chuyển khoản 190.000đ'), findsOneWidget);
 
     await _tap(tester, find.text('DB-A1-081226-005'));
     expect(find.text('Đơn DB-A1-081226-005'), findsOneWidget);
@@ -113,8 +114,19 @@ void main() {
     await pumpApp(tester, '/don', routes: _routes);
     await _settle(tester);
 
-    expect(find.text('Khách đưa'), findsOneWidget);
+    // Cột "Khách trả": số tiền, dòng dưới là hình thức trả; đơn ghi nợ hết là "–".
+    expect(find.text('Khách trả'), findsOneWidget);
     expect(find.text('5.248.800đ'), findsNWidgets(2));
+    expect(
+      find.text('Tiền mặt'),
+      findsNWidgets(5),
+    ); // 4 dòng + nút lọc "Hình thức"
+    expect(
+      find.text('Chuyển khoản'),
+      findsNWidgets(2),
+    ); // dòng 081226-004 + nút lọc
+    expect(find.text('Thanh toán'), findsNWidgets(2)); // nhãn lọc + đầu cột
+    expect(find.text('Hình thức'), findsOneWidget);
 
     await tester.tap(find.text('DB-A1-081226-005'));
     await _settle(tester);
@@ -172,6 +184,84 @@ void main() {
       );
       expect(find.text('DB-A1-081226-005'), findsOneWidget);
       expect(find.text('DB-A1-081226-006'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'B05 điện thoại: chọn hình thức Chuyển khoản thì gửi method, nút lọc ghi theo',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don/loc', routes: _routes);
+      await _settle(tester);
+
+      expect(
+        find.text('Chọn thời gian, khách, thanh toán và hình thức trả'),
+        findsOneWidget,
+      );
+      expect(find.text('Hình thức trả'), findsOneWidget);
+      await _tap(tester, find.text('Chuyển khoản').last);
+      await tester.tap(find.textContaining(RegExp(r'^Xem( \d+)? đơn$')));
+      await _settle(tester);
+
+      expect(
+        FakeApi.calls,
+        contains('GET /sales?range=shift&method=transfer&per_page=50'),
+      );
+      expect(find.text('DB-A1-081226-004'), findsOneWidget);
+      expect(find.text('DB-A1-081226-006'), findsNothing);
+      expect(
+        find.text('Ca 08/12 đang mở, chuyển khoản, 1 đơn'),
+        findsOneWidget,
+      );
+      // Nút lọc thứ ba ghi hình thức đang lọc.
+      expect(find.text('Chuyển khoản'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('B01 tablet: thanh Hình thức lọc theo chuyển khoản', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don', routes: _routes);
+    await _settle(tester);
+
+    await tester.tap(find.text('Chuyển khoản').first); // nút trên thanh lọc
+    await _settle(tester);
+
+    expect(
+      FakeApi.calls,
+      contains('GET /sales?range=shift&method=transfer&per_page=50'),
+    );
+    expect(find.text('DB-A1-081226-004'), findsOneWidget);
+    expect(find.text('DB-A1-081226-006'), findsNothing);
+    expect(find.text('Khách đã trả'), findsOneWidget); // số liệu trên đơn khớp
+    expect(_button('Xóa bộ lọc'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'B02, B07: chi tiết ghi hình thức trả, chuyển khoản là "Khách chuyển"',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don/10', routes: _routes);
+      await _settle(tester);
+      expect(find.text('Hình thức trả'), findsOneWidget);
+      expect(find.text('Khách đưa'), findsOneWidget);
+      await unmountApp(tester);
+
+      await pumpApp(tester, '/don/1', routes: _routes);
+      await _settle(tester);
+      expect(find.text('Hình thức trả'), findsOneWidget);
+      expect(find.text('Khách chuyển'), findsOneWidget);
+      expect(find.text('Khách đưa'), findsNothing);
+
+      // Đơn ghi nợ hết: không có hình thức trả.
+      await unmountApp(tester);
+      await pumpApp(tester, '/don/9', routes: _routes);
+      await _settle(tester);
+      expect(find.text('Hình thức trả'), findsNothing);
       await unmountApp(tester);
     },
   );

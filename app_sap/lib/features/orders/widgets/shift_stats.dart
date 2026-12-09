@@ -31,12 +31,11 @@ class ShiftStatsGrid extends StatelessWidget {
             : 'không đơn nào ghi nợ',
       ),
       ShiftStat('Doanh thu', money(s.revenue), 'gồm cả phần ghi nợ'),
+      // Figma B01 ghi chung "tiền bán cộng thu nợ" cả khi ca có thu nợ.
       ShiftStat(
         'Tiền đã thu',
         money(s.collected ?? s.paidAmount),
-        (s.debtCollected ?? 0) > 0
-            ? 'gồm ${money(s.debtCollected!)} thu nợ'
-            : 'tiền bán cộng thu nợ',
+        'tiền bán cộng thu nợ',
       ),
       ShiftStat(
         'Ghi nợ mới',
@@ -155,6 +154,8 @@ class _StatCell extends StatelessWidget {
               height: tablet ? 10 : 9,
               radius: tablet ? 5 : 4.5,
             ),
+            // H02: ô đang tải cao bằng ô có số (tablet 94, điện thoại 82).
+            const SizedBox(height: 4),
           ]
         : [
             Text(

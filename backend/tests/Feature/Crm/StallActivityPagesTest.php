@@ -57,6 +57,41 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->missing('sale.can_return'));
     }
 
+    public function test_sales_filter_by_payment_method(): void
+    {
+        $cash = $this->sell();
+        $transfer = $this->sell(1515000);
+        $transfer->update(['payment_method' => 'transfer']);
+
+        $this->signIn($this->admin)->get('/sales')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sales.data', 2)
+            ->where('sales.data.0.id', $transfer->id)
+            ->where('sales.data.0.payment_method', 'transfer')
+            ->where('sales.data.0.payment_method_label', 'Chuyển khoản')
+            ->where('sales.data.1.payment_method', 'cash')
+            ->where('filters.payment_method', null));
+
+        $this->get('/sales?payment_method=transfer')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sales.data', 1)
+            ->where('sales.data.0.id', $transfer->id)
+            ->where('filters.payment_method', 'transfer')
+            // Thẻ thanh toán và số liệu đếm theo đúng hình thức đang lọc.
+            ->where('counts.0.count', 1)
+            ->where('counts.1.count', 0));
+        $this->get('/sales?payment_method=cash')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sales.data', 1)
+            ->where('sales.data.0.id', $cash->id)
+            ->where('counts.0.count', 0)
+            ->where('counts.1.count', 1));
+
+        // Đơn ghi nợ hết (khách không đưa tiền) không tính là tiền mặt.
+        $cash->update(['cash_given' => 0]);
+        $this->get('/sales?payment_method=cash')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 0));
+
+        // Giá trị lạ thì bỏ qua như các bộ lọc khác.
+        $this->get('/sales?payment_method=card')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 2));
+    }
+
     public function test_crm_has_no_route_to_create_or_change_sales(): void
     {
         $sale = $this->sell();

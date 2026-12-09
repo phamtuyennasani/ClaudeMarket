@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,10 +12,16 @@ class Sale extends Model
 {
     protected $guarded = [];
 
+    /** Giống mặc định của cột, để đơn vừa tạo (chưa đọc lại) cũng có hình thức trả. */
+    protected $attributes = [
+        'payment_method' => 'cash',
+    ];
+
     protected function casts(): array
     {
         return [
             'payment_status' => PaymentStatus::class,
+            'payment_method' => PaymentMethod::class,
             'seq' => 'integer',
             'total_amount' => 'integer',
             'paid_amount' => 'integer',

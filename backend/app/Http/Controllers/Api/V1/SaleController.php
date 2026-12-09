@@ -27,32 +27,36 @@ class SaleController extends ApiController
     /**
      * Đơn trong khoảng đang xem (PeriodService; mặc định là ca đang mở), mới nhất trước.
      * Lọc được theo mã đơn (q, khớp một phần), khách (customer: retail, wholesale hoặc id khách sỉ)
-     * và thanh toán (payment: paid, partial, debt).
+     * thanh toán (payment: paid, partial, debt) và hình thức trả (method: cash, transfer).
      */
     public function index(Request $request): JsonResponse
     {
         $stall = $this->stall($request);
         $period = $this->periods->fromRequest($request, $stall);
 
-        /** @var array{q?: string|null, customer?: string|null, payment?: string|null} $input */
+        /** @var array{q?: string|null, customer?: string|null, payment?: string|null, method?: string|null} $input */
         $input = $request->validate([
             'q' => ['nullable', 'string', 'max:50'],
             'customer' => ['nullable', 'string', 'max:20'],
             'payment' => ['nullable', 'in:paid,partial,debt'],
-        ], [], ['q' => 'mã đơn', 'customer' => 'khách', 'payment' => 'thanh toán']);
+            'method' => ['nullable', 'in:cash,transfer'],
+        ], [], ['q' => 'mã đơn', 'customer' => 'khách', 'payment' => 'thanh toán', 'method' => 'hình thức trả']);
 
         // Mã đơn chỉ có chữ, số và gạch ngang: bỏ ký tự đại diện của LIKE.
         $code = mb_strtoupper(str_replace(['%', '_'], '', trim((string) ($input['q'] ?? ''))));
         $customer = CustomerFilter::parse($stall, [$input['customer'] ?? null], 'customer');
         $payment = $input['payment'] ?? null;
-        $filtered = $code !== '' || $customer !== null || $payment !== null;
+        $method = $input['method'] ?? null;
+        $filtered = $code !== '' || $customer !== null || $payment !== null || $method !== null;
         $ids = $period->shiftIds();
 
         $query = Sale::query()
             ->where('stall_id', $stall->id)
             ->whereIn('shift_id', $ids)
             ->when($code !== '', fn (Builder $q) => $q->whereRaw('UPPER(code) LIKE ?', ['%'.$code.'%']))
-            ->when($payment !== null, fn (Builder $q) => $q->where('payment_status', $payment));
+            ->when($payment !== null, fn (Builder $q) => $q->where('payment_status', $payment))
+            // Đơn ghi nợ hết (khách không đưa đồng nào) không thuộc hình thức nào.
+            ->when($method !== null, fn (Builder $q) => $q->where('payment_method', $method)->where('cash_given', '>', 0));
         $customer?->apply($query);
 
         $page = (clone $query)

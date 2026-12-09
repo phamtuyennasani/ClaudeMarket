@@ -41,6 +41,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -80,6 +82,8 @@
    "change_amount": 0,
    "payment_status": "debt",
    "payment_status_label": "Ghi nợ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -110,6 +114,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "transfer",
+   "payment_method_label": "Chuyển khoản",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -140,6 +146,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -179,6 +187,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -209,6 +219,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -248,6 +260,8 @@
    "change_amount": 0,
    "payment_status": "partial",
    "payment_status_label": "Trả một phần",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -278,6 +292,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -317,6 +333,8 @@
    "change_amount": 0,
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
+   "payment_method": "cash",
+   "payment_method_label": "Tiền mặt",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {
@@ -356,6 +374,8 @@
    "change_amount": 0,
    "payment_status": "partial",
    "payment_status_label": "Trả một phần",
+   "payment_method": "transfer",
+   "payment_method_label": "Chuyển khoản",
    "returned_amount": 0,
    "has_returns": false,
    "shift": {

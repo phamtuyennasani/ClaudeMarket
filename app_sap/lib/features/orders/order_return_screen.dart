@@ -447,7 +447,7 @@ class _ReturnFormState extends State<ReturnForm> {
           SizedBox(height: tablet ? 14 : 12),
           const Callout(
             'Hàng trả nhập lại đúng lô cũ và ghi vào ca đang mở. Đơn trả một phần hoặc ghi nợ thì trừ '
-            'vào nợ của khách trước; đơn đã trả đủ bằng tiền thì trả lại tiền, nợ để nguyên.',
+            'vào nợ trước; đơn đã trả đủ bằng tiền thì trả lại tiền, nợ để nguyên.',
           ),
         ],
       ),

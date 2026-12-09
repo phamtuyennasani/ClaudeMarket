@@ -8,6 +8,7 @@ import FilterField from '@/components/crm/FilterField.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
+import Segmented from '@/components/crm/Segmented.vue';
 import StallCode from '@/components/crm/StallCode.vue';
 import StallSelect from '@/components/crm/StallSelect.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
@@ -55,11 +56,21 @@ type SaleRow = {
     change_amount: number | null;
     payment_status: string;
     payment_status_label: string;
+    payment_method: PaymentMethod;
+    payment_method_label: string;
     returned_amount: number;
     has_returns: boolean;
     stall: StallRef | null;
     work_date: string | null;
 };
+
+type PaymentMethod = 'cash' | 'transfer';
+
+const PAYMENT_METHODS: { value: PaymentMethod | null; label: string }[] = [
+    { value: null, label: 'Tất cả' },
+    { value: 'cash', label: 'Tiền mặt' },
+    { value: 'transfer', label: 'Chuyển khoản' },
+];
 
 type SaleDetail = SaleRow & {
     customer: {
@@ -108,10 +119,15 @@ const props = defineProps<{
         customer_id: string | null;
         shift_id: string | null;
         payment_status: string | null;
+        payment_method: string | null;
         from: string | null;
         to: string | null;
     };
 }>();
+
+/** Chuyển khoản thì "khách chuyển", tiền mặt thì "khách đưa". */
+const paidVerb = (sale: SaleRow) =>
+    sale.payment_method === 'transfer' ? 'chuyển' : 'đưa';
 
 const filters = useFilters(props.filters, { keep: ['sale'] });
 
@@ -169,7 +185,7 @@ const timeline = computed(() => {
     const events: { when: string; text: string; sub?: string; at: string }[] = [
         {
             when: sale.created_at,
-            text: `Tạo đơn, khách đưa ${money(sale.cash_given ?? sale.paid_amount)}`,
+            text: `Tạo đơn, khách ${paidVerb(sale)} ${money(sale.cash_given ?? sale.paid_amount)}`,
             at: `${stamp(sale.created_at)}${who}`,
         },
     ];
@@ -258,6 +274,20 @@ function openSale(id: number) {
                     "
                 />
             </FilterField>
+            <FilterField label="Hình thức trả" :basis="260" :max="300">
+                <div class="flex">
+                    <Segmented
+                        :options="PAYMENT_METHODS"
+                        :model-value="
+                            (filters.state
+                                .payment_method as PaymentMethod | null) ?? null
+                        "
+                        @update:model-value="
+                            (value) => filters.set('payment_method', value)
+                        "
+                    />
+                </div>
+            </FilterField>
             <span
                 v-if="filters.state.shift_id || filters.state.customer_id"
                 class="flex h-[34px] items-center gap-2"
@@ -304,7 +334,7 @@ function openSale(id: number) {
                         <th>Khách</th>
                         <th class="r">Số dòng</th>
                         <th class="r">Tổng tiền</th>
-                        <th class="r">Khách đưa</th>
+                        <th class="r">Khách trả</th>
                         <th class="r">Ghi nợ</th>
                         <th>Thanh toán</th>
                     </tr>
@@ -341,6 +371,9 @@ function openSale(id: number) {
                         <td class="r">
                             <template v-if="row.paid_amount > 0">
                                 {{ money(row.paid_amount) }}
+                                <div class="text-xs text-ink-3">
+                                    {{ row.payment_method_label }}
+                                </div>
                             </template>
                             <span v-else class="text-ink-3">–</span>
                         </td>
@@ -472,8 +505,12 @@ function openSale(id: number) {
                         {{ money(sale.total_amount) }}
                     </span>
                 </div>
+                <div v-if="(sale.cash_given ?? sale.paid_amount) > 0">
+                    <span>Hình thức trả</span>
+                    <span>{{ sale.payment_method_label }}</span>
+                </div>
                 <div>
-                    <span>Khách đưa lúc mua</span>
+                    <span>Khách {{ paidVerb(sale) }} lúc mua</span>
                     <span>
                         {{ money(sale.cash_given ?? sale.paid_amount)
                         }}<template v-if="(sale.change_amount ?? 0) > 0"
