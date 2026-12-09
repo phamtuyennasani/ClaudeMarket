@@ -33,6 +33,7 @@
   "has_returns": false,
   "can_edit": false,
   "can_return": true,
+  "debt_payment_amount": 0,
   "lines": [
    {
     "id": 1,
@@ -73,6 +74,17 @@
     "returnable_quantity": 15
    }
   ],
-  "returns": []
+  "returns": [],
+  "shift": {
+   "id": 1,
+   "work_date": "2026-12-05",
+   "label": "Ca 05/12",
+   "is_open": false,
+   "closed_at": "2026-12-07T06:05:00+07:00",
+   "closer": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   }
+  }
  }
 }

@@ -7,6 +7,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart';
+import '../../data/period.dart';
 import 'orders_api.dart';
 
 /// Màu riêng của nhóm Đơn và trả hàng (chưa có trong `AppColors`).
@@ -81,7 +82,8 @@ num? parseQty(String text) {
   return v == v.roundToDouble() ? v.toInt() : v;
 }
 
-/// Đơn trong ca đang mở (`GET /sales`) và chi tiết các đơn đã mở (`GET /sales/{id}`).
+/// Đơn đang xem ở màn Đơn hàng (`GET /sales` theo [query]) và chi tiết các đơn đã mở
+/// (`GET /sales/{id}`).
 ///
 /// Màn danh sách, ngăn chi tiết, màn sửa đơn và hộp trả hàng cùng đọc ở đây, nên sửa đơn
 /// hay trả hàng xong thì mọi chỗ đang hiện đơn đó đổi theo.
@@ -89,12 +91,18 @@ class OrdersStore extends ChangeNotifier {
   OrdersStore._();
   static final instance = OrdersStore._();
 
-  /// Lần tải danh sách gần nhất; `null` khi chưa tải xong lần nào.
-  ShiftSales? page;
+  /// Bộ lọc đang dùng; mặc định là mọi đơn của ca đang mở.
+  SalesQuery query = const SalesQuery();
+
+  /// Lần tải danh sách gần nhất (các trang đã tải gộp lại); `null` khi chưa tải xong.
+  SalesPage? page;
 
   /// Lỗi của lần tải danh sách gần nhất.
   Object? error;
   bool loading = false;
+
+  /// Đang tải thêm trang sau.
+  bool loadingMore = false;
   int _ticket = 0;
 
   /// Đơn vừa sửa hoặc vừa trả hàng: tô sáng trong danh sách.
@@ -103,25 +111,103 @@ class OrdersStore extends ChangeNotifier {
   final _details = <int, Sale>{};
   final _detailErrors = <int, Object>{};
 
-  /// Tải lại đơn của ca. Lỗi giữ ở [error], danh sách cũ (nếu có) vẫn hiện.
+  /// Đổi bộ lọc và tải lại từ trang đầu.
+  Future<void> setQuery(SalesQuery next) {
+    if (next == query && page != null) return Future.value();
+    query = next;
+    highlightId = null;
+    return load();
+  }
+
+  /// Tải lại trang đầu theo [query]. Lỗi giữ ở [error]; danh sách cũ vẫn hiện
+  /// nếu bộ lọc không đổi.
   Future<void> load() async {
     final ticket = ++_ticket;
+    final asked = query;
     loading = true;
+    loadingMore = false;
     notifyListeners();
     try {
-      final res = await fetchShiftSales();
+      final res = await fetchSales(asked);
       if (ticket != _ticket) return;
       page = res;
+      pageQuery = asked;
       error = null;
+      _nameCustomerFrom(res);
     } on Exception catch (e) {
       if (ticket != _ticket) return;
       error = e;
+      // Danh sách cũ là của bộ lọc khác: không hiện lẫn.
+      if (pageQuery != asked) page = null;
     } finally {
       if (ticket == _ticket) {
         loading = false;
         notifyListeners();
       }
     }
+  }
+
+  /// Bộ lọc của [page].
+  SalesQuery? pageQuery;
+
+  /// Lọc một khách mở từ đường dẫn (`/don?khach=5`) chỉ biết id: lấy tên, số điện thoại
+  /// từ đơn của khách để nút lọc ghi đúng tên. Bộ lọc vẫn bằng nhau (so theo id).
+  void _nameCustomerFrom(SalesPage res) {
+    final c = query.customer.customer;
+    if (c == null || c.name != 'Khách #${c.id}') return;
+    for (final s in res.sales) {
+      final sc = s.customer;
+      if (sc != null && sc.id == c.id) {
+        query = query.copyWith(
+          customer: CustomerFilter.one(
+            FilterCustomer(
+              id: sc.id,
+              name: sc.name,
+              initials: InitialsAvatar.initialsOf(sc.name),
+              phone: sc.phone,
+            ),
+          ),
+        );
+        pageQuery = query;
+        return;
+      }
+    }
+  }
+
+  /// Tải trang sau khi cuộn gần hết danh sách.
+  Future<void> loadMore() async {
+    final current = page;
+    if (current == null || !current.hasMore || loading || loadingMore) return;
+    final ticket = _ticket;
+    loadingMore = true;
+    notifyListeners();
+    try {
+      final next = await fetchSales(query, page: current.page + 1);
+      if (ticket != _ticket) return;
+      page = current.append(next);
+    } on Exception {
+      // Cuộn lại để thử tiếp; lỗi mạng đã có thông báo ở lần tải chính.
+    } finally {
+      if (ticket == _ticket) {
+        loadingMore = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Về trạng thái đầu (bài thử, đăng xuất).
+  @visibleForTesting
+  void reset() {
+    _ticket++;
+    query = const SalesQuery();
+    page = null;
+    error = null;
+    loading = false;
+    loadingMore = false;
+    highlightId = null;
+    pageQuery = null;
+    _details.clear();
+    _detailErrors.clear();
   }
 
   /// Chi tiết đã tải của đơn [id].

@@ -33,9 +33,9 @@ class ShiftStatsGrid extends StatelessWidget {
       ShiftStat('Doanh thu', money(s.revenue), 'gồm cả phần ghi nợ'),
       ShiftStat(
         'Tiền đã thu',
-        money(s.collected),
-        s.debtCollected > 0
-            ? 'gồm ${money(s.debtCollected)} thu nợ'
+        money(s.collected ?? s.paidAmount),
+        (s.debtCollected ?? 0) > 0
+            ? 'gồm ${money(s.debtCollected!)} thu nợ'
             : 'tiền bán cộng thu nợ',
       ),
       ShiftStat(

@@ -5,12 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Sale;
-use App\Models\Shift;
 use App\Services\MetricsService;
+use App\Services\PeriodService;
 use App\Services\ReturnService;
 use App\Services\SaleService;
-use App\Services\ShiftService;
+use App\Support\CustomerFilter;
 use App\Support\Qty;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,52 +20,68 @@ class SaleController extends ApiController
     public function __construct(
         private readonly SaleService $sales,
         private readonly ReturnService $returns,
-        private readonly ShiftService $shifts,
+        private readonly PeriodService $periods,
         private readonly MetricsService $metrics,
     ) {}
 
-    /** Đơn trong ca: mặc định là ca đang mở, truyền shift_id để xem ca trước. */
+    /**
+     * Đơn trong khoảng đang xem (PeriodService; mặc định là ca đang mở), mới nhất trước.
+     * Lọc được theo mã đơn (q, khớp một phần), khách (customer: retail, wholesale hoặc id khách sỉ)
+     * và thanh toán (payment: paid, partial, debt).
+     */
     public function index(Request $request): JsonResponse
     {
         $stall = $this->stall($request);
+        $period = $this->periods->fromRequest($request, $stall);
 
-        $shift = $request->filled('shift_id')
-            ? Shift::query()->where('stall_id', $stall->id)->find($request->integer('shift_id'))
-            : $this->shifts->current($stall);
+        /** @var array{q?: string|null, customer?: string|null, payment?: string|null} $input */
+        $input = $request->validate([
+            'q' => ['nullable', 'string', 'max:50'],
+            'customer' => ['nullable', 'string', 'max:20'],
+            'payment' => ['nullable', 'in:paid,partial,debt'],
+        ], [], ['q' => 'mã đơn', 'customer' => 'khách', 'payment' => 'thanh toán']);
 
-        if ($shift === null) {
-            throw new DomainException('Không tìm thấy ca này.', 'SHIFT_NOT_FOUND', 404);
-        }
+        // Mã đơn chỉ có chữ, số và gạch ngang: bỏ ký tự đại diện của LIKE.
+        $code = mb_strtoupper(str_replace(['%', '_'], '', trim((string) ($input['q'] ?? ''))));
+        $customer = CustomerFilter::parse($stall, [$input['customer'] ?? null], 'customer');
+        $payment = $input['payment'] ?? null;
+        $filtered = $code !== '' || $customer !== null || $payment !== null;
+        $ids = $period->shiftIds();
 
-        $page = Sale::query()
+        $query = Sale::query()
             ->where('stall_id', $stall->id)
-            ->where('shift_id', $shift->id)
-            ->with(['customer', 'seller'])
+            ->whereIn('shift_id', $ids)
+            ->when($code !== '', fn (Builder $q) => $q->whereRaw('UPPER(code) LIKE ?', ['%'.$code.'%']))
+            ->when($payment !== null, fn (Builder $q) => $q->where('payment_status', $payment));
+        $customer?->apply($query);
+
+        $page = (clone $query)
+            ->with(['customer', 'seller', 'shift'])
             ->withCount('lines')
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 
-        $stats = $this->metrics->forShift($shift);
+        $per = $filtered ? [] : $this->metrics->perShift($ids);
+        $shift = $period->shift;
+        $stats = $shift !== null && $shift->isOpen() ? ($per[$shift->id] ?? $this->metrics->forShift($shift)) : null;
 
         return response()->json([
-            'shift' => Present::shift($shift, $shift->isOpen() ? $stats : null),
-            'summary' => [
-                'orders_count' => $stats['orders_count'],
-                'debt_orders_count' => $stats['debt_orders_count'],
-                'revenue' => $stats['revenue'],
-                'collected' => $stats['collected'],
-                'debt_collected' => $stats['debt_collected'],
-                'new_debt' => $stats['new_debt'],
-                'debt_customers_count' => $stats['debt_customers_count'],
-            ],
-            'data' => collect($page->items())->map(fn (Sale $s): array => Present::sale($s))->all(),
+            // Ca đang xem khi xem đúng một ca; khoảng nhiều ca thì null.
+            'shift' => $shift === null ? null : Present::shift($shift, $stats),
+            'period' => $period->toArray(),
+            'filtered' => $filtered,
+            'summary' => $filtered ? $this->filteredSummary($query) : $this->periodSummary($per),
+            'data' => collect($page->items())->map(fn (Sale $s): array => [
+                ...Present::sale($s),
+                'shift' => Present::shiftRef($s->shift),
+            ])->all(),
             'meta' => Present::meta($page),
         ]);
     }
 
     public function show(Request $request, int $sale): JsonResponse
     {
-        return response()->json(['data' => Present::sale($this->find($request, $sale), detail: true)]);
+        return response()->json(['data' => $this->detail($this->find($request, $sale))]);
     }
 
     /** Tính thử màn Thanh toán: kết quả, ghi nợ từ đơn, nợ của khách sau đơn. */
@@ -106,7 +123,7 @@ class SaleController extends ApiController
         $sale = $this->find($request, $sale->id);
 
         return response()->json([
-            'data' => Present::sale($sale, detail: true),
+            'data' => $this->detail($sale),
             'debt_after' => $sale->customer?->debt_balance,
         ], 201);
     }
@@ -132,7 +149,7 @@ class SaleController extends ApiController
         $fresh = $this->find($request, $result['sale']->id);
 
         return response()->json([
-            'data' => Present::sale($fresh, detail: true),
+            'data' => $this->detail($fresh),
             'cash_refund_amount' => $result['cash_refund'],
             'debt_offset_amount' => $result['debt_offset'],
             'change_amount' => $result['change'],
@@ -168,7 +185,7 @@ class SaleController extends ApiController
 
         return response()->json([
             'data' => Present::saleReturn($return->load('lines')),
-            'sale' => Present::sale($this->find($request, $sale), detail: true),
+            'sale' => $this->detail($this->find($request, $sale)),
         ], 201);
     }
 
@@ -176,7 +193,7 @@ class SaleController extends ApiController
     {
         $sale = Sale::query()
             ->where('stall_id', $this->stall($request)->id)
-            ->with(['customer', 'seller', 'shift', 'lines.product', 'lines.lot', 'returns.lines'])
+            ->with(['customer', 'seller', 'shift.closer', 'lines.product', 'lines.lot', 'returns.lines'])
             ->find($id);
 
         if ($sale === null) {
@@ -184,6 +201,73 @@ class SaleController extends ApiController
         }
 
         return $sale;
+    }
+
+    /**
+     * Chi tiết đơn kèm ca của đơn (ngày, đang mở hay đã chốt, ai chốt).
+     *
+     * @return array<string, mixed>
+     */
+    private function detail(Sale $sale): array
+    {
+        return [...Present::sale($sale, detail: true), 'shift' => Present::shiftRef($sale->shift, detail: true)];
+    }
+
+    /**
+     * Không lọc: cộng số liệu theo ca của các ca trong khoảng (một ca thì đúng bằng số của ca đó).
+     *
+     * @param  array<int, array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, profit: int, lots_missing_bao_price: int}>  $per
+     * @return array<string, int>
+     */
+    private function periodSummary(array $per): array
+    {
+        $sum = ['orders_count' => 0, 'debt_orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'debt_collected' => 0, 'new_debt' => 0, 'debt_customers_count' => 0];
+        $paid = 0;
+
+        foreach ($per as $row) {
+            foreach (array_keys($sum) as $key) {
+                $sum[$key] += $row[$key];
+            }
+            $paid += $row['sales_paid'];
+        }
+
+        // Nhiều ca: một khách nợ ở hai ca vẫn chỉ là một khách.
+        if (count($per) > 1) {
+            $sum['debt_customers_count'] = Sale::query()
+                ->whereIn('shift_id', array_keys($per))
+                ->where('debt_amount', '>', 0)
+                ->distinct()
+                ->count('customer_id');
+        }
+
+        return [...$sum, 'paid_amount' => $paid];
+    }
+
+    /**
+     * Có lọc: tính trên mọi đơn khớp lọc (không chỉ trang đang xem). Tiền đã thu và thu nợ
+     * không chia được theo đơn nên để null.
+     *
+     * @param  Builder<Sale>  $query
+     * @return array<string, int|null>
+     */
+    private function filteredSummary(Builder $query): array
+    {
+        $row = (clone $query)->toBase()
+            ->selectRaw('COUNT(*) as c, SUM(CASE WHEN debt_amount > 0 THEN 1 ELSE 0 END) as dc')
+            ->selectRaw('SUM(total_amount - returned_amount) as r, SUM(paid_amount) as p, SUM(debt_amount) as d')
+            ->selectRaw('COUNT(DISTINCT CASE WHEN debt_amount > 0 THEN customer_id END) as dcust')
+            ->first();
+
+        return [
+            'orders_count' => (int) ($row->c ?? 0),
+            'debt_orders_count' => (int) ($row->dc ?? 0),
+            'revenue' => (int) ($row->r ?? 0),
+            'collected' => null,
+            'debt_collected' => null,
+            'new_debt' => (int) ($row->d ?? 0),
+            'debt_customers_count' => (int) ($row->dcust ?? 0),
+            'paid_amount' => (int) ($row->p ?? 0),
+        ];
     }
 
     /**

@@ -105,12 +105,22 @@ class ApiClient {
     });
   }
 
+  /// Tham số là danh sách (ví dụ `'products[]': [3, 5]`) thì gửi lặp lại khóa
+  /// (`products[]=3&products[]=5`); giá trị rỗng và `null` bị bỏ.
   Uri _uri(String path, [Map<String, Object?>? query]) {
-    final q = <String, String>{
-      for (final e in (query ?? const {}).entries)
-        if (e.value != null && e.value.toString().isNotEmpty)
-          e.key: e.value.toString(),
-    };
+    final q = <String, Object>{};
+    for (final e in (query ?? const <String, Object?>{}).entries) {
+      final v = e.value;
+      if (v is Iterable) {
+        final list = [
+          for (final x in v)
+            if (x != null && x.toString().isNotEmpty) x.toString(),
+        ];
+        if (list.isNotEmpty) q[e.key] = list;
+      } else if (v != null && v.toString().isNotEmpty) {
+        q[e.key] = v.toString();
+      }
+    }
     final uri = Uri.parse('$baseUrl$path');
     return q.isEmpty ? uri : uri.replace(queryParameters: q);
   }

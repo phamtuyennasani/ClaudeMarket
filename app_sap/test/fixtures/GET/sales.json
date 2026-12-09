@@ -9,10 +9,20 @@
   "closed_by": null,
   "orders_count": 6,
   "next_order_no": 7,
-  "revenue": null,
-  "collected": null,
-  "shrink_qty": null
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": null,
+  "shrink_by_unit": null
  },
+ "period": {
+  "kind": "shift",
+  "shift_id": 4,
+  "range": "shift",
+  "from": "2026-12-08",
+  "to": "2026-12-08",
+  "shifts_count": 1
+ },
+ "filtered": false,
  "summary": {
   "orders_count": 6,
   "debt_orders_count": 1,
@@ -20,7 +30,8 @@
   "collected": 11273800,
   "debt_collected": 500000,
   "new_debt": 2296000,
-  "debt_customers_count": 1
+  "debt_customers_count": 1,
+  "paid_amount": 10773800
  },
  "data": [
   {
@@ -45,7 +56,13 @@
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   },
   {
    "id": 9,
@@ -78,7 +95,13 @@
    "payment_status": "debt",
    "payment_status_label": "Ghi nợ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   },
   {
    "id": 8,
@@ -102,7 +125,13 @@
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   },
   {
    "id": 7,
@@ -126,7 +155,13 @@
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   },
   {
    "id": 6,
@@ -159,7 +194,13 @@
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   },
   {
    "id": 5,
@@ -183,13 +224,19 @@
    "payment_status": "paid",
    "payment_status_label": "Trả đủ",
    "returned_amount": 0,
-   "has_returns": false
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
   }
  ],
  "meta": {
   "current_page": 1,
   "last_page": 1,
-  "per_page": 30,
+  "per_page": 50,
   "total": 6
  }
 }

@@ -1,0 +1,81 @@
+{
+ "data": {
+  "id": 3,
+  "code": "DB-A1-071226-001",
+  "seq": 1,
+  "shift_id": 3,
+  "created_at": "2026-12-07T10:10:00+07:00",
+  "edited_at": null,
+  "seller": {
+   "id": 2,
+   "name": "Trần Thị Mai"
+  },
+  "customer": null,
+  "customer_label": "Khách lẻ",
+  "lines_count": 2,
+  "total_amount": 3800000,
+  "paid_amount": 3800000,
+  "debt_amount": 0,
+  "cash_given": 3800000,
+  "change_amount": 0,
+  "payment_status": "paid",
+  "payment_status_label": "Trả đủ",
+  "returned_amount": 0,
+  "has_returns": false,
+  "can_edit": false,
+  "can_return": true,
+  "debt_payment_amount": 0,
+  "lines": [
+   {
+    "id": 4,
+    "lot_id": 1,
+    "lot_received_at": "2026-12-05T21:15:00+07:00",
+    "lot_remaining_qty": 80,
+    "product_id": 1,
+    "product_name": "Cà tím",
+    "packaging_id": 1,
+    "packaging_label": "Thùng 20 kg",
+    "unit_name": "thùng",
+    "unit_base_qty": 20,
+    "quantity": 8,
+    "base_qty": 160,
+    "unit_price": 335000,
+    "amount": 2680000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 8
+   },
+   {
+    "id": 5,
+    "lot_id": 7,
+    "lot_received_at": "2026-12-06T20:50:00+07:00",
+    "lot_remaining_qty": 28,
+    "product_id": 5,
+    "product_name": "Xà lách",
+    "packaging_id": 9,
+    "packaging_label": "Thùng 15 kg",
+    "unit_name": "thùng",
+    "unit_base_qty": 15,
+    "quantity": 4,
+    "base_qty": 60,
+    "unit_price": 280000,
+    "amount": 1120000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 4
+   }
+  ],
+  "returns": [],
+  "shift": {
+   "id": 3,
+   "work_date": "2026-12-07",
+   "label": "Ca 07/12",
+   "is_open": false,
+   "closed_at": "2026-12-08T06:12:00+07:00",
+   "closer": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   }
+  }
+ }
+}

@@ -4,12 +4,17 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Presenters\Present;
 use App\Models\Lot;
+use App\Models\Product;
 use App\Models\Shift;
+use App\Models\Stall;
 use App\Services\LotStats;
 use App\Services\MetricsService;
-use App\Services\ShiftService;
+use App\Services\PeriodService;
+use App\Services\ReportBuilder;
+use App\Support\CustomerFilter;
 use App\Support\MarketTime;
 use App\Support\Qty;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,56 +24,53 @@ use Illuminate\Http\Request;
 class ReportController extends ApiController
 {
     public function __construct(
-        private readonly ShiftService $shifts,
+        private readonly PeriodService $periods,
         private readonly MetricsService $metrics,
+        private readonly ReportBuilder $reports,
         private readonly LotStats $lotStats,
     ) {}
 
+    /**
+     * Báo cáo trong khoảng đang xem (xem PeriodService), lọc được theo sản phẩm (products[])
+     * và theo khách (customers[]: retail, wholesale hoặc id khách sỉ). Không lọc thì số tổng là số của cả sạp.
+     */
     public function summary(Request $request): JsonResponse
     {
-        $data = $request->validate(['range' => ['nullable', 'in:shift,7d,30d']]);
-        $range = $data['range'] ?? 'shift';
         $stall = $this->stall($request);
-        $current = $this->shifts->current($stall);
+        $period = $this->periods->fromRequest($request, $stall);
 
-        if ($range === 'shift') {
-            $shifts = collect([$current]);
-            $rangeFrom = $rangeTo = $current->work_date->toDateString();
-        } else {
-            $to = MarketTime::today();
-            $from = $to->subDays($range === '7d' ? 6 : 29);
+        /** @var array{products?: array<int, int|string>|null, customers?: array<int, mixed>|null} $input */
+        $input = $request->validate([
+            'products' => ['nullable', 'array', 'max:200'],
+            'products.*' => ['integer'],
+            'customers' => ['nullable', 'array', 'max:200'],
+        ], [], ['products' => 'sản phẩm', 'products.*' => 'sản phẩm', 'customers' => 'khách']);
 
-            $shifts = Shift::query()
-                ->where('stall_id', $stall->id)
-                ->whereBetween('work_date', [$from->toDateString(), $to->toDateString()])
-                ->orderBy('work_date')
-                ->get();
+        $products = $this->productFilter($stall, $input['products'] ?? []);
+        $productIds = $products->isEmpty() ? null : $products->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $customers = CustomerFilter::parse($stall, $input['customers'] ?? [], 'customers');
+        $filtered = $productIds !== null || $customers !== null;
 
-            if (! $shifts->contains('id', $current->id)) {
-                $shifts->push($current);
-            }
-
-            // Đầu và cuối khoảng đang xem (không phải ngày của ca sớm nhất có số liệu).
-            // Ca đang mở cũ hơn đầu khoảng thì khoảng tính từ ngày của ca đó.
-            $rangeFrom = min($from->toDateString(), $current->work_date->toDateString());
-            $rangeTo = max($to->toDateString(), $current->work_date->toDateString());
-        }
-
-        $ids = $shifts->pluck('id')->all();
+        $shifts = $period->shifts;
+        $ids = $period->shiftIds();
         $per = $this->metrics->perShift($ids);
+        $report = $this->reports->build($ids, $productIds, $customers);
 
         $total = ['orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'profit' => 0, 'new_debt' => 0, 'debt_collected' => 0];
+        $salesPaid = 0;
         foreach ($per as $row) {
             foreach (array_keys($total) as $key) {
                 $total[$key] += $row[$key];
             }
+            $salesPaid += $row['sales_paid'];
         }
 
         // Lợi nhuận theo lô trong khoảng đang xem: mọi lô có bán, lợi nhuận cao nhất trước.
         // Lô chưa có giá báo vẫn hiện, lợi nhuận để null ("thiếu giá") và xếp cuối.
+        // Không lọc thì các dòng này đúng bằng MetricsService::lotRows.
         /** @var array<int, array{base_qty: int, amount: int, profit: int|null}> $byLot */
         $byLot = [];
-        foreach ($this->metrics->lotRows($ids) as $row) {
+        foreach ($report['lot_rows'] as $row) {
             $byLot[$row['lot_id']] ??= ['base_qty' => 0, 'amount' => 0, 'profit' => 0];
             $byLot[$row['lot_id']]['base_qty'] += $row['base_qty'];
             $byLot[$row['lot_id']]['amount'] += $row['amount'];
@@ -113,25 +115,81 @@ class ReportController extends ApiController
             ];
         }
 
-        return response()->json([
-            'range' => $range,
-            'from' => $rangeFrom,
-            'to' => $rangeTo,
-            'shifts_count' => $shifts->count(),
-            'summary' => [
+        $f = $report['summary'];
+        $summary = $filtered
+            ? [
+                'orders_count' => $f['orders_count'],
+                'revenue' => $f['revenue'],
+                'collected' => $f['collected'],
+                'profit' => $f['profit'],
+                'new_debt' => $f['new_debt'],
+                'debt_collected' => $f['debt_collected'],
+                'collected_ratio' => $f['collected'] !== null && $f['revenue'] > 0 ? round($f['collected'] / $f['revenue'], 4) : null,
+                'profit_margin' => $f['revenue'] > 0 ? round($f['profit'] / $f['revenue'], 4) : null,
+                'lots_missing_bao_price' => $lotsMissingBao,
+                'paid_at_sale' => $f['paid_at_sale'],
+                'revenue_share' => $total['revenue'] > 0 ? round($f['revenue'] / $total['revenue'], 4) : null,
+                'sold' => $f['sold'],
+            ]
+            : [
                 ...$total,
                 'collected_ratio' => $total['revenue'] > 0 ? round($total['collected'] / $total['revenue'], 4) : null,
                 'profit_margin' => $total['revenue'] > 0 ? round($total['profit'] / $total['revenue'], 4) : null,
                 'lots_missing_bao_price' => $lotsMissingBao,
+                'paid_at_sale' => $salesPaid,
+                'revenue_share' => null,
+                'sold' => null,
+            ];
+
+        return response()->json([
+            'range' => $period->range,
+            'from' => $period->from,
+            'to' => $period->to,
+            'shifts_count' => $shifts->count(),
+            'period' => $period->toArray(),
+            'filtered' => $filtered,
+            'filters' => [
+                'products' => $products->map(fn (Product $p): array => ['id' => $p->id, 'name' => $p->name])->values()->all(),
+                'customers' => $customers?->labels() ?? [],
             ],
+            'summary' => $summary,
             'revenue_by_shift' => $shifts->map(fn (Shift $s): array => [
                 ...Present::shift($s),
-                'revenue' => $per[$s->id]['revenue'],
-                'profit' => $per[$s->id]['profit'],
+                'revenue' => $filtered ? ($report['by_shift'][$s->id]['revenue'] ?? 0) : $per[$s->id]['revenue'],
+                'profit' => $filtered ? ($report['by_shift'][$s->id]['profit'] ?? 0) : $per[$s->id]['profit'],
             ])->values()->all(),
             'profit_by_lot' => $profitByLot,
             // Khác null khi số lô vượt giới hạn tải của báo cáo: danh sách chưa đủ.
             'profit_by_lot_truncated_at' => $truncatedAt,
+            'by_product' => $report['by_product'],
+            'by_customer' => $report['by_customer'],
+            'by_customer_total' => $report['by_customer_total'],
+            'product_options' => $report['product_options'],
         ]);
+    }
+
+    /**
+     * Sản phẩm được chọn để lọc, theo thứ tự gửi lên. Sản phẩm chưa từng có lô ở sạp thì bỏ qua.
+     *
+     * @param  array<int, int|string>  $ids
+     * @return Collection<int, Product>
+     */
+    private function productFilter(Stall $stall, array $ids): Collection
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        $found = Product::query()
+            ->whereIn('id', $ids)
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('lots')
+                ->whereColumn('lots.product_id', 'products.id')
+                ->where('lots.stall_id', $stall->id))
+            ->get()
+            ->keyBy('id');
+
+        return new Collection(array_values(array_filter(array_map(fn (int $id): ?Product => $found->get($id), $ids))));
     }
 }

@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart';
+
 import '../../api/api_client.dart';
+import '../../core/format.dart';
+import '../../data/period.dart';
 
 /// Lệnh API của nhóm Đơn và trả hàng (B01 đến B04), xem `backend/docs/api-app-sap.md`.
 ///
@@ -175,6 +179,34 @@ class SaleReturn {
   final List<SaleReturnLine> lines;
 }
 
+/// Ca của đơn (`shift` trong `GET /sales` và `GET /sales/{id}`).
+class SaleShift {
+  const SaleShift({
+    required this.id,
+    required this.workDate,
+    required this.isOpen,
+    this.closedAt,
+    this.closerName,
+  });
+
+  factory SaleShift.fromJson(Json j) => SaleShift(
+    id: j.integer('id'),
+    workDate: j.date('work_date'),
+    isOpen: j.flag('is_open'),
+    closedAt: j.dateOrNull('closed_at'),
+    closerName: j.objOrNull('closer')?.strOrNull('name'),
+  );
+
+  final int id;
+  final DateTime workDate;
+  final bool isOpen;
+  final DateTime? closedAt;
+  final String? closerName;
+
+  /// "Ca 07/12"
+  String get label => 'Ca ${dayMonth(workDate)}';
+}
+
 /// Một đơn bán. Dòng trong `GET /sales` chỉ có phần tóm tắt ([lines], [returns] rỗng,
 /// [canEdit], [canReturn] là false); `GET /sales/{id}` có đủ.
 class Sale {
@@ -195,6 +227,7 @@ class Sale {
     required this.paymentLabel,
     required this.returnedAmount,
     required this.hasReturns,
+    this.shift,
     this.canEdit = false,
     this.canReturn = false,
     this.lines = const [],
@@ -223,6 +256,10 @@ class Sale {
       paymentLabel: j.str('payment_status_label'),
       returnedAmount: j.integerOrNull('returned_amount') ?? 0,
       hasReturns: j.flag('has_returns'),
+      shift: switch (j.objOrNull('shift')) {
+        final Json sh => SaleShift.fromJson(sh),
+        null => null,
+      },
       canEdit: j.flag('can_edit'),
       canReturn: j.flag('can_return'),
       lines: lines,
@@ -260,12 +297,21 @@ class Sale {
   final String paymentLabel;
   final int returnedAmount;
   final bool hasReturns;
+
+  /// Ca của đơn; `null` khi máy chủ chưa gửi (bản API cũ).
+  final SaleShift? shift;
   final bool canEdit;
   final bool canReturn;
   final List<SaleLine> lines;
   final List<SaleReturn> returns;
 
   bool get isRetail => customer == null;
+
+  /// Đơn của ca đã chốt: chỉ xem, không sửa, không ghi trả hàng.
+  bool get readOnly => shift != null && !shift!.isOpen;
+
+  /// Còn ghi trả hàng được: hàng chưa trả hết và ca của đơn còn mở.
+  bool get returnable => canReturn && !readOnly;
 
   /// Phần tiền khách đưa dư, đã trừ vào nợ cũ của khách sỉ.
   int get oldDebtPaid {
@@ -274,7 +320,10 @@ class Sale {
   }
 }
 
-/// Số liệu ca ở đầu màn Đơn trong ca (`summary` của `GET /sales`).
+/// Số liệu ở đầu màn Đơn hàng (`summary` của `GET /sales`).
+///
+/// Không lọc khách, cách trả hay mã đơn thì là số liệu của các ca trong khoảng.
+/// Có lọc thì tính trên các đơn khớp: [collected], [debtCollected] là `null`.
 class ShiftSalesSummary {
   const ShiftSalesSummary({
     required this.ordersCount,
@@ -284,42 +333,161 @@ class ShiftSalesSummary {
     required this.debtCollected,
     required this.newDebt,
     required this.debtCustomersCount,
+    this.paidAmount = 0,
   });
 
   factory ShiftSalesSummary.fromJson(Json j) => ShiftSalesSummary(
     ordersCount: j.integerOrNull('orders_count') ?? 0,
     debtOrdersCount: j.integerOrNull('debt_orders_count') ?? 0,
     revenue: j.integerOrNull('revenue') ?? 0,
-    collected: j.integerOrNull('collected') ?? 0,
-    debtCollected: j.integerOrNull('debt_collected') ?? 0,
+    collected: j.integerOrNull('collected'),
+    debtCollected: j.integerOrNull('debt_collected'),
     newDebt: j.integerOrNull('new_debt') ?? 0,
     debtCustomersCount: j.integerOrNull('debt_customers_count') ?? 0,
+    paidAmount: j.integerOrNull('paid_amount') ?? 0,
   );
 
   final int ordersCount;
   final int debtOrdersCount;
   final int revenue;
 
-  /// Tiền đã thu: tiền bán cộng thu nợ.
-  final int collected;
-  final int debtCollected;
+  /// Tiền đã thu: tiền bán cộng thu nợ. `null` khi đang lọc.
+  final int? collected;
+  final int? debtCollected;
   final int newDebt;
   final int debtCustomersCount;
+
+  /// Khách trả lúc mua (cộng `paid_amount` của các đơn).
+  final int paidAmount;
 }
 
-/// Đơn của một ca: `GET /sales`.
-class ShiftSales {
-  const ShiftSales({
-    required this.shiftDate,
-    required this.summary,
-    required this.sales,
+/// Cách trả để lọc đơn (`payment` của `GET /sales`); `null` là tất cả.
+extension SalePaymentLabel on SalePayment {
+  String get label => switch (this) {
+    SalePayment.paid => 'Trả đủ',
+    SalePayment.partial => 'Trả một phần',
+    SalePayment.debt => 'Ghi nợ',
+  };
+}
+
+/// Bộ lọc của màn Đơn hàng.
+@immutable
+class SalesQuery {
+  const SalesQuery({
+    this.period = const Period.current(),
+    this.customer = const CustomerFilter.all(),
+    this.payment,
+    this.code = '',
   });
 
+  final Period period;
+  final CustomerFilter customer;
+  final SalePayment? payment;
+
+  /// Mã đơn gõ ở ô tìm (khớp một phần).
+  final String code;
+
+  /// Đang lọc gì đó ngoài ca đang mở (hiện nút "Xóa bộ lọc").
+  bool get isFiltered => this != const SalesQuery();
+
+  /// Lọc theo khách, cách trả hoặc mã đơn (số liệu tính trên các đơn khớp).
+  bool get narrowsOrders =>
+      !customer.isAll || payment != null || code.trim().isNotEmpty;
+
+  SalesQuery copyWith({
+    Period? period,
+    CustomerFilter? customer,
+    SalePayment? Function()? payment,
+    String? code,
+  }) => SalesQuery(
+    period: period ?? this.period,
+    customer: customer ?? this.customer,
+    payment: payment == null ? this.payment : payment(),
+    code: code ?? this.code,
+  );
+
+  Map<String, Object?> get query => {
+    ...period.query,
+    'customer': customer.queryValue,
+    'payment': payment?.name,
+    'q': code.trim(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SalesQuery &&
+      other.period == period &&
+      other.customer == customer &&
+      other.payment == payment &&
+      other.code.trim() == code.trim();
+
+  @override
+  int get hashCode => Object.hash(period, customer, payment, code.trim());
+}
+
+/// Một trang của `GET /sales`.
+class SalesPage {
+  const SalesPage({
+    required this.period,
+    required this.shiftDate,
+    required this.filtered,
+    required this.summary,
+    required this.sales,
+    required this.total,
+    required this.page,
+    required this.lastPage,
+  });
+
+  factory SalesPage.fromJson(Json j) {
+    final meta = j.objOrNull('meta');
+    final sales = j.listOf('data', Sale.fromJson);
+    return SalesPage(
+      period: switch (j.objOrNull('period')) {
+        final Json p => PeriodInfo.fromJson(p),
+        null => null,
+      },
+      shiftDate: j.objOrNull('shift')?.dateOrNull('work_date'),
+      filtered: j.flag('filtered'),
+      summary: ShiftSalesSummary.fromJson(j.obj('summary')),
+      sales: sales,
+      total: meta?.integerOrNull('total') ?? sales.length,
+      page: meta?.integerOrNull('current_page') ?? 1,
+      lastPage: meta?.integerOrNull('last_page') ?? 1,
+    );
+  }
+
+  /// Khoảng đang xem theo máy chủ; `null` với bản API cũ.
+  final PeriodInfo? period;
+
+  /// Ngày của ca khi đang xem đúng một ca.
   final DateTime? shiftDate;
+  final bool filtered;
   final ShiftSalesSummary summary;
 
   /// Mới nhất trước.
   final List<Sale> sales;
+
+  /// Tổng số đơn khớp (mọi trang).
+  final int total;
+  final int page;
+  final int lastPage;
+
+  bool get hasMore => page < lastPage;
+
+  /// Gộp trang sau vào: giữ số liệu của trang đầu, bỏ đơn trùng.
+  SalesPage append(SalesPage next) {
+    final seen = {for (final s in sales) s.id};
+    return SalesPage(
+      period: period,
+      shiftDate: shiftDate,
+      filtered: filtered,
+      summary: summary,
+      sales: [...sales, ...next.sales.where((s) => !seen.contains(s.id))],
+      total: next.total,
+      page: next.page,
+      lastPage: next.lastPage,
+    );
+  }
 }
 
 /// Kết quả `PUT /sales/{id}`.
@@ -513,29 +681,21 @@ class PickProductDetail {
 
 // ------------------------------------------------------------------ lệnh
 
-/// `GET /sales`: đơn của ca đang mở và số liệu ca. Lấy hết các trang (100 đơn một trang).
-Future<ShiftSales> fetchShiftSales() async {
-  final sales = <Sale>[];
-  Json? first;
-  var page = 1;
-  while (true) {
-    final res = await _api.get(
-      '/sales',
-      query: {'per_page': 100, if (page > 1) 'page': page},
-    );
-    first ??= res;
-    sales.addAll(res.listOf('data', Sale.fromJson));
-    final meta = res.objOrNull('meta');
-    final last = meta?.integerOrNull('last_page') ?? 1;
-    if (page >= last || page >= 20) break;
-    page++;
-  }
-  return ShiftSales(
-    shiftDate: first.objOrNull('shift')?.dateOrNull('work_date'),
-    summary: ShiftSalesSummary.fromJson(first.obj('summary')),
-    sales: sales,
-  );
-}
+/// `GET /sales`: một trang đơn khớp [query] (mới nhất trước) và số liệu.
+Future<SalesPage> fetchSales(
+  SalesQuery query, {
+  int page = 1,
+  int perPage = 50,
+}) async => SalesPage.fromJson(
+  await _api.get(
+    '/sales',
+    query: {...query.query, 'per_page': perPage, if (page > 1) 'page': page},
+  ),
+);
+
+/// Số đơn khớp [query] (nút "Xem 6 đơn" của ngăn lọc).
+Future<int> countSales(SalesQuery query) async =>
+    (await fetchSales(query, perPage: 1)).total;
 
 /// `GET /sales/{id}`: chi tiết đơn, có dòng hàng, các lần trả, `can_edit`, `can_return`.
 Future<Sale> fetchSale(int id) async =>

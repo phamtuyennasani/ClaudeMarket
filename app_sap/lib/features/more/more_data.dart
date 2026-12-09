@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../data/period.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/display.dart';
@@ -101,63 +102,75 @@ abstract final class MoreAccount {
 // Báo cáo của sạp (G01, I08)
 // ---------------------------------------------------------------------------
 
-enum ReportPeriod {
-  shift('Ca này', 'shift'),
-  week('7 ngày', '7d'),
-  month('30 ngày', '30d');
-
-  const ReportPeriod(this.label, this.range);
-  final String label;
-
-  /// Tham số `range` của `GET /reports/summary`.
-  final String range;
-}
-
 /// Một cột "Doanh thu theo ca". [open] là ca đang mở (cột màu nhạt).
 class ReportBar {
-  const ReportBar(this.date, this.revenue, {this.open = false});
+  const ReportBar(
+    this.date,
+    this.revenue, {
+    this.open = false,
+    this.decimals = 1,
+  });
   final String date;
   final int revenue;
   final bool open;
 
-  /// Triệu đồng, một chữ số lẻ: 24.120.000 -> "24,1".
+  /// Số chữ số lẻ khi ghi triệu đồng: 1 ("24,1"), 2 khi cột nhỏ ("3,06").
+  final int decimals;
+
+  /// Triệu đồng: 24.120.000 -> "24,1"; 3.060.000 (2 số lẻ) -> "3,06".
   String get value {
-    final tenths = (revenue / 100000).round();
-    return '${tenths ~/ 10},${tenths % 10}';
+    final scale = decimals == 2 ? 100 : 10;
+    final parts = (revenue / (1000000 / scale)).round();
+    final frac = (parts % scale).abs().toString().padLeft(decimals, '0');
+    return '${parts ~/ scale},$frac';
   }
 }
 
 /// Chữ hiện của báo cáo (khoảng ngày, chú thích số liệu).
 extension ReportView on StallReport {
-  List<ReportBar> get bars => [
-    for (final s in shifts)
-      ReportBar(dayMonth(s.workDate), s.revenue, open: s.isOpen),
-  ];
+  /// Cột cao nhất dưới 10 triệu thì ghi hai số lẻ cho dễ so.
+  List<ReportBar> get bars {
+    final top = shifts.fold(0, (m, s) => s.revenue > m ? s.revenue : m);
+    return [
+      for (final s in shifts)
+        ReportBar(
+          dayMonth(s.workDate),
+          s.revenue,
+          open: s.isOpen,
+          decimals: top < 10000000 ? 2 : 1,
+        ),
+    ];
+  }
 
-  /// Điện thoại "05/12 đến 08/12/2026", tablet "05/12 – 08/12/2026",
-  /// "Ca 08/12/2026, đang mở" khi xem ca này.
-  String rangeText({required bool tablet}) {
-    final open = openShift;
-    if (range == 'shift') {
-      final d = to ?? open?.workDate;
-      if (d == null) return 'Ca đang mở';
-      return 'Ca ${date(d)}${open != null ? ', đang mở' : ''}';
+  /// "02/12 đến 08/12/2026, 7 ca"; một ngày thì "08/12/2026, 1 ca".
+  /// Xem một ca: "Ca 08/12/2026, đang mở", "Ca 07/12/2026, đã chốt".
+  String get rangeCaption {
+    final p = period;
+    if (p != null && p.isShift) {
+      return 'Ca ${date(p.to)}, ${openShift != null ? 'đang mở' : 'đã chốt'}';
     }
+    if (p != null) return p.caption;
     final f = from;
     final t = to;
-    if (f == null || t == null) return '';
-    if (f == t) return date(t);
-    return tablet
-        ? '${dayMonth(f)} – ${date(t)}'
-        : '${dayMonth(f)} đến ${date(t)}';
+    if (f == null || t == null) return '${number(shiftsCount)} ca';
+    return PeriodInfo(
+      isShift: false,
+      from: f,
+      to: t,
+      shiftsCount: shiftsCount,
+    ).caption;
   }
 
   String get ordersText => '${number(ordersCount)} đơn';
   String get shiftsText => '${number(shiftsCount)} ca';
 
-  String get collectedCaption {
+  /// "gồm cả thu nợ, 95% doanh thu" (tablet), "gồm cả thu nợ" (điện thoại).
+  String collectedCaption({required bool tablet}) {
     final r = collectedRatio;
-    return r == null ? 'chưa có' : '${(r * 100).round()}% doanh thu';
+    if (r == null) return 'chưa có';
+    return tablet
+        ? 'gồm cả thu nợ, ${(r * 100).round()}% doanh thu'
+        : 'gồm cả thu nợ';
   }
 
   String get profitCaption {
@@ -169,9 +182,18 @@ extension ReportView on StallReport {
   }
 
   /// Chữ trong khung trống: "Chưa có số liệu trong 7 ngày này".
-  String get emptyTitle => switch (range) {
-    'shift' => 'Chưa có số liệu trong ca này',
-    '7d' => 'Chưa có số liệu trong 7 ngày này',
-    _ => 'Chưa có số liệu trong 30 ngày này',
+  String emptyTitle(Period p) => switch (p.kind) {
+    PeriodKind.current || PeriodKind.shift => 'Chưa có số liệu trong ca này',
+    PeriodKind.days7 => 'Chưa có số liệu trong 7 ngày này',
+    PeriodKind.days30 => 'Chưa có số liệu trong 30 ngày này',
+    PeriodKind.month => 'Chưa có số liệu trong tháng này',
+    PeriodKind.range => 'Chưa có số liệu trong khoảng này',
   };
+}
+
+/// "12,9%": tỉ lệ một chữ số lẻ, dấu phẩy.
+String percent(double ratio) {
+  final tenths = (ratio * 1000).round();
+  final sign = tenths < 0 ? '-' : '';
+  return '$sign${tenths.abs() ~/ 10},${tenths.abs() % 10}%';
 }

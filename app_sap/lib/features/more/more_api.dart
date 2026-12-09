@@ -1,4 +1,8 @@
+import 'package:flutter/foundation.dart';
+
 import '../../api/api_client.dart';
+import '../../core/format.dart';
+import '../../data/period.dart';
 
 // ---------------------------------------------------------------------------
 // Báo cáo (G01): GET /reports/summary
@@ -60,7 +64,224 @@ class LotProfit {
   bool get missingBaoPrice => profit == null;
 }
 
-/// Báo cáo của sạp trong một khoảng ("Ca này", "7 ngày", "30 ngày").
+/// Số đã bán theo một đơn vị ("98 thùng"): `sold_units`, `sold.units`, `sold.base`.
+class SoldQty {
+  const SoldQty(this.unit, this.qty);
+
+  factory SoldQty.fromJson(Json j) =>
+      SoldQty(j.strOrNull('unit') ?? '', j.numberOrNull('qty') ?? 0);
+
+  final String unit;
+  final double qty;
+}
+
+/// "98 thùng", "62 thùng, 12 kg"; rỗng khi chưa bán.
+String soldText(List<SoldQty> list) => [
+  for (final q in list)
+    if (q.qty != 0) '${qty(q.qty)}${q.unit.isEmpty ? '' : ' ${q.unit}'}',
+].join(', ');
+
+/// Một dòng của bảng "Theo sản phẩm" (`by_product`).
+class ProductReport {
+  const ProductReport({
+    required this.id,
+    required this.name,
+    required this.sold,
+    required this.revenue,
+    required this.revenueShare,
+    required this.profit,
+    required this.margin,
+    required this.lotsMissingBaoPrice,
+  });
+
+  factory ProductReport.fromJson(Json j) => ProductReport(
+    id: j.integer('product_id'),
+    name: j.str('name'),
+    sold: j.listOf('sold_units', SoldQty.fromJson),
+    revenue: j.integerOrNull('revenue') ?? 0,
+    revenueShare: j.numberOrNull('revenue_share'),
+    profit: j.integerOrNull('profit'),
+    margin: j.numberOrNull('margin'),
+    lotsMissingBaoPrice: j.integerOrNull('lots_missing_bao_price') ?? 0,
+  );
+
+  final int id;
+  final String name;
+  final List<SoldQty> sold;
+  final int revenue;
+
+  /// Phần trong doanh thu của bảng (0,204).
+  final double? revenueShare;
+
+  /// Lợi nhuận phần đã có giá báo; null khi mọi lô của sản phẩm chưa có giá báo.
+  final int? profit;
+  final double? margin;
+  final int lotsMissingBaoPrice;
+}
+
+/// Một dòng của bảng "Theo khách" (`by_customer`): khách lẻ gộp một dòng, rồi từng khách sỉ.
+class CustomerReport {
+  const CustomerReport({
+    required this.key,
+    required this.name,
+    required this.isRetail,
+    required this.phone,
+    required this.ordersCount,
+    required this.revenue,
+    required this.paidAtSale,
+    required this.newDebt,
+    required this.debtCollected,
+    required this.sold,
+  });
+
+  factory CustomerReport.fromJson(Json j) => CustomerReport(
+    key: j.str('key'),
+    name: j.str('name'),
+    isRetail: j.strOrNull('kind') == 'retail',
+    phone: j.strOrNull('phone'),
+    ordersCount: j.integerOrNull('orders_count') ?? 0,
+    revenue: j.integerOrNull('revenue') ?? 0,
+    paidAtSale: j.integerOrNull('paid_at_sale') ?? 0,
+    newDebt: j.integerOrNull('new_debt') ?? 0,
+    debtCollected: j.integerOrNull('debt_collected') ?? 0,
+    sold: j.listOf('sold_units', SoldQty.fromJson),
+  );
+
+  /// `retail` hoặc id khách sỉ.
+  final String key;
+  final String name;
+  final bool isRetail;
+  final String? phone;
+  final int ordersCount;
+  final int revenue;
+
+  /// Khách trả lúc mua.
+  final int paidAtSale;
+  final int newDebt;
+
+  /// Thu nợ trong khoảng, kể cả nợ của đơn cũ hơn.
+  final int debtCollected;
+
+  /// Đã bán cho khách (khi lọc sản phẩm).
+  final List<SoldQty> sold;
+}
+
+/// Dòng cộng của bảng "Theo khách" (`by_customer_total`).
+class CustomerReportTotal {
+  const CustomerReportTotal({
+    required this.ordersCount,
+    required this.revenue,
+    required this.paidAtSale,
+    required this.newDebt,
+    required this.debtCollected,
+  });
+
+  factory CustomerReportTotal.fromJson(Json? j) => CustomerReportTotal(
+    ordersCount: j?.integerOrNull('orders_count') ?? 0,
+    revenue: j?.integerOrNull('revenue') ?? 0,
+    paidAtSale: j?.integerOrNull('paid_at_sale') ?? 0,
+    newDebt: j?.integerOrNull('new_debt') ?? 0,
+    debtCollected: j?.integerOrNull('debt_collected') ?? 0,
+  );
+
+  final int ordersCount;
+  final int revenue;
+  final int paidAtSale;
+  final int newDebt;
+  final int debtCollected;
+}
+
+/// Sản phẩm để chọn trong bộ lọc (`product_options`): mọi sản phẩm có bán trong khoảng.
+class ProductOption {
+  const ProductOption({
+    required this.id,
+    required this.name,
+    required this.sold,
+  });
+
+  factory ProductOption.fromJson(Json j) => ProductOption(
+    id: j.integer('id'),
+    name: j.str('name'),
+    sold: j.listOf('sold_units', SoldQty.fromJson),
+  );
+
+  final int id;
+  final String name;
+  final List<SoldQty> sold;
+}
+
+/// Bộ lọc của báo cáo: khoảng thời gian, sản phẩm, khách. Bỏ trống là tính tất cả.
+@immutable
+class ReportQuery {
+  const ReportQuery({
+    this.period = const Period.days7(),
+    this.products = const {},
+    this.customers = const {},
+  });
+
+  final Period period;
+
+  /// Sản phẩm đã chọn: id và tên.
+  final Map<int, String> products;
+
+  /// Khách đã chọn: khóa (`retail`, `wholesale`, id khách sỉ) và nhãn.
+  final Map<String, String> customers;
+
+  /// Khác mặc định (7 ngày, mọi sản phẩm, mọi khách): hiện nút "Xóa bộ lọc".
+  bool get isFiltered => this != const ReportQuery();
+
+  /// Đang lọc sản phẩm hay khách (số liệu chỉ tính phần khớp).
+  bool get narrows => products.isNotEmpty || customers.isNotEmpty;
+
+  ReportQuery copyWith({
+    Period? period,
+    Map<int, String>? products,
+    Map<String, String>? customers,
+  }) => ReportQuery(
+    period: period ?? this.period,
+    products: products ?? this.products,
+    customers: customers ?? this.customers,
+  );
+
+  Map<String, Object?> get query => {
+    ...period.query,
+    'products[]': products.keys.toList(),
+    'customers[]': customers.keys.toList(),
+  };
+
+  /// "Cà tím", "2 sản phẩm".
+  String? get productsLabel => switch (products.length) {
+    0 => null,
+    1 => products.values.first,
+    _ => '${products.length} sản phẩm',
+  };
+
+  /// "Khách sỉ", "Khách lẻ", "Quán cơm Út Mười", "2 nhóm khách".
+  String? get customersLabel => switch (customers.length) {
+    0 => null,
+    1 => customers.values.first,
+    _ => '${customers.length} nhóm khách',
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReportQuery &&
+      other.period == period &&
+      _sameKeys(other.products.keys, products.keys) &&
+      _sameKeys(other.customers.keys, customers.keys);
+
+  @override
+  int get hashCode => Object.hash(
+    period,
+    Object.hashAllUnordered(products.keys),
+    Object.hashAllUnordered(customers.keys),
+  );
+
+  static bool _sameKeys<T>(Iterable<T> a, Iterable<T> b) =>
+      a.length == b.length && a.toSet().containsAll(b);
+}
+
+/// Báo cáo của sạp trong một khoảng, có thể lọc sản phẩm và khách.
 class StallReport {
   const StallReport({
     required this.range,
@@ -77,18 +298,38 @@ class StallReport {
     required this.shifts,
     required this.lots,
     required this.lotsTruncatedAt,
+    this.period,
+    this.filtered = false,
+    this.paidAtSale = 0,
+    this.newDebt = 0,
+    this.debtCollected = 0,
+    this.revenueShare,
+    this.soldUnits = const [],
+    this.soldBase = const [],
+    this.byProduct = const [],
+    this.byCustomer = const [],
+    this.customerTotal = const CustomerReportTotal(
+      ordersCount: 0,
+      revenue: 0,
+      paidAtSale: 0,
+      newDebt: 0,
+      debtCollected: 0,
+    ),
+    this.productOptions = const [],
+    this.filterProducts = const {},
   });
 
   factory StallReport.fromJson(Json j) {
     final s = j.obj('summary');
+    final sold = s.objOrNull('sold');
     return StallReport(
-      range: j.str('range'),
+      range: j.strOrNull('range') ?? '',
       from: j.dateOrNull('from'),
       to: j.dateOrNull('to'),
       shiftsCount: j.integerOrNull('shifts_count') ?? 0,
       ordersCount: s.integer('orders_count'),
       revenue: s.integer('revenue'),
-      collected: s.integer('collected'),
+      collected: s.integerOrNull('collected'),
       profit: s.integer('profit'),
       collectedRatio: s.numberOrNull('collected_ratio'),
       profitMargin: s.numberOrNull('profit_margin'),
@@ -96,13 +337,35 @@ class StallReport {
       shifts: j.listOf('revenue_by_shift', ReportShift.fromJson),
       lots: j.listOf('profit_by_lot', LotProfit.fromJson),
       lotsTruncatedAt: j.integerOrNull('profit_by_lot_truncated_at'),
+      period: switch (j.objOrNull('period')) {
+        final Json p => PeriodInfo.fromJson(p),
+        null => null,
+      },
+      filtered: j.flag('filtered'),
+      paidAtSale: s.integerOrNull('paid_at_sale') ?? 0,
+      newDebt: s.integerOrNull('new_debt') ?? 0,
+      debtCollected: s.integerOrNull('debt_collected') ?? 0,
+      revenueShare: s.numberOrNull('revenue_share'),
+      soldUnits: sold?.listOf('units', SoldQty.fromJson) ?? const [],
+      soldBase: sold?.listOf('base', SoldQty.fromJson) ?? const [],
+      byProduct: j.listOf('by_product', ProductReport.fromJson),
+      byCustomer: j.listOf('by_customer', CustomerReport.fromJson),
+      customerTotal: CustomerReportTotal.fromJson(
+        j.objOrNull('by_customer_total'),
+      ),
+      productOptions: j.listOf('product_options', ProductOption.fromJson),
+      filterProducts: {
+        for (final p
+            in j.objOrNull('filters')?.objList('products') ?? const <Json>[])
+          p.integer('id'): p.str('name'),
+      },
     );
   }
 
-  /// `shift`, `7d` hoặc `30d`.
+  /// `shift`, `7d`, `30d`; rỗng khi xem theo ca đã chốt hoặc khoảng ngày.
   final String range;
 
-  /// Ngày ca sớm nhất và muộn nhất trong khoảng.
+  /// Đầu và cuối khoảng đang xem.
   final DateTime? from;
   final DateTime? to;
   final int shiftsCount;
@@ -110,7 +373,9 @@ class StallReport {
 
   /// Doanh thu, gồm cả ghi nợ.
   final int revenue;
-  final int collected;
+
+  /// Tiền đã thu; null khi lọc sản phẩm (tiền thu không chia theo sản phẩm).
+  final int? collected;
 
   /// Lợi nhuận của sạp, chưa tính các lô thiếu giá báo.
   final int profit;
@@ -130,6 +395,33 @@ class StallReport {
 
   /// Khác null khi số lô vượt giới hạn tải: danh sách [lots] chưa đủ.
   final int? lotsTruncatedAt;
+
+  /// Khoảng theo máy chủ; null với bản API cũ.
+  final PeriodInfo? period;
+
+  /// Đang lọc sản phẩm hoặc khách.
+  final bool filtered;
+
+  /// Khách trả lúc mua (theo bộ lọc khách).
+  final int paidAtSale;
+  final int newDebt;
+  final int debtCollected;
+
+  /// Doanh thu sau lọc trên doanh thu cả sạp; null khi không lọc.
+  final double? revenueShare;
+
+  /// Đã bán theo quy cách và theo đơn vị gốc (khi lọc sản phẩm).
+  final List<SoldQty> soldUnits;
+  final List<SoldQty> soldBase;
+  final List<ProductReport> byProduct;
+  final List<CustomerReport> byCustomer;
+  final CustomerReportTotal customerTotal;
+
+  /// Sản phẩm có bán trong khoảng (không theo bộ lọc), để chọn trong ô lọc.
+  final List<ProductOption> productOptions;
+
+  /// Sản phẩm máy chủ đã lọc theo (`filters.products`): id và tên.
+  final Map<int, String> filterProducts;
 
   bool get isEmpty => ordersCount == 0 && lots.isEmpty;
 
@@ -156,14 +448,16 @@ class StallReport {
     shifts: const [],
     lots: const [],
     lotsTruncatedAt: null,
+    period: period,
+    productOptions: productOptions,
   );
 }
 
-/// `GET /reports/summary?range=shift|7d|30d`.
-Future<StallReport> fetchReport(String range) async {
+/// `GET /reports/summary` theo [query] (khoảng, `products[]`, `customers[]`).
+Future<StallReport> fetchReport(ReportQuery query) async {
   final res = await ApiClient.instance.get(
     '/reports/summary',
-    query: {'range': range},
+    query: query.query,
   );
   return StallReport.fromJson(res);
 }

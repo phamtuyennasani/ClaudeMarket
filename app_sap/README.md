@@ -74,7 +74,8 @@ trong `lib/app/router.dart`. Số của đơn, phiếu, lô, khách trong các �
 ### Bố cục
 
 Từ 900 điểm chiều ngang trở lên app dùng bố cục tablet (`lib/core/layout.dart`). Figma vẽ tablet ở khổ 1180 × 820;
-ở tablet hẹp hơn (1024 × 768) lưới sản phẩm tự xuống 2 cột và bảng Đơn trong ca ẩn cột "Khách đưa".
+ở tablet hẹp hơn (1024 × 768) lưới sản phẩm tự xuống 2 cột, bảng Đơn hàng ẩn cột "Khách đưa"
+và nút lọc của Báo cáo bỏ chữ "tất cả".
 
 Bản web dùng để soát giao diện nên chạy bản release (`flutter build web --release`, rồi phục vụ thư mục `build/web`);
 bản debug trên `web-server` hiện đang trắng màn vì lỗi của công cụ gỡ lỗi Flutter web.
@@ -158,14 +159,21 @@ và `android/app/src/main/res/`. Máy ảo iOS hay giữ icon cũ: xóa app trê
 |---|---|
 | Đăng nhập | `/dang-nhap` |
 | Bán hàng | `/ban-hang`, `/ban-hang/don-dang-tao` (chỉ điện thoại), `/ban-hang/chon-khach`, `/ban-hang/thanh-toan`, `/ban-hang/da-luu` |
-| Đơn và trả hàng | `/don`, `/don/:id`, `/don/:id/sua`, `/don/:id/tra-hang` |
+| Đơn và trả hàng | `/don`, `/don/loc` (mở sẵn hộp chọn thời gian hoặc ngăn "Lọc đơn"), `/don/:id`, `/don/:id/sua`, `/don/:id/tra-hang` |
 | Nhận hàng và giá báo | `/nhan-hang`, `/nhan-hang/:id`, `/nhan-hang/:id/xac-nhan`, `/nhan-hang/:id/gia-bao` |
 | Tồn kho | `/ton-kho`, `/ton-kho/:lotId` |
 | Khách sỉ và công nợ | `/khach`, `/khach/them`, `/khach/:id`, `/khach/:id/thu-no`, `/khach/:id/dao-thu-no?thu=<id lần thu>` |
 | Ca và chốt ca | `/ca`, `/ca/chot`, `/ca/chot/xac-nhan` |
-| Thêm, báo cáo, thông báo, tài khoản | `/them`, `/bao-cao`, `/thong-bao`, `/thong-bao?id=<id thông báo>`, `/tai-khoan` |
+| Thêm, báo cáo, thông báo, tài khoản | `/them`, `/bao-cao`, `/bao-cao/loc` (mở sẵn hộp "Lọc báo cáo"), `/thong-bao`, `/thong-bao?id=<id thông báo>`, `/tai-khoan` |
 
 `:id` là id của đơn, phiếu, lô, khách trong API.
+
+Bộ lọc đọc được từ đường dẫn (để mở thẳng một khung khi soát giao diện):
+
+- Đơn hàng: `ky=7d|30d`, hoặc `ca=<id ca>&ngay=<yyyy-mm-dd>`, hoặc `tu=<yyyy-mm-dd>&den=<yyyy-mm-dd>`;
+  `khach=le|si|<id khách sỉ>`; `tt=paid|partial|debt`; `q=<mã đơn>`. Ví dụ `/don?ky=7d&khach=1`.
+- Báo cáo: `xem=san-pham|khach` (thẻ), `ky=shift|30d` (mặc định 7 ngày), `sp=<id sản phẩm>` (lặp được),
+  `khach=le|si|<id khách sỉ>`. Ví dụ `/bao-cao?sp=1&khach=si`.
 
 ## Chỗ khác Figma
 
@@ -182,6 +190,13 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Sổ nợ có nút sửa thông tin khách.
 - Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
 - Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.
+- Đơn của ca đã chốt chỉ xem (B07), không có nút trả hàng, theo Figma. API vẫn cho ghi trả hàng
+  với các đơn này (`can_return`), nên muốn mở lại thì chỉ cần sửa app.
+- Báo cáo: ô chọn Khách (Figma chưa vẽ riêng) làm giống ô chọn sản phẩm: ô tìm, chọn nhiều bằng ô tích,
+  gồm Khách lẻ, Tất cả khách sỉ và từng khách sỉ. Chọn "Tất cả khách sỉ" thì bỏ các khách sỉ lẻ đã chọn.
+- Báo cáo, thẻ Theo khách khi đang lọc sản phẩm: số đơn và doanh thu chỉ tính sản phẩm đã chọn, còn trả lúc mua,
+  ghi nợ mới và thu nợ là số của cả đơn (API không chia tiền theo sản phẩm); dưới bảng có câu ghi rõ.
+- Báo cáo trên điện thoại: hộp lọc chỉ hiện hai ca gần nhất như Figma (tablet hiện ba).
 
 ## Vân tay và khuôn mặt
 

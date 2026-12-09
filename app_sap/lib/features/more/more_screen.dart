@@ -11,7 +11,8 @@ import '../../widgets/display.dart';
 import 'reports_screen.dart';
 import 'widgets/more_widgets.dart';
 
-/// G00 Thêm (chỉ điện thoại): thẻ ca đang mở, Báo cáo, Thông báo, Tài khoản, đăng xuất.
+/// G00 Thêm (chỉ điện thoại): thẻ ca đang mở, Đơn hàng, Báo cáo, Thông báo, Tài khoản,
+/// đăng xuất.
 /// Thẻ ca và số thông báo chưa đọc lấy từ phiên đăng nhập (`GET /me`).
 /// Trên tablet các mục này nằm ở thanh bên nên đường dẫn này hiện màn Báo cáo.
 class MoreScreen extends StatelessWidget {
@@ -36,6 +37,13 @@ class MoreScreen extends StatelessWidget {
             AppCard(
               child: Column(
                 children: [
+                  _MenuRow(
+                    icon: AppIcons.history,
+                    title: 'Đơn hàng',
+                    subtitle: 'Xem lại đơn đã bán, lọc theo ca và khách',
+                    onTap: () => context.push(NavTab.orders.path),
+                  ),
+                  const HDivider(),
                   _MenuRow(
                     icon: AppIcons.chart,
                     title: 'Báo cáo của sạp',

@@ -5,11 +5,13 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/period.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import 'order_detail_screen.dart';
 import 'order_return_screen.dart';
@@ -17,9 +19,10 @@ import 'orders_api.dart';
 import 'orders_data.dart';
 import 'widgets/list_skeleton.dart';
 import 'widgets/order_bits.dart';
+import 'widgets/order_filters.dart';
 import 'widgets/shift_stats.dart';
 
-/// Cột bảng đơn trên tablet (B01, H02). Tỉ lệ theo bề rộng cột trong Figma.
+/// Cột bảng đơn của một ca trên tablet (B01, H02). Tỉ lệ theo bề rộng cột trong Figma.
 const _tableColumns = [
   TableCol('Mã đơn', flex: 2020),
   TableCol('Giờ', flex: 715),
@@ -30,10 +33,6 @@ const _tableColumns = [
   TableCol('Ghi nợ', flex: 1165, align: TextAlign.right),
   TableCol('Thanh toán', flex: 1970),
 ];
-
-/// Cột "Khách đưa" và bề rộng bảng dưới mức đó thì ẩn cột này.
-const _paidColumn = 5;
-const _narrowTableWidth = 1000.0;
 
 /// Bảng hẹp (tablet 1024): không có "Khách đưa"; cột có độ dài biết trước
 /// (mã đơn, giờ, tiền, nhãn) giữ bề rộng cố định, cột Khách nhận phần còn lại.
@@ -47,18 +46,76 @@ const _narrowColumns = [
   TableCol('Thanh toán', width: 150),
 ];
 
-const _loadingNote =
-    'Đang tải đơn của ca. Các danh sách khác trong app cũng hiện khung chờ như thế này.';
+/// Nhiều ca, lọc một khách (B06): thay cột Khách bằng Thời gian và Ca.
+const _rangeColumns = [
+  TableCol('Mã đơn', flex: 1930),
+  TableCol('Thời gian', flex: 1175),
+  TableCol('Ca', flex: 1565),
+  TableCol('Dòng', flex: 570, align: TextAlign.right),
+  TableCol('Tổng tiền', flex: 1115, align: TextAlign.right),
+  TableCol('Khách đưa', flex: 1115, align: TextAlign.right),
+  TableCol('Ghi nợ', flex: 1115, align: TextAlign.right),
+  TableCol('Thanh toán', flex: 1885),
+];
 
-/// B01 Đơn trong ca (kèm H02 `?demo=loading`, I03 `?demo=empty`), dữ liệu từ `GET /sales`.
+/// Nhiều ca, nhiều khách: cần cả Ca và Khách nên bỏ Dòng và Khách đưa
+/// (xem được trong chi tiết đơn).
+const _rangeCustomerColumns = [
+  TableCol('Mã đơn', width: 190),
+  TableCol('Thời gian', width: 112),
+  TableCol('Ca', width: 150),
+  TableCol('Khách'),
+  TableCol('Tổng tiền', width: 112, align: TextAlign.right),
+  TableCol('Ghi nợ', width: 112, align: TextAlign.right),
+  TableCol('Thanh toán', width: 180),
+];
+
+/// Bảng hẹp của khoảng nhiều ca: bỏ thêm Ghi nợ (vẫn thấy trong nhãn thanh toán).
+const _narrowRangeColumns = [
+  TableCol('Mã đơn', width: 186),
+  TableCol('Thời gian', width: 106),
+  TableCol('Ca', width: 146),
+  TableCol('Khách'),
+  TableCol('Tổng tiền', width: 112, align: TextAlign.right),
+  TableCol('Thanh toán', width: 150),
+];
+
+const _narrowTableWidth = 1000.0;
+
+const _loadingNote =
+    'Đang tải đơn. Các danh sách khác trong app cũng hiện khung chờ như thế này.';
+
+/// Cách bày bảng đơn trên tablet.
+enum _TableMode {
+  /// Một ca (B01): Giờ, Khách.
+  shift,
+
+  /// Nhiều ca, lọc một khách hoặc khách lẻ (B06): Thời gian, Ca.
+  range,
+
+  /// Nhiều ca, nhiều khách: Thời gian, Ca, Khách.
+  rangeCustomers,
+}
+
+/// B01 Đơn hàng, dữ liệu từ `GET /sales` theo bộ lọc của [OrdersStore]:
+/// mặc định ca đang mở; xem được cả ca đã chốt và khoảng nhiều ngày (B05, B06).
+/// Kèm H02 `?demo=loading`, I03 `?demo=empty`, I09 `?demo=no-result`.
 ///
-/// Tablet: bấm một dòng mở B02 ở ngăn phải; [openId] mở sẵn ngăn đó (đường dẫn `/don/:id`),
-/// thêm [openReturn] thì mở sẵn hộp B04 (đường dẫn `/don/:id/tra-hang`).
+/// Tablet: bấm một dòng mở chi tiết ở ngăn phải (B02, hoặc B07 chỉ xem khi ca đã chốt);
+/// [openId] mở sẵn ngăn đó (đường dẫn `/don/:id`), thêm [openReturn] thì mở sẵn hộp B04
+/// (`/don/:id/tra-hang`). [openFilter] mở sẵn hộp chọn thời gian (tablet) hoặc
+/// ngăn "Lọc đơn" (điện thoại), đường dẫn `/don/loc`.
 class OrderListScreen extends StatefulWidget {
-  const OrderListScreen({super.key, this.openId, this.openReturn = false});
+  const OrderListScreen({
+    super.key,
+    this.openId,
+    this.openReturn = false,
+    this.openFilter = false,
+  });
 
   final int? openId;
   final bool openReturn;
+  final bool openFilter;
 
   @override
   State<OrderListScreen> createState() => _OrderListScreenState();
@@ -73,13 +130,26 @@ class _OrderListScreenState extends State<OrderListScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final uri = GoRouterState.of(context).uri;
       // Chế độ xem mẫu chỉ ép giao diện, không gọi API.
-      if (demoStateOf(GoRouterState.of(context).uri) == DemoState.normal) {
-        OrdersStore.instance.load();
+      if (demoStateOf(uri) == DemoState.normal) {
+        final fromUrl = salesQueryFromUri(uri);
+        if (fromUrl != null) {
+          OrdersStore.instance.setQuery(fromUrl);
+        } else {
+          OrdersStore.instance.load();
+        }
       }
       final id = widget.openId;
       if (id != null) _openFromRoute(id);
+      if (widget.openFilter) _openFilterFromRoute();
     });
+  }
+
+  Future<void> _openFilterFromRoute() async {
+    final openedAt = currentPath(context);
+    await _openFilter();
+    if (mounted && currentPath(context) == openedAt) context.go('/don');
   }
 
   Future<void> _openFromRoute(int id) async {
@@ -95,7 +165,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
       context.go('/don');
       return;
     }
-    if (widget.openReturn) {
+    if (widget.openReturn && sale.returnable) {
       await showReturnModal(context, sale);
       if (mounted && currentPath(context) == openedAt) context.go('/don');
       return;
@@ -110,7 +180,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
     }
   }
 
-  /// Mở B02 ở ngăn phải và làm theo nút được bấm.
+  /// Mở chi tiết ở ngăn phải và làm theo nút được bấm.
   Future<OrderSheetAction?> _openSheet(Sale sale, {bool loaded = false}) async {
     setState(() => _selected = sale.id);
     final action = await showOrderSheet(context, sale, loaded: loaded);
@@ -147,6 +217,22 @@ class _OrderListScreenState extends State<OrderListScreen> {
     }
   }
 
+  void _setQuery(SalesQuery q) => OrdersStore.instance.setQuery(q);
+
+  void _clearFilters() => _setQuery(const SalesQuery());
+
+  /// Tablet: hộp "Chọn thời gian"; điện thoại: ngăn "Lọc đơn".
+  Future<void> _openFilter() async {
+    final store = OrdersStore.instance;
+    if (isTablet(context)) {
+      final p = await showPeriodDialog(context, store.query.period);
+      if (p != null) _setQuery(store.query.copyWith(period: p));
+    } else {
+      final q = await showOrderFilterSheet(context, store.query);
+      if (q != null) _setQuery(q);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
@@ -154,7 +240,18 @@ class _OrderListScreenState extends State<OrderListScreen> {
       listenable: OrdersStore.instance,
       builder: (context, _) {
         final store = OrdersStore.instance;
-        final page = demo == DemoState.normal ? store.page : null;
+        final tablet = isTablet(context);
+        final query = switch (demo) {
+          DemoState.noResult => const SalesQuery(
+            period: Period.days30(),
+            code: '071226-099',
+          ),
+          DemoState.normal => store.query,
+          _ => const SalesQuery(),
+        };
+        final page = demo == DemoState.normal && store.pageQuery == query
+            ? store.page
+            : null;
         final failed = demo == DemoState.normal && page == null
             ? store.error
             : null;
@@ -164,25 +261,17 @@ class _OrderListScreenState extends State<OrderListScreen> {
         final sales = page?.sales ?? const <Sale>[];
         final empty =
             demo == DemoState.empty ||
+            demo == DemoState.noResult ||
             (!loading && failed == null && sales.isEmpty);
-        final tablet = isTablet(context);
-        final shiftDate = page?.shiftDate ?? AppSession.instance.shiftDate;
-        final shift = shiftDate == null
-            ? 'Ca đang mở'
-            : 'Ca ${dayMonth(shiftDate)}';
+        final multiShift = !(page?.period?.isShift ?? query.period.isShift);
+        final noResult = empty && query.isFiltered;
 
-        final String subtitle;
-        if (empty) {
-          subtitle = '$shift, chưa có đơn';
-        } else if (page == null) {
-          subtitle = shift;
-        } else {
-          final s = page.summary;
-          subtitle = tablet
-              ? '$shift, ${s.ordersCount} đơn, doanh thu ${money(s.revenue)}'
-              : '$shift, ${s.ordersCount} đơn';
-        }
-
+        final subtitle = _subtitle(
+          query: query,
+          page: page,
+          tablet: tablet,
+          empty: empty,
+        );
         final stats = loading
             ? const ShiftStatsGrid(
                 items: ShiftStatsGrid.loadingItems,
@@ -190,57 +279,133 @@ class _OrderListScreenState extends State<OrderListScreen> {
               )
             : page == null
             ? const ShiftStatsGrid(items: ShiftStatsGrid.emptyItems)
+            : query.narrowsOrders
+            ? ShiftStatsGrid(items: _filteredStats(page, query, tablet))
             : ShiftStatsGrid.of(page.summary);
 
         final highlight =
-            store.highlightId ?? (sales.isEmpty ? null : sales.first.id);
+            store.highlightId ??
+            (sales.isEmpty || multiShift || query.isFiltered
+                ? null
+                : sales.first.id);
+
+        final Widget filters = tablet
+            ? OrderFilterBar(
+                query: query,
+                info: page?.period,
+                onChanged: demo == DemoState.normal ? _setQuery : (_) {},
+              )
+            : _PhoneFilters(
+                query: query,
+                onCode: demo == DemoState.normal
+                    ? (code) => _setQuery(query.copyWith(code: code))
+                    : (_) {},
+                onOpen: demo == DemoState.normal ? _openFilter : () {},
+              );
 
         final Widget body;
         if (failed != null) {
-          body = LoadErrorView(error: failed, onRetry: store.load);
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: tablet
+                    ? const EdgeInsets.fromLTRB(20, 16, 20, 0)
+                    : const EdgeInsets.only(top: 14),
+                child: filters,
+              ),
+              Expanded(
+                child: LoadErrorView(error: failed, onRetry: store.load),
+              ),
+            ],
+          );
+        } else if (noResult) {
+          body = _NoResultBody(
+            filters: filters,
+            tablet: tablet,
+            code: query.code.trim(),
+            onClear: _clearFilters,
+          );
         } else if (empty) {
           body = _EmptyBody(
+            filters: filters,
             stats: stats,
             tablet: tablet,
-            shift: shift,
+            shift: _shiftName(page),
             onRefresh: demo == DemoState.normal ? _refresh : null,
           );
         } else if (tablet) {
           body = _TabletBody(
+            filters: filters,
             stats: stats,
             loading: loading,
             sales: sales,
+            mode: !multiShift
+                ? _TableMode.shift
+                : query.customer.kind == CustomerFilterKind.one ||
+                      query.customer.kind == CustomerFilterKind.retail
+                ? _TableMode.range
+                : _TableMode.rangeCustomers,
             highlight: _selected ?? highlight,
+            loadingMore: store.loadingMore,
             onOpen: _openOrder,
             onRefresh: _refresh,
+            onLoadMore: store.loadMore,
           );
         } else {
           body = _PhoneBody(
+            filters: filters,
             stats: stats,
             loading: loading,
             sales: sales,
+            multiShift: multiShift,
+            oneCustomer: query.customer.kind == CustomerFilterKind.one,
             highlight: highlight,
+            loadingMore: store.loadingMore,
             onOpen: _openOrder,
             onRefresh: _refresh,
+            onLoadMore: store.loadMore,
           );
         }
 
         return AppPage(
-          tab: NavTab.sell,
-          title: 'Đơn trong ca',
+          tab: NavTab.orders,
+          title: 'Đơn hàng',
           subtitle: subtitle,
-          onBack: () => goBack(context, NavTab.sell.path),
+          onBack: () => goBack(context, NavTab.more.path),
           showPhoneNav: true,
-          background: tablet ? AppColors.bg : Colors.white,
+          background: AppColors.bg,
+          phoneActions: [
+            if (query.isFiltered)
+              AppButton(
+                label: 'Xóa lọc',
+                variant: ButtonVariant.ghost,
+                height: 40,
+                fontSize: 15,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                onPressed: _clearFilters,
+              ),
+          ],
           tabletActions: [
-            AppButton(
-              label: 'Bán hàng',
-              icon: AppIcons.plus,
-              height: 44,
-              fontSize: 14,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              onPressed: () => context.go(NavTab.sell.path),
-            ),
+            if (query.isFiltered)
+              AppButton(
+                label: 'Xóa bộ lọc',
+                icon: AppIcons.x,
+                variant: ButtonVariant.secondary,
+                height: 44,
+                fontSize: 14,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                onPressed: _clearFilters,
+              )
+            else
+              AppButton(
+                label: 'Bán hàng',
+                icon: AppIcons.plus,
+                height: 44,
+                fontSize: 14,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                onPressed: () => context.go(NavTab.sell.path),
+              ),
             const SizedBox(width: 10),
             const ShiftChip(),
             const SizedBox(width: 10),
@@ -251,77 +416,295 @@ class _OrderListScreenState extends State<OrderListScreen> {
       },
     );
   }
+
+  /// "Ca 08/12" của ca đang xem.
+  static String _shiftName(SalesPage? page) {
+    final d = page?.shiftDate ?? AppSession.instance.shiftDate;
+    return d == null ? 'Ca đang mở' : 'Ca ${dayMonth(d)}';
+  }
+
+  /// Dòng phụ đầu trang: "Ca 08/12 đang mở, 15 đơn, doanh thu 10.640.000đ",
+  /// "7 ngày gần nhất, Quán cơm Út Mười, 6 đơn", "30 ngày gần nhất, không có đơn khớp".
+  static String _subtitle({
+    required SalesQuery query,
+    required SalesPage? page,
+    required bool tablet,
+    required bool empty,
+  }) {
+    final p = query.period;
+    final open = page?.shiftDate ?? AppSession.instance.shiftDate;
+    final when = switch (p.kind) {
+      PeriodKind.current =>
+        open == null ? 'Ca đang mở' : 'Ca ${dayMonth(open)} đang mở',
+      PeriodKind.shift => 'Ca ${dayMonth(p.date!)} đã chốt',
+      PeriodKind.days7 ||
+      PeriodKind.days30 => tablet ? '${p.label()} gần nhất' : p.label(),
+      _ => p.label(),
+    };
+    final parts = [
+      when,
+      if (!query.customer.isAll) query.customer.label,
+      if (query.payment != null) query.payment!.label.toLowerCase(),
+    ];
+    if (empty) {
+      parts.add(query.isFiltered ? 'không có đơn khớp' : 'chưa có đơn');
+    } else if (page != null) {
+      parts.add('${number(page.total)} đơn');
+      if (tablet && !query.isFiltered) {
+        parts.add('doanh thu ${money(page.summary.revenue)}');
+      }
+    }
+    return parts.join(', ');
+  }
+
+  /// Ô số liệu khi lọc khách, cách trả hay mã đơn (B06): số trên các đơn khớp.
+  static List<ShiftStat> _filteredStats(
+    SalesPage page,
+    SalesQuery query,
+    bool tablet,
+  ) {
+    final s = page.summary;
+    final who = query.customer.phrase;
+    return [
+      ShiftStat(
+        'Số đơn',
+        '${number(s.ordersCount)} đơn',
+        tablet && who.isNotEmpty ? who : query.period.phrase,
+      ),
+      ShiftStat('Doanh thu', money(s.revenue), 'gồm cả phần ghi nợ'),
+      ShiftStat('Khách đã trả', money(s.paidAmount), 'trả lúc mua hàng'),
+      ShiftStat(
+        'Ghi nợ từ các đơn',
+        money(s.newDebt),
+        s.debtOrdersCount > 0
+            ? '${s.debtOrdersCount} đơn có ghi nợ'
+            : 'không đơn nào ghi nợ',
+      ),
+    ];
+  }
+}
+
+/// Đọc bộ lọc trên đường dẫn `/don?ky=7d&khach=le&tt=debt&q=071226`
+/// (`ky`: `7d`, `30d`; `ca`: id ca đã chốt kèm `ngay`; `tu`, `den`: yyyy-mm-dd;
+/// `khach`: `le`, `si` hoặc id khách sỉ; `tt`: `paid`, `partial`, `debt`).
+/// Không có tham số nào thì `null`.
+SalesQuery? salesQueryFromUri(Uri uri) {
+  final p = uri.queryParameters;
+  const keys = {'ky', 'ca', 'tu', 'den', 'khach', 'tt', 'q'};
+  if (!p.keys.any(keys.contains)) return null;
+  DateTime? day(String? v) => v == null ? null : DateTime.tryParse(v);
+  final from = day(p['tu']);
+  final to = day(p['den']);
+  final shiftId = int.tryParse(p['ca'] ?? '');
+  final shiftDate = day(p['ngay']);
+  final period = switch (p['ky']) {
+    '7d' => const Period.days7(),
+    '30d' => const Period.days30(),
+    _ when shiftId != null && shiftDate != null => Period.shift(
+      shiftId,
+      shiftDate,
+    ),
+    _ when from != null && to != null => Period.range(from, to),
+    _ => const Period.current(),
+  };
+  return SalesQuery(
+    period: period,
+    customer: switch (p['khach']) {
+      'le' => const CustomerFilter.retail(),
+      'si' => const CustomerFilter.wholesale(),
+      final String id when int.tryParse(id) != null => CustomerFilter.one(
+        // Tên thật lấy từ đơn đầu tiên khi tải xong (OrdersStore.load).
+        FilterCustomer(id: int.parse(id), name: 'Khách #$id', initials: ''),
+      ),
+      _ => const CustomerFilter.all(),
+    },
+    payment: switch (p['tt']) {
+      'paid' => SalePayment.paid,
+      'partial' => SalePayment.partial,
+      'debt' => SalePayment.debt,
+      _ => null,
+    },
+    code: p['q'] ?? '',
+  );
 }
 
 // ------------------------------------------------------------------ điện thoại
 
-class _PhoneBody extends StatelessWidget {
-  const _PhoneBody({
-    required this.stats,
-    required this.loading,
-    required this.sales,
-    required this.highlight,
+/// Ô tìm mã đơn và hàng nút lọc của điện thoại.
+class _PhoneFilters extends StatefulWidget {
+  const _PhoneFilters({
+    required this.query,
+    required this.onCode,
     required this.onOpen,
-    required this.onRefresh,
   });
 
-  final Widget stats;
-  final bool loading;
-  final List<Sale> sales;
-  final int? highlight;
-  final ValueChanged<Sale> onOpen;
-  final Future<void> Function() onRefresh;
+  final SalesQuery query;
+  final ValueChanged<String> onCode;
+  final VoidCallback onOpen;
+
+  @override
+  State<_PhoneFilters> createState() => _PhoneFiltersState();
+}
+
+class _PhoneFiltersState extends State<_PhoneFilters> {
+  late final _code = TextEditingController(text: widget.query.code);
+  DateTime _typedAt = DateTime(0);
+
+  @override
+  void didUpdateWidget(_PhoneFilters old) {
+    super.didUpdateWidget(old);
+    // "Xóa lọc" xóa cả mã đang gõ; đang gõ dở thì giữ chữ của người dùng.
+    final typing = DateTime.now().difference(_typedAt).inMilliseconds < 600;
+    if (widget.query.code != _code.text && !typing) {
+      _code.text = widget.query.code;
+    }
+  }
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _typedAt = DateTime.now();
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      if (mounted && _code.text == v) widget.onCode(v);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SearchField(
+            hint: 'Tìm mã đơn',
+            controller: _code,
+            onChanged: _typed,
+          ),
+        ),
+        const SizedBox(height: 12),
+        OrderFilterChips(query: widget.query, onOpen: widget.onOpen),
+      ],
+    );
+  }
+}
+
+class _PhoneBody extends StatelessWidget {
+  const _PhoneBody({
+    required this.filters,
+    required this.stats,
+    required this.loading,
+    required this.sales,
+    required this.multiShift,
+    required this.oneCustomer,
+    required this.highlight,
+    required this.loadingMore,
+    required this.onOpen,
+    required this.onRefresh,
+    required this.onLoadMore,
+  });
+
+  final Widget filters;
+  final Widget stats;
+  final bool loading;
+  final List<Sale> sales;
+  final bool multiShift;
+  final bool oneCustomer;
+  final int? highlight;
+  final bool loadingMore;
+  final ValueChanged<Sale> onOpen;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) {
+    const pad = EdgeInsets.symmetric(horizontal: 16);
     if (loading) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        padding: const EdgeInsets.only(top: 14, bottom: 20),
         children: [
-          stats,
+          filters,
           const SizedBox(height: 12),
-          const ListSkeleton(),
-          const SizedBox(height: 11.5),
-          Text(
-            _loadingNote,
-            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
-          ),
+          Padding(padding: pad, child: stats),
+          const SizedBox(height: 12),
+          const Padding(padding: pad, child: ListSkeleton()),
         ],
       );
     }
+    // Đầu danh sách: ô lọc, số liệu; sau đó từng đơn, cuối là vòng tải trang sau.
+    final count = sales.length + 2 + (loadingMore ? 1 : 0);
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-        itemCount: sales.length + 1,
+        padding: const EdgeInsets.only(top: 14, bottom: 20),
+        itemCount: count,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, i) => i == 0
-            ? stats
-            : _OrderCard(
-                sale: sales[i - 1],
-                selected: sales[i - 1].id == highlight,
-                onTap: () => onOpen(sales[i - 1]),
-              ),
+        itemBuilder: (context, i) {
+          if (i == 0) return filters;
+          if (i == 1) return Padding(padding: pad, child: stats);
+          final index = i - 2;
+          if (index >= sales.length) {
+            return const Center(child: AppSpinner());
+          }
+          if (index >= sales.length - 5) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => onLoadMore());
+          }
+          final sale = sales[index];
+          return Padding(
+            padding: pad,
+            child: _OrderCard(
+              sale: sale,
+              multiShift: multiShift,
+              oneCustomer: oneCustomer,
+              selected: sale.id == highlight,
+              onTap: () => onOpen(sale),
+            ),
+          );
+        },
       ),
     );
   }
 }
 
 /// Thẻ đơn trên điện thoại: mã + nhãn, giờ / khách / số dòng + tổng tiền, cách trả.
+/// Đơn của ca đã chốt có ổ khóa và chữ "Ca đã chốt." ở dòng cuối.
 class _OrderCard extends StatelessWidget {
   const _OrderCard({
     required this.sale,
+    required this.multiShift,
+    required this.oneCustomer,
     required this.selected,
     required this.onTap,
   });
 
   final Sale sale;
+  final bool multiShift;
+  final bool oneCustomer;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final shift = sale.shift;
+    final String when;
+    final String who;
+    if (multiShift) {
+      when = '${dayMonth(sale.createdAt)} ${time(sale.createdAt)}';
+      who = oneCustomer && shift != null
+          ? (shift.isOpen ? 'ca đang mở' : 'ca ${dayMonth(shift.workDate)}')
+          : sale.customerLabel;
+    } else {
+      when = time(sale.createdAt);
+      who = sale.customerLabel;
+    }
+    final note = sale.readOnly
+        ? 'Ca đã chốt. ${sale.paymentNote}'
+        : sale.paymentNote;
     return AppCard(
       selected: selected,
       color: selected ? OrderColors.selectedCardBg : Colors.white,
@@ -354,7 +737,7 @@ class _OrderCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${time(sale.createdAt)}, ${sale.customerLabel}, ${sale.linesCount} dòng',
+                  '$when, $who, ${sale.linesCount} dòng',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
@@ -368,11 +751,29 @@ class _OrderCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 5),
-          Text(
-            sale.paymentNote,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (sale.readOnly) ...[
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: AppIcon(
+                    AppIcons.lock,
+                    size: 14,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  note,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -384,30 +785,41 @@ class _OrderCard extends StatelessWidget {
 
 class _TabletBody extends StatelessWidget {
   const _TabletBody({
+    required this.filters,
     required this.stats,
     required this.loading,
     required this.sales,
+    required this.mode,
     required this.highlight,
+    required this.loadingMore,
     required this.onOpen,
     required this.onRefresh,
+    required this.onLoadMore,
   });
 
+  final Widget filters;
   final Widget stats;
   final bool loading;
   final List<Sale> sales;
+  final _TableMode mode;
   final int? highlight;
+  final bool loadingMore;
   final ValueChanged<Sale> onOpen;
   final Future<void> Function() onRefresh;
+  final VoidCallback onLoadMore;
 
   @override
   Widget build(BuildContext context) {
     final highlightRow = sales.indexWhere((o) => o.id == highlight);
+    final anyClosed = sales.any((s) => s.readOnly);
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          filters,
+          const SizedBox(height: 14),
           stats,
           const SizedBox(height: 14),
           if (loading) ...[
@@ -429,68 +841,237 @@ class _TabletBody extends StatelessWidget {
               _loadingNote,
               style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
             ),
-          ] else
+          ] else ...[
             LayoutBuilder(
               builder: (context, constraints) {
-                // Tablet hẹp hơn khung Figma (ví dụ 1024 điểm): bỏ cột "Khách đưa"
+                // Tablet hẹp hơn khung Figma (ví dụ 1024 điểm): bỏ bớt cột tiền
                 // (vẫn xem được trong chi tiết đơn) để mã đơn và giờ không bị cắt.
                 final narrow = constraints.maxWidth < _narrowTableWidth;
-                List<Widget> pick(List<Widget> cells) => narrow
-                    ? [
-                        for (var i = 0; i < cells.length; i++)
-                          if (i != _paidColumn) cells[i],
-                      ]
-                    : cells;
+                final columns = switch (mode) {
+                  _TableMode.shift => narrow ? _narrowColumns : _tableColumns,
+                  _TableMode.range =>
+                    narrow ? _narrowRangeColumns : _rangeColumns,
+                  _TableMode.rangeCustomers =>
+                    narrow ? _narrowRangeColumns : _rangeCustomerColumns,
+                };
                 return AppTable(
-                  columns: narrow ? _narrowColumns : _tableColumns,
-                  rowHeight: 50,
+                  columns: columns,
+                  rowHeight: 51,
                   highlightRow: highlightRow < 0 ? null : highlightRow,
                   onRowTap: (i) => onOpen(sales[i]),
-                  rows: [for (final o in sales) pick(_row(o))],
+                  rows: [for (final o in sales) _row(o, columns)],
                 );
               },
             ),
+            if (loadingMore)
+              const Padding(
+                padding: EdgeInsets.only(top: 14),
+                child: Center(child: AppSpinner()),
+              ),
+            if (anyClosed) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const AppIcon(
+                    AppIcons.lock,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      closedShiftNote,
+                      style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
         ],
       ),
     );
-    return loading
-        ? content
-        : RefreshIndicator(onRefresh: onRefresh, child: content);
+    if (loading) return content;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.extentAfter < 400) onLoadMore();
+        return false;
+      },
+      child: RefreshIndicator(onRefresh: onRefresh, child: content),
+    );
   }
 
-  List<Widget> _row(Sale o) {
+  /// Ô của một dòng theo tên cột đang dùng.
+  List<Widget> _row(Sale o, List<TableCol> columns) {
     const muted = AppColors.textSecondary;
-    return [
-      cellText(o.code, w: AppText.semibold, color: AppColors.primaryText),
-      cellText(time(o.createdAt)),
-      cellText(o.customerLabel, color: o.isRetail ? muted : AppColors.text),
-      cellText('${o.linesCount}'),
-      cellText(money(o.total), w: AppText.semibold),
-      o.cashGiven > 0
-          ? cellText(money(o.cashGiven))
-          : cellText('–', color: muted),
-      o.debt > 0 ? cellText(money(o.debt)) : cellText('–', color: muted),
-      FittedBox(fit: BoxFit.scaleDown, child: OrderTags(o, gap: 4)),
-    ];
+    Widget cell(String name) => switch (name) {
+      'Mã đơn' => cellText(
+        o.code,
+        w: AppText.semibold,
+        color: AppColors.primaryText,
+      ),
+      'Giờ' => cellText(time(o.createdAt)),
+      'Thời gian' => cellText('${dayMonth(o.createdAt)} ${time(o.createdAt)}'),
+      'Ca' => _ShiftCell(o.shift),
+      'Khách' => cellText(
+        o.customerLabel,
+        color: o.isRetail ? muted : AppColors.text,
+      ),
+      'Dòng' => cellText('${o.linesCount}'),
+      'Tổng tiền' => cellText(money(o.total), w: AppText.semibold),
+      'Khách đưa' =>
+        o.cashGiven > 0
+            ? cellText(money(o.cashGiven))
+            : cellText('–', color: muted),
+      'Ghi nợ' =>
+        o.debt > 0 ? cellText(money(o.debt)) : cellText('–', color: muted),
+      _ => FittedBox(fit: BoxFit.scaleDown, child: OrderTags(o, gap: 4)),
+    };
+    return [for (final c in columns) cell(c.label)];
   }
 }
 
-// ------------------------------------------------------------------ chưa có đơn
+/// Ô "Ca" của bảng nhiều ca: nhãn xanh "● 08/12, đang mở" hoặc "🔒 07/12, đã chốt".
+class _ShiftCell extends StatelessWidget {
+  const _ShiftCell(this.shift);
+  final SaleShift? shift;
 
-/// I03: ô số liệu và khung trống chiếm phần còn lại của màn.
+  @override
+  Widget build(BuildContext context) {
+    final s = shift;
+    if (s == null) return cellText('–', color: AppColors.textSecondary);
+    if (s.isOpen) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: StatusTag('${dayMonth(s.workDate)}, đang mở', dot: true),
+      );
+    }
+    return Row(
+      children: [
+        const AppIcon(AppIcons.lock, size: 15, color: AppColors.textSecondary),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            '${dayMonth(s.workDate)}, đã chốt',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ trạng thái trống
+
+/// I03: ca đang mở chưa có đơn. Ô lọc, ô số liệu và khung trống chiếm phần còn lại.
 class _EmptyBody extends StatelessWidget {
   const _EmptyBody({
+    required this.filters,
     required this.stats,
     required this.tablet,
     required this.shift,
     required this.onRefresh,
   });
 
+  final Widget filters;
   final Widget stats;
   final bool tablet;
   final String shift;
 
   /// Kéo xuống để tải lại; `null` ở chế độ xem mẫu.
+  final Future<void> Function()? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return _FillBody(
+      tablet: tablet,
+      onRefresh: onRefresh,
+      header: [
+        filters,
+        SizedBox(height: tablet ? 14 : 12),
+        tablet
+            ? stats
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: stats,
+              ),
+      ],
+      card: _EmptyCard(
+        tablet: tablet,
+        icon: AppIcons.receipt,
+        title: 'Ca này chưa có đơn nào',
+        message:
+            'Đơn bán trong ${shift.toLowerCase()} hiện ở đây ngay sau khi lưu.',
+        action: AppButton(
+          label: 'Bán hàng',
+          icon: AppIcons.plus,
+          onPressed: () => context.go(NavTab.sell.path),
+        ),
+      ),
+    );
+  }
+}
+
+/// I09: không có đơn khớp bộ lọc. Không có ô số liệu, chỉ khung trống và nút xóa lọc.
+class _NoResultBody extends StatelessWidget {
+  const _NoResultBody({
+    required this.filters,
+    required this.tablet,
+    required this.code,
+    required this.onClear,
+  });
+
+  final Widget filters;
+  final bool tablet;
+  final String code;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return _FillBody(
+      tablet: tablet,
+      header: [filters],
+      card: _EmptyCard(
+        tablet: tablet,
+        icon: AppIcons.search,
+        title: code.isEmpty
+            ? 'Không thấy đơn nào khớp bộ lọc'
+            : 'Không thấy đơn nào khớp “$code”',
+        message: code.isEmpty
+            ? 'Thử bỏ lọc khách, cách thanh toán hoặc chọn khoảng thời gian dài hơn.'
+            : 'Thử gõ ít số hơn, ví dụ chỉ gõ ngày bán ${_dayPart(code)}, '
+                  'bỏ lọc khách hoặc chọn khoảng thời gian dài hơn.',
+        action: AppButton(
+          label: 'Xóa bộ lọc',
+          icon: AppIcons.x,
+          variant: ButtonVariant.secondary,
+          onPressed: onClear,
+        ),
+      ),
+    );
+  }
+
+  /// "071226-099" -> "071226" (phần ngày bán của mã đơn).
+  static String _dayPart(String code) {
+    final m = RegExp(r'\d{6}').firstMatch(code);
+    return m?.group(0) ?? 'ddmmyy';
+  }
+}
+
+/// Phần đầu (ô lọc...) rồi một thẻ chiếm hết phần còn lại của màn; kéo xuống để tải lại.
+class _FillBody extends StatelessWidget {
+  const _FillBody({
+    required this.tablet,
+    required this.header,
+    required this.card,
+    this.onRefresh,
+  });
+
+  final bool tablet;
+  final List<Widget> header;
+  final Widget card;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -501,21 +1082,20 @@ class _EmptyBody extends StatelessWidget {
         SliverPadding(
           padding: tablet
               ? const EdgeInsets.fromLTRB(20, 16, 20, 20)
-              : const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              : const EdgeInsets.only(top: 14, bottom: 20),
           sliver: SliverFillRemaining(
             hasScrollBody: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                stats,
+                ...header,
                 SizedBox(height: tablet ? 14 : 12),
                 Expanded(
-                  child: AppCard(
-                    child: _ShiftEmpty(
-                      tablet: tablet,
-                      message:
-                          'Đơn bán trong ${shift.toLowerCase()} hiện ở đây ngay sau khi lưu.',
-                    ),
+                  child: Padding(
+                    padding: tablet
+                        ? EdgeInsets.zero
+                        : const EdgeInsets.symmetric(horizontal: 16),
+                    child: AppCard(child: card),
                   ),
                 ),
               ],
@@ -531,13 +1111,22 @@ class _EmptyBody extends StatelessWidget {
   }
 }
 
-/// Khung trống I03 theo đúng cỡ trong Figma (vòng 68/72, tiêu đề 18/19).
+/// Khung trống theo đúng cỡ trong Figma (vòng 68/72, tiêu đề 18/19).
 /// `EmptyState` dùng chung cố định vòng 64, tiêu đề 17 và ép chữ trong 360 điểm.
-class _ShiftEmpty extends StatelessWidget {
-  const _ShiftEmpty({required this.tablet, required this.message});
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({
+    required this.tablet,
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.action,
+  });
 
   final bool tablet;
+  final AppIcons icon;
+  final String title;
   final String message;
+  final Widget action;
 
   @override
   Widget build(BuildContext context) {
@@ -557,14 +1146,14 @@ class _ShiftEmpty extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: AppIcon(
-                AppIcons.receipt,
+                icon,
                 size: tablet ? 32 : 30,
                 color: AppColors.textLabel,
               ),
             ),
             SizedBox(height: tablet ? 16 : 15.5),
             Text(
-              'Ca này chưa có đơn nào',
+              title,
               textAlign: TextAlign.center,
               style: tablet
                   ? AppText.s(19, w: AppText.semibold, lh: 27.5)
@@ -572,7 +1161,7 @@ class _ShiftEmpty extends StatelessWidget {
             ),
             SizedBox(height: tablet ? 7.5 : 8),
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: tablet ? 520 : 280),
+              constraints: BoxConstraints(maxWidth: tablet ? 440 : 280),
               child: Text(
                 message,
                 textAlign: TextAlign.center,
@@ -582,11 +1171,7 @@ class _ShiftEmpty extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            AppButton(
-              label: 'Bán hàng',
-              icon: AppIcons.plus,
-              onPressed: () => context.go(NavTab.sell.path),
-            ),
+            action,
           ],
         ),
       ),

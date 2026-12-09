@@ -12,6 +12,11 @@ import 'display.dart';
 /// Các mục điều hướng. Điện thoại có 5 mục dưới đáy, tablet có thanh bên trái.
 enum NavTab {
   sell('/ban-hang', 'Bán hàng', AppIcons.receipt),
+  orders(
+    '/don',
+    'Đơn hàng',
+    AppIcons.history,
+  ), // tablet; điện thoại vào từ "Thêm"
   receive('/nhan-hang', 'Nhận hàng', AppIcons.truck),
   stock('/ton-kho', 'Tồn kho', AppIcons.package),
   customers('/khach', 'Khách nợ', AppIcons.users),
@@ -27,12 +32,20 @@ enum NavTab {
   final AppIcons icon;
 
   static const phoneTabs = [sell, receive, stock, customers, more];
-  static const tabletTop = [sell, receive, stock, customers, shift, reports];
+  static const tabletTop = [
+    sell,
+    orders,
+    receive,
+    stock,
+    customers,
+    shift,
+    reports,
+  ];
   static const tabletBottom = [notifications, account];
 
-  /// Trên điện thoại, Ca/Báo cáo/Thông báo/Tài khoản nằm trong "Thêm".
+  /// Trên điện thoại, Đơn hàng/Ca/Báo cáo/Thông báo/Tài khoản nằm trong "Thêm".
   NavTab get phoneTab => switch (this) {
-    shift || reports || notifications || account => more,
+    orders || shift || reports || notifications || account => more,
     _ => this,
   };
 

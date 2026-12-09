@@ -1,0 +1,83 @@
+{
+ "shift": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": null,
+  "shrink_by_unit": null
+ },
+ "period": {
+  "kind": "shift",
+  "shift_id": 4,
+  "range": "shift",
+  "from": "2026-12-08",
+  "to": "2026-12-08",
+  "shifts_count": 1
+ },
+ "filtered": true,
+ "summary": {
+  "orders_count": 1,
+  "debt_orders_count": 1,
+  "revenue": 2296000,
+  "collected": null,
+  "debt_collected": null,
+  "new_debt": 2296000,
+  "debt_customers_count": 1,
+  "paid_amount": 0
+ },
+ "data": [
+  {
+   "id": 9,
+   "code": "DB-A1-081226-005",
+   "seq": 5,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:55:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 2,
+    "name": "Quán phở Hồng",
+    "initials": "PH",
+    "phone": "0902555761",
+    "note": null,
+    "debt_balance": 2296000,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Quán phở Hồng",
+   "lines_count": 4,
+   "total_amount": 2296000,
+   "paid_amount": 0,
+   "debt_amount": 2296000,
+   "cash_given": 0,
+   "change_amount": 0,
+   "payment_status": "debt",
+   "payment_status_label": "Ghi nợ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 50,
+  "total": 1
+ }
+}

@@ -1,0 +1,353 @@
+{
+ "range": "7d",
+ "from": "2026-12-03",
+ "to": "2026-12-09",
+ "shifts_count": 3,
+ "period": {
+  "kind": "range",
+  "shift_id": null,
+  "range": "7d",
+  "from": "2026-12-03",
+  "to": "2026-12-09",
+  "shifts_count": 3
+ },
+ "filtered": true,
+ "filters": {
+  "products": [],
+  "customers": [
+   {
+    "key": "1",
+    "label": "Quán cơm Út Mười"
+   }
+  ]
+ },
+ "summary": {
+  "orders_count": 2,
+  "revenue": 7060000,
+  "collected": 3000000,
+  "profit": 1007500,
+  "new_debt": 5060000,
+  "debt_collected": 1000000,
+  "collected_ratio": 0.4249,
+  "profit_margin": 0.1427,
+  "lots_missing_bao_price": 0,
+  "paid_at_sale": 2000000,
+  "revenue_share": 0.2853,
+  "sold": null
+ },
+ "revenue_by_shift": [
+  {
+   "id": 1,
+   "work_date": "2026-12-05",
+   "label": "Ca ngày 05/12",
+   "status": "closed",
+   "opened_at": "2026-12-05T21:15:00+07:00",
+   "closed_at": "2026-12-07T06:05:00+07:00",
+   "closed_by": null,
+   "orders_count": 2,
+   "next_order_no": null,
+   "revenue": 3270000,
+   "collected": 2320000,
+   "shrink_qty": 0,
+   "shrink_by_unit": null,
+   "profit": 442500
+  },
+  {
+   "id": 3,
+   "work_date": "2026-12-07",
+   "label": "Ca ngày 07/12",
+   "status": "closed",
+   "opened_at": "2026-12-07T06:05:00+07:00",
+   "closed_at": "2026-12-08T06:12:00+07:00",
+   "closed_by": null,
+   "orders_count": 2,
+   "next_order_no": null,
+   "revenue": 3790000,
+   "collected": 4800000,
+   "shrink_qty": 6,
+   "shrink_by_unit": null,
+   "profit": 565000
+  },
+  {
+   "id": 4,
+   "work_date": "2026-12-08",
+   "label": "Ca ngày 08/12",
+   "status": "open",
+   "opened_at": "2026-12-08T06:12:00+07:00",
+   "closed_at": null,
+   "closed_by": null,
+   "orders_count": 6,
+   "next_order_no": 7,
+   "revenue": 0,
+   "collected": null,
+   "shrink_qty": null,
+   "shrink_by_unit": null,
+   "profit": 0
+  }
+ ],
+ "profit_by_lot": [
+  {
+   "lot_id": 1,
+   "lot_code": "L051226-01-01",
+   "product_name": "Cà tím",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "unit_name": "thùng",
+   "sold_base_qty": 260,
+   "sold_units": 13,
+   "sold_amount": 4420000,
+   "profit": 585000,
+   "missing_bao_price": false,
+   "remaining_qty": 80,
+   "remaining_units": 4,
+   "shrink_qty": 0
+  },
+  {
+   "lot_id": 6,
+   "lot_code": "L061226-01-01",
+   "product_name": "Bắp cải",
+   "base_unit": "kg",
+   "received_at": "2026-12-06T20:50:00+07:00",
+   "unit_name": "kg",
+   "sold_base_qty": 100,
+   "sold_units": 100,
+   "sold_amount": 1200000,
+   "profit": 250000,
+   "missing_bao_price": false,
+   "remaining_qty": 46,
+   "remaining_units": 46,
+   "shrink_qty": 4
+  },
+  {
+   "lot_id": 2,
+   "lot_code": "L051226-01-02",
+   "product_name": "Cà chua",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "unit_name": "thùng",
+   "sold_base_qty": 60,
+   "sold_units": 3,
+   "sold_amount": 1230000,
+   "profit": 135000,
+   "missing_bao_price": false,
+   "remaining_qty": 80,
+   "remaining_units": 4,
+   "shrink_qty": 0
+  },
+  {
+   "lot_id": 3,
+   "lot_code": "L051226-01-03",
+   "product_name": "Bí đỏ",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "unit_name": "kg",
+   "sold_base_qty": 15,
+   "sold_units": 15,
+   "sold_amount": 210000,
+   "profit": 37500,
+   "missing_bao_price": false,
+   "remaining_qty": 85,
+   "remaining_units": 85,
+   "shrink_qty": 0
+  }
+ ],
+ "profit_by_lot_truncated_at": null,
+ "by_product": [
+  {
+   "product_id": 1,
+   "name": "Cà tím",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "thùng",
+     "qty": 13
+    }
+   ],
+   "sold_base_qty": 260,
+   "revenue": 4420000,
+   "revenue_share": 0.6261,
+   "profit": 585000,
+   "margin": 0.1324,
+   "lots_missing_bao_price": 0
+  },
+  {
+   "product_id": 7,
+   "name": "Cà chua",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "thùng",
+     "qty": 3
+    }
+   ],
+   "sold_base_qty": 60,
+   "revenue": 1230000,
+   "revenue_share": 0.1742,
+   "profit": 135000,
+   "margin": 0.1098,
+   "lots_missing_bao_price": 0
+  },
+  {
+   "product_id": 3,
+   "name": "Bắp cải",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "kg",
+     "qty": 100
+    }
+   ],
+   "sold_base_qty": 100,
+   "revenue": 1200000,
+   "revenue_share": 0.17,
+   "profit": 250000,
+   "margin": 0.2083,
+   "lots_missing_bao_price": 0
+  },
+  {
+   "product_id": 9,
+   "name": "Bí đỏ",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "kg",
+     "qty": 15
+    }
+   ],
+   "sold_base_qty": 15,
+   "revenue": 210000,
+   "revenue_share": 0.0297,
+   "profit": 37500,
+   "margin": 0.1786,
+   "lots_missing_bao_price": 0
+  }
+ ],
+ "by_customer": [
+  {
+   "key": "1",
+   "customer_id": 1,
+   "name": "Quán cơm Út Mười",
+   "kind": "wholesale",
+   "phone": "0908555214",
+   "orders_count": 2,
+   "revenue": 7060000,
+   "paid_at_sale": 2000000,
+   "new_debt": 5060000,
+   "debt_collected": 1000000,
+   "sold_units": null
+  }
+ ],
+ "by_customer_total": {
+  "orders_count": 2,
+  "revenue": 7060000,
+  "paid_at_sale": 2000000,
+  "new_debt": 5060000,
+  "debt_collected": 1000000
+ },
+ "product_options": [
+  {
+   "id": 1,
+   "name": "Cà tím",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "thùng",
+     "qty": 34
+    }
+   ],
+   "sold_base_qty": 680,
+   "revenue": 11403000
+  },
+  {
+   "id": 4,
+   "name": "Cà rốt",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "bịch",
+     "qty": 22
+    }
+   ],
+   "sold_base_qty": 220,
+   "revenue": 3408000
+  },
+  {
+   "id": 2,
+   "name": "Su su",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "bịch",
+     "qty": 29
+    }
+   ],
+   "sold_base_qty": 290,
+   "revenue": 2697000
+  },
+  {
+   "id": 3,
+   "name": "Bắp cải",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "kg",
+     "qty": 220
+    }
+   ],
+   "sold_base_qty": 220,
+   "revenue": 2556000
+  },
+  {
+   "id": 7,
+   "name": "Cà chua",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "thùng",
+     "qty": 5
+    }
+   ],
+   "sold_base_qty": 100,
+   "revenue": 2050000
+  },
+  {
+   "id": 5,
+   "name": "Xà lách",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "thùng",
+     "qty": 6
+    }
+   ],
+   "sold_base_qty": 90,
+   "revenue": 1644000
+  },
+  {
+   "id": 6,
+   "name": "Hành lá",
+   "base_unit": "bó",
+   "sold_units": [
+    {
+     "unit": "bó",
+     "qty": 134
+    }
+   ],
+   "sold_base_qty": 134,
+   "revenue": 781800
+  },
+  {
+   "id": 9,
+   "name": "Bí đỏ",
+   "base_unit": "kg",
+   "sold_units": [
+    {
+     "unit": "kg",
+     "qty": 15
+    }
+   ],
+   "sold_base_qty": 15,
+   "revenue": 210000
+  }
+ ]
+}

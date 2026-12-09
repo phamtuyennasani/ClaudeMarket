@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\PeriodController;
 use App\Http\Controllers\Api\V1\PushInstallationController;
 use App\Http\Controllers\Api\V1\ReceiptController;
 use App\Http\Controllers\Api\V1\ReportController;
@@ -78,6 +79,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('shifts/current/close', [ShiftController::class, 'close'])->name('shifts.close');
 
         // Báo cáo và thông báo
+        Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
         Route::get('reports/summary', [ReportController::class, 'summary'])->name('reports.summary');
         Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
         Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');

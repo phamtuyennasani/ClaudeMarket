@@ -39,6 +39,7 @@ enum AppIcons {
   logout,
   spinner,
   history,
+  calendar,
   menu;
 
   const AppIcons([this._file]);

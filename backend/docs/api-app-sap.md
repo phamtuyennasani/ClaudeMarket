@@ -100,11 +100,46 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_N
 
 | Lệnh | Việc |
 |---|---|
-| `GET /sales` | Đơn của ca đang mở, mới nhất trước, kèm `shift` và `summary`. Thêm `shift_id` để xem ca trước. |
-| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `lines`, `returns`. |
+| `GET /sales` | Đơn trong khoảng đang xem (mặc định ca đang mở), mới nhất trước, kèm `shift`, `period`, `filtered`, `summary`. |
+| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`. |
 | `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`. |
+
+### Xem lại đơn (`GET /sales`)
+
+Khoảng thời gian: `shift_id`, `from` và `to`, hoặc `range`, như mục "Khoảng thời gian" ở phần Báo cáo. Không gửi gì là ca đang mở.
+
+Lọc thêm:
+
+- `q`: mã đơn, khớp một phần, không phân biệt hoa thường, bỏ dấu cách hai đầu. `071226-099` khớp `DB-A1-071226-099`.
+- `customer`: `retail` (khách lẻ) | `wholesale` (mọi khách sỉ) | id khách sỉ của sạp. Khách của sạp khác: 404 `CUSTOMER_NOT_FOUND`.
+- `payment`: `paid` | `partial` | `debt`.
+- Giữ `page`, `per_page`.
+
+```json
+{
+  "shift": { "...": "như GET /shifts/current, null khi khoảng nhiều ca" },
+  "period": { "kind": "shift", "shift_id": 12, "range": "shift", "from": "2026-12-08", "to": "2026-12-08", "shifts_count": 1 },
+  "filtered": false,
+  "summary": {
+    "orders_count": 15, "debt_orders_count": 3, "revenue": 10640000, "collected": 9830000,
+    "debt_collected": 500000, "new_debt": 2810000, "debt_customers_count": 3, "paid_amount": 9330000
+  },
+  "data": [ { "id": 41, "code": "DB-A1-081226-015", "...": "...", "shift": { "id": 12, "work_date": "2026-12-08", "label": "Ca 08/12", "is_open": true } } ],
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 30, "total": 15 }
+}
+```
+
+- `shift` có khi đang xem đúng một ca (`period.kind = shift`), khoảng nhiều ca thì `null`.
+- `filtered` là `true` khi có `q`, `customer` hoặc `payment`.
+- Không lọc: `summary` là số của các ca trong khoảng cộng lại (một ca thì đúng bằng số của ca). Hàng trả tính vào ca ghi trả. `paid_amount` là tiền khách trả lúc mua. `debt_customers_count` đếm mỗi khách một lần dù nợ ở nhiều ca.
+- Có lọc: `summary` tính trên mọi đơn khớp lọc (mọi trang). `revenue` = Σ(`total_amount` − `returned_amount`), `new_debt` = Σ `debt_amount`, `debt_orders_count` và `debt_customers_count` tính đơn có `debt_amount` > 0. `collected` và `debt_collected` là `null` vì tiền thu không chia được theo đơn.
+- Mỗi đơn có `shift` gọn để hiện "Ca 07/12" khi xem nhiều ca.
+
+`GET /sales/{id}` (và kết quả của tạo, sửa, trả hàng) có thêm `shift`: `{id, work_date, label, is_open, closed_at, closer: {id, name} | null}`. Ca đã chốt thì `can_edit` là `false`; trả hàng vẫn được.
+
+### Sửa đơn và trả hàng
 
 Sửa đơn chỉ được khi ca của đơn còn mở và đơn chưa có trả hàng. Không đổi khách, không xóa hết dòng.
 
@@ -146,7 +181,7 @@ Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả 
 - Trả hàng không đổi `total_amount`, `paid_amount`, `debt_amount`, `payment_status` của đơn. Tiền hàng trả cộng vào `returned_amount` của đơn và của từng dòng; từng lần trả nằm trong `returns`. Đơn còn phải thu = `total_amount` − `returned_amount`.
 - `note` của lần trả được lưu và trả lại trong `returns[].note`.
 
-Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`.
+Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`.
 
 ## Nhận hàng và giá báo (C01 đến C04)
 
@@ -234,13 +269,64 @@ Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANG
 
 | Lệnh | Việc |
 |---|---|
-| `GET /reports/summary?range=shift\|7d\|30d` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (mọi lô có bán trong khoảng, lợi nhuận cao nhất trước). |
+| `GET /periods?limit=3` | Lựa chọn của hộp "Chọn thời gian": ca đang mở và các ca gần nhất, các khoảng đặt sẵn. |
+| `GET /reports/summary` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (mọi lô có bán trong khoảng, lợi nhuận cao nhất trước), `by_product`, `by_customer`, `product_options`. Lọc được theo sản phẩm và khách. |
 | `GET /notifications?unread=1` | Hộp thư của tài khoản và `unread_count`. |
 | `GET /notifications/{id}` | Tải nội dung một thông báo khi mở từ push. |
 | `POST /notifications/{id}/read`, `POST /notifications/read-all` | Đánh dấu đã đọc. |
 
-- `from`, `to`: đầu và cuối khoảng đang xem (`7d` là 7 ngày tính cả hôm nay). Ca đang mở mang ngày cũ hơn đầu khoảng thì `from` lùi về ngày của ca đó. `shifts_count` là số ca có trong khoảng.
+### Khoảng thời gian (dùng chung cho `GET /sales` và `GET /reports/summary`)
+
+- `shift_id`: một ca của sạp, đang mở hoặc đã chốt. Ca của sạp khác: 404 `SHIFT_NOT_FOUND`.
+- `from`, `to` (`YYYY-MM-DD`): các ca có ngày làm việc trong khoảng, tính cả hai đầu. Phải gửi cả hai, `from` ≤ `to`, tối đa 366 ngày; sai thì 422 lỗi nhập liệu.
+- `range`: `shift` (ca đang mở) | `7d` (hôm nay và 6 ngày trước) | `30d` (hôm nay và 29 ngày trước). `7d`, `30d` luôn có ca đang mở; ca đang mở mang ngày cũ hơn đầu khoảng thì `from` lùi về ngày của ca đó.
+- Ưu tiên `shift_id`, rồi `from` và `to`, rồi `range`. Không gửi gì là `range=shift`.
+- Kết quả có `period`: `{kind, shift_id, range, from, to, shifts_count}`. `kind` là `shift` khi xem đúng một ca (`shift_id` hoặc `range=shift`), còn lại là `range`. `range` là `null` khi xem theo `shift_id` hoặc `from`, `to`.
+
+`GET /periods`:
+
+```json
+{
+  "shifts": [
+    { "id": 12, "work_date": "2026-12-08", "label": "Ca 08/12", "is_open": true, "closed_at": null, "closer": null,
+      "status": "open", "opened_at": "...", "orders_count": 15, "revenue": 10640000 },
+    { "id": 11, "work_date": "2026-12-07", "label": "Ca 07/12", "is_open": false, "closed_at": "...",
+      "closer": { "id": 3, "name": "Nguyễn Văn Hùng" }, "status": "closed", "opened_at": "...", "orders_count": 42, "revenue": 24870000 }
+  ],
+  "presets": [
+    { "key": "7d", "label": "7 ngày gần nhất", "from": "2026-12-02", "to": "2026-12-08", "shifts_count": 7, "orders_count": 300, "revenue": 163400000 },
+    { "key": "30d", "label": "30 ngày gần nhất", "from": "2026-11-09", "to": "2026-12-08", "shifts_count": 30, "orders_count": 1284, "revenue": 702600000 },
+    { "key": "last_month", "label": "Tháng 11/2026", "from": "2026-11-01", "to": "2026-11-30", "shifts_count": 30, "orders_count": 1200, "revenue": 650000000 }
+  ]
+}
+```
+
+- `shifts`: ca đang mở trước, rồi các ca gần nhất theo ngày giảm dần; tổng `limit` ca (mặc định 3, tối đa 10). Số của ca đang mở tính tới lúc xem.
+- `presets`: `7d`, `30d` tính như `range`; `last_month` là tháng dương lịch trước tháng hiện tại, gửi lại bằng `from`, `to`.
+
+### Báo cáo (`GET /reports/summary`)
+
+Khoảng thời gian như trên. Lọc thêm:
+
+- `products[]`: id sản phẩm, nhiều giá trị. Sản phẩm chưa từng có lô ở sạp thì bỏ qua (không còn sản phẩm nào thì coi như không lọc).
+- `customers[]`: `retail` | `wholesale` | id khách sỉ của sạp, nhiều giá trị hợp lại bằng OR. Khách của sạp khác: 404 `CUSTOMER_NOT_FOUND`.
+
+Kết quả giữ mọi khóa cũ (`range`, `from`, `to`, `shifts_count`, `summary`, `revenue_by_shift`, `profit_by_lot`, `profit_by_lot_truncated_at`), thêm `period`, `filtered`, `filters` (`{products: [{id, name}], customers: [{key, label}]}`), `by_product`, `by_customer`, `by_customer_total`, `product_options`.
+
+- `from`, `to`: đầu và cuối khoảng đang xem. `shifts_count` là số ca có trong khoảng.
 - Lợi nhuận của sạp = doanh thu trừ giá báo của phần hàng đã bán. Lô chưa có giá báo chưa được tính vào tổng; `lots_missing_bao_price` là số lô như vậy có bán trong khoảng, mỗi lô tính một lần dù bán qua nhiều ca.
+- Doanh thu = tiền dòng bán của các đơn trong khoảng trừ tiền dòng trả của các lần trả ghi trong khoảng. Hàng trả lọc theo sản phẩm và khách của đơn gốc.
+
+`summary` (không lọc thì đúng như trước, là số của cả sạp):
+
+- `orders_count`, `revenue`, `profit`, `profit_margin`, `lots_missing_bao_price` theo lọc. Có lọc sản phẩm thì `orders_count` là số đơn có ít nhất một dòng của sản phẩm được chọn.
+- `paid_at_sale` (tiền khách trả lúc mua), `new_debt`, `debt_collected` (thu nợ trừ đảo thu nợ trong khoảng, kể cả nợ của đơn cũ) chỉ theo lọc khách, không theo lọc sản phẩm.
+- `collected` = `paid_at_sale` + `debt_collected` − tiền trả lại khi khách trả hàng. Có lọc sản phẩm thì `collected` và `collected_ratio` là `null`.
+- `revenue_share`: doanh thu sau lọc ÷ doanh thu cả sạp trong khoảng. `null` khi không lọc hoặc doanh thu sạp bằng 0.
+- `sold`: chỉ khi lọc sản phẩm, còn lại `null`. `{units: [{unit: "thùng", qty: 62}], base: [{unit: "kg", qty: 1240}]}`: `units` đổi lượng bán của từng lô ra quy cách của lô rồi cộng theo tên đơn vị, `base` cộng theo đơn vị gốc.
+- Các tỷ lệ là số thập phân 4 chữ số lẻ; tròn 0 hoặc 1 thì JSON trả `0`, `1`.
+
+`revenue_by_shift`, `profit_by_lot` áp cùng lọc như `summary`.
 
 Mỗi dòng của `profit_by_lot`:
 
@@ -248,6 +334,31 @@ Mỗi dòng của `profit_by_lot`:
 - Lô chưa có giá báo vẫn nằm trong danh sách, xếp cuối, với `profit` là `null` và `missing_bao_price: true`. App ghi "thiếu giá", không ghi 0.
 - `remaining_qty`, `remaining_units`, `shrink_qty`: số còn lại và hao hụt của lô tính tới lúc xem, không riêng khoảng đang xem.
 - `profit_by_lot_truncated_at` khác `null` khi số lô vượt giới hạn tải (mặc định 2.000): danh sách chưa đủ.
+
+`by_product` (sau mọi lọc, doanh thu cao nhất trước):
+
+```json
+{ "product_id": 1, "name": "Cà tím", "base_unit": "kg", "sold_units": [{"unit": "thùng", "qty": 98}], "sold_base_qty": 1960,
+  "revenue": 33320000, "revenue_share": 0.204, "profit": 4165000, "margin": 0.125, "lots_missing_bao_price": 0 }
+```
+
+- `revenue_share` so với tổng doanh thu của `by_product`. `profit` cộng phần đã có giá báo; mọi lô của sản phẩm đều thiếu giá báo thì `profit` và `margin` là `null`.
+
+`by_customer` (sau lọc khách): khách lẻ gộp một dòng đứng đầu, rồi khách sỉ doanh thu cao nhất trước. Có khách có đơn, có thu nợ hoặc có hàng trả trong khoảng.
+
+```json
+{ "key": "5", "customer_id": 5, "name": "Quán cơm Út Mười", "kind": "wholesale", "phone": "0908555214",
+  "orders_count": 6, "revenue": 13655000, "paid_at_sale": 7120000, "new_debt": 6535000, "debt_collected": 7500000,
+  "sold_units": [{"unit": "thùng", "qty": 12}] }
+```
+
+- Khách lẻ có `key: "retail"`, `customer_id` và `phone` là `null`.
+- `orders_count`, `revenue`, `sold_units` theo lọc sản phẩm; `sold_units` là `null` khi không lọc sản phẩm. `paid_at_sale`, `new_debt`, `debt_collected` là số của khách, không theo lọc sản phẩm.
+- `by_customer_total` cộng các dòng: `{orders_count, revenue, paid_at_sale, new_debt, debt_collected}`.
+
+`product_options`: mọi sản phẩm có bán trong khoảng, không áp lọc nào, doanh thu cao nhất trước, để ô chọn sản phẩm hiện "Cà tím 98 thùng": `{id, name, base_unit, sold_units, sold_base_qty, revenue}`.
+
+Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`.
 
 Thông báo có `kind` (ví dụ `receipt.sent`, `receipt.bao_price_changed`, `announcement`) và `data` để mở đúng chứng từ (ví dụ `receipt_id`).
 

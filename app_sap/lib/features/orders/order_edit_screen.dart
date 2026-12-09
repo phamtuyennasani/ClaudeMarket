@@ -344,7 +344,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
     final sale = _sale;
     if (sale == null) {
       return AppPage(
-        tab: NavTab.sell,
+        tab: NavTab.orders,
         title: 'Sửa đơn',
         onBack: () => goBack(context, '/don'),
         background: Colors.white,
@@ -359,7 +359,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
     }
     final tablet = isTablet(context);
     return AppPage(
-      tab: NavTab.sell,
+      tab: NavTab.orders,
       title: 'Sửa đơn ${sale.code}',
       subtitle: tablet
           ? '${sale.customerLabel}${_retail ? '' : ', khách sỉ'}. Sửa từng dòng trên đúng lô đã bán.'

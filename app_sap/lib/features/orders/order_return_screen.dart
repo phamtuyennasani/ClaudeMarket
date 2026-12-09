@@ -324,7 +324,7 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
     final draft = _draft;
     if (draft == null) {
       return AppPage(
-        tab: NavTab.sell,
+        tab: NavTab.orders,
         title: 'Khách trả hàng',
         onBack: _back,
         background: Colors.white,
@@ -339,7 +339,7 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
     }
     final sale = draft.sale;
     return AppPage(
-      tab: NavTab.sell,
+      tab: NavTab.orders,
       title: 'Khách trả hàng',
       subtitle: 'Đơn ${sale.code}, ${sale.customerLabel}',
       onBack: _back,

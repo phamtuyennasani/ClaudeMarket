@@ -350,6 +350,7 @@ class SegmentedTabs<T> extends StatelessWidget {
     required this.onChanged,
     required this.labelOf,
     this.height = 48,
+    this.fill = true,
   });
 
   final List<T> options;
@@ -357,6 +358,10 @@ class SegmentedTabs<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   final String Function(T) labelOf;
   final double height;
+
+  /// Chia đều bề rộng cho các nút; `false` thì mỗi nút rộng theo chữ
+  /// (cách lề 14) và thanh co theo nội dung.
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -368,11 +373,12 @@ class SegmentedTabs<T> extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Row(
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
         children: [
           for (var i = 0; i < options.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
-            Expanded(
-              child: GestureDetector(
+            _fit(
+              GestureDetector(
                 onTap: () => onChanged(options[i]),
                 behavior: HitTestBehavior.opaque,
                 child: AnimatedContainer(
@@ -393,6 +399,9 @@ class SegmentedTabs<T> extends StatelessWidget {
                         : null,
                   ),
                   alignment: Alignment.center,
+                  padding: fill
+                      ? null
+                      : const EdgeInsets.symmetric(horizontal: 14),
                   child: Text(
                     labelOf(options[i]),
                     maxLines: 1,
@@ -414,6 +423,8 @@ class SegmentedTabs<T> extends StatelessWidget {
       ),
     );
   }
+
+  Widget _fit(Widget child) => fill ? Expanded(child: child) : child;
 }
 
 /// Bộ tăng giảm số lượng: [−] [ 2 ] [+] kèm chú thích bên phải.

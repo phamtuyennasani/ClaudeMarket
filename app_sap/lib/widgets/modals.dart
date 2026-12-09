@@ -139,6 +139,7 @@ Future<T?> showAppModal<T>(
   double tabletWidth = 660,
   EdgeInsets? bodyPadding,
   bool dismissible = true,
+  double? tabletTop,
 }) {
   if (isTablet(context)) {
     return showDialog<T>(
@@ -147,7 +148,11 @@ Future<T?> showAppModal<T>(
       barrierColor: AppColors.scrim,
       builder: (context) => Dialog(
         backgroundColor: Colors.white,
-        insetPadding: const EdgeInsets.all(24),
+        // [tabletTop]: hộp sát trên (chừa chỗ cho ô chọn mở xuống), không giữa màn.
+        alignment: tabletTop == null ? null : Alignment.topCenter,
+        insetPadding: tabletTop == null
+            ? const EdgeInsets.all(24)
+            : EdgeInsets.fromLTRB(24, tabletTop, 24, 24),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.dialog),
         ),
@@ -196,17 +201,7 @@ Future<T?> showAppModal<T>(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 8),
-              width: 40,
-              height: 5,
-              decoration: BoxDecoration(
-                color: AppColors.borderStrong,
-                borderRadius: BorderRadius.circular(2.5),
-              ),
-            ),
-          ),
+          const SheetHandle(),
           ModalHeader(
             title: title,
             subtitle: subtitle,
@@ -221,6 +216,24 @@ Future<T?> showAppModal<T>(
           ),
           if (footer != null) footer(context),
         ],
+      ),
+    ),
+  );
+}
+
+/// Thanh kéo 40 × 5 ở đầu ngăn trượt điện thoại.
+class SheetHandle extends StatelessWidget {
+  const SheetHandle({super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      margin: const EdgeInsets.only(top: 8),
+      width: 40,
+      height: 5,
+      decoration: BoxDecoration(
+        color: AppColors.borderStrong,
+        borderRadius: BorderRadius.circular(2.5),
       ),
     ),
   );
@@ -331,4 +344,35 @@ Future<bool> showConfirm(
     ),
   );
   return result ?? false;
+}
+
+/// Hủy [notifiers] khi nội dung hộp/ngăn rời cây, tức là sau hiệu ứng đóng.
+///
+/// Không hủy lúc Future của `showAppModal`/`showModalBottomSheet` xong: khi đó hộp
+/// vẫn đang chạy hiệu ứng đóng, còn dựng lại và còn nghe các notifier này.
+class DisposeOnUnmount extends StatefulWidget {
+  const DisposeOnUnmount({
+    super.key,
+    required this.notifiers,
+    required this.child,
+  });
+
+  final List<ChangeNotifier> notifiers;
+  final Widget child;
+
+  @override
+  State<DisposeOnUnmount> createState() => _DisposeOnUnmountState();
+}
+
+class _DisposeOnUnmountState extends State<DisposeOnUnmount> {
+  @override
+  void dispose() {
+    for (final n in widget.notifiers) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

@@ -14,6 +14,7 @@ import '../support/test_app.dart';
 final _routes = <RouteBase>[
   ...moreRoutes,
   GoRoute(path: '/ca', builder: (_, _) => const Text('Màn Ca')),
+  GoRoute(path: '/don', builder: (_, _) => const Text('Màn Đơn hàng')),
   GoRoute(
     path: '/nhan-hang/:id',
     builder: (_, s) => Text('Phiếu ${s.pathParameters['id']}'),
@@ -36,6 +37,13 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
 }
+
+/// Vùng cuộn dọc của trang (trang còn hàng nút lọc cuộn ngang).
+final _vertical = find
+    .byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    )
+    .first;
 
 String _path(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.path;
@@ -89,6 +97,22 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('Thêm: dòng "Đơn hàng" mở danh sách đơn, đứng trước Báo cáo', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/them', routes: _routes);
+
+    final orders = tester.getTopLeft(find.text('Đơn hàng'));
+    final reports = tester.getTopLeft(find.text('Báo cáo của sạp'));
+    expect(orders.dy, lessThan(reports.dy));
+    await tester.tap(find.text('Đơn hàng'));
+    await _settle(tester);
+    // Mở chồng lên Thêm (push) để nút quay lại về Thêm.
+    expect(find.text('Màn Đơn hàng'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
   // ------------------------------------------------------------------ Báo cáo
 
   testWidgets('Báo cáo: số liệu 7 ngày, lô thiếu giá báo ghi "thiếu giá"', (
@@ -98,21 +122,29 @@ void main() {
     await pumpApp(tester, '/bao-cao', routes: _routes);
 
     expect(FakeApi.calls, contains('GET /reports/summary?range=7d'));
-    expect(
-      find.textContaining('05/12 đến 08/12/2026. Lợi nhuận bằng'),
-      findsOneWidget,
-    );
+    // Điện thoại: đầu trang ghi khoảng và số ca; ba nút lọc, ba thẻ.
+    expect(find.text('03/12 đến 09/12/2026, 3 ca'), findsOneWidget);
+    expect(find.text('7 ngày'), findsOneWidget);
+    expect(find.text('Sản phẩm'), findsNWidgets(2)); // nút lọc và thẻ
+    expect(find.text('Tổng quan'), findsOneWidget);
     expect(find.text('10 đơn'), findsOneWidget);
     expect(find.text('3 ca'), findsOneWidget);
     expect(find.text('24.749.800đ'), findsOneWidget);
-    expect(find.text('74% doanh thu'), findsOneWidget);
+    expect(find.text('gồm cả thu nợ'), findsOneWidget);
     expect(find.text('2.945.500đ'), findsOneWidget);
     expect(find.text('biên 11,9%'), findsOneWidget);
     // Ba cột doanh thu theo ca, ca 08/12 đang mở.
     expect(find.text('13,1'), findsOneWidget);
-    expect(find.text('Ca 08/12 đang mở nên cột còn thấp.'), findsOneWidget);
+    expect(
+      find.textContaining('Ca 08/12 đang mở nên cột còn thấp.'),
+      findsOneWidget,
+    );
 
-    await tester.scrollUntilVisible(find.text('Xem thêm 1 lô'), 300);
+    await tester.scrollUntilVisible(
+      find.text('Xem thêm 1 lô'),
+      300,
+      scrollable: _vertical,
+    );
     expect(
       find.text(
         '2 lô chưa có giá báo, lợi nhuận của sạp chưa tính các lô này.',
@@ -132,19 +164,213 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('Báo cáo: đổi sang "Ca này" thì tải range=shift', (tester) async {
+  testWidgets(
+    'Báo cáo: chọn "Ca 08/12, đang mở" trong hộp lọc thì tải ca này',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+
+      await tester.tap(find.text('7 ngày'));
+      await _settle(tester);
+      expect(find.text('Lọc báo cáo'), findsOneWidget);
+      await tester.tap(find.text('Ca 08/12, đang mở'));
+      await _settle(tester);
+      await tester.tap(find.text('Áp dụng'));
+      await _settle(tester);
+
+      expect(FakeApi.calls, contains('GET /reports/summary?range=shift'));
+      expect(
+        find.textContaining('Ca 08/12/2026, đang mở. Lợi nhuận bằng'),
+        findsOneWidget,
+      );
+      expect(find.text('triệu đồng, ca 08/12 đang mở'), findsOneWidget);
+      expect(find.text('6 đơn'), findsOneWidget);
+      expect(find.text('13.069.800đ'), findsOneWidget);
+      expect(find.text('biên 10,5%'), findsOneWidget);
+      // Đổi thời gian là đang lọc: có nút xóa bộ lọc, bấm thì về 7 ngày.
+      await tester.tap(find.text('Xóa bộ lọc'));
+      await _settle(tester);
+      expect(find.text('10 đơn'), findsOneWidget);
+      expect(find.text('Xóa bộ lọc'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'Báo cáo tablet: lọc Cà tím và khách sỉ bằng ô chọn có tìm kiếm, ô tích',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+
+      await tester.tap(find.text('Sản phẩm: tất cả'));
+      await _settle(tester);
+      // Ô chọn sản phẩm: danh sách lấy từ product_options, số bên phải là đã bán.
+      await tester.tap(find.text('Tất cả sản phẩm'));
+      await _settle(tester);
+      expect(
+        find.text('Đã chọn 0 trong 8. Số bên phải là đã bán trong kỳ.'),
+        findsOneWidget,
+      );
+      expect(find.text('34 thùng'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'ca tim');
+      await _settle(tester);
+      expect(find.text('220 kg'), findsNothing); // Bắp cải đã ẩn
+      await tester.tap(find.text('Cà tím').last);
+      await _settle(tester);
+      expect(
+        find.text('Đã chọn 1 trong 8. Số bên phải là đã bán trong kỳ.'),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(1100, 780)); // ra ngoài: đóng ô chọn
+      await _settle(tester);
+
+      await tester.tap(find.text('Tất cả khách'));
+      await _settle(tester);
+      await tester.tap(find.text('Tất cả khách sỉ'));
+      await _settle(tester);
+      await tester.tapAt(const Offset(1100, 30));
+      await _settle(tester);
+      // Ô đã chọn: nhãn "Cà tím" bấm × được, ô khách ghi "Tất cả khách sỉ".
+      expect(
+        find.descendant(of: find.byType(Dialog), matching: find.text('Cà tím')),
+        findsOneWidget,
+      );
+      expect(find.text('Tất cả khách sỉ'), findsOneWidget);
+      await tester.tap(find.text('Áp dụng'));
+      await _settle(tester);
+
+      expect(
+        FakeApi.calls.last,
+        'GET /reports/summary?range=7d&products%5B%5D=1&customers%5B%5D=wholesale',
+      );
+      expect(
+        find.text('Cà tím, khách sỉ, 03/12 đến 09/12/2026'),
+        findsOneWidget,
+      );
+      expect(find.text('Số đơn có Cà tím'), findsOneWidget);
+      expect(find.text('của khách sỉ'), findsOneWidget);
+      // Ô "Đã bán" và dòng Quán cơm Út Mười ở khối Theo khách.
+      expect(find.text('13 thùng'), findsNWidgets(2));
+      expect(find.text('260 kg'), findsOneWidget);
+      expect(find.text('17,9% doanh thu của sạp'), findsOneWidget);
+      expect(find.text('Doanh thu Cà tím theo ca'), findsOneWidget);
+      expect(find.text('Theo lô'), findsOneWidget);
+      expect(find.text('Lô nhận 05/12'), findsOneWidget);
+      expect(find.text('Theo khách'), findsNWidgets(2)); // thẻ và khối
+      expect(find.text('Quán cơm Út Mười'), findsOneWidget);
+
+      await tester.tap(find.text('Xóa bộ lọc'));
+      await _settle(tester);
+      expect(find.text('10 đơn'), findsOneWidget);
+      expect(find.text('Sản phẩm: tất cả'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('Báo cáo tablet: thẻ Theo sản phẩm gộp phần sau thành "khác"', (
+    tester,
+  ) async {
     setScreenSize(tester, tabletSize);
+    final base = FakeApi.fixture('GET/reports/summary@range=7d');
+    final products = [...(base['by_product'] as List).cast<Map>()];
+    FakeApi.overrides['GET /reports/summary'] = (_) => _json({
+      ...base,
+      'by_product': [
+        ...products,
+        for (final (i, name) in ['Khổ qua', 'Đậu bắp'].indexed)
+          {
+            ...products.last,
+            'product_id': 90 + i,
+            'name': name,
+            'lots_missing_bao_price': 0,
+          },
+      ],
+    }, 200);
+    await pumpApp(tester, '/bao-cao?xem=san-pham', routes: _routes);
+
+    expect(find.text('Phần trong doanh thu'), findsOneWidget);
+    expect(find.text('46,1%'), findsOneWidget);
+    expect(find.text('thiếu giá'), findsOneWidget); // Hành lá
+    expect(
+      find.text(
+        'Lô Hành lá và Xà lách nhận 07/12 còn chờ giá báo, nên lợi nhuận '
+        'hai sản phẩm này đang tạm tính theo giá báo đã có.',
+      ),
+      findsOneWidget,
+    );
+    // 10 sản phẩm: bảy đầu riêng, ba sau gộp; bấm dòng gộp thì hiện đủ.
+    expect(find.text('3 sản phẩm khác'), findsOneWidget);
+    expect(find.text('Khổ qua'), findsNothing);
+    await tester.tap(find.text('3 sản phẩm khác'));
+    await _settle(tester);
+    expect(find.text('Khổ qua'), findsOneWidget);
+    expect(find.text('3 sản phẩm khác'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Báo cáo tablet: thẻ Theo khách có dòng cộng', (tester) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/bao-cao?xem=khach', routes: _routes);
+
+    expect(find.text('Trả lúc mua'), findsOneWidget);
+    expect(find.text('Không ghi tên'), findsOneWidget);
+    expect(find.text('Khách sỉ'), findsNWidgets(3));
+    expect(find.text('Cộng 7 ngày'), findsOneWidget);
+    expect(find.text('17.393.800đ'), findsOneWidget);
+    expect(find.text('7.356.000đ'), findsOneWidget);
+    expect(
+      find.textContaining('Tiền đã thu 18.393.800đ bằng phần trả lúc mua'),
+      findsOneWidget,
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets('Báo cáo điện thoại: ngăn Chọn sản phẩm, rồi thẻ Khách', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
     await pumpApp(tester, '/bao-cao', routes: _routes);
 
-    await tester.tap(find.text('Ca này'));
+    await tester.tap(find.text('Sản phẩm').first);
+    await _settle(tester);
+    expect(find.text('Lọc báo cáo'), findsOneWidget);
+    // Điện thoại chỉ hiện hai ca gần nhất và "Tháng 11".
+    expect(find.text('Ca 05/12'), findsNothing);
+    expect(find.text('Tháng 11'), findsOneWidget);
+    await tester.tap(find.text('Tất cả sản phẩm'));
+    await _settle(tester);
+    expect(find.text('Chọn sản phẩm'), findsOneWidget);
+    await tester.tap(find.text('Cà tím').last);
+    await _settle(tester);
+    expect(
+      find.text('Đã chọn 1. Số bên phải là đã bán trong kỳ.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Xong, 1 sản phẩm'));
+    await _settle(tester);
+    expect(find.text('Chọn sản phẩm'), findsNothing);
+    await tester.tap(find.text('Áp dụng'));
     await _settle(tester);
 
-    expect(FakeApi.calls, contains('GET /reports/summary?range=shift'));
-    expect(find.text('Ca 08/12/2026, đang mở'), findsOneWidget);
-    expect(find.text('triệu đồng, ca 08/12 đang mở'), findsOneWidget);
-    expect(find.text('6 đơn'), findsOneWidget);
-    expect(find.text('13.069.800đ'), findsOneWidget);
-    expect(find.text('biên 10,5%'), findsOneWidget);
+    expect(
+      FakeApi.calls.last,
+      'GET /reports/summary?range=7d&products%5B%5D=1',
+    );
+    expect(find.text('Cà tím, 7 ngày'), findsOneWidget);
+    expect(find.text('Lợi nhuận'), findsOneWidget);
+    expect(find.text('Xóa lọc'), findsOneWidget);
+
+    await tester.tap(find.text('Xóa lọc'));
+    await _settle(tester);
+    await tester.tap(find.text('Khách').last);
+    await _settle(tester);
+    expect(find.text('Trả lúc mua'), findsOneWidget);
+    expect(find.text('tính theo ngày thu'), findsOneWidget);
+    expect(
+      find.text('2 đơn. Ghi nợ 5.060.000đ, thu nợ 1.000.000đ'),
+      findsOneWidget,
+    );
+    expect(find.text('5 đơn, trả hết lúc mua'), findsOneWidget);
     await unmountApp(tester);
   });
 

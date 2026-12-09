@@ -24,6 +24,7 @@
   "has_returns": false,
   "can_edit": true,
   "can_return": true,
+  "debt_payment_amount": 0,
   "lines": [
    {
     "id": 9,
@@ -64,6 +65,14 @@
     "returnable_quantity": 12
    }
   ],
-  "returns": []
+  "returns": [],
+  "shift": {
+   "id": 4,
+   "work_date": "2026-12-08",
+   "label": "Ca 08/12",
+   "is_open": true,
+   "closed_at": null,
+   "closer": null
+  }
  }
 }

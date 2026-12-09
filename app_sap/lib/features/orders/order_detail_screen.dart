@@ -16,7 +16,7 @@ import 'widgets/order_bits.dart';
 /// Nút ở chân ngăn chi tiết đơn trên tablet (và chỗ bấm tên khách sỉ).
 enum OrderSheetAction { edit, returnGoods, customer }
 
-/// B02 trên tablet: ngăn phải 520 nằm trên bảng B01. [sale] là dòng của bảng
+/// B02 trên tablet (B07 khi ca của đơn đã chốt): ngăn phải 520 nằm trên bảng B01. [sale] là dòng của bảng
 /// (đủ cho tiêu đề); phần thân tải `GET /sales/{id}`, trừ khi [loaded] (vừa tải xong).
 /// Trả về nút người dùng bấm để màn gọi điều hướng tiếp.
 Future<OrderSheetAction?> showOrderSheet(
@@ -54,6 +54,19 @@ Future<OrderSheetAction?> showOrderSheet(
       listenable: store,
       builder: (context, _) {
         final detail = store.detail(sale.id);
+        // B07: đơn của ca đã chốt chỉ xem, chân ngăn chỉ có nút "Đóng".
+        if ((detail ?? sale).readOnly) {
+          return ModalFooter(
+            stretch: true,
+            actions: [
+              AppButton(
+                label: 'Đóng',
+                variant: ButtonVariant.secondary,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          );
+        }
         return ModalFooter(
           stretch: true,
           actions: [
@@ -61,7 +74,7 @@ Future<OrderSheetAction?> showOrderSheet(
               label: 'Khách trả hàng',
               icon: AppIcons.undo,
               variant: ButtonVariant.secondary,
-              onPressed: detail != null && detail.canReturn
+              onPressed: detail != null && detail.returnable
                   ? () =>
                         Navigator.of(context).pop(OrderSheetAction.returnGoods)
                   : null,
@@ -81,6 +94,7 @@ Future<OrderSheetAction?> showOrderSheet(
 }
 
 /// B02 Chi tiết đơn trên điện thoại (màn con của `/don`), tải `GET /sales/{id}`.
+/// Đơn của ca đã chốt (B07) chỉ xem: ghi chú ở đầu, không có nút sửa, trả hàng.
 class OrderDetailScreen extends StatefulWidget {
   const OrderDetailScreen({super.key, required this.id});
 
@@ -110,7 +124,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final id = widget.id;
     if (id == null) {
       return AppPage(
-        tab: NavTab.sell,
+        tab: NavTab.orders,
         title: 'Chi tiết đơn',
         onBack: _back,
         body: OrderNotFound(onBack: _back),
@@ -123,7 +137,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         final sale = store.detail(id);
         if (sale == null) {
           return AppPage(
-            tab: NavTab.sell,
+            tab: NavTab.orders,
             title: 'Chi tiết đơn',
             onBack: _back,
             background: Colors.white,
@@ -135,28 +149,31 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           );
         }
         return AppPage(
-          tab: NavTab.sell,
+          tab: NavTab.orders,
           title: 'Đơn ${sale.code}',
           subtitle: sale.soldNote,
           onBack: _back,
           background: Colors.white,
-          phoneBottom: PhoneActionBar(
-            children: [
-              AppButton(
-                label: 'Khách trả hàng',
-                variant: ButtonVariant.secondary,
-                onPressed: sale.canReturn
-                    ? () => context.push('/don/${sale.id}/tra-hang')
-                    : null,
-              ),
-              AppButton(
-                label: 'Sửa đơn',
-                onPressed: sale.canEdit
-                    ? () => context.push('/don/${sale.id}/sua')
-                    : null,
-              ),
-            ],
-          ),
+          // B07: đơn của ca đã chốt chỉ xem, không có thanh nút.
+          phoneBottom: sale.readOnly
+              ? null
+              : PhoneActionBar(
+                  children: [
+                    AppButton(
+                      label: 'Khách trả hàng',
+                      variant: ButtonVariant.secondary,
+                      onPressed: sale.returnable
+                          ? () => context.push('/don/${sale.id}/tra-hang')
+                          : null,
+                    ),
+                    AppButton(
+                      label: 'Sửa đơn',
+                      onPressed: sale.canEdit
+                          ? () => context.push('/don/${sale.id}/sua')
+                          : null,
+                    ),
+                  ],
+                ),
           body: RefreshIndicator(
             onRefresh: () => store.loadDetail(id),
             child: SingleChildScrollView(
@@ -197,9 +214,12 @@ class OrderDetailBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final gap = SizedBox(height: tablet ? 14 : 12);
     final onTap = sale.isRetail ? null : onCustomer;
+    final readOnly = sale.readOnly;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // B07 điện thoại: ghi chú "chỉ xem" ở đầu; tablet ở cuối như B02.
+        if (readOnly && !tablet) ...[Callout(readOnlyNote(sale)), gap],
         tablet
             ? Material(
                 color: Colors.transparent,
@@ -233,13 +253,30 @@ class OrderDetailBody extends StatelessWidget {
           ],
         ),
         if (sale.returns.isNotEmpty) ...[gap, _ReturnsList(sale: sale)],
-        gap,
-        Callout(
-          _ruleText(sale),
-          tone: sale.canEdit ? CalloutTone.success : CalloutTone.warn,
-        ),
+        if (readOnly) ...[
+          if (tablet) ...[gap, Callout(readOnlyNote(sale, short: true))],
+        ] else ...[
+          gap,
+          Callout(
+            _ruleText(sale),
+            tone: sale.canEdit ? CalloutTone.success : CalloutTone.warn,
+          ),
+        ],
       ],
     );
+  }
+
+  /// "Ca 07/12 đã chốt lúc 08/12 06:12 nên đơn này chỉ xem, không sửa và không ghi trả hàng."
+  /// [short]: bỏ vế sau (ngăn tablet đã có nút "Đóng" thay cho nút sửa, trả hàng).
+  static String readOnlyNote(Sale sale, {bool short = false}) {
+    final shift = sale.shift;
+    if (shift == null) return 'Ca của đơn này đã chốt nên đơn chỉ xem.';
+    final at = shift.closedAt;
+    final when = at == null ? '' : ' lúc ${dayMonth(at)} ${time(at)}';
+    return short
+        ? '${shift.label} đã chốt$when nên đơn này chỉ xem.'
+        : '${shift.label} đã chốt$when nên đơn này chỉ xem, '
+              'không sửa và không ghi trả hàng.';
   }
 
   static String _ruleText(Sale sale) {

@@ -1,0 +1,375 @@
+{
+ "shift": null,
+ "period": {
+  "kind": "range",
+  "shift_id": null,
+  "range": "7d",
+  "from": "2026-12-03",
+  "to": "2026-12-09",
+  "shifts_count": 3
+ },
+ "filtered": false,
+ "summary": {
+  "orders_count": 10,
+  "debt_orders_count": 3,
+  "revenue": 24749800,
+  "collected": 18393800,
+  "debt_collected": 1000000,
+  "new_debt": 7356000,
+  "debt_customers_count": 2,
+  "paid_amount": 17393800
+ },
+ "data": [
+  {
+   "id": 10,
+   "code": "DB-A1-081226-006",
+   "seq": 6,
+   "shift_id": 4,
+   "created_at": "2026-12-08T12:48:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 2,
+   "total_amount": 415000,
+   "paid_amount": 415000,
+   "debt_amount": 0,
+   "cash_given": 415000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 9,
+   "code": "DB-A1-081226-005",
+   "seq": 5,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:55:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 2,
+    "name": "Quán phở Hồng",
+    "initials": "PH",
+    "phone": "0902555761",
+    "note": null,
+    "debt_balance": 2296000,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Quán phở Hồng",
+   "lines_count": 4,
+   "total_amount": 2296000,
+   "paid_amount": 0,
+   "debt_amount": 2296000,
+   "cash_given": 0,
+   "change_amount": 0,
+   "payment_status": "debt",
+   "payment_status_label": "Ghi nợ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 8,
+   "code": "DB-A1-081226-004",
+   "seq": 4,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:20:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 1,
+   "total_amount": 190000,
+   "paid_amount": 190000,
+   "debt_amount": 0,
+   "cash_given": 190000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 7,
+   "code": "DB-A1-081226-003",
+   "seq": 3,
+   "shift_id": 4,
+   "created_at": "2026-12-08T10:36:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 3,
+   "total_amount": 5248800,
+   "paid_amount": 5248800,
+   "debt_amount": 0,
+   "cash_given": 5248800,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 6,
+   "code": "DB-A1-081226-002",
+   "seq": 2,
+   "shift_id": 4,
+   "created_at": "2026-12-08T10:02:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 3,
+    "name": "Bếp cơm Bảy Thu",
+    "initials": "BT",
+    "phone": "0914555038",
+    "note": null,
+    "debt_balance": 0,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Bếp cơm Bảy Thu",
+   "lines_count": 2,
+   "total_amount": 1236000,
+   "paid_amount": 1236000,
+   "debt_amount": 0,
+   "cash_given": 1236000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 5,
+   "code": "DB-A1-081226-001",
+   "seq": 1,
+   "shift_id": 4,
+   "created_at": "2026-12-08T09:10:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 2,
+   "total_amount": 3684000,
+   "paid_amount": 3684000,
+   "debt_amount": 0,
+   "cash_given": 3684000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 4,
+    "work_date": "2026-12-08",
+    "label": "Ca 08/12",
+    "is_open": true
+   }
+  },
+  {
+   "id": 4,
+   "code": "DB-A1-071226-002",
+   "seq": 2,
+   "shift_id": 3,
+   "created_at": "2026-12-07T20:35:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": {
+    "id": 1,
+    "name": "Quán cơm Út Mười",
+    "initials": "ÚM",
+    "phone": "0908555214",
+    "note": null,
+    "debt_balance": 4060000,
+    "last_collected_at": "2026-12-08T08:20:00+07:00",
+    "is_active": true
+   },
+   "customer_label": "Quán cơm Út Mười",
+   "lines_count": 3,
+   "total_amount": 3790000,
+   "paid_amount": 1000000,
+   "debt_amount": 2790000,
+   "cash_given": 1000000,
+   "change_amount": 0,
+   "payment_status": "partial",
+   "payment_status_label": "Trả một phần",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 3,
+    "work_date": "2026-12-07",
+    "label": "Ca 07/12",
+    "is_open": false
+   }
+  },
+  {
+   "id": 3,
+   "code": "DB-A1-071226-001",
+   "seq": 1,
+   "shift_id": 3,
+   "created_at": "2026-12-07T10:10:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 2,
+   "total_amount": 3800000,
+   "paid_amount": 3800000,
+   "debt_amount": 0,
+   "cash_given": 3800000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 3,
+    "work_date": "2026-12-07",
+    "label": "Ca 07/12",
+    "is_open": false
+   }
+  },
+  {
+   "id": 2,
+   "code": "DB-A1-051226-002",
+   "seq": 2,
+   "shift_id": 1,
+   "created_at": "2026-12-06T11:20:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": {
+    "id": 3,
+    "name": "Bếp cơm Bảy Thu",
+    "initials": "BT",
+    "phone": "0914555038",
+    "note": null,
+    "debt_balance": 0,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Bếp cơm Bảy Thu",
+   "lines_count": 1,
+   "total_amount": 820000,
+   "paid_amount": 820000,
+   "debt_amount": 0,
+   "cash_given": 820000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 1,
+    "work_date": "2026-12-05",
+    "label": "Ca 05/12",
+    "is_open": false
+   }
+  },
+  {
+   "id": 1,
+   "code": "DB-A1-051226-001",
+   "seq": 1,
+   "shift_id": 1,
+   "created_at": "2026-12-06T08:30:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 1,
+    "name": "Quán cơm Út Mười",
+    "initials": "ÚM",
+    "phone": "0908555214",
+    "note": null,
+    "debt_balance": 4060000,
+    "last_collected_at": "2026-12-08T08:20:00+07:00",
+    "is_active": true
+   },
+   "customer_label": "Quán cơm Út Mười",
+   "lines_count": 2,
+   "total_amount": 3270000,
+   "paid_amount": 1000000,
+   "debt_amount": 2270000,
+   "cash_given": 1000000,
+   "change_amount": 0,
+   "payment_status": "partial",
+   "payment_status_label": "Trả một phần",
+   "returned_amount": 0,
+   "has_returns": false,
+   "shift": {
+    "id": 1,
+    "work_date": "2026-12-05",
+    "label": "Ca 05/12",
+    "is_open": false
+   }
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 50,
+  "total": 10
+ }
+}

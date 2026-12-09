@@ -78,6 +78,29 @@ final class Present
     }
 
     /**
+     * Ca của một đơn, gọn: {id, work_date, label "Ca dd/mm", is_open}. $detail thêm closed_at và
+     * closer {id, name} (nạp sẵn `closer` để khỏi truy vấn thêm).
+     *
+     * @return array<string, mixed>
+     */
+    public static function shiftRef(Shift $shift, bool $detail = false): array
+    {
+        $data = [
+            'id' => $shift->id,
+            'work_date' => $shift->work_date->toDateString(),
+            'label' => 'Ca '.$shift->work_date->format('d/m'),
+            'is_open' => $shift->isOpen(),
+        ];
+
+        if ($detail) {
+            $data['closed_at'] = MarketTime::iso($shift->closed_at);
+            $data['closer'] = $shift->closer === null ? null : ['id' => $shift->closer->id, 'name' => $shift->closer->name];
+        }
+
+        return $data;
+    }
+
+    /**
      * Hao hụt lúc chốt ca, cộng theo đơn vị gốc của sản phẩm: [{unit: "kg", qty: 4}, {unit: "bó", qty: 2}].
      *
      * @return array<int, array{unit: string, qty: int|float}>

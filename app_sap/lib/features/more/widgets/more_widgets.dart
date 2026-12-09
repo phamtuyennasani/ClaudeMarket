@@ -269,17 +269,21 @@ class ReportBarChart extends StatelessWidget {
     required this.bars,
     required this.tablet,
     this.maxValue,
+    this.plotHeight,
   });
 
   final List<ReportBar> bars;
   final bool tablet;
+
+  /// Chiều cao vùng cột; mặc định 150 (tablet) hoặc 140 (điện thoại).
+  final double? plotHeight;
 
   /// Đỉnh thang (đồng); mặc định là cột cao nhất.
   final int? maxValue;
 
   @override
   Widget build(BuildContext context) {
-    final plotHeight = tablet ? 150.0 : 140.0;
+    final plotHeight = this.plotHeight ?? (tablet ? 150.0 : 140.0);
     final valueStyle = AppText.s(
       tablet ? 12.5 : 11.5,
       w: AppText.semibold,
@@ -293,7 +297,10 @@ class ReportBarChart extends StatelessWidget {
     final labelHeight = tablet ? 18.0 : 16.5;
     final maxBarWidth = tablet ? 40.5 : 27.5;
     final showValues = bars.length <= 12;
-    final topRoom = showValues ? labelHeight + 4.5 + 10 : 8.0;
+    // Cột cao nhất chiếm khoảng 78% vùng cột (Figma), chừa chỗ ghi số trên đầu.
+    final topRoom = showValues
+        ? math.max(labelHeight + 4.5 + 10, plotHeight * 0.22)
+        : 8.0;
     final top = bars.isEmpty ? 0 : bars.map((b) => b.revenue).reduce(math.max);
     // Thang tối thiểu 1 để không chia cho 0 khi mọi ca chưa có doanh thu.
     final scaleMax = math.max(math.max(maxValue ?? top, top), 1);

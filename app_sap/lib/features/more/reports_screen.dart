@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -5,35 +6,62 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/period.dart';
+import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/filters.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import 'more_api.dart';
 import 'more_data.dart';
 import 'widgets/more_widgets.dart';
+import 'widgets/report_filters.dart';
 
 const _profitNote =
     'Lợi nhuận bằng doanh thu trừ giá báo của phần hàng đã bán.';
 
-/// G01 Báo cáo của sạp (`GET /reports/summary`); I08 khi `?demo=empty`,
+/// Ba thẻ của báo cáo.
+enum ReportTab {
+  overview('Tổng quan', 'Tổng quan'),
+  products('Theo sản phẩm', 'Sản phẩm'),
+  customers('Theo khách', 'Khách');
+
+  const ReportTab(this.tabletLabel, this.phoneLabel);
+  final String tabletLabel;
+  final String phoneLabel;
+}
+
+/// Số sản phẩm, số khách sỉ hiện riêng trong bảng tablet; còn lại gộp một dòng "khác".
+const _topProducts = 7;
+const _topCustomers = 4;
+
+/// G01 Báo cáo của sạp (`GET /reports/summary`): lọc theo thời gian, sản phẩm, khách;
+/// ba thẻ Tổng quan, Theo sản phẩm, Theo khách. I08 khi `?demo=empty`,
 /// khung xương khi `?demo=loading`.
+///
+/// Đường dẫn đọc được bộ lọc và thẻ: `/bao-cao?xem=san-pham|khach`, `ky=shift|7d|30d`,
+/// `sp=<id sản phẩm>` (lặp được), `khach=le|si|<id>`. `/bao-cao/loc` mở sẵn hộp lọc.
 /// Điện thoại: màn con của Thêm. Tablet: mục "Báo cáo" ở thanh bên.
 class ReportsScreen extends StatefulWidget {
-  const ReportsScreen({super.key});
+  const ReportsScreen({super.key, this.openFilter = false});
+
+  final bool openFilter;
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  ReportPeriod _period = ReportPeriod.week;
+  ReportQuery _query = const ReportQuery();
+  ReportTab _tab = ReportTab.overview;
 
-  /// Báo cáo đã tải theo từng khoảng.
-  final _reports = <ReportPeriod, StallReport>{};
-  final _errors = <ReportPeriod, Object>{};
-  final _loading = <ReportPeriod>{};
+  /// Báo cáo đã tải theo từng bộ lọc.
+  final _reports = <ReportQuery, StallReport>{};
+  final _errors = <ReportQuery, Object>{};
+  final _loading = <ReportQuery>{};
   bool _started = false;
 
   @override
@@ -41,44 +69,135 @@ class _ReportsScreenState extends State<ReportsScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    final uri = GoRouterState.of(context).uri;
+    _readUri(uri);
     // Khung "đang tải" chỉ là giao diện, không gọi API.
-    if (demoStateOf(GoRouterState.of(context).uri) != DemoState.loading) {
-      _load(_period);
+    if (demoStateOf(uri) != DemoState.loading) _load(_query);
+    if (widget.openFilter) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openFilterOnce());
     }
   }
 
-  Future<void> _load(ReportPeriod p) async {
+  void _readUri(Uri uri) {
+    final p = uri.queryParametersAll;
+    String? one(String k) => p[k]?.isNotEmpty == true ? p[k]!.first : null;
+    _tab = switch (one('xem')) {
+      'san-pham' => ReportTab.products,
+      'khach' => ReportTab.customers,
+      _ => ReportTab.overview,
+    };
+    final period = switch (one('ky')) {
+      'shift' => const Period.current(),
+      '30d' => const Period.days30(),
+      _ => const Period.days7(),
+    };
+    final products = {
+      for (final id in [...?p['sp']?.map(int.tryParse)]) ?id: 'Sản phẩm #$id',
+    };
+    final customers = {
+      for (final v in p['khach'] ?? const <String>[])
+        switch (v) {
+          'le' => 'retail',
+          'si' => 'wholesale',
+          _ => v,
+        }: switch (v) {
+          'le' => 'Khách lẻ',
+          'si' => 'Khách sỉ',
+          _ => 'Khách #$v',
+        },
+    };
+    _query = ReportQuery(
+      period: period,
+      products: products,
+      customers: customers,
+    );
+  }
+
+  Future<void> _openFilterOnce() async {
+    final openedAt = currentPath(context);
+    await _openFilter();
+    if (mounted && currentPath(context) == openedAt) {
+      context.go(NavTab.reports.path);
+    }
+  }
+
+  Future<void> _load(ReportQuery q) async {
     setState(() {
-      _loading.add(p);
-      _errors.remove(p);
+      _loading.add(q);
+      _errors.remove(q);
     });
     try {
-      final report = await fetchReport(p.range);
-      _reports[p] = report;
+      final report = await fetchReport(q);
+      _reports[q] = report;
+      _productOptions[q.period] = SynchronousFuture(report.productOptions);
+      _nameFilters(q, report);
     } on Object catch (e) {
-      _errors[p] = e;
+      _errors[q] = e;
       // Đã có số cũ (kéo để tải lại): giữ số cũ, chỉ báo lỗi.
-      if (_reports.containsKey(p) && mounted) showApiError(context, e);
+      if (_reports.containsKey(q) && mounted) showApiError(context, e);
     }
-    if (mounted) setState(() => _loading.remove(p));
+    if (mounted) setState(() => _loading.remove(q));
   }
 
-  void _select(ReportPeriod p) {
-    setState(() => _period = p);
+  /// Bộ lọc mở từ đường dẫn chỉ biết id: lấy tên sản phẩm, khách từ báo cáo.
+  void _nameFilters(ReportQuery q, StallReport r) {
+    if (q != _query) return;
+    final products = {
+      for (final e in _query.products.entries)
+        e.key: r.filterProducts[e.key] ?? e.value,
+    };
+    final customers = {
+      for (final e in _query.customers.entries)
+        e.key:
+            [
+              for (final c in r.byCustomer)
+                if (c.key == e.key) c.name,
+            ].firstOrNull ??
+            e.value,
+    };
+    _query = _query.copyWith(products: products, customers: customers);
+  }
+
+  void _setQuery(ReportQuery q) {
+    setState(() => _query = q);
     final demo = demoStateOf(GoRouterState.of(context).uri);
     if (demo != DemoState.loading &&
-        !_reports.containsKey(p) &&
-        !_loading.contains(p)) {
-      _load(p);
+        !_reports.containsKey(q) &&
+        !_loading.contains(q)) {
+      _load(q);
     }
+  }
+
+  /// Sản phẩm có bán trong khoảng [p] (không theo lọc), cho ô chọn sản phẩm.
+  /// Lấy từ báo cáo đã tải cùng khoảng; chưa có thì tải riêng một lần.
+  final _productOptions = <Period, Future<List<ProductOption>>>{};
+
+  Future<List<ProductOption>> _loadProducts(Period p) {
+    if (_productOptions[p] case final known?) return known;
+    for (final e in _reports.entries) {
+      if (e.key.period == p) {
+        return _productOptions[p] = SynchronousFuture(e.value.productOptions);
+      }
+    }
+    return _productOptions[p] = fetchReport(ReportQuery(period: p))
+        .then((r) => r.productOptions)
+        .catchError((Object e) {
+          _productOptions.remove(p);
+          throw e;
+        });
+  }
+
+  Future<void> _openFilter() async {
+    final q = await showReportFilter(context, _query, _loadProducts);
+    if (q != null && mounted) _setQuery(q);
   }
 
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
-    final base = _reports[_period];
-    final error = base == null ? _errors[_period] : null;
+    final base = _reports[_query];
+    final error = base == null ? _errors[_query] : null;
     final report = base == null || demo != DemoState.empty
         ? base
         : base.toEmpty();
@@ -88,47 +207,116 @@ class _ReportsScreenState extends State<ReportsScreen> {
       report: report,
       loading: loading,
       error: error,
-      onRetry: () => _load(_period),
-      period: _period,
-      onPeriod: _select,
+      onRetry: () => _load(_query),
+      query: _query,
+      tab: _tab,
+      onTab: (t) => setState(() => _tab = t),
+      onFilter: demo == DemoState.normal || demo == DemoState.empty
+          ? _openFilter
+          : () {},
     );
 
     return AppPage(
       tab: NavTab.reports,
       title: 'Báo cáo của sạp',
-      subtitle: tablet
-          ? 'Sạp chỉ thấy số liệu của mình. $_profitNote'
-          : 'Sạp chỉ thấy số liệu của mình',
+      subtitle: _subtitle(report, tablet),
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: AppColors.bg,
+      phoneActions: [
+        if (_query.isFiltered)
+          AppButton(
+            label: 'Xóa lọc',
+            variant: ButtonVariant.ghost,
+            height: 40,
+            fontSize: 15,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            onPressed: () => _setQuery(const ReportQuery()),
+          ),
+      ],
+      tabletActions: [
+        if (_query.isFiltered) ...[
+          AppButton(
+            label: 'Xóa bộ lọc',
+            icon: AppIcons.x,
+            variant: ButtonVariant.secondary,
+            height: 44,
+            fontSize: 14,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            onPressed: () => _setQuery(const ReportQuery()),
+          ),
+          const SizedBox(width: 10),
+        ],
+        const ShiftChip(),
+        const SizedBox(width: 10),
+        const StaffChip(),
+      ],
       body: tablet
           ? _TabletBody(state: state)
           : RefreshIndicator(
-              onRefresh: () => _load(_period),
+              onRefresh: () => _load(_query),
               child: _PhoneBody(state: state),
             ),
     );
   }
+
+  /// Không lọc: "02/12 đến 08/12/2026, 7 ca" (tablet thêm câu về lợi nhuận).
+  /// Lọc: "Cà tím, khách sỉ, 02/12 đến 08/12/2026" (điện thoại "..., 7 ngày").
+  String _subtitle(StallReport? report, bool tablet) {
+    final q = _query;
+    if (q.narrows) {
+      final parts = [
+        ?q.productsLabel,
+        if (q.customersLabel case final c?) c.toLowerCase(),
+      ];
+      final when = tablet
+          ? (report == null
+                ? q.period.label()
+                : report.rangeCaption.split(', ').first)
+          : q.period.label(shortMonth: true);
+      return [...parts, when].join(', ');
+    }
+    if (report == null) return tablet ? _profitNote : 'Đang tải số liệu';
+    return tablet
+        ? '${report.rangeCaption}. $_profitNote'
+        : report.rangeCaption;
+  }
 }
 
-/// Những gì hai bố cục cần: báo cáo (null khi đang tải hoặc lỗi), khoảng đang chọn.
+/// Những gì hai bố cục cần: báo cáo (null khi đang tải hoặc lỗi), bộ lọc, thẻ đang xem.
 class _ReportState {
   const _ReportState({
     required this.report,
     required this.loading,
     required this.error,
     required this.onRetry,
-    required this.period,
-    required this.onPeriod,
+    required this.query,
+    required this.tab,
+    required this.onTab,
+    required this.onFilter,
   });
 
   final StallReport? report;
   final bool loading;
   final Object? error;
   final VoidCallback onRetry;
-  final ReportPeriod period;
-  final ValueChanged<ReportPeriod> onPeriod;
+  final ReportQuery query;
+  final ReportTab tab;
+  final ValueChanged<ReportTab> onTab;
+  final VoidCallback onFilter;
+
+  bool get ready => !loading && report != null;
+
+  /// Nhãn nút thời gian: "7 ngày", "Ca 08/12, đang mở", "Tháng 11/2026".
+  String periodLabel({required bool tablet}) {
+    final p = query.period;
+    return p.kind == PeriodKind.shift
+        ? 'Ca ${dayMonth(p.date!)}'
+        : p.label(
+            openShiftDate: AppSession.instance.shiftDate,
+            shortMonth: !tablet,
+          );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -143,11 +331,10 @@ class _PhoneBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = state.report;
     final error = state.error;
+    final q = state.query;
     final List<Widget> content;
-    if (state.loading || report == null) {
+    if (!state.ready) {
       content = [
-        const Skeleton(width: 260, height: 13),
-        const SizedBox(height: 12),
         if (error != null)
           SizedBox(
             height: 360,
@@ -159,50 +346,126 @@ class _PhoneBody extends StatelessWidget {
           const _ChartCardSkeleton(tablet: false),
         ],
       ];
-    } else {
-      final range = report.rangeText(tablet: false);
+    } else if (report!.isEmpty) {
       content = [
-        Text(
-          report.isEmpty ? '$range.' : '$range. $_profitNote',
-          style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
-        ),
+        _StatGrid(report: report, query: q, tab: state.tab, tablet: false),
         const SizedBox(height: 12),
-        _StatGrid(report: report, tablet: false),
-        const SizedBox(height: 12),
-        if (report.isEmpty)
-          SizedBox(
-            height: 351,
-            child: AppCard(
-              child: MoreEmptyState(
-                icon: AppIcons.chart,
-                title: report.emptyTitle,
-                message:
-                    'Báo cáo có số khi sạp có đơn bán. Thử chọn khoảng thời gian khác.',
-                messageWidth: 266,
-                tablet: false,
-              ),
+        SizedBox(
+          height: 351,
+          child: AppCard(
+            child: MoreEmptyState(
+              icon: AppIcons.chart,
+              title: report.emptyTitle(q.period),
+              message:
+                  'Báo cáo có số khi sạp có đơn bán. Thử chọn khoảng thời gian khác.',
+              messageWidth: 266,
+              tablet: false,
             ),
-          )
-        else ...[
-          _ChartCard(report: report, tablet: false),
-          const SizedBox(height: 12),
-          _LotCard(key: ValueKey(report), report: report, tablet: false),
-        ],
+          ),
+        ),
+      ];
+    } else {
+      content = [
+        _StatGrid(report: report, query: q, tab: state.tab, tablet: false),
+        const SizedBox(height: 12),
+        ...switch (state.tab) {
+          ReportTab.overview => [
+            _ChartCard(report: report, query: q, tablet: false),
+            const SizedBox(height: 12),
+            if (q.products.isEmpty)
+              _LotCard(key: ValueKey(report), report: report, tablet: false)
+            else ...[
+              _ProductLots(report: report, query: q, tablet: false),
+              const SizedBox(height: 12),
+              _ProductCustomers(report: report, tablet: false),
+            ],
+          ],
+          ReportTab.products => [_ProductList(report: report)],
+          ReportTab.customers => [_CustomerList(report: report, query: q)],
+        },
       ];
     }
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 24),
       children: [
-        SegmentedTabs<ReportPeriod>(
-          options: ReportPeriod.values,
-          selected: state.period,
-          onChanged: state.onPeriod,
-          labelOf: (p) => p.label,
+        _FilterButtons(state: state, tablet: false),
+        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedTabs<ReportTab>(
+                options: ReportTab.values,
+                selected: state.tab,
+                onChanged: state.onTab,
+                labelOf: (t) => t.phoneLabel,
+              ),
+              const SizedBox(height: 12),
+              ...content,
+            ],
+          ),
         ),
-        const SizedBox(height: 11.5),
-        ...content,
       ],
+    );
+  }
+}
+
+/// Nút lọc thời gian, sản phẩm, khách; bấm nút nào cũng mở hộp "Lọc báo cáo".
+class _FilterButtons extends StatelessWidget {
+  const _FilterButtons({required this.state, required this.tablet});
+  final _ReportState state;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = state.query;
+    final narrow = tablet && MediaQuery.sizeOf(context).width < 1132;
+    final buttons = [
+      FilterButton(
+        compact: !tablet,
+        icon: AppIcons.calendar,
+        label: state.periodLabel(tablet: tablet),
+        // Figma: đang lọc gì thì nút thời gian cũng sáng như hai nút kia.
+        active: q.isFiltered,
+        maxLabelWidth: 170,
+        onTap: state.onFilter,
+      ),
+      FilterButton(
+        compact: !tablet,
+        icon: AppIcons.package,
+        label:
+            q.productsLabel ??
+            (tablet && !narrow ? 'Sản phẩm: tất cả' : 'Sản phẩm'),
+        active: q.products.isNotEmpty,
+        maxLabelWidth: 170,
+        onTap: state.onFilter,
+      ),
+      FilterButton(
+        compact: !tablet,
+        icon: AppIcons.users,
+        label:
+            q.customersLabel ?? (tablet && !narrow ? 'Khách: tất cả' : 'Khách'),
+        active: q.customers.isNotEmpty,
+        maxLabelWidth: 170,
+        onTap: state.onFilter,
+      ),
+    ];
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < buttons.length; i++) ...[
+          if (i > 0) SizedBox(width: tablet ? 10 : 8),
+          buttons[i],
+        ],
+      ],
+    );
+    if (tablet) return row;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: row,
     );
   }
 }
@@ -219,40 +482,46 @@ class _TabletBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final report = state.report;
     final error = state.error;
-    final ready = !state.loading && report != null;
+    final ready = state.ready;
+    final q = state.query;
     final top = [
       Row(
         children: [
-          SizedBox(
-            width: 250,
-            child: SegmentedTabs<ReportPeriod>(
-              options: ReportPeriod.values,
-              selected: state.period,
-              onChanged: state.onPeriod,
-              labelOf: (p) => p.label,
-            ),
+          SegmentedTabs<ReportTab>(
+            fill: false,
+            options: ReportTab.values,
+            selected: state.tab,
+            onChanged: state.onTab,
+            labelOf: (t) => t.tabletLabel,
           ),
-          const SizedBox(width: 10),
-          if (!ready)
-            const Skeleton(width: 130, height: 13)
-          else
-            Flexible(
-              child: Text(
-                report.rangeText(tablet: true),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
-              ),
-            ),
+          const Spacer(),
+          _FilterButtons(state: state, tablet: true),
         ],
       ),
       const SizedBox(height: 14),
       if (ready)
-        _StatGrid(report: report, tablet: true)
+        _StatGrid(report: report!, query: q, tab: state.tab, tablet: true)
       else if (error == null)
         const _StatGridSkeleton(tablet: true),
       if (ready || error == null) const SizedBox(height: 14),
     ];
+
+    // Thẻ sản phẩm, khách: bảng cao theo nội dung, cả trang cuộn.
+    if (ready && !report!.isEmpty && state.tab != ReportTab.overview) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...top,
+            if (state.tab == ReportTab.products)
+              _ProductTable(report: report)
+            else
+              _CustomerTable(report: report, query: q),
+          ],
+        ),
+      );
+    }
 
     Widget cards(double? height) {
       final Widget content;
@@ -272,11 +541,11 @@ class _TabletBody extends StatelessWidget {
             ),
           ],
         );
-      } else if (report.isEmpty) {
+      } else if (report!.isEmpty) {
         content = AppCard(
           child: MoreEmptyState(
             icon: AppIcons.chart,
-            title: report.emptyTitle,
+            title: report.emptyTitle(q.period),
             message:
                 'Báo cáo có số khi sạp có đơn bán. Thử chọn khoảng thời gian khác.',
             messageWidth: 434,
@@ -289,16 +558,27 @@ class _TabletBody extends StatelessWidget {
           children: [
             Expanded(
               flex: 584,
-              child: _ChartCard(report: report, tablet: true),
+              child: _ChartCard(report: report, query: q, tablet: true),
             ),
             const SizedBox(width: 14),
             Expanded(
               flex: 450,
-              child: _LotCard(
-                key: ValueKey(report),
-                report: report,
-                tablet: true,
-              ),
+              child: q.products.isEmpty
+                  ? _LotCard(
+                      key: ValueKey(report),
+                      report: report,
+                      tablet: true,
+                    )
+                  : SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _ProductLots(report: report, query: q, tablet: true),
+                          const SizedBox(height: 14),
+                          _ProductCustomers(report: report, tablet: true),
+                        ],
+                      ),
+                    ),
             ),
           ],
         );
@@ -337,8 +617,306 @@ class _TabletBody extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Lợi nhuận theo lô
+// Ô số liệu
 // ---------------------------------------------------------------------------
+
+/// Ô số liệu đầu báo cáo, đổi theo bộ lọc và thẻ:
+/// - mặc định: Số đơn, Doanh thu, Tiền đã thu, Lợi nhuận của sạp;
+/// - lọc sản phẩm: Số đơn có ..., Đã bán, Doanh thu (phần trong cả sạp), Lợi nhuận;
+/// - điện thoại, thẻ Sản phẩm: Doanh thu, Lợi nhuận; thẻ Khách: Trả lúc mua, Ghi nợ mới,
+///   Thu nợ, Tiền đã thu.
+class _StatGrid extends StatelessWidget {
+  const _StatGrid({
+    required this.report,
+    required this.query,
+    required this.tab,
+    required this.tablet,
+  });
+
+  final StallReport report;
+  final ReportQuery query;
+  final ReportTab tab;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    final q = query;
+    _Stat stat(String label, String value, String caption) =>
+        _Stat(label, value, caption, tablet: tablet);
+    final who = switch (q.customers.length) {
+      0 => null,
+      1 => 'của ${q.customersLabel!.toLowerCase()}',
+      _ => 'của khách đã chọn',
+    };
+    // Điện thoại, lọc sản phẩm: ô hẹp nên chỉ ghi "Lợi nhuận" (Figma).
+    final profit = stat(
+      !tablet && q.products.isNotEmpty ? 'Lợi nhuận' : 'Lợi nhuận của sạp',
+      money(r.profit),
+      r.profitCaption,
+    );
+
+    final List<_Stat> tiles;
+    if (!tablet && tab == ReportTab.products) {
+      tiles = [
+        stat('Doanh thu', money(r.revenue), '${r.byProduct.length} sản phẩm'),
+        profit,
+      ];
+    } else if (!tablet && tab == ReportTab.customers) {
+      final t = r.customerTotal;
+      tiles = [
+        stat(
+          'Trả lúc mua',
+          money(t.paidAtSale),
+          'trong ${money(r.revenue)} doanh thu',
+        ),
+        stat('Ghi nợ mới', money(t.newDebt), 'của khách sỉ'),
+        stat('Thu nợ', money(t.debtCollected), 'tính theo ngày thu'),
+        stat(
+          'Tiền đã thu',
+          money(r.collected ?? t.paidAtSale + t.debtCollected),
+          'trả lúc mua cộng thu nợ',
+        ),
+      ];
+    } else if (q.products.isNotEmpty) {
+      final units = soldText(r.soldUnits);
+      final base = soldText(r.soldBase);
+      final share = r.revenueShare;
+      tiles = [
+        stat(
+          q.products.length == 1
+              ? 'Số đơn có ${q.productsLabel}'
+              : 'Số đơn có hàng đã chọn',
+          '${number(r.ordersCount)} đơn',
+          who ?? q.period.phrase,
+        ),
+        stat(
+          'Đã bán',
+          units.isEmpty ? (base.isEmpty ? '0' : base) : units,
+          units.isEmpty ? '' : base,
+        ),
+        stat(
+          'Doanh thu',
+          money(r.revenue),
+          share == null
+              ? 'gồm cả ghi nợ'
+              : tablet
+              ? '${percent(share)} doanh thu của sạp'
+              : '${percent(share)} của sạp',
+        ),
+        profit,
+      ];
+    } else {
+      tiles = [
+        stat('Số đơn', r.ordersText, who ?? r.shiftsText),
+        stat('Doanh thu', money(r.revenue), 'gồm cả ghi nợ'),
+        stat(
+          'Tiền đã thu',
+          money(r.collected ?? 0),
+          r.collected == null || r.isEmpty
+              ? 'chưa có'
+              : r.collectedCaption(tablet: tablet),
+        ),
+        profit,
+      ];
+    }
+    return _GridFrame(tablet: tablet, tiles: tiles);
+  }
+}
+
+class _GridFrame extends StatelessWidget {
+  const _GridFrame({required this.tablet, required this.tiles});
+  final bool tablet;
+  final List<Widget> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(List<Widget> cells) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < cells.length; i++) ...[
+            if (i > 0) const SizedBox(width: 1),
+            Expanded(
+              child: ColoredBox(color: Colors.white, child: cells[i]),
+            ),
+          ],
+        ],
+      ),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.segmentBg,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      foregroundDecoration: cardBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: tablet
+          ? row(tiles)
+          : Column(
+              children: [
+                for (var i = 0; i < tiles.length; i += 2) ...[
+                  if (i > 0) const SizedBox(height: 1),
+                  row(tiles.sublist(i, (i + 2).clamp(0, tiles.length))),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.label, this.value, this.caption, {required this.tablet});
+  final String label;
+  final String value;
+  final String caption;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: tablet
+          ? const EdgeInsets.fromLTRB(18, 13.5, 14, 14.5)
+          : const EdgeInsets.fromLTRB(14, 10.5, 10, 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tablet
+                ? AppText.s(13, c: AppColors.textSecondary, lh: 19)
+                : AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: tablet
+                  ? AppText.s(22, w: AppText.semibold, lh: 29.5)
+                  : AppText.s(19, w: AppText.semibold, lh: 25.5),
+            ),
+          ),
+          Text(
+            caption,
+            maxLines: tablet ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: tablet
+                ? AppText.s(12.5, c: AppColors.textSecondary, lh: 18)
+                : AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tổng quan
+// ---------------------------------------------------------------------------
+
+/// Tiêu đề khối: "Doanh thu theo ca  triệu đồng".
+class _CardTitle extends StatelessWidget {
+  const _CardTitle(this.title, this.note, {required this.tablet});
+  final String title;
+  final String? note;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(16.5, w: AppText.semibold, lh: 24),
+          ),
+        ),
+        if (note != null) ...[
+          SizedBox(width: tablet ? 10 : 8),
+          Text(
+            note!,
+            maxLines: 1,
+            style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Khối "Doanh thu theo ca" có biểu đồ cột; lọc một sản phẩm thì "Doanh thu Cà tím theo ca".
+class _ChartCard extends StatelessWidget {
+  const _ChartCard({
+    required this.report,
+    required this.query,
+    required this.tablet,
+  });
+  final StallReport report;
+  final ReportQuery query;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = report.openShift;
+    final bars = report.bars;
+    final title = query.products.length == 1
+        ? 'Doanh thu ${query.productsLabel} theo ca'
+        : 'Doanh thu theo ca';
+    final note = tablet && open != null && !query.narrows
+        ? 'triệu đồng, ca ${dayMonth(open.workDate)} đang mở'
+        : 'triệu đồng';
+    Widget chart(double? plotHeight) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: tablet ? 0 : 2),
+          child: _CardTitle(title, note, tablet: tablet),
+        ),
+        SizedBox(height: tablet ? 15 : 13),
+        ReportBarChart(bars: bars, tablet: tablet, plotHeight: plotHeight),
+        // Chỉ một cột (xem một ca) thì không có cột nào để so.
+        if (!tablet && open != null && bars.length > 1 && !query.narrows) ...[
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Text(
+              'Ca ${dayMonth(open.workDate)} đang mở nên cột còn thấp. $_profitNote',
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          ),
+        ],
+      ],
+    );
+    if (!tablet) {
+      return AppCard(
+        padding: const EdgeInsets.fromLTRB(12, 11, 12, 14.5),
+        child: chart(null),
+      );
+    }
+    // Tablet: vùng cột cao theo khối (Figma 361 khi khối cao 547,5), thấp nhất 150.
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(20, 13, 20, 20),
+      child: LayoutBuilder(
+        builder: (context, box) => Align(
+          alignment: Alignment.topCenter,
+          child: chart(
+            box.hasBoundedHeight
+                ? (box.maxHeight + 33 - 186.5).clamp(150, 361).toDouble()
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// "Lợi nhuận theo lô": điện thoại dạng danh sách, tablet dạng bảng.
 /// Hiện trước [_firstLots] lô lãi cao nhất, bấm "Xem thêm" để hiện đủ.
@@ -354,29 +932,24 @@ class _LotCard extends StatefulWidget {
 
 const _firstLots = 10;
 
+Widget _lotProfit(LotProfit lot, double lh) {
+  final p = lot.profit;
+  return p == null
+      ? Text(
+          'thiếu giá',
+          style: AppText.s(15, w: AppText.semibold, c: AppColors.badge, lh: lh),
+        )
+      : Text(
+          money(p),
+          style: AppText.s(15, w: AppText.semibold, lh: lh),
+        );
+}
+
+String _lotSold(LotProfit lot) =>
+    '${qty(lot.soldUnits)}${lot.unitName.isEmpty ? '' : ' ${lot.unitName}'}';
+
 class _LotCardState extends State<_LotCard> {
   bool _all = false;
-
-  Widget _profit(LotProfit lot, double lh) {
-    final p = lot.profit;
-    return p == null
-        ? Text(
-            'thiếu giá',
-            style: AppText.s(
-              15,
-              w: AppText.semibold,
-              c: AppColors.badge,
-              lh: lh,
-            ),
-          )
-        : Text(
-            money(p),
-            style: AppText.s(15, w: AppText.semibold, lh: lh),
-          );
-  }
-
-  String _sold(LotProfit lot) =>
-      '${qty(lot.soldUnits)}${lot.unitName.isEmpty ? '' : ' ${lot.unitName}'}';
 
   Widget _lotName(LotProfit lot) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -475,9 +1048,9 @@ class _LotCardState extends State<_LotCard> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      _profit(lot, 19.5),
+                      _lotProfit(lot, 19.5),
                       Text(
-                        'đã bán ${_sold(lot)}',
+                        'đã bán ${_lotSold(lot)}',
                         style: AppText.s(
                           12.5,
                           c: AppColors.textSecondary,
@@ -523,8 +1096,8 @@ class _LotCardState extends State<_LotCard> {
                       for (final lot in lots)
                         [
                           _lotName(lot),
-                          Text(_sold(lot), style: AppText.s(15, lh: 22)),
-                          _profit(lot, 22),
+                          Text(_lotSold(lot), style: AppText.s(15, lh: 22)),
+                          _lotProfit(lot, 22),
                         ],
                     ],
                   ),
@@ -539,31 +1112,246 @@ class _LotCardState extends State<_LotCard> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Phần dùng chung điện thoại và tablet
-// ---------------------------------------------------------------------------
+/// Khối có tiêu đề và các dòng "tên / dòng phụ ... số / chú thích" (lọc sản phẩm).
+class _TwoSideCard extends StatelessWidget {
+  const _TwoSideCard({
+    required this.title,
+    required this.rows,
+    required this.tablet,
+  });
 
-/// Tiêu đề khối: "Doanh thu theo ca  triệu đồng".
-class _CardTitle extends StatelessWidget {
-  const _CardTitle(this.title, this.note, {required this.tablet});
   final String title;
-  final String note;
+  final List<(String, String, Widget, String)> rows;
   final bool tablet;
 
   @override
   Widget build(BuildContext context) {
+    final h = tablet ? 20.0 : 14.0;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(h, 12, h, 8),
+            child: Text(
+              title,
+              style: AppText.s(16.5, w: AppText.semibold, lh: 24),
+            ),
+          ),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const HDivider(),
+            Padding(
+              padding: EdgeInsets.fromLTRB(h, 9, h, 9.5),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          rows[i].$1,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.s(15, w: AppText.semibold, lh: 21),
+                        ),
+                        Text(
+                          rows[i].$2,
+                          style: AppText.s(
+                            12.5,
+                            c: AppColors.textSecondary,
+                            lh: 17,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      rows[i].$3,
+                      Text(
+                        rows[i].$4,
+                        style: AppText.s(
+                          12.5,
+                          c: AppColors.textSecondary,
+                          lh: 17,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (rows.isEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(h, 4, h, 14),
+              child: Text(
+                'Chưa có số liệu.',
+                style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
+              ),
+            ),
+          const SizedBox(height: 4),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Theo lô" khi lọc sản phẩm: lợi nhuận từng lô của sản phẩm đã chọn.
+class _ProductLots extends StatelessWidget {
+  const _ProductLots({
+    required this.report,
+    required this.query,
+    required this.tablet,
+  });
+
+  final StallReport report;
+  final ReportQuery query;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final many = query.products.length > 1;
+    return _TwoSideCard(
+      title: 'Theo lô',
+      tablet: tablet,
+      rows: [
+        for (final lot in report.lots)
+          (
+            many
+                ? '${lot.productName}, lô ${dayMonth(lot.receivedAt)}'
+                : 'Lô nhận ${dayMonth(lot.receivedAt)}',
+            'đã bán ${_lotSold(lot)}',
+            _lotProfit(lot, 21),
+            'lợi nhuận',
+          ),
+      ],
+    );
+  }
+}
+
+/// "Theo khách" khi lọc sản phẩm: ba khách mua nhiều nhất, còn lại gộp "khác".
+class _ProductCustomers extends StatelessWidget {
+  const _ProductCustomers({required this.report, required this.tablet});
+
+  final StallReport report;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final buyers = [
+      for (final c in report.byCustomer)
+        if (c.revenue != 0) c,
+    ]..sort((a, b) => b.revenue.compareTo(a.revenue));
+    final shown = buyers.take(3).toList();
+    final rest = buyers.skip(3).toList();
+    Widget amount(int v) =>
+        Text(money(v), style: AppText.s(15, w: AppText.semibold, lh: 21));
+    return _TwoSideCard(
+      title: 'Theo khách',
+      tablet: tablet,
+      rows: [
+        for (final c in shown)
+          (c.name, soldText(c.sold), amount(c.revenue), 'doanh thu'),
+        if (rest.isNotEmpty)
+          (
+            rest.every((c) => !c.isRetail) ? 'Khách sỉ khác' : 'Khách khác',
+            soldText(_sumSold([for (final c in rest) ...c.sold])),
+            amount(rest.fold(0, (s, c) => s + c.revenue)),
+            'doanh thu',
+          ),
+      ],
+    );
+  }
+}
+
+/// Cộng số đã bán theo từng đơn vị.
+List<SoldQty> _sumSold(Iterable<SoldQty> list) {
+  final byUnit = <String, double>{};
+  for (final q in list) {
+    byUnit[q.unit] = (byUnit[q.unit] ?? 0) + q.qty;
+  }
+  return [for (final e in byUnit.entries) SoldQty(e.key, e.value)];
+}
+
+// ---------------------------------------------------------------------------
+// Theo sản phẩm
+// ---------------------------------------------------------------------------
+
+/// Câu dưới bảng sản phẩm khi có lô chưa có giá báo:
+/// "Lô Xà lách và Hành lá nhận 07/12 còn chờ giá báo, nên lợi nhuận hai sản phẩm này
+/// đang tạm tính theo giá báo đã có."
+String? _missingProductsNote(StallReport r) {
+  // Tên sản phẩm (theo thứ tự xuất hiện) và ngày nhận các lô chờ giá báo.
+  final dates = <String, Set<String>>{};
+  for (final lot in r.lots) {
+    if (lot.missingBaoPrice) {
+      (dates[lot.productName] ??= {}).add(dayMonth(lot.receivedAt));
+    }
+  }
+  if (dates.isEmpty) return null;
+  String join(List<String> xs) => xs.length == 1
+      ? xs.first
+      : '${xs.sublist(0, xs.length - 1).join(', ')} và ${xs.last}';
+  final allDays = {for (final d in dates.values) ...d};
+  final String lots;
+  if (allDays.length == 1) {
+    lots = '${join(dates.keys.toList())} nhận ${allDays.first}';
+  } else {
+    lots = join([
+      for (final e in dates.entries) '${e.key} nhận ${join(e.value.toList())}',
+    ]);
+  }
+  final n = dates.length;
+  const words = ['', '', 'hai', 'ba', 'bốn', 'năm'];
+  final which = n == 1
+      ? 'sản phẩm này'
+      : '${n < words.length ? words[n] : '$n'} sản phẩm này';
+  return 'Lô $lots còn chờ giá báo, nên lợi nhuận $which '
+      'đang tạm tính theo giá báo đã có.';
+}
+
+/// Thanh "phần trong doanh thu" kèm phần trăm. Vạch dài theo [share] / [scale]
+/// (sản phẩm cao nhất kín thanh, như Figma).
+class _ShareBar extends StatelessWidget {
+  const _ShareBar(this.share, {required this.scale});
+  final double share;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = scale <= 0 ? 0.0 : (share / scale).clamp(0.0, 1.0).toDouble();
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(title, style: AppText.s(16.5, w: AppText.semibold, lh: 24)),
-        SizedBox(width: tablet ? 10 : 8),
-        Flexible(
+        Container(
+          width: 90,
+          height: 8,
+          decoration: BoxDecoration(
+            color: AppColors.segmentBg,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: fill,
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 45,
           child: Text(
-            note,
+            percent(share),
+            textAlign: TextAlign.right,
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+            style: AppText.s(15, lh: 22),
           ),
         ),
       ],
@@ -571,171 +1359,491 @@ class _CardTitle extends StatelessWidget {
   }
 }
 
-/// Bốn ô số liệu: Số đơn, Doanh thu, Tiền đã thu, Lợi nhuận của sạp.
-/// Điện thoại 2 × 2, tablet 1 × 4; các ô cách nhau 1 điểm cho lộ nền xám.
-class _StatGrid extends StatelessWidget {
-  const _StatGrid({required this.report, required this.tablet});
+/// Tablet: bảng Sản phẩm / Đã bán / Doanh thu / Phần trong doanh thu / Lợi nhuận / Biên.
+/// Bảy sản phẩm đầu hiện riêng, còn lại gộp "N sản phẩm khác" (bấm để xem đủ).
+class _ProductTable extends StatefulWidget {
+  const _ProductTable({required this.report});
   final StallReport report;
-  final bool tablet;
+
+  @override
+  State<_ProductTable> createState() => _ProductTableState();
+}
+
+class _ProductTableState extends State<_ProductTable> {
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final tiles = [
-      _Stat('Số đơn', report.ordersText, report.shiftsText, tablet: tablet),
-      _Stat(
-        'Doanh thu',
-        money(report.revenue),
-        'gồm cả ghi nợ',
-        tablet: tablet,
-      ),
-      _Stat(
-        'Tiền đã thu',
-        money(report.collected),
-        report.collectedCaption,
-        tablet: tablet,
-      ),
-      _Stat(
-        'Lợi nhuận của sạp',
-        money(report.profit),
-        report.profitCaption,
-        tablet: tablet,
-      ),
+    final all = widget.report.byProduct;
+    final grouped = !_all && all.length > _topProducts + 1;
+    final shown = grouped ? all.take(_topProducts).toList() : all;
+    final rest = grouped ? all.skip(_topProducts).toList() : <ProductReport>[];
+    final total = all.fold(0, (s, p) => s + p.revenue);
+    const muted = AppColors.textSecondary;
+
+    final scale = [
+      for (final p in all) p.revenueShare ?? 0,
+      if (total > 0) rest.fold(0, (s, p) => s + p.revenue) / total,
+    ].fold(0.0, (m, v) => v > m ? v : m);
+
+    List<Widget> row({
+      required Widget name,
+      required String sold,
+      required int revenue,
+      required double? share,
+      required int? profit,
+      required double? margin,
+    }) => [
+      name,
+      sold.isEmpty ? cellText('–', color: muted) : cellText(sold),
+      cellText(money(revenue), w: AppText.semibold),
+      share == null
+          ? cellText('–', color: muted)
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: _ShareBar(share, scale: scale),
+            ),
+      profit == null
+          ? cellText('thiếu giá', color: AppColors.badge)
+          : cellText(money(profit)),
+      margin == null ? cellText('–', color: muted) : cellText(percent(margin)),
     ];
-    return _GridFrame(tablet: tablet, tiles: tiles);
+
+    final note = _missingProductsNote(widget.report);
+    final restRevenue = rest.fold(0, (s, p) => s + p.revenue);
+    final restProfit = rest.fold(0, (s, p) => s + (p.profit ?? 0));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTable(
+          rowHeight: 50,
+          // Bề rộng cột theo Figma (225, 129, 172,5, 246, 158, 115,5).
+          columns: const [
+            TableCol('Sản phẩm', flex: 450),
+            TableCol('Đã bán', flex: 258, align: TextAlign.right),
+            TableCol('Doanh thu', flex: 345, align: TextAlign.right),
+            TableCol('Phần trong doanh thu', flex: 492, align: TextAlign.right),
+            TableCol('Lợi nhuận', flex: 316, align: TextAlign.right),
+            TableCol('Biên', flex: 231, align: TextAlign.right),
+          ],
+          onRowTap: grouped
+              ? (i) => i == shown.length ? _expand() : null
+              : null,
+          rows: [
+            for (final p in shown)
+              row(
+                name: cellText(p.name, w: AppText.semibold),
+                sold: soldText(p.sold),
+                revenue: p.revenue,
+                share: p.revenueShare,
+                profit: p.profit,
+                margin: p.margin,
+              ),
+            if (rest.isNotEmpty)
+              row(
+                name: _NameNote(
+                  '${rest.length} sản phẩm khác',
+                  '${rest.take(2).map((p) => p.name).join(', ')}, ...',
+                ),
+                sold: '',
+                revenue: restRevenue,
+                share: total == 0 ? null : restRevenue / total,
+                profit: restProfit,
+                margin: restRevenue == 0 ? null : restProfit / restRevenue,
+              ),
+          ],
+        ),
+        if (note != null) ...[
+          const SizedBox(height: 14),
+          Text(note, style: AppText.s(13, c: AppColors.textSecondary, lh: 19)),
+        ],
+      ],
+    );
+  }
+
+  void _expand() => setState(() => _all = true);
+}
+
+/// Tên đậm và dòng phụ nhỏ trong ô bảng ("Khách lẻ / Không ghi tên").
+class _NameNote extends StatelessWidget {
+  const _NameNote(this.name, this.note);
+  final String name;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+      ),
+      Text(
+        note,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+      ),
+    ],
+  );
+}
+
+/// Điện thoại: mỗi sản phẩm một dòng: tên, doanh thu; đã bán, lãi và biên; thanh phần trăm.
+class _ProductList extends StatelessWidget {
+  const _ProductList({required this.report});
+  final StallReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = report.byProduct;
+    final note = _missingProductsNote(report);
+    final scale = list.fold(
+      0.0,
+      (m, p) => (p.revenueShare ?? 0) > m ? p.revenueShare! : m,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          child: Column(
+            children: [
+              for (var i = 0; i < list.length; i++) ...[
+                if (i > 0) const HDivider(),
+                _ProductRow(product: list[i], scale: scale),
+              ],
+            ],
+          ),
+        ),
+        if (note != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            note,
+            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+          ),
+        ],
+      ],
+    );
   }
 }
 
-class _GridFrame extends StatelessWidget {
-  const _GridFrame({required this.tablet, required this.tiles});
-  final bool tablet;
-  final List<Widget> tiles;
+class _ProductRow extends StatelessWidget {
+  const _ProductRow({required this.product, required this.scale});
+  final ProductReport product;
+
+  /// Phần lớn nhất trong danh sách: sản phẩm đó kín thanh.
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
-    Widget row(List<Widget> cells) => IntrinsicHeight(
-      child: Row(
+    final p = product;
+    final sold = soldText(p.sold);
+    final profit = p.profit == null
+        ? 'thiếu giá báo'
+        : 'lãi ${money(p.profit!)}${p.margin == null ? '' : ', ${percent(p.margin!)}'}';
+    final caption = AppText.s(12.5, c: AppColors.textSecondary, lh: 17);
+    final share = p.revenueShare ?? 0;
+    final fill = scale <= 0 ? 0.0 : (share / scale).clamp(0.0, 1.0).toDouble();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10.5),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < cells.length; i++) ...[
-            if (i > 0) const SizedBox(width: 1),
-            Expanded(
-              child: ColoredBox(color: Colors.white, child: cells[i]),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  p.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.s(15, w: AppText.semibold, lh: 19),
+                ),
+              ),
+              Text(
+                money(p.revenue),
+                style: AppText.s(15, w: AppText.semibold, lh: 19),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  sold.isEmpty ? 'chưa bán' : 'đã bán $sold',
+                  style: caption,
+                ),
+              ),
+              Text(profit, style: caption),
+            ],
+          ),
+          const SizedBox(height: 5.5),
+          // Thanh dài theo sản phẩm cao nhất (kín thanh), phần trăm bên phải.
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: AppColors.segmentBg,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: fill,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9.5),
+              SizedBox(
+                width: 38.5,
+                child: Text(
+                  percent(share),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Theo khách
+// ---------------------------------------------------------------------------
+
+/// Lọc sản phẩm: số đơn, doanh thu chỉ tính hàng đã chọn, còn tiền trả và nợ
+/// là của cả đơn (máy chủ không chia tiền theo sản phẩm).
+String? _wholeOrderNote(ReportQuery q) => q.products.isEmpty
+    ? null
+    : 'Số đơn và doanh thu chỉ tính ${q.products.length == 1 ? q.productsLabel : 'các sản phẩm đã chọn'}; '
+          'trả lúc mua, ghi nợ mới và thu nợ là số của cả đơn.';
+
+/// "Cộng 7 ngày", "Cộng ca này", "Cộng tháng 11/2026".
+String _totalLabel(Period p) => switch (p.kind) {
+  PeriodKind.current || PeriodKind.shift => 'Cộng ca này',
+  PeriodKind.days7 => 'Cộng 7 ngày',
+  PeriodKind.days30 => 'Cộng 30 ngày',
+  PeriodKind.month => 'Cộng ${p.label().toLowerCase()}',
+  PeriodKind.range => 'Cộng',
+};
+
+/// Tablet: bảng Khách / Số đơn / Doanh thu / Trả lúc mua / Ghi nợ mới / Thu nợ và dòng cộng.
+/// Khách lẻ gộp một dòng; bốn khách sỉ đầu hiện riêng, còn lại gộp "N khách sỉ khác".
+class _CustomerTable extends StatefulWidget {
+  const _CustomerTable({required this.report, required this.query});
+  final StallReport report;
+  final ReportQuery query;
+
+  @override
+  State<_CustomerTable> createState() => _CustomerTableState();
+}
+
+class _CustomerTableState extends State<_CustomerTable> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.report;
+    final retail = [
+      for (final c in r.byCustomer)
+        if (c.isRetail) c,
+    ];
+    final wholesale = [
+      for (final c in r.byCustomer)
+        if (!c.isRetail) c,
+    ];
+    final grouped = !_all && wholesale.length > _topCustomers + 1;
+    final shown = grouped ? wholesale.take(_topCustomers).toList() : wholesale;
+    final rest = grouped
+        ? wholesale.skip(_topCustomers).toList()
+        : <CustomerReport>[];
+    const muted = AppColors.textSecondary;
+    Widget amount(int v, {bool bold = false}) => v == 0
+        ? cellText('–', color: muted)
+        : cellText(money(v), w: bold ? AppText.semibold : AppText.regular);
+
+    List<Widget> row(
+      Widget name,
+      int orders,
+      int revenue,
+      int paid,
+      int debt,
+      int collected, {
+      bool total = false,
+    }) => [
+      name,
+      cellText(number(orders), w: total ? AppText.semibold : AppText.regular),
+      amount(revenue, bold: true),
+      amount(paid, bold: total),
+      amount(debt, bold: total),
+      amount(collected, bold: total),
+    ];
+
+    final rows = [
+      for (final c in retail)
+        row(
+          _NameNote(c.name, 'Không ghi tên'),
+          c.ordersCount,
+          c.revenue,
+          c.paidAtSale,
+          c.newDebt,
+          c.debtCollected,
+        ),
+      for (final c in shown)
+        row(
+          _NameNote(c.name, 'Khách sỉ'),
+          c.ordersCount,
+          c.revenue,
+          c.paidAtSale,
+          c.newDebt,
+          c.debtCollected,
+        ),
+      if (rest.isNotEmpty)
+        row(
+          _NameNote(
+            '${rest.length} khách sỉ khác',
+            '${rest.take(2).map((c) => c.name).join(', ')}, ...',
+          ),
+          rest.fold(0, (s, c) => s + c.ordersCount),
+          rest.fold(0, (s, c) => s + c.revenue),
+          rest.fold(0, (s, c) => s + c.paidAtSale),
+          rest.fold(0, (s, c) => s + c.newDebt),
+          rest.fold(0, (s, c) => s + c.debtCollected),
+        ),
+    ];
+    final t = r.customerTotal;
+    final collected = r.collected;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTable(
+          rowHeight: 62,
+          columns: const [
+            TableCol('Khách', flex: 2380),
+            TableCol('Số đơn', flex: 1020, align: TextAlign.right),
+            TableCol('Doanh thu', flex: 1820, align: TextAlign.right),
+            TableCol('Trả lúc mua', flex: 1780, align: TextAlign.right),
+            TableCol('Ghi nợ mới', flex: 1780, align: TextAlign.right),
+            TableCol('Thu nợ', flex: 1700, align: TextAlign.right),
+          ],
+          onRowTap: rest.isEmpty
+              ? null
+              : (i) {
+                  if (i == rows.length - 1) setState(() => _all = true);
+                },
+          rows: rows,
+          footerRow: row(
+            Text(
+              _totalLabel(widget.query.period),
+              style: AppText.s(15, w: AppText.semibold, lh: 22),
+            ),
+            t.ordersCount,
+            t.revenue,
+            t.paidAtSale,
+            t.newDebt,
+            t.debtCollected,
+            total: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          [
+            ?_wholeOrderNote(widget.query),
+            if (collected != null)
+              'Tiền đã thu ${money(collected)} bằng phần trả lúc mua cộng tiền thu nợ.',
+            'Thu nợ tính theo ngày thu, kể cả nợ của đơn cũ hơn.',
+          ].join(' '),
+          style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+        ),
+      ],
+    );
+  }
+}
+
+/// Điện thoại: mỗi khách một dòng: tên, doanh thu; số đơn, ghi nợ, thu nợ.
+class _CustomerList extends StatelessWidget {
+  const _CustomerList({required this.report, required this.query});
+  final StallReport report;
+  final ReportQuery query;
+
+  static String _caption(CustomerReport c) {
+    final orders = '${number(c.ordersCount)} đơn';
+    if (c.newDebt == 0 && c.debtCollected == 0) {
+      return c.ordersCount == 0 ? 'Chưa mua' : '$orders, trả hết lúc mua';
+    }
+    final parts = [
+      if (c.newDebt > 0) 'Ghi nợ ${money(c.newDebt)}',
+      if (c.debtCollected > 0)
+        c.newDebt > 0
+            ? 'thu nợ ${money(c.debtCollected)}'
+            : 'Thu nợ ${money(c.debtCollected)}',
+    ];
+    return '$orders. ${parts.join(', ')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = report.byCustomer;
+    final note = _wholeOrderNote(query);
+    final card = AppCard(
+      child: Column(
+        children: [
+          for (var i = 0; i < list.length; i++) ...[
+            if (i > 0) const HDivider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          list[i].name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.s(15, w: AppText.semibold, lh: 21),
+                        ),
+                      ),
+                      Text(
+                        money(list[i].revenue),
+                        style: AppText.s(15, w: AppText.semibold, lh: 21),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _caption(list[i]),
+                    style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
+                  ),
+                ],
+              ),
             ),
           ],
         ],
       ),
     );
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.segmentBg,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-      ),
-      foregroundDecoration: cardBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: tablet
-          ? row(tiles)
-          : Column(
-              children: [
-                row(tiles.sublist(0, 2)),
-                const SizedBox(height: 1),
-                row(tiles.sublist(2, 4)),
-              ],
-            ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value, this.caption, {required this.tablet});
-  final String label;
-  final String value;
-  final String caption;
-  final bool tablet;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: tablet
-          ? const EdgeInsets.fromLTRB(18, 13.5, 14, 14.5)
-          : const EdgeInsets.fromLTRB(14, 10.5, 10, 11),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tablet
-                ? AppText.s(13, c: AppColors.textSecondary, lh: 19)
-                : AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: tablet
-                  ? AppText.s(22, w: AppText.semibold, lh: 29.5)
-                  : AppText.s(19, w: AppText.semibold, lh: 25.5),
-            ),
-          ),
-          Text(
-            caption,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tablet
-                ? AppText.s(12.5, c: AppColors.textSecondary, lh: 18)
-                : AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Khối "Doanh thu theo ca" có biểu đồ cột.
-class _ChartCard extends StatelessWidget {
-  const _ChartCard({required this.report, required this.tablet});
-  final StallReport report;
-  final bool tablet;
-
-  @override
-  Widget build(BuildContext context) {
-    final open = report.openShift;
-    final bars = report.bars;
-    final note = tablet && open != null
-        ? 'triệu đồng, ca ${dayMonth(open.workDate)} đang mở'
-        : 'triệu đồng';
-    final chart = Column(
-      mainAxisSize: MainAxisSize.min,
+    if (note == null) return card;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: EdgeInsets.only(left: tablet ? 0 : 2),
-          child: _CardTitle('Doanh thu theo ca', note, tablet: tablet),
-        ),
-        SizedBox(height: tablet ? 15 : 13),
-        ReportBarChart(bars: bars, tablet: tablet),
-        // Chỉ một cột (xem "Ca này") thì không có cột nào để so.
-        if (!tablet && open != null && bars.length > 1) ...[
-          const SizedBox(height: 14),
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Text(
-              'Ca ${dayMonth(open.workDate)} đang mở nên cột còn thấp.',
-              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
-            ),
-          ),
-        ],
+        card,
+        const SizedBox(height: 12),
+        Text(note, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18)),
       ],
-    );
-    return AppCard(
-      padding: tablet
-          ? const EdgeInsets.fromLTRB(20, 13, 20, 20)
-          : const EdgeInsets.fromLTRB(12, 11, 12, 14.5),
-      child: tablet
-          ? Align(alignment: Alignment.topCenter, child: chart)
-          : chart,
     );
   }
 }

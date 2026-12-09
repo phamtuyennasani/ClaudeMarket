@@ -25,6 +25,12 @@ final moreRoutes = <RouteBase>[
     path: '/bao-cao',
     pageBuilder: (context, state) => _subPage(context, const ReportsScreen()),
   ),
+  // Báo cáo với hộp "Lọc báo cáo" mở sẵn (khung G01 lọc).
+  GoRoute(
+    path: '/bao-cao/loc',
+    pageBuilder: (context, state) =>
+        _subPage(context, const ReportsScreen(openFilter: true)),
+  ),
   GoRoute(
     path: '/thong-bao',
     pageBuilder: (context, state) =>

@@ -564,6 +564,18 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// Chữ trong ô bảng: cỡ 15, một dòng.
+Widget cellText(
+  String text, {
+  Color color = AppColors.text,
+  FontWeight w = AppText.regular,
+}) => Text(
+  text,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  style: AppText.s(15, w: w, c: color, lh: 22),
+);
+
 /// Cột của bảng trên tablet.
 class TableCol {
   const TableCol(
@@ -591,10 +603,14 @@ class AppTable extends StatelessWidget {
     this.highlightRow,
     this.attentionRows = const {},
     this.bordered = true,
+    this.footerRow,
   });
 
   final List<TableCol> columns;
   final List<List<Widget>> rows;
+
+  /// Dòng cộng cuối bảng, nền #F7F9F8, cao 48 ("Cộng 7 ngày").
+  final List<Widget>? footerRow;
   final ValueChanged<int>? onRowTap;
   final double? rowHeight;
   final int? highlightRow;
@@ -676,6 +692,20 @@ class AppTable extends StatelessWidget {
             ),
           ),
           if (r < rows.length - 1) const HDivider(),
+        ],
+        if (footerRow case final footer?) ...[
+          const HDivider(),
+          Container(
+            color: AppColors.subtle,
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                for (var i = 0; i < columns.length; i++)
+                  _cell(columns[i], footer[i], i),
+              ],
+            ),
+          ),
         ],
       ],
     );

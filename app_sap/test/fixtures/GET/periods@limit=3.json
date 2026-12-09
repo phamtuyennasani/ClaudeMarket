@@ -1,0 +1,75 @@
+{
+ "shifts": [
+  {
+   "id": 4,
+   "work_date": "2026-12-08",
+   "label": "Ca 08/12",
+   "is_open": true,
+   "closed_at": null,
+   "closer": null,
+   "status": "open",
+   "opened_at": "2026-12-08T06:12:00+07:00",
+   "orders_count": 6,
+   "revenue": 13069800
+  },
+  {
+   "id": 3,
+   "work_date": "2026-12-07",
+   "label": "Ca 07/12",
+   "is_open": false,
+   "closed_at": "2026-12-08T06:12:00+07:00",
+   "closer": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "status": "closed",
+   "opened_at": "2026-12-07T06:05:00+07:00",
+   "orders_count": 2,
+   "revenue": 7590000
+  },
+  {
+   "id": 1,
+   "work_date": "2026-12-05",
+   "label": "Ca 05/12",
+   "is_open": false,
+   "closed_at": "2026-12-07T06:05:00+07:00",
+   "closer": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "status": "closed",
+   "opened_at": "2026-12-05T21:15:00+07:00",
+   "orders_count": 2,
+   "revenue": 4090000
+  }
+ ],
+ "presets": [
+  {
+   "key": "7d",
+   "label": "7 ngày gần nhất",
+   "from": "2026-12-03",
+   "to": "2026-12-09",
+   "shifts_count": 3,
+   "orders_count": 10,
+   "revenue": 24749800
+  },
+  {
+   "key": "30d",
+   "label": "30 ngày gần nhất",
+   "from": "2026-11-10",
+   "to": "2026-12-09",
+   "shifts_count": 3,
+   "orders_count": 10,
+   "revenue": 24749800
+  },
+  {
+   "key": "last_month",
+   "label": "Tháng 11/2026",
+   "from": "2026-11-01",
+   "to": "2026-11-30",
+   "shifts_count": 0,
+   "orders_count": 0,
+   "revenue": 0
+  }
+ ]
+}

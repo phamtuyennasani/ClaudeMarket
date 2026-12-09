@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/api/token_store.dart';
 import 'package:app_sap/data/session.dart';
+import 'package:app_sap/features/orders/orders_data.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -51,6 +52,7 @@ class FakeApi {
       ..remembered = false
       ..promptOnLogin = false;
     ApiClient.instance.token = signedIn ? 'test-token' : null;
+    OrdersStore.instance.reset();
     if (signedIn) {
       session.signInForTest(fixture('GET/me'));
     } else {
@@ -77,8 +79,8 @@ class FakeApi {
     if (override != null) return override(req);
 
     final query =
-        req.url.queryParameters.entries
-            .map((e) => '${e.key}=${e.value}')
+        req.url.queryParametersAll.entries
+            .map((e) => '${e.key}=${e.value.join(',')}')
             .toList()
           ..sort();
     final base = 'test/fixtures/${req.method}$path';

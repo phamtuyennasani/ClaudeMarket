@@ -212,15 +212,3 @@ class DetailSkeleton extends StatelessWidget {
     );
   }
 }
-
-/// Ô bảng chữ 15 thường.
-Widget cellText(
-  String text, {
-  Color color = AppColors.text,
-  FontWeight w = AppText.regular,
-}) => Text(
-  text,
-  maxLines: 1,
-  overflow: TextOverflow.ellipsis,
-  style: AppText.s(15, w: w, c: color, lh: 22),
-);

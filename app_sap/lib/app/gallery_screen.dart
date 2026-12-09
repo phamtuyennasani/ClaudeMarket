@@ -45,10 +45,13 @@ const _groups = <(String, List<_Frame>)>[
   (
     'Đơn và trả hàng',
     [
-      _Frame('B01', 'Đơn trong ca', '/don'),
+      _Frame('B01', 'Đơn hàng', '/don'),
       _Frame('B02', 'Chi tiết đơn', '/don/9'),
       _Frame('B03', 'Sửa đơn trong ca', '/don/9/sua'),
       _Frame('B04', 'Khách trả hàng', '/don/10/tra-hang'),
+      _Frame('B05', 'Chọn thời gian, lọc đơn', '/don/loc'),
+      _Frame('B06', 'Đơn các ca trước của một khách', '/don?ky=7d&khach=1'),
+      _Frame('B07', 'Đơn của ca đã chốt, chỉ xem', '/don/1'),
     ],
   ),
   (
@@ -90,6 +93,10 @@ const _groups = <(String, List<_Frame>)>[
     [
       _Frame('G00', 'Thêm', '/them', phoneOnly: true),
       _Frame('G01', 'Báo cáo của sạp', '/bao-cao'),
+      _Frame('G01', 'Báo cáo theo sản phẩm', '/bao-cao?xem=san-pham'),
+      _Frame('G01', 'Báo cáo theo khách', '/bao-cao?xem=khach'),
+      _Frame('G01', 'Lọc báo cáo', '/bao-cao/loc'),
+      _Frame('G01', 'Báo cáo lọc Cà tím, khách sỉ', '/bao-cao?sp=1&khach=si'),
       _Frame('G02', 'Thông báo', '/thong-bao'),
       _Frame('G03', 'Tài khoản', '/tai-khoan'),
     ],
@@ -115,7 +122,7 @@ const _groups = <(String, List<_Frame>)>[
         'Tìm sản phẩm, không có kết quả',
         '/ban-hang?demo=no-result',
       ),
-      _Frame('I03', 'Đơn trong ca, chưa có đơn', '/don?demo=empty'),
+      _Frame('I03', 'Đơn hàng, chưa có đơn', '/don?demo=empty'),
       _Frame(
         'I04',
         'Nhận hàng, không có phiếu cần làm',
@@ -125,6 +132,7 @@ const _groups = <(String, List<_Frame>)>[
       _Frame('I06', 'Khách sỉ, chưa có khách', '/khach?demo=empty'),
       _Frame('I07', 'Thông báo, chưa có thông báo', '/thong-bao?demo=empty'),
       _Frame('I08', 'Báo cáo, chưa có số liệu', '/bao-cao?demo=empty'),
+      _Frame('I09', 'Đơn hàng, không có đơn khớp', '/don?demo=no-result'),
     ],
   ),
 ];
