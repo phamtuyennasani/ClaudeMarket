@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\DebtCollection;
+use App\Models\ProductPackaging;
 use App\Models\Sale;
 use App\Models\Stall;
 
@@ -132,6 +133,146 @@ class SaleTest extends MarketTestCase
         ])->assertCreated()->assertJsonPath('data.total_amount', 127500)->assertJsonPath('data.lines.0.unit_name', 'kg');
 
         $this->assertSame(72500, $this->remaining('Cà tím'));
+    }
+
+    public function test_every_lot_can_be_sold_by_the_base_unit_even_without_a_factor_one_packaging(): void
+    {
+        // Đầu mối chỉ khai "Bịch 10 kg", không khai quy cách hệ số 1.
+        $this->makeProduct('Cà rốt', 'kg', ['Bịch 10 kg' => ['bịch', 10]]);
+        $lot = $this->makeLot($this->stall, 'Cà rốt', 'Bịch 10 kg', 5, 100000, '2026-12-07 21:00', 80000);
+
+        $options = $this->getJson('/api/v1/sell/products/'.$this->products['Cà rốt']->id)->assertOk()->json('lots.0.sale_options');
+
+        $this->assertCount(2, $options);
+        $this->assertTrue($options[0]['is_lot_packaging']);
+        $this->assertFalse($options[0]['is_base_unit']);
+        $this->assertSame([
+            'packaging_id' => null,
+            'label' => 'kg',
+            'unit_name' => 'kg',
+            'base_qty' => 1,
+            'suggested_price' => 10000,
+            'max_quantity' => 50,
+            'is_lot_packaging' => false,
+            'is_base_unit' => true,
+            'factor_editable' => false,
+        ], $options[1]);
+
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 150000,
+            'lines' => [['lot_id' => $lot->id, 'by_base_unit' => true, 'quantity' => 15, 'unit_price' => 10000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.total_amount', 150000)
+            ->assertJsonPath('data.lines.0.packaging_id', null)
+            ->assertJsonPath('data.lines.0.packaging_label', 'kg')
+            ->assertJsonPath('data.lines.0.unit_name', 'kg')
+            ->assertJsonPath('data.lines.0.unit_base_qty', 1)
+            ->assertJsonPath('data.lines.0.base_qty', 15);
+
+        $this->assertSame(35000, $lot->refresh()->remaining_qty);
+
+        // Lợi nhuận tính theo giá báo quy về đơn vị gốc: 15 kg × (10.000đ − 8.000đ).
+        $this->getJson('/api/v1/reports/summary')->assertOk()->assertJsonPath('summary.profit', 30000);
+    }
+
+    public function test_selling_by_base_unit_uses_the_factor_one_packaging_when_the_product_has_one(): void
+    {
+        $options = collect($this->getJson('/api/v1/sell/products/'.$this->products['Cà tím']->id)->assertOk()->json('lots.0.sale_options'));
+
+        // Sản phẩm đã có quy cách "Ký" thì không thêm lựa chọn đơn vị gốc thứ hai.
+        $this->assertCount(2, $options);
+        $this->assertSame($this->packagings['Cà tím|Ký']->id, $options->firstWhere('is_base_unit', true)['packaging_id']);
+
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 51000,
+            'lines' => [['lot_id' => $this->lots['Cà tím']->id, 'by_base_unit' => true, 'quantity' => 3, 'unit_price' => 17000]],
+        ])->assertCreated()
+            ->assertJsonPath('data.lines.0.packaging_id', $this->packagings['Cà tím|Ký']->id)
+            ->assertJsonPath('data.lines.0.packaging_label', 'Ký')
+            ->assertJsonPath('data.lines.0.base_qty', 3);
+    }
+
+    public function test_the_lots_own_packaging_uses_the_factor_of_that_receipt(): void
+    {
+        // Lần nhập này thùng chỉ nặng 18 kg, trong khi hệ số mặc định của sản phẩm là 20 kg.
+        $this->lots['Cà tím']->forceFill(['unit_base_qty' => 18000, 'received_qty' => 72000, 'remaining_qty' => 72000])->save();
+
+        $options = collect($this->getJson('/api/v1/sell/products/'.$this->products['Cà tím']->id)->assertOk()->json('lots.0.sale_options'))
+            ->keyBy('unit_name');
+
+        $this->assertSame(18, $options['thùng']['base_qty']);
+        $this->assertSame(340000, $options['thùng']['suggested_price']);
+        $this->assertSame(4, $options['thùng']['max_quantity']);
+        $this->assertTrue($options['thùng']['is_lot_packaging']);
+        $this->assertFalse($options['thùng']['factor_editable']);
+        $this->assertSame(18889, $options['kg']['suggested_price']);
+        $this->assertSame(72, $options['kg']['max_quantity']);
+
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 340000,
+            'lines' => [['lot_id' => $this->lots['Cà tím']->id, 'quantity' => 1, 'unit_price' => 340000]],
+        ])->assertCreated()->assertJsonPath('data.lines.0.base_qty', 18);
+
+        $this->assertSame(54000, $this->remaining('Cà tím'));
+    }
+
+    public function test_the_factor_can_be_changed_on_a_line_sold_by_another_packaging(): void
+    {
+        // Lô Su su nhập theo bịch; thêm quy cách thùng 20 kg để bán theo quy cách khác.
+        $crate = ProductPackaging::create([
+            'product_id' => $this->products['Su su']->id, 'label' => 'Thùng 20 kg', 'unit_name' => 'thùng', 'base_qty' => 20000,
+        ]);
+
+        $options = collect($this->getJson('/api/v1/sell/products/'.$this->products['Su su']->id)->assertOk()->json('lots.0.sale_options'))
+            ->keyBy('unit_name');
+        $this->assertTrue($options['thùng']['factor_editable']);
+        $this->assertFalse($options['bịch']['factor_editable']);
+        $this->assertFalse($options['kg']['factor_editable']);
+
+        // Thùng thực tế chỉ 18,5 kg: sạp sửa hệ số ngay trên dòng bán.
+        $line = ['lot_id' => $this->lots['Su su']->id, 'packaging_id' => $crate->id, 'unit_base_qty' => 18.5, 'quantity' => 2, 'unit_price' => 180000];
+
+        $this->postJson('/api/v1/sales/quote', ['lines' => [$line]])
+            ->assertOk()
+            ->assertJsonPath('lines.0.unit_base_qty', 18.5)
+            ->assertJsonPath('lines.0.base_qty', 37);
+
+        $this->postJson('/api/v1/sales', ['cash_given' => 360000, 'lines' => [$line]])
+            ->assertCreated()
+            ->assertJsonPath('data.lines.0.packaging_label', 'Thùng 20 kg')
+            ->assertJsonPath('data.lines.0.unit_base_qty', 18.5)
+            ->assertJsonPath('data.lines.0.base_qty', 37)
+            ->assertJsonPath('data.total_amount', 360000);
+
+        $this->assertSame(83000, $this->remaining('Su su'));
+
+        // Giá mua của phần đã bán: 37 kg × 8.000đ một kg (giá báo 80.000đ một bịch 10 kg).
+        $this->getJson('/api/v1/reports/summary')->assertOk()->assertJsonPath('summary.profit', 360000 - 296000);
+    }
+
+    public function test_the_factor_of_the_lots_packaging_and_of_the_base_unit_cannot_be_changed(): void
+    {
+        $lot = $this->lots['Su su']->id;
+
+        // Quy cách nhập của lô dùng hệ số của lô.
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 95000,
+            'lines' => [['lot_id' => $lot, 'unit_base_qty' => 9, 'quantity' => 1, 'unit_price' => 95000]],
+        ])->assertStatus(422)->assertJsonPath('code', 'FACTOR_NOT_EDITABLE')->assertJsonPath('meta.unit_base_qty', 10);
+
+        // Đơn vị gốc luôn là hệ số 1.
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 95000,
+            'lines' => [['lot_id' => $lot, 'by_base_unit' => true, 'unit_base_qty' => 2, 'quantity' => 1, 'unit_price' => 9500]],
+        ])->assertStatus(422)->assertJsonPath('code', 'FACTOR_NOT_EDITABLE');
+
+        // Gửi đúng hệ số đang có thì vẫn nhận.
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 95000,
+            'lines' => [['lot_id' => $lot, 'unit_base_qty' => 10, 'quantity' => 1, 'unit_price' => 95000]],
+        ])->assertCreated();
+
+        $this->assertSame(110000, $this->remaining('Su su'));
     }
 
     public function test_cannot_sell_more_than_the_lot_holds_or_from_another_stall(): void

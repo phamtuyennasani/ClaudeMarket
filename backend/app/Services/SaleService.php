@@ -150,11 +150,15 @@ class SaleService
     }
 
     /**
-     * Sửa đơn khi ca còn mở và đơn chưa có trả hàng. Sửa trên đúng lô đã bán:
-     * đổi số lượng, giá hoặc bỏ bớt dòng; không đổi khách, không xóa hết dòng.
+     * Sửa đơn khi ca còn mở và đơn chưa có trả hàng: đổi số lượng, đổi giá, bỏ dòng, thêm dòng.
+     * Dòng có sẵn sửa trên đúng lô đã bán; dòng mới chọn lô và cách bán như lúc tạo đơn.
+     * Không đổi khách, không xóa hết dòng.
      *
-     * @param  array{lines: array<int, array{id: int, quantity: int|float|string, unit_price?: int|null}>, extra_cash?: int|null}  $data
-     * @return array{sale: Sale, cash_refund: int, change: int, debt_change: int}
+     * Tiền khi tổng đơn giảm xử lý như một lần trả hàng: đơn có ghi nợ thì cấn vào tổng nợ
+     * của khách trước, khách hết nợ mới trả lại tiền; đơn trả đủ thì trả lại tiền, nợ khác để nguyên.
+     *
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}  $data
+     * @return array{sale: Sale, cash_refund: int, change: int, debt_offset: int, debt_change: int}
      */
     public function update(Stall $stall, User $user, int $saleId, array $data): array
     {
@@ -179,26 +183,41 @@ class SaleService
 
             /** @var Collection<int, SaleLine> $existing */
             $existing = $sale->lines()->get()->keyBy('id');
-            $input = collect($data['lines'])->keyBy(fn (array $line): int => (int) $line['id']);
 
-            if ($input->keys()->diff($existing->keys())->isNotEmpty()) {
-                throw DomainException::invalid('Có dòng không thuộc đơn này. Sửa đơn không thêm được sản phẩm mới.', 'SALE_LINE_NOT_FOUND');
+            // Dòng có `id` là dòng đang có của đơn; dòng không có `id` là dòng thêm mới.
+            /** @var array<int, array<string, mixed>> $edits */
+            $edits = [];
+            /** @var array<int, array<string, mixed>> $adds */
+            $adds = [];
+            foreach ($data['lines'] as $line) {
+                if (isset($line['id'])) {
+                    $edits[(int) $line['id']] = $line;
+                } else {
+                    $adds[] = $line;
+                }
             }
 
-            $lots = $this->stock->lockLots($stall, $existing->pluck('lot_id')->all());
+            if (array_diff(array_keys($edits), $existing->keys()->all()) !== []) {
+                throw DomainException::invalid('Có dòng không thuộc đơn này.', 'SALE_LINE_NOT_FOUND');
+            }
+
+            $lots = $this->stock->lockLots($stall, [...$existing->pluck('lot_id')->all(), ...array_column($adds, 'lot_id')]);
+            $added = $adds === [] ? [] : $this->prepareLines($adds, $lots, checkStock: false);
             $before = ['total_amount' => $sale->total_amount, 'paid_amount' => $sale->paid_amount, 'debt_amount' => $sale->debt_amount];
             $newTotal = 0;
             $kept = 0;
+            $removed = 0;
 
             foreach ($existing as $line) {
                 /** @var Lot $lot */
                 $lot = $lots->get($line->lot_id);
-                $in = $input->get($line->id);
+                $in = $edits[$line->id] ?? null;
                 $qty = $in === null ? 0 : Qty::milli($in['quantity']);
 
                 if ($qty <= 0) {
                     $this->stock->adjust($lot, $line->base_qty, StockMovementType::SaleEdit, $shift, $user, $sale, 'Bỏ dòng khi sửa đơn');
                     $line->delete();
+                    $removed++;
 
                     continue;
                 }
@@ -219,6 +238,33 @@ class SaleService
                 $kept++;
             }
 
+            // Dòng mới lấy hàng sau khi các dòng cũ đã trả phần giảm về lô.
+            $sort = (int) $existing->max('sort_order');
+            foreach ($added as $line) {
+                /** @var Lot $lot */
+                $lot = $lots->get($line['lot_id']);
+
+                SaleLine::create([
+                    'sale_id' => $sale->id,
+                    'lot_id' => $lot->id,
+                    'product_id' => $lot->product_id,
+                    'packaging_id' => $line['packaging_id'],
+                    'packaging_label' => $line['packaging_label'],
+                    'unit_name' => $line['unit_name'],
+                    'unit_base_qty' => $line['unit_base_qty'],
+                    'quantity' => $line['quantity'],
+                    'base_qty' => $line['base_qty'],
+                    'unit_price' => $line['unit_price'],
+                    'amount' => $line['amount'],
+                    'sort_order' => ++$sort,
+                ]);
+
+                $this->stock->adjust($lot, -$line['base_qty'], StockMovementType::SaleEdit, $shift, $user, $sale, 'Thêm dòng khi sửa đơn');
+
+                $newTotal += $line['amount'];
+                $kept++;
+            }
+
             if ($kept === 0) {
                 throw DomainException::invalid('Không xóa hết dòng của đơn được. Muốn bỏ cả đơn thì ghi khách trả hàng.', 'SALE_NEEDS_LINE');
             }
@@ -227,8 +273,11 @@ class SaleService
             $oldTotal = $sale->total_amount;
             $oldDebt = $sale->debt_amount;
             $paid = $sale->paid_amount;
+            $debtBefore = $customer?->debt_balance;
             $refund = 0;
             $change = 0;
+            $offset = 0;
+            $surplus = 0;
 
             if ($customer === null) {
                 // Khách lẻ luôn trả đủ: tăng thì thu thêm, giảm thì trả lại tiền.
@@ -251,11 +300,24 @@ class SaleService
 
                 $paid = $newTotal;
             } else {
-                // Khách sỉ: phần giảm trừ vào nợ của đơn trước, hết nợ mới trả lại tiền.
                 if ($newTotal < $oldTotal) {
                     $delta = $oldTotal - $newTotal;
-                    $refund = $delta - min($oldDebt, $delta);
-                    $paid -= $refund;
+
+                    // Đơn có ghi nợ: cấn vào tổng nợ của khách, không chỉ nợ của đơn này.
+                    $offset = $oldDebt > 0 ? min($delta, max($customer->debt_balance, 0)) : 0;
+                    $refund = $delta - $offset;
+
+                    // Cấn quá nợ của chính đơn này: phần vượt là tiền khách đã trả cho đơn,
+                    // nay chuyển sang trả nợ cũ và ghi thành một lần thu nợ.
+                    $surplus = max($offset - $oldDebt, 0);
+                    $paid -= $refund + $surplus;
+
+                    if ($paid < 0) {
+                        throw DomainException::invalid(
+                            'Khách đã trả nợ của đơn này bằng một lần thu nợ riêng nên phần giảm lớn hơn số tiền đã trả cho đơn. Hãy sửa hoặc đảo lần thu nợ đó trước, hoặc ghi khách trả hàng.',
+                            'DEBT_WOULD_BE_NEGATIVE',
+                        );
+                    }
                 }
 
                 $outstanding = $newTotal - $paid;
@@ -287,15 +349,30 @@ class SaleService
                 $this->syncSaleDebt($sale, $customer, $shift, $user);
             }
 
+            if ($customer !== null && $surplus > 0) {
+                $this->debts->recordCollection($customer, $surplus, $shift, $user, $sale, 'Cấn nợ cũ khi sửa giảm đơn '.$sale->code);
+            }
+
             Activity::log($stall->id, $user, 'sale.updated', $sale, [
                 'code' => $sale->code,
                 'before' => $before,
                 'after' => ['total_amount' => $newTotal, 'paid_amount' => $paid, 'debt_amount' => $newDebt],
+                'lines_added' => count($added),
+                'lines_removed' => $removed,
                 'extra_cash' => $extra,
                 'cash_refund' => $refund,
+                'debt_offset' => $offset,
+                'debt_before' => $debtBefore,
+                'debt_after' => $customer?->debt_balance,
             ]);
 
-            return ['sale' => $sale, 'cash_refund' => $refund, 'change' => $change, 'debt_change' => $newDebt - $oldDebt];
+            return [
+                'sale' => $sale,
+                'cash_refund' => $refund,
+                'change' => $change,
+                'debt_offset' => $offset,
+                'debt_change' => $customer === null ? 0 : $customer->debt_balance - (int) $debtBefore,
+            ];
         });
     }
 
@@ -332,7 +409,32 @@ class SaleService
     }
 
     /**
-     * Kiểm và quy đổi các dòng của đơn theo lô và quy cách bán.
+     * Quy cách ứng với cách bán theo đơn vị gốc của một lô: hệ số luôn là 1.
+     * Lô nhập theo đơn vị gốc thì là quy cách của lô; sản phẩm có khai quy cách hệ số 1
+     * thì lấy quy cách đó; không có thì dùng thẳng tên đơn vị gốc của sản phẩm.
+     *
+     * @param  iterable<int, ProductPackaging>  $packagings  Quy cách đang dùng của sản phẩm.
+     * @return array{packaging_id: int|null, label: string, unit_name: string}
+     */
+    public static function baseUnitOf(Lot $lot, iterable $packagings): array
+    {
+        if ($lot->unit_base_qty === Qty::SCALE) {
+            return ['packaging_id' => $lot->packaging_id, 'label' => $lot->packaging_label, 'unit_name' => $lot->unit_name];
+        }
+
+        foreach ($packagings as $packaging) {
+            if ($packaging->base_qty === Qty::SCALE && $packaging->id !== $lot->packaging_id) {
+                return ['packaging_id' => $packaging->id, 'label' => $packaging->label, 'unit_name' => $packaging->unit_name];
+            }
+        }
+
+        return ['packaging_id' => null, 'label' => $lot->product->base_unit, 'unit_name' => $lot->product->base_unit];
+    }
+
+    /**
+     * Kiểm và quy đổi các dòng của đơn theo lô và cách bán. Mỗi dòng bán theo một trong ba cách:
+     * quy cách nhập của lô (hệ số của lô), đơn vị gốc (`by_base_unit`, hệ số 1), hoặc quy cách
+     * khác của sản phẩm (hệ số mặc định, sạp sửa được bằng `unit_base_qty`).
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @param  Collection<int, Lot>  $lots
@@ -341,9 +443,13 @@ class SaleService
     private function prepareLines(array $lines, Collection $lots, bool $checkStock): array
     {
         $packagings = ProductPackaging::query()
-            ->whereIn('id', array_filter(array_map(fn (array $l): ?int => isset($l['packaging_id']) ? (int) $l['packaging_id'] : null, $lines)))
-            ->get()
-            ->keyBy('id');
+            ->whereIn('product_id', $lots->pluck('product_id')->unique()->all())
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+        $byProduct = $packagings->groupBy('product_id');
+        $byId = $packagings->keyBy('id');
 
         $prepared = [];
         /** @var array<int, int> $needed */
@@ -360,11 +466,18 @@ class SaleService
             $unitName = $lot->unit_name;
             $unitBase = $lot->unit_base_qty;
             $packagingId = $lot->packaging_id;
+            $factorEditable = false;
 
-            if (isset($line['packaging_id']) && (int) $line['packaging_id'] !== $lot->packaging_id) {
-                $packaging = $packagings->get((int) $line['packaging_id']);
+            if (filter_var($line['by_base_unit'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                $base = self::baseUnitOf($lot, $byProduct->get($lot->product_id, []));
+                $label = $base['label'];
+                $unitName = $base['unit_name'];
+                $unitBase = Qty::SCALE;
+                $packagingId = $base['packaging_id'];
+            } elseif (isset($line['packaging_id']) && (int) $line['packaging_id'] !== $lot->packaging_id) {
+                $packaging = $byId->get((int) $line['packaging_id']);
 
-                if ($packaging === null || $packaging->product_id !== $lot->product_id || ! $packaging->is_active) {
+                if ($packaging === null || $packaging->product_id !== $lot->product_id) {
                     throw DomainException::invalid('Quy cách bán không hợp với sản phẩm của lô.', 'PACKAGING_INVALID', ['lot_id' => $lot->id]);
                 }
 
@@ -372,6 +485,26 @@ class SaleService
                 $unitName = $packaging->unit_name;
                 $unitBase = $packaging->base_qty;
                 $packagingId = $packaging->id;
+                $factorEditable = $unitBase !== Qty::SCALE;
+            }
+
+            // Bịch, thùng thực tế khác hệ số mặc định thì sạp sửa hệ số ngay trên dòng bán.
+            if (isset($line['unit_base_qty'])) {
+                $factor = Qty::milli($line['unit_base_qty']);
+
+                if ($factor !== $unitBase && ! $factorEditable) {
+                    throw DomainException::invalid(
+                        'Hệ số chỉ sửa được khi bán theo quy cách khác quy cách nhập của lô.',
+                        'FACTOR_NOT_EDITABLE',
+                        ['lot_id' => $lot->id, 'unit_base_qty' => Qty::num($unitBase)],
+                    );
+                }
+
+                if ($factor <= 0) {
+                    throw DomainException::invalid('Hệ số phải lớn hơn 0.', 'FACTOR_INVALID', ['lot_id' => $lot->id]);
+                }
+
+                $unitBase = $factor;
             }
 
             $qty = Qty::milli($line['quantity']);

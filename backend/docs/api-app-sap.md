@@ -58,7 +58,7 @@ Mã lỗi: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWOR
 | Lệnh | Việc |
 |---|---|
 | `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name`, `lots_count`, `default_sale_price` của lô cũ nhất. |
-| `GET /sell/products/{id}` | Màn chọn lô. `lots` xếp cũ trước, lô đầu có `is_oldest`. Mỗi lô có `sale_options`: từng quy cách bán với `suggested_price` và `max_quantity`. |
+| `GET /sell/products/{id}` | Màn chọn lô. `lots` xếp cũ trước, lô đầu có `is_oldest`. Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
 | `POST /sales/quote` | Tính thử màn Thanh toán, không lưu. Cùng nội dung với `POST /sales`. |
 | `POST /sales` | Lưu đơn. Trả 201 với đơn đầy đủ và `debt_after`. |
 
@@ -75,12 +75,23 @@ Nội dung `POST /sales`:
 ```
 
 - `customer_id` để `null` là khách lẻ. Khách lẻ phải trả đủ, thiếu thì 422 `RETAIL_MUST_PAY_FULL`.
-- `packaging_id` bỏ trống thì bán theo quy cách nhập của lô.
+- Mỗi dòng bán theo một trong ba cách, ứng với một mục trong `sale_options` của lô:
+
+  | Cách bán | Mục trong `sale_options` | Gửi lên | Hệ số |
+  |---|---|---|---|
+  | Quy cách nhập của lô | `is_lot_packaging: true` | Bỏ trống `packaging_id`, hoặc gửi `packaging_id` của lô | Hệ số của lần nhập đó, không sửa được |
+  | Đơn vị gốc (ký, bó) | `is_base_unit: true` | `by_base_unit: true` | Luôn là 1 |
+  | Quy cách khác của sản phẩm | `factor_editable: true` | `packaging_id` | Hệ số mặc định của sản phẩm; bịch, thùng thực tế khác thì gửi thêm `unit_base_qty` |
+
+- Lô nào cũng có lựa chọn đơn vị gốc, kể cả khi đầu mối không khai quy cách hệ số 1. Khi đó mục này có `packaging_id` là `null` và `label` là tên đơn vị gốc.
+- Lô nhập theo đơn vị gốc thì một mục vừa là `is_lot_packaging` vừa là `is_base_unit`.
+- `unit_base_qty` chỉ nhận ở cách bán thứ ba. Gửi hệ số khác hệ số đang có ở hai cách còn lại thì 422 `FACTOR_NOT_EDITABLE` (`meta.unit_base_qty` là hệ số đúng).
+- Tồn trừ theo `quantity` × hệ số. Dòng trả về có `unit_base_qty` (hệ số đã dùng) và `base_qty` (lượng đã trừ theo đơn vị gốc); `POST /sales/quote` cũng trả hai số này.
 - Chỉ nhận tiền mặt. Tiền khách đưa trả cho đơn này trước (`paid_amount`), phần thiếu thành `debt_amount`. Phần dư của khách sỉ trừ vào nợ cũ (sinh một lần thu nợ gắn với đơn), còn dư nữa là `change_amount` trả lại khách.
 - `payment_status`: `paid` (Trả đủ), `partial` (Trả một phần), `debt` (Ghi nợ).
 - Mã đơn dạng `DB-A1-081226-015`: mã sạp, ngày của ca, số thứ tự trong ca.
 
-Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_NOT_FOUND`, `PACKAGING_INVALID`, `CUSTOMER_NOT_FOUND`, `CUSTOMER_INACTIVE`.
+Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_NOT_FOUND`, `PACKAGING_INVALID`, `FACTOR_NOT_EDITABLE`, `FACTOR_INVALID`, `QUANTITY_INVALID`, `CUSTOMER_NOT_FOUND`, `CUSTOMER_INACTIVE`.
 
 ## Đơn và trả hàng (B01 đến B04)
 
@@ -88,14 +99,42 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_N
 |---|---|
 | `GET /sales` | Đơn của ca đang mở, mới nhất trước, kèm `summary`. Thêm `shift_id` để xem ca trước. |
 | `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `lines`, `returns`. |
-| `PUT /sales/{id}` | Sửa đơn. `lines: [{id, quantity, unit_price?}]`, `extra_cash?`. |
+| `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`. |
 
-Sửa đơn chỉ được khi ca của đơn còn mở và đơn chưa có trả hàng. Sửa trên đúng lô đã bán: dòng không gửi lên hoặc gửi `quantity` bằng 0 là bỏ dòng đó, không thêm được sản phẩm mới, không đổi khách.
+Sửa đơn chỉ được khi ca của đơn còn mở và đơn chưa có trả hàng. Không đổi khách, không xóa hết dòng.
+
+- Dòng đang có (gửi kèm `id`): sửa trên đúng lô đã bán, đổi được `quantity` và `unit_price`. Dòng không gửi lên hoặc gửi `quantity` bằng 0 là bỏ dòng đó. Không đổi lô, cách bán và hệ số của dòng đang có.
+- Dòng thêm mới (không có `id`): gửi như một dòng của `POST /sales`, tức `lot_id`, `quantity`, `unit_price` và cách bán (`packaging_id`, `by_base_unit`, `unit_base_qty`). Dòng mới lấy hàng sau khi các dòng cũ đã trả phần giảm về lô.
+
+Ví dụ giữ một dòng, bỏ các dòng khác và thêm một dòng bán theo ký:
+
+```json
+{
+  "lines": [
+    {"id": 41, "quantity": 2},
+    {"lot_id": 12, "by_base_unit": true, "quantity": 5, "unit_price": 17000}
+  ]
+}
+```
+
+Tiền và nợ sau khi sửa:
 
 - Đơn tăng: khách sỉ thì phần tăng ghi thêm vào nợ, trừ phần `extra_cash`. Khách lẻ phải đưa đủ phần tăng.
-- Đơn giảm: trừ vào nợ của chính đơn này trước, hết nợ mới trả lại tiền (`cash_refund_amount`).
+- Đơn giảm xử lý như một lần trả hàng. Đơn có ghi nợ thì phần giảm cấn vào **tổng nợ hiện tại của khách** trước (`debt_offset_amount`), khách hết nợ mới trả lại tiền (`cash_refund_amount`). Đơn đã trả đủ thì trả lại tiền, nợ khác để nguyên.
+- Phần cấn vượt quá nợ của chính đơn này là tiền khách đã trả cho đơn, nay chuyển sang trả nợ cũ: hệ thống sinh một lần thu nợ gắn với đơn, giống tiền dư lúc thanh toán.
+- Kết quả trả về có `cash_refund_amount`, `debt_offset_amount`, `change_amount`, `debt_change` (nợ của khách thay đổi bao nhiêu, âm là giảm) và `debt_after`.
+
+Ví dụ đơn 1.515.000đ, khách trả 1.000.000đ, ghi nợ 515.000đ, sửa còn 340.000đ (giảm 1.175.000đ):
+
+| Nợ của khách trước khi sửa | Cấn nợ | Trả lại tiền | Đơn sau khi sửa |
+|---:|---:|---:|---|
+| 515.000đ (chỉ có nợ của đơn này) | 515.000đ | 660.000đ | Trả đủ 340.000đ |
+| 18.915.000đ (còn nợ cũ 18.400.000đ) | 1.175.000đ | 0đ | Trả đủ 340.000đ, kèm lần thu nợ 660.000đ |
+| 0đ (đã trả hết bằng lần thu nợ riêng) | 0đ | 1.175.000đ, nhiều hơn 1.000.000đ đã trả cho đơn | Bị từ chối `DEBT_WOULD_BE_NEGATIVE`, xem bên dưới |
+
+`DEBT_WOULD_BE_NEGATIVE` khi sửa giảm: khách đã trả nợ của đơn bằng một lần thu nợ riêng, và phần phải trả lại lớn hơn số tiền đã trả cho chính đơn này, hoặc sổ nợ sẽ bị âm ở một thời điểm trước đó. Sạp sửa hoặc đảo lần thu nợ đó trước, hoặc ghi khách trả hàng.
 
 Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả khi đơn thuộc ca đã chốt.
 
@@ -128,8 +167,14 @@ Mã lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQ
 | Lệnh | Việc |
 |---|---|
 | `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. |
-| `GET /lots/{id}` | Thực nhận, đã bán, còn lại, giá báo, giá bán bình quân, lợi nhuận trên lô. |
+| `GET /lots/{id}` | Thực nhận, đã bán, còn lại, hao hụt, giá báo, giá bán bình quân, lợi nhuận trên lô, và `adjustments` (lịch sử điều chỉnh tồn). |
 | `PUT /lots/{id}/default-price` | `default_sale_price`. Chỉ khi lô còn hàng. Trả `below_bao_price` để app cảnh báo bán lỗ. |
+
+Điều chỉnh tồn của đầu mối trên lô:
+
+- Mọi lô có `adjusted_qty`: tổng các lần điều chỉnh theo đơn vị gốc, âm là giảm, 0 là chưa điều chỉnh.
+- Chi tiết lô có thêm `net_received_qty` và `net_received_units` (thực nhận sau điều chỉnh), `adjusted_units`, và `adjustments` xếp mới nhất trước. Mỗi lần có `created_at`, `before_qty`, `delta_qty`, `after_qty` (đơn vị gốc), `before_units`, `delta_units`, `after_units` (theo quy cách nhập), `note` và `user` (người điều chỉnh).
+- `shrink_qty` = thực nhận sau điều chỉnh − đã bán − còn lại. Phần đầu mối điều chỉnh không tính là hao hụt.
 
 ## Khách sỉ và công nợ (E01 đến E05, A04)
 
@@ -165,12 +210,19 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 
 | Lệnh | Việc |
 |---|---|
-| `GET /reports/summary?range=shift\|7d\|30d` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (10 lô lợi nhuận cao nhất). |
+| `GET /reports/summary?range=shift\|7d\|30d` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (mọi lô có bán trong khoảng, lợi nhuận cao nhất trước). |
 | `GET /notifications?unread=1` | Hộp thư của tài khoản và `unread_count`. |
 | `GET /notifications/{id}` | Tải nội dung một thông báo khi mở từ push. |
 | `POST /notifications/{id}/read`, `POST /notifications/read-all` | Đánh dấu đã đọc. |
 
-Lợi nhuận của sạp = doanh thu trừ giá báo của phần hàng đã bán. Lô chưa có giá báo chưa được tính; `lots_missing_bao_price` cho biết còn bao nhiêu lô như vậy.
+Lợi nhuận của sạp = doanh thu trừ giá báo của phần hàng đã bán. Lô chưa có giá báo chưa được tính vào tổng; `lots_missing_bao_price` cho biết còn bao nhiêu lô như vậy.
+
+Mỗi dòng của `profit_by_lot`:
+
+- `sold_base_qty`, `sold_units`, `sold_amount`, `profit`: phần bán trong khoảng đang xem, đã trừ hàng khách trả.
+- Lô chưa có giá báo vẫn nằm trong danh sách, xếp cuối, với `profit` là `null` và `missing_bao_price: true`. App ghi "thiếu giá", không ghi 0.
+- `remaining_qty`, `remaining_units`, `shrink_qty`: số còn lại và hao hụt của lô tính tới lúc xem, không riêng khoảng đang xem.
+- `profit_by_lot_truncated_at` khác `null` khi số lô vượt giới hạn tải (mặc định 2.000): danh sách chưa đủ.
 
 Thông báo có `kind` (ví dụ `receipt.sent`, `receipt.bao_price_changed`, `announcement`) và `data` để mở đúng chứng từ (ví dụ `receipt_id`).
 

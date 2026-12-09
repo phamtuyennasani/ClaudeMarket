@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\UserRole;
+use App\Models\Lot;
 use App\Models\Stall;
+use App\Models\User;
 use App\Notifications\MarketNotification;
+use App\Services\Crm\AdjustmentService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 
@@ -112,6 +116,94 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonPath('summary.revenue', 340000)
             ->assertJsonPath('summary.profit', 0)
             ->assertJsonPath('summary.lots_missing_bao_price', 1);
+    }
+
+    public function test_report_lists_every_lot_sold_with_remaining_shrink_and_missing_price(): void
+    {
+        // 12 lô có bán trong ca: 11 lô có giá báo, lô cuối chưa có.
+        $lines = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $this->makeProduct('Rau '.$i, 'kg', ['Ký' => ['kg', 1]]);
+            $lot = $this->makeLot($this->stall, 'Rau '.$i, 'Ký', 100, 10000, '2026-12-07 20:00', $i === 12 ? null : 8000);
+            $lines[] = ['lot_id' => $lot->id, 'quantity' => $i, 'unit_price' => 10000];
+        }
+        $unpriced = $lines[11]['lot_id'];
+        $best = $lines[10]['lot_id'];
+
+        $this->postJson('/api/v1/sales', ['cash_given' => 780000, 'lines' => $lines])->assertCreated();
+
+        // Lô lãi nhất: đầu mối điều chỉnh giảm 5 kg, và đã hao hụt 4 kg ở một lần chốt ca trước.
+        Lot::query()->whereKey($best)->update(['adjusted_qty' => -5, 'remaining_qty' => 100 - 11 - 5 - 4]);
+
+        $response = $this->getJson('/api/v1/reports/summary')->assertOk();
+
+        $response->assertJsonCount(12, 'profit_by_lot')
+            ->assertJsonPath('profit_by_lot_truncated_at', null)
+            ->assertJsonPath('summary.lots_missing_bao_price', 1)
+            ->assertJsonPath('profit_by_lot.0.lot_id', $best)
+            ->assertJsonPath('profit_by_lot.0.profit', 22000)
+            ->assertJsonPath('profit_by_lot.0.missing_bao_price', false)
+            ->assertJsonPath('profit_by_lot.0.sold_base_qty', 11)
+            ->assertJsonPath('profit_by_lot.0.remaining_qty', 80)
+            ->assertJsonPath('profit_by_lot.0.shrink_qty', 4)
+            // Lô thiếu giá báo vẫn hiện, xếp cuối, lợi nhuận để trống chứ không coi bằng 0.
+            ->assertJsonPath('profit_by_lot.11.lot_id', $unpriced)
+            ->assertJsonPath('profit_by_lot.11.profit', null)
+            ->assertJsonPath('profit_by_lot.11.missing_bao_price', true)
+            ->assertJsonPath('profit_by_lot.11.sold_amount', 120000)
+            ->assertJsonPath('profit_by_lot.11.remaining_qty', 88);
+
+        // Vượt giới hạn tải thì báo rõ là danh sách chưa đủ.
+        config(['market.report_row_limit' => 5]);
+        $this->getJson('/api/v1/reports/summary')->assertOk()
+            ->assertJsonCount(5, 'profit_by_lot')
+            ->assertJsonPath('profit_by_lot_truncated_at', 5);
+    }
+
+    public function test_lot_detail_shows_adjustments_and_does_not_count_them_as_shrinkage(): void
+    {
+        $admin = User::factory()->create(['name' => 'Chủ đầu mối', 'email' => null, 'phone' => '0901555001']);
+        $admin->forceFill(['role' => UserRole::Admin])->save();
+        $lot = $this->lots['Cà tím'];
+
+        // Sạp tích nhầm lúc nhận: đầu mối điều chỉnh giảm 1 thùng (20 kg), sau đó tăng lại nửa thùng.
+        $service = app(AdjustmentService::class);
+        $service->create($admin, $lot->id, -1, 'Sạp tích nhầm 1 thùng');
+        $service->create($admin, $lot->id, 0.5, 'Đếm lại còn dư nửa thùng');
+
+        $this->getJson('/api/v1/lots/'.$lot->id)
+            ->assertOk()
+            ->assertJsonPath('data.received_qty', 80)
+            ->assertJsonPath('data.adjusted_qty', -10)
+            ->assertJsonPath('data.adjusted_units', -0.5)
+            ->assertJsonPath('data.net_received_qty', 70)
+            ->assertJsonPath('data.net_received_units', 3.5)
+            ->assertJsonPath('data.remaining_qty', 70)
+            ->assertJsonPath('data.shrink_qty', 0)
+            ->assertJsonCount(2, 'data.adjustments')
+            // Mới nhất trước.
+            ->assertJsonPath('data.adjustments.0.before_qty', 60)
+            ->assertJsonPath('data.adjustments.0.delta_qty', 10)
+            ->assertJsonPath('data.adjustments.0.after_qty', 70)
+            ->assertJsonPath('data.adjustments.0.delta_units', 0.5)
+            ->assertJsonPath('data.adjustments.0.note', 'Đếm lại còn dư nửa thùng')
+            ->assertJsonPath('data.adjustments.1.delta_qty', -20)
+            ->assertJsonPath('data.adjustments.1.delta_units', -1)
+            ->assertJsonPath('data.adjustments.1.note', 'Sạp tích nhầm 1 thùng')
+            ->assertJsonPath('data.adjustments.1.user', 'Chủ đầu mối');
+
+        // Hao hụt thật lúc chốt ca vẫn tính đúng: bán 1 thùng, đếm thiếu 6 kg.
+        $this->postJson('/api/v1/sales', [
+            'cash_given' => 340000,
+            'lines' => [['lot_id' => $lot->id, 'quantity' => 1, 'unit_price' => 340000]],
+        ])->assertCreated();
+        $lot->refresh()->forceFill(['remaining_qty' => $lot->remaining_qty - 6000])->save();
+
+        $this->getJson('/api/v1/lots/'.$lot->id)->assertOk()
+            ->assertJsonPath('data.sold_base_qty', 20)
+            ->assertJsonPath('data.shrink_qty', 6);
+
+        $this->getJson('/api/v1/stock')->assertOk();
     }
 
     public function test_notifications_inbox_tracks_unread_and_only_shows_the_users_own(): void

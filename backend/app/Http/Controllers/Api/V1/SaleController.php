@@ -87,9 +87,12 @@ class SaleController extends ApiController
             'lines' => array_map(fn (array $l): array => [
                 'lot_id' => $l['lot_id'],
                 'product_name' => $l['product_name'],
+                'packaging_id' => $l['packaging_id'],
                 'packaging_label' => $l['packaging_label'],
                 'unit_name' => $l['unit_name'],
+                'unit_base_qty' => Qty::num($l['unit_base_qty']),
                 'quantity' => Qty::num($l['quantity']),
+                'base_qty' => Qty::num($l['base_qty']),
                 'unit_price' => $l['unit_price'],
                 'amount' => $l['amount'],
             ], $quote['lines']),
@@ -110,12 +113,18 @@ class SaleController extends ApiController
 
     public function update(Request $request, int $sale): JsonResponse
     {
-        /** @var array{lines: array<int, array{id: int, quantity: int|float|string, unit_price?: int|null}>, extra_cash?: int|null} $data */
+        // Dòng có `id` là dòng đang có của đơn. Dòng không có `id` là dòng thêm mới,
+        // chọn lô và cách bán như lúc tạo đơn.
+        /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:100'],
-            'lines.*.id' => ['required', 'integer', 'distinct'],
+            'lines.*.id' => ['nullable', 'integer', 'distinct'],
+            'lines.*.lot_id' => ['required_without:lines.*.id', 'nullable', 'integer'],
+            'lines.*.packaging_id' => ['nullable', 'integer'],
+            'lines.*.by_base_unit' => ['nullable', 'boolean'],
+            'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
-            'lines.*.unit_price' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
+            'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:1', 'max:1000000000'],
             'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
         ]);
 
@@ -125,6 +134,7 @@ class SaleController extends ApiController
         return response()->json([
             'data' => Present::sale($fresh, detail: true),
             'cash_refund_amount' => $result['cash_refund'],
+            'debt_offset_amount' => $result['debt_offset'],
             'change_amount' => $result['change'],
             'debt_change' => $result['debt_change'],
             'debt_after' => $fresh->customer?->debt_balance,
@@ -188,6 +198,8 @@ class SaleController extends ApiController
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.lot_id' => ['required', 'integer'],
             'lines.*.packaging_id' => ['nullable', 'integer'],
+            'lines.*.by_base_unit' => ['nullable', 'boolean'],
+            'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'lines.*.unit_price' => ['required', 'integer', 'min:1', 'max:1000000000'],
         ]);

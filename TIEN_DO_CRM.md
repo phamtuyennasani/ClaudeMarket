@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt) và sửa ba điểm tester báo (mục 2.9).
+- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -17,7 +17,7 @@
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: **243 trên 243 đạt** (4.180 phép kiểm).
+- `php artisan test`: **256 trên 256 đạt** (4.354 phép kiểm).
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
@@ -30,7 +30,7 @@ Các thay đổi của mục 3.1 đến 3.4 **chưa commit**.
 ### 2.1 API app sạp (làm từ trước)
 
 - Đăng nhập bằng số điện thoại, bán hàng, sửa đơn, trả hàng, nhận hàng, giá báo, tồn, khách sỉ và công nợ, ca và chốt ca, báo cáo, thông báo.
-- Tài liệu bàn giao cho Flutter: `backend/docs/api-app-sap.md`. **Chưa cập nhật** các thay đổi ở mục 2.3.
+- Tài liệu bàn giao cho Flutter: `backend/docs/api-app-sap.md`. Đã có các thay đổi ở mục 2.10; **chưa cập nhật** các thay đổi ở mục 2.3.
 
 ### 2.2 Tầng dữ liệu cho CRM
 
@@ -67,10 +67,7 @@ Mô hình mới: `Supplier`, `StockAdjustment`, `SupplierPayment`, `Announcement
 
 Lưu ý về ca rỗng: ca chỉ đổi ngày ở giao dịch đầu tiên (bán, nhận hàng, thu nợ, trả hàng). Chỉ mở màn hình ca thì ca vẫn hiện ngày cũ. Bán lúc 05:59 thuộc ngày bán hôm trước, từ 06:00 thuộc ngày hôm đó.
 
-Còn lệch, chưa sửa:
-
-- Sửa đơn chưa thêm được dòng mới.
-- Giảm đơn mới chỉ trừ nợ của chính đơn đó, chưa cấn vào tổng nợ của khách như trả hàng.
+Hai điểm còn lệch ghi ở đây trước kia (sửa đơn chưa thêm được dòng mới, giảm đơn chưa cấn vào tổng nợ của khách) đã sửa ở mục 2.10.
 
 ### 2.4 Dịch vụ CRM (đã có test)
 
@@ -222,7 +219,32 @@ Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
 
 `docs/api-app-sap.md` đã thêm hai mã lỗi trên. Cùng ngày có hai chỉnh giao diện: ô chọn sạp dùng chung `Combobox` có ô tìm (bảng chọn đặt theo màn hình để không bị hộp thoại cắt), và thanh bên rộng 280px thay cho 240px của bộ mẫu theo yêu cầu.
 
-Tester báo mà chưa sửa: thông báo khi Admin sửa giá báo lần hai (cần chọn cách hiểu), lịch sử sửa đơn trên CRM chưa có người sửa và giá trị trước sau (Nhật ký cũng không hiện vì `sale.updated` chỉ ghi vào `properties`), chủ đầu mối quên mật khẩu chưa có cách tự đặt lại, và hai điểm còn lệch ở mục 2.3.
+Tester báo mà chưa sửa: thông báo khi Admin sửa giá báo lần hai (cần chọn cách hiểu), lịch sử sửa đơn trên CRM chưa có người sửa và giá trị trước sau (Nhật ký cũng không hiện vì `sale.updated` chỉ ghi vào `properties`), chủ đầu mối quên mật khẩu chưa có cách tự đặt lại.
+
+### 2.10 Sửa API app sạp theo góp ý của tester (09/12/2026, chưa commit)
+
+Bảy điểm tester báo và hai lỗi tìm ra lúc dựng lại. Chỉ sửa API; CRM và cơ sở dữ liệu không đổi.
+
+| Điểm | Đã sửa | Có test |
+|---|---|---|
+| Sản phẩm không khai quy cách hệ số 1 thì không bán theo đơn vị gốc được (plan 3.2) | `sale_options` của mọi lô luôn có một mục `is_base_unit`. Sản phẩm có quy cách hệ số 1 thì dùng quy cách đó, không có thì mục này có `packaging_id` là `null` và tên là đơn vị gốc. App gửi `by_base_unit: true` trên dòng bán | Có |
+| Không sửa được hệ số trên dòng bán | Dòng bán nhận `unit_base_qty` khi bán theo quy cách khác quy cách nhập của lô (mục có `factor_editable`). Quy cách nhập của lô và đơn vị gốc không sửa hệ số, gửi số khác thì 422 `FACTOR_NOT_EDITABLE` | Có |
+| Lựa chọn bán hiện sai khi hệ số của lô khác hệ số mặc định (tìm ra lúc dựng lại) | Mục quy cách nhập của lô lấy hệ số, giá gợi ý và số tối đa theo hệ số của lần nhập | Có |
+| Hao hụt của lô tính cả phần đầu mối điều chỉnh | `GET /lots/{id}` tính trên số thực nhận sau điều chỉnh, như CRM | Có |
+| Sạp không xem được lịch sử điều chỉnh của lô (plan 9) | Mọi lô có `adjusted_qty`; chi tiết lô có `net_received_qty` và `adjustments` (số trước, số chênh, số sau, ghi chú, người điều chỉnh, thời gian) | Có |
+| Lợi nhuận theo lô trên app chưa đúng plan 11.1 | `profit_by_lot` trả mọi lô có bán trong khoảng (tới `market.report_row_limit`, vượt thì có `profit_by_lot_truncated_at`). Lô thiếu giá báo vẫn hiện với `profit` là `null` và `missing_bao_price`. Mỗi dòng có số còn lại và hao hụt của lô | Có |
+| Sửa đơn chưa thêm được dòng mới | `PUT /sales/{id}`: dòng không có `id` là dòng thêm mới, gửi như dòng của `POST /sales`. Dòng mới lấy hàng sau khi dòng cũ trả phần giảm về lô | Có |
+| Giảm đơn chỉ trừ nợ của chính đơn đó | Xử lý như trả hàng: đơn có ghi nợ thì cấn vào tổng nợ của khách, hết nợ mới trả tiền; đơn trả đủ thì trả tiền, nợ khác để nguyên. Kết quả có thêm `debt_offset_amount`; `debt_change` giờ là thay đổi nợ của khách | Có |
+| Khách đã trả hết nợ thì sửa giảm đơn bị chặn (tìm ra lúc dựng lại) | Không còn nợ để cấn thì trả lại tiền mặt | Có |
+
+Cách ghi sổ khi giảm đơn có ghi nợ, cần nhớ khi đọc `SaleService::update`:
+
+- Dòng "Đơn ghi nợ" của đơn vẫn được viết lại theo nợ mới của đơn, như trước.
+- Phần cấn vượt quá nợ của chính đơn là tiền khách đã trả cho đơn, nay chuyển sang trả nợ cũ: `paid_amount` của đơn giảm và hệ thống ghi một lần thu nợ gắn với đơn (như tiền dư lúc thanh toán). Tiền đã thu của ca không đổi.
+- Còn hai trường hợp bị từ chối với `DEBT_WOULD_BE_NEGATIVE`, đều do khách đã trả nợ của đơn bằng một lần thu nợ riêng: phần phải trả lại lớn hơn số tiền đã trả cho chính đơn đó, hoặc sổ nợ bị âm ở một thời điểm trước đó (khách trả hết rồi mua nợ tiếp). Sạp sửa hoặc đảo lần thu nợ, hoặc ghi khách trả hàng.
+- Đơn đã sửa về hết nợ thì lần giảm sau, và lần trả hàng sau, coi là đơn trả đủ: trả lại tiền, không cấn nợ khác.
+
+Chưa làm: tính thử trước khi lưu cho màn sửa đơn (hiện chỉ có `POST /sales/quote` cho đơn mới và tính thử trả hàng). CRM vẫn không bắt sản phẩm phải có quy cách hệ số 1, vì app đã luôn bán được theo đơn vị gốc.
 
 ## 3. Chưa làm
 
@@ -279,7 +301,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] `npm run types:check`, `npm run build`.
 - [x] Mở từng trang trên trình duyệt, so với bộ mẫu (mục 2.8).
 - [x] Chạy migration trên MySQL. Kiểm ngày 09/12 bằng `php artisan migrate:status`: cả 12 migration đã chạy trên MySQL 8.4, cơ sở dữ liệu `claude_market`, và CRM ở `localhost:8000` đang chạy trên đó. Bộ test vẫn chạy trên SQLite trong bộ nhớ.
-- [ ] Cập nhật `backend/docs/api-app-sap.md`: `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới.
+- [ ] Cập nhật `backend/docs/api-app-sap.md` (phần của mục 2.10 đã có): `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới.
 - [ ] Gỡ phần 2FA và passkey còn giữ lại của bộ khởi tạo (mục 2.6).
 
 ## 4. Quyết định đã chọn trong lúc làm

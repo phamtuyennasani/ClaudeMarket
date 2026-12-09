@@ -7,6 +7,7 @@ use App\Http\Presenters\Present;
 use App\Models\Lot;
 use App\Models\Product;
 use App\Models\ProductPackaging;
+use App\Services\SaleService;
 use App\Support\Qty;
 use App\Support\VietText;
 use Illuminate\Http\JsonResponse;
@@ -106,35 +107,49 @@ class SellController extends ApiController
     }
 
     /**
-     * Giá gợi ý và số lượng tối đa của lô theo từng quy cách bán.
+     * Các cách bán của một lô: theo quy cách nhập của lô (hệ số của lô), theo quy cách khác
+     * của sản phẩm (hệ số mặc định, sạp sửa được trên dòng bán) và theo đơn vị gốc.
+     * Đơn vị gốc luôn có, kể cả khi đầu mối không khai quy cách hệ số 1.
      *
-     * @param  Collection<int, ProductPackaging>  $packagings
+     * @param  Collection<int, ProductPackaging>  $packagings  Quy cách đang dùng của sản phẩm.
      * @return array<int, array<string, mixed>>
      */
     private static function saleOptions(Lot $lot, Collection $packagings): array
     {
-        $options = $packagings->map(fn (ProductPackaging $p): array => [
-            'packaging_id' => $p->id,
-            'label' => $p->label,
-            'unit_name' => $p->unit_name,
-            'base_qty' => Qty::num($p->base_qty),
-            'suggested_price' => $lot->default_sale_price === null || $lot->unit_base_qty <= 0
-                ? null
-                : (int) round($lot->default_sale_price * $p->base_qty / $lot->unit_base_qty),
-            'max_quantity' => Qty::num(Qty::toUnits($lot->remaining_qty, $p->base_qty)),
-            'is_lot_packaging' => $p->id === $lot->packaging_id,
-        ]);
+        $option = function (?int $id, string $label, string $unit, int $factor, bool $isLot) use ($lot): array {
+            $isBase = $factor === Qty::SCALE;
+
+            return [
+                'packaging_id' => $id,
+                'label' => $label,
+                'unit_name' => $unit,
+                'base_qty' => Qty::num($factor),
+                'suggested_price' => $lot->default_sale_price === null || $lot->unit_base_qty <= 0
+                    ? null
+                    : (int) round($lot->default_sale_price * $factor / $lot->unit_base_qty),
+                'max_quantity' => Qty::num(Qty::toUnits($lot->remaining_qty, $factor)),
+                'is_lot_packaging' => $isLot,
+                'is_base_unit' => $isBase,
+                'factor_editable' => ! $isLot && ! $isBase,
+            ];
+        };
+
+        // Quy cách nhập của lô dùng hệ số của lần nhập, không dùng hệ số mặc định của sản phẩm.
+        $ofLot = $option($lot->packaging_id, $lot->packaging_label, $lot->unit_name, $lot->unit_base_qty, true);
+
+        $options = $packagings
+            ->map(fn (ProductPackaging $p): array => $p->id === $lot->packaging_id
+                ? $ofLot
+                : $option($p->id, $p->label, $p->unit_name, $p->base_qty, false))
+            ->values();
 
         if ($options->where('is_lot_packaging', true)->isEmpty()) {
-            $options->prepend([
-                'packaging_id' => $lot->packaging_id,
-                'label' => $lot->packaging_label,
-                'unit_name' => $lot->unit_name,
-                'base_qty' => Qty::num($lot->unit_base_qty),
-                'suggested_price' => $lot->default_sale_price,
-                'max_quantity' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
-                'is_lot_packaging' => true,
-            ]);
+            $options->prepend($ofLot);
+        }
+
+        if ($options->where('is_base_unit', true)->isEmpty()) {
+            $base = SaleService::baseUnitOf($lot, $packagings);
+            $options->push($option($base['packaging_id'], $base['label'], $base['unit_name'], Qty::SCALE, false));
         }
 
         return $options->values()->all();

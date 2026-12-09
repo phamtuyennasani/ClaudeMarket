@@ -103,6 +103,8 @@ final class Present
             ],
             'received_qty' => Qty::num($lot->received_qty),
             'received_units' => Qty::num(Qty::toUnits($lot->received_qty, $lot->unit_base_qty)),
+            // Tổng các lần đầu mối điều chỉnh tồn, âm là giảm. Chi tiết lô có từng lần.
+            'adjusted_qty' => Qty::num($lot->adjusted_qty),
             'remaining_qty' => Qty::num($lot->remaining_qty),
             'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
             'default_sale_price' => $lot->default_sale_price,

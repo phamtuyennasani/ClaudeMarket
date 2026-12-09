@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\Sale;
+use App\Models\StockMovement;
 
 class SaleEditReturnTest extends MarketTestCase
 {
@@ -63,20 +64,24 @@ class SaleEditReturnTest extends MarketTestCase
         ])->assertStatus(422)->assertJsonPath('code', 'EXTRA_CASH_TOO_MUCH');
     }
 
-    public function test_decreasing_reduces_this_orders_debt_first_then_refunds_cash(): void
+    public function test_decreasing_offsets_the_customers_total_debt_like_a_return(): void
     {
-        // Bỏ Bắp cải (360.000đ): nợ của đơn 515.000đ còn 155.000đ, chưa phải trả lại tiền.
+        // Bỏ Bắp cải (360.000đ): cấn vào nợ, nợ của đơn 515.000đ còn 155.000đ, chưa phải trả lại tiền.
         $this->putJson('/api/v1/sales/'.$this->sale['id'], [
             'lines' => $this->lines(['Cà tím' => 2, 'Su su' => 5]),
         ])->assertOk()
             ->assertJsonPath('data.total_amount', 1155000)
             ->assertJsonPath('data.debt_amount', 155000)
             ->assertJsonPath('cash_refund_amount', 0)
+            ->assertJsonPath('debt_offset_amount', 360000)
+            ->assertJsonPath('debt_after', 18555000)
             ->assertJsonCount(2, 'data.lines');
 
         $this->assertSame(142000, $this->remaining('Bắp cải'));
 
-        // Giảm tiếp còn một thùng Cà tím (340.000đ): hết nợ của đơn, trả lại 660.000đ tiền mặt.
+        // Giảm tiếp còn một thùng Cà tím (340.000đ), tức giảm 815.000đ. Khách còn nợ cũ 18.400.000đ
+        // nên cả 815.000đ cấn vào nợ, không trả lại tiền: 155.000đ là nợ của đơn, 660.000đ còn lại
+        // là tiền khách đã trả cho đơn, nay chuyển sang trả nợ cũ.
         $this->putJson('/api/v1/sales/'.$this->sale['id'], [
             'lines' => $this->lines(['Cà tím' => 1]),
         ])->assertOk()
@@ -84,12 +89,110 @@ class SaleEditReturnTest extends MarketTestCase
             ->assertJsonPath('data.paid_amount', 340000)
             ->assertJsonPath('data.debt_amount', 0)
             ->assertJsonPath('data.payment_status', 'paid')
-            ->assertJsonPath('cash_refund_amount', 660000)
-            ->assertJsonPath('debt_after', 18400000);
+            ->assertJsonPath('cash_refund_amount', 0)
+            ->assertJsonPath('debt_offset_amount', 815000)
+            ->assertJsonPath('debt_change', -815000)
+            ->assertJsonPath('debt_after', 17740000);
 
         $this->assertDatabaseMissing('debt_entries', ['sale_id' => $this->sale['id'], 'type' => 'sale']);
+        $this->assertDatabaseHas('debt_collections', ['sale_id' => $this->sale['id'], 'amount' => 660000]);
+        $this->assertDatabaseHas('debt_entries', ['sale_id' => $this->sale['id'], 'type' => 'collection', 'amount' => -660000, 'balance_after' => 17740000]);
+        $this->assertSame(17740000, $this->customer->refresh()->debt_balance);
         $this->assertSame(60000, $this->remaining('Cà tím'));
         $this->assertSame(120000, $this->remaining('Su su'));
+
+        // Sạp vẫn giữ đúng 1.000.000đ khách đưa: 340.000đ của đơn và 660.000đ trả nợ cũ.
+        $this->getJson('/api/v1/shifts/current')->assertOk()
+            ->assertJsonPath('stats.collected', 1000000)
+            ->assertJsonPath('stats.debt_collected', 660000);
+    }
+
+    public function test_decreasing_with_no_other_debt_clears_the_orders_debt_then_refunds_cash(): void
+    {
+        // Ví dụ của plan 6.4: khách chỉ nợ đúng đơn này.
+        $buyer = $this->makeCustomer($this->stall, 'Khách mới');
+        $sale = $this->postJson('/api/v1/sales', $this->designOrder(1000000, $buyer->id))->assertCreated()->json('data');
+        $caTim = collect($sale['lines'])->firstWhere('product_name', 'Cà tím');
+
+        // Giảm 1.175.000đ: cấn hết 515.000đ nợ, còn 660.000đ trả lại tiền.
+        $this->putJson('/api/v1/sales/'.$sale['id'], [
+            'lines' => [['id' => $caTim['id'], 'quantity' => 1]],
+        ])->assertOk()
+            ->assertJsonPath('data.total_amount', 340000)
+            ->assertJsonPath('data.paid_amount', 340000)
+            ->assertJsonPath('data.debt_amount', 0)
+            ->assertJsonPath('cash_refund_amount', 660000)
+            ->assertJsonPath('debt_offset_amount', 515000)
+            ->assertJsonPath('debt_after', 0);
+
+        $this->assertDatabaseMissing('debt_collections', ['sale_id' => $sale['id']]);
+    }
+
+    public function test_decreasing_a_fully_paid_order_refunds_cash_and_leaves_other_debt_alone(): void
+    {
+        $sale = $this->postJson('/api/v1/sales', $this->designOrder(1515000))->assertCreated()->json('data');
+        $caTim = collect($sale['lines'])->firstWhere('product_name', 'Cà tím');
+
+        $this->putJson('/api/v1/sales/'.$sale['id'], [
+            'lines' => [['id' => $caTim['id'], 'quantity' => 1]],
+        ])->assertOk()
+            ->assertJsonPath('cash_refund_amount', 1175000)
+            ->assertJsonPath('debt_offset_amount', 0)
+            ->assertJsonPath('debt_change', 0)
+            // Nợ 18.915.000đ có từ trước (nợ cũ và đơn mẫu ở setUp) để nguyên.
+            ->assertJsonPath('debt_after', 18915000);
+    }
+
+    public function test_editing_can_add_a_line_from_another_lot(): void
+    {
+        $older = $this->makeLot($this->stall, 'Bắp cải', 'Ký', 40, 11000, '2026-12-05 20:00', 9000);
+
+        $this->putJson('/api/v1/sales/'.$this->sale['id'], [
+            'lines' => [
+                ...$this->lines(['Cà tím' => 2, 'Su su' => 5, 'Bắp cải' => 30]),
+                ['lot_id' => $older->id, 'quantity' => 10, 'unit_price' => 11000],
+                ['lot_id' => $this->lots['Cà tím']->id, 'by_base_unit' => true, 'quantity' => 5, 'unit_price' => 17000],
+            ],
+        ])->assertOk()
+            ->assertJsonCount(5, 'data.lines')
+            ->assertJsonPath('data.total_amount', 1515000 + 110000 + 85000)
+            ->assertJsonPath('data.debt_amount', 515000 + 195000)
+            ->assertJsonPath('data.lines.3.lot_id', $older->id)
+            ->assertJsonPath('data.lines.3.amount', 110000)
+            ->assertJsonPath('data.lines.4.unit_name', 'kg')
+            ->assertJsonPath('data.lines.4.base_qty', 5)
+            ->assertJsonPath('debt_change', 195000)
+            ->assertJsonPath('debt_after', 19110000);
+
+        $this->assertSame(30000, $older->refresh()->remaining_qty);
+        $this->assertSame(35000, $this->remaining('Cà tím'));
+        $this->assertSame(-10000, StockMovement::query()->where('lot_id', $older->id)->where('type', 'sale_edit')->sole()->qty);
+    }
+
+    public function test_a_new_line_needs_a_lot_of_this_stall_with_enough_stock(): void
+    {
+        // Dòng mới thiếu lô hoặc thiếu giá.
+        $this->putJson('/api/v1/sales/'.$this->sale['id'], [
+            'lines' => [...$this->lines(['Cà tím' => 2, 'Su su' => 5, 'Bắp cải' => 30]), ['quantity' => 1]],
+        ])->assertStatus(422)->assertJsonValidationErrors(['lines.3.lot_id', 'lines.3.unit_price']);
+
+        // Lô không đủ hàng: Cà tím chỉ còn 2 thùng sau đơn mẫu.
+        $this->putJson('/api/v1/sales/'.$this->sale['id'], [
+            'lines' => [
+                ...$this->lines(['Cà tím' => 2, 'Su su' => 5, 'Bắp cải' => 30]),
+                ['lot_id' => $this->lots['Cà tím']->id, 'quantity' => 3, 'unit_price' => 340000],
+            ],
+        ])->assertStatus(409)->assertJsonPath('code', 'LOT_INSUFFICIENT');
+
+        // Bỏ bớt ở dòng cũ thì dòng mới lấy được phần vừa trả về lô.
+        $this->putJson('/api/v1/sales/'.$this->sale['id'], [
+            'lines' => [
+                ...$this->lines(['Cà tím' => 1, 'Su su' => 5, 'Bắp cải' => 30]),
+                ['lot_id' => $this->lots['Cà tím']->id, 'quantity' => 3, 'unit_price' => 330000],
+            ],
+        ])->assertOk()->assertJsonCount(4, 'data.lines');
+
+        $this->assertSame(0, $this->remaining('Cà tím'));
     }
 
     public function test_an_order_cannot_lose_all_its_lines_or_take_more_than_the_lot_holds(): void

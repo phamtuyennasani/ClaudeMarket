@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
 use App\Models\Shift;
+use App\Services\LotStats;
 use App\Services\MetricsService;
 use App\Services\ShiftService;
 use App\Support\MarketTime;
@@ -20,6 +21,7 @@ class ReportController extends ApiController
     public function __construct(
         private readonly ShiftService $shifts,
         private readonly MetricsService $metrics,
+        private readonly LotStats $lotStats,
     ) {}
 
     public function summary(Request $request): JsonResponse
@@ -56,35 +58,49 @@ class ReportController extends ApiController
             }
         }
 
-        // Lợi nhuận theo lô trong khoảng đang xem, cao nhất trước.
+        // Lợi nhuận theo lô trong khoảng đang xem: mọi lô có bán, lợi nhuận cao nhất trước.
+        // Lô chưa có giá báo vẫn hiện, lợi nhuận để null ("thiếu giá") và xếp cuối.
+        /** @var array<int, array{base_qty: int, amount: int, profit: int|null}> $byLot */
         $byLot = [];
         foreach ($this->metrics->lotRows($ids) as $row) {
-            if ($row['profit'] === null) {
-                continue;
-            }
-
-            $byLot[$row['lot_id']] ??= ['profit' => 0, 'base_qty' => 0, 'amount' => 0];
-            $byLot[$row['lot_id']]['profit'] += $row['profit'];
+            $byLot[$row['lot_id']] ??= ['base_qty' => 0, 'amount' => 0, 'profit' => 0];
             $byLot[$row['lot_id']]['base_qty'] += $row['base_qty'];
             $byLot[$row['lot_id']]['amount'] += $row['amount'];
+            $byLot[$row['lot_id']]['profit'] = $row['profit'] === null || $byLot[$row['lot_id']]['profit'] === null
+                ? null
+                : $byLot[$row['lot_id']]['profit'] + $row['profit'];
         }
 
-        uasort($byLot, fn (array $a, array $b): int => $b['profit'] <=> $a['profit']);
-        $top = array_slice($byLot, 0, 10, true);
-        $lots = Lot::query()->whereIn('id', array_keys($top))->with('product')->get()->keyBy('id');
+        uasort($byLot, fn (array $a, array $b): int => [$b['profit'] !== null, $b['profit'], $b['amount']] <=> [$a['profit'] !== null, $a['profit'], $a['amount']]);
+
+        $limit = max(1, (int) config('market.report_row_limit', 2000));
+        $truncatedAt = count($byLot) > $limit ? $limit : null;
+        $byLot = array_slice($byLot, 0, $limit, true);
+
+        $lots = Lot::query()->whereIn('id', array_keys($byLot))->with('product')->get()->keyBy('id');
+        $lifetime = $this->lotStats->forLots(array_keys($byLot));
 
         $profitByLot = [];
-        foreach ($top as $lotId => $row) {
+        foreach ($byLot as $lotId => $row) {
             /** @var Lot $lot */
             $lot = $lots->get($lotId);
             $profitByLot[] = [
                 'lot_id' => $lot->id,
+                'lot_code' => $lot->code,
                 'product_name' => $lot->product->name,
+                'base_unit' => $lot->product->base_unit,
                 'received_at' => MarketTime::iso($lot->received_at),
                 'unit_name' => $lot->unit_name,
+                // Bán trong khoảng đang xem, đã trừ hàng khách trả.
+                'sold_base_qty' => Qty::num($row['base_qty']),
                 'sold_units' => Qty::num(Qty::toUnits($row['base_qty'], $lot->unit_base_qty)),
                 'sold_amount' => $row['amount'],
                 'profit' => $row['profit'],
+                'missing_bao_price' => $row['profit'] === null,
+                // Còn lại và hao hụt là số của lô tính tới lúc xem, không riêng khoảng đang xem.
+                'remaining_qty' => Qty::num($lot->remaining_qty),
+                'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
+                'shrink_qty' => Qty::num(max($lot->netReceivedQty() - $lifetime[$lot->id]['sold_base_qty'] - $lot->remaining_qty, 0)),
             ];
         }
 
@@ -105,6 +121,8 @@ class ReportController extends ApiController
                 'profit' => $per[$s->id]['profit'],
             ])->values()->all(),
             'profit_by_lot' => $profitByLot,
+            // Khác null khi số lô vượt giới hạn tải của báo cáo: danh sách chưa đủ.
+            'profit_by_lot_truncated_at' => $truncatedAt,
         ]);
     }
 }

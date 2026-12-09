@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
+use App\Models\StockAdjustment;
 use App\Services\Activity;
 use App\Services\LotStats;
+use App\Support\MarketTime;
 use App\Support\Qty;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -110,13 +112,41 @@ class StockController extends ApiController
     {
         $stat = $this->lotStats->forLots([$lot->id])[$lot->id];
         $summary = $this->lotStats->summarize($lot, $stat);
-        $shrink = $lot->received_qty - $stat['sold_base_qty'] - $lot->remaining_qty;
+
+        // Hao hụt tính trên số thực nhận sau điều chỉnh, để phần đầu mối điều chỉnh không bị coi là hao hụt.
+        $shrink = $lot->netReceivedQty() - $stat['sold_base_qty'] - $lot->remaining_qty;
+
+        $units = fn (int $base): int|float|null => Qty::num(
+            Qty::toUnits(abs($base), $lot->unit_base_qty) * ($base < 0 ? -1 : 1),
+        );
+
+        $adjustments = StockAdjustment::query()
+            ->where('lot_id', $lot->id)
+            ->with('user')
+            ->orderByDesc('id')
+            ->get();
 
         return [
             ...Present::lot($lot),
             ...$summary,
+            'net_received_qty' => Qty::num($lot->netReceivedQty()),
+            'net_received_units' => $units($lot->netReceivedQty()),
+            'adjusted_units' => $units((int) $lot->adjusted_qty),
             'shrink_qty' => Qty::num(max($shrink, 0)),
             'can_change_default_price' => $lot->remaining_qty > 0,
+            // Lịch sử điều chỉnh tồn của đầu mối trên lô này, mới nhất trước.
+            'adjustments' => $adjustments->map(fn (StockAdjustment $a): array => [
+                'id' => $a->id,
+                'created_at' => MarketTime::iso($a->created_at),
+                'before_qty' => Qty::num($a->before_qty),
+                'delta_qty' => Qty::num($a->delta_qty),
+                'after_qty' => Qty::num($a->after_qty),
+                'before_units' => $units($a->before_qty),
+                'delta_units' => $units($a->delta_qty),
+                'after_units' => $units($a->after_qty),
+                'note' => $a->note,
+                'user' => $a->user?->name,
+            ])->all(),
         ];
     }
 
