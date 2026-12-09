@@ -1,5 +1,5 @@
-/// Trạng thái của nhóm Đăng nhập (A01). Chưa dùng gói sinh trắc thật:
-/// vân tay hoặc khuôn mặt chỉ là giả lập.
+/// Trạng thái của nhóm Đăng nhập (A01). Vân tay thật nằm ở `AppSession` (gói `local_auth`);
+/// [scanDelay] chỉ dùng cho hộp giả lập của các chế độ xem mẫu.
 abstract final class AuthDemo {
   /// Đã mời bật vân tay hoặc khuôn mặt trên máy này chưa.
   /// Chỉ mời một lần, sau lần đăng nhập bằng mật khẩu đầu tiên.

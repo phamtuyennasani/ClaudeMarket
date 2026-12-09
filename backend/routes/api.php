@@ -26,6 +26,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', EnsureStallStaff::class, Idempotency::class])->group(function () {
         // Tài khoản và máy
         Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+        Route::put('auth/remember', [AuthController::class, 'remember'])->name('auth.remember');
         Route::get('me', [MeController::class, 'show'])->name('me.show');
         Route::get('me/badges', [MeController::class, 'badges'])->name('me.badges');
         Route::put('me/password', [MeController::class, 'updatePassword'])->name('me.password');

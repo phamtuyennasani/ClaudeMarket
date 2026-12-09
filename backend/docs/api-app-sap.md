@@ -42,6 +42,7 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 |---|---|
 | `POST /auth/login` | `phone`, `password`, tùy chọn `device_name`, `device_type` (`phone`/`tablet`), `platform`, `remember`. Trả `token` và toàn bộ ngữ cảnh như `GET /me`. Không tích `remember` thì token hết hạn sau 16 giờ. |
 | `POST /auth/logout` | Đăng xuất khỏi máy này. |
+| `PUT /auth/remember` | `remember` (bool). Đổi hạn phiên của máy này: `true` thì không hết hạn, `false` thì hết hạn sau 16 giờ kể từ lúc gọi. Trả `expires_at`. App gọi khi bật vân tay/khuôn mặt mà lúc đăng nhập không tích "Ghi nhớ đăng nhập", và khi tắt lại. |
 | `GET /me` | `user`, `stall`, `shift` (ca đang mở), `device`, `other_devices`, `badges`. Gọi khi mở app và khi quay lại foreground. |
 | `GET /me/badges` | `receipts_todo` (số trên nút Nhận hàng), `notifications_unread` (số trên nút Thêm). |
 | `PUT /me/password` | `current_password`, `password`, `password_confirmation`. Các máy khác bị đăng xuất. App phải tắt vân tay/khuôn mặt và mời bật lại. |
@@ -49,7 +50,9 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 | `PUT /me/push-installations/{uuid}` | `platform`, `fid` (token FCM), `permission_status`. Gọi sau đăng nhập và mỗi khi token FCM đổi. |
 | `DELETE /me/push-installations/{uuid}` | Gọi trước khi đăng xuất. |
 
-Vân tay và khuôn mặt do máy giữ. App dùng nó để mở token đã lưu trong kho bảo mật của máy, máy chủ không có lệnh riêng.
+Vân tay và khuôn mặt do máy giữ, máy chủ không biết tới. Bật vân tay thì app giữ token trong kho
+bảo mật của máy và chỉ dùng lại sau khi máy xác nhận đúng vân tay hoặc khuôn mặt; token đó phải
+không hết hạn (`remember: true` lúc đăng nhập, hoặc `PUT /auth/remember`).
 
 Mã lỗi: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWORD_INVALID`.
 

@@ -16,7 +16,8 @@ Future<void> main() async {
   await initializeDateFormatting('vi_VN');
   // Máy tính bảng chỉ dùng chiều ngang, điện thoại chỉ dùng chiều dọc.
   await lockOrientationForDevice();
-  // Có token đã lưu thì vào thẳng Bán hàng; chờ tối đa vài giây khi mạng chậm.
+  // Có token đã lưu thì vào thẳng Bán hàng (đã bật vân tay thì ở màn Đăng nhập chờ
+  // mở bằng vân tay); chờ tối đa vài giây khi mạng chậm.
   await AppSession.instance.restore().timeout(
     const Duration(seconds: 6),
     onTimeout: () {},

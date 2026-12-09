@@ -1,13 +1,24 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Nơi giữ token đăng nhập và bản `GET /me` gần nhất (để mở app khi mất mạng).
+///
+/// Token được giữ khi người dùng tích "Ghi nhớ đăng nhập" ([readRemember] là true),
+/// hoặc khi đã bật vân tay: lúc đó app chỉ dùng lại token sau khi máy xác nhận vân tay.
 abstract class TokenStore {
   Future<String?> readToken();
   Future<String?> readMe();
-  Future<void> save({required String token, required String meJson});
+
+  /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập" không. Bản lưu cũ không có thì coi là có.
+  Future<bool> readRemember();
+
+  Future<void> save({
+    required String token,
+    required String meJson,
+    required bool remember,
+  });
   Future<void> saveMe(String meJson);
 
-  /// Xóa token và bản `GET /me`; giữ cài đặt vân tay của máy.
+  /// Xóa token, bản `GET /me` và cờ ghi nhớ; giữ cài đặt vân tay của máy.
   Future<void> clear();
 
   /// Số điện thoại (chỉ chữ số) của tài khoản đã bật vân tay hoặc khuôn mặt trên máy này.
@@ -22,6 +33,7 @@ abstract class TokenStore {
 class SecureTokenStore implements TokenStore {
   static const _token = 'auth_token';
   static const _me = 'auth_me';
+  static const _remember = 'auth_remember';
   static const _biometric = 'biometric_phone';
   final _storage = const FlutterSecureStorage();
 
@@ -32,9 +44,18 @@ class SecureTokenStore implements TokenStore {
   Future<String?> readMe() => _storage.read(key: _me);
 
   @override
-  Future<void> save({required String token, required String meJson}) async {
+  Future<bool> readRemember() async =>
+      await _storage.read(key: _remember) != '0';
+
+  @override
+  Future<void> save({
+    required String token,
+    required String meJson,
+    required bool remember,
+  }) async {
     await _storage.write(key: _token, value: token);
     await _storage.write(key: _me, value: meJson);
+    await _storage.write(key: _remember, value: remember ? '1' : '0');
   }
 
   @override
@@ -44,6 +65,7 @@ class SecureTokenStore implements TokenStore {
   Future<void> clear() async {
     await _storage.delete(key: _token);
     await _storage.delete(key: _me);
+    await _storage.delete(key: _remember);
   }
 
   @override
@@ -55,10 +77,11 @@ class SecureTokenStore implements TokenStore {
       : _storage.write(key: _biometric, value: phone);
 }
 
-/// Chỉ giữ trong bộ nhớ: dùng khi không tích "Ghi nhớ đăng nhập" và trong bài thử.
+/// Chỉ giữ trong bộ nhớ: dùng trong bài thử.
 class MemoryTokenStore implements TokenStore {
   String? token;
   String? me;
+  bool remember = true;
   String? biometricPhone;
 
   @override
@@ -68,9 +91,17 @@ class MemoryTokenStore implements TokenStore {
   Future<String?> readMe() async => me;
 
   @override
-  Future<void> save({required String token, required String meJson}) async {
+  Future<bool> readRemember() async => remember;
+
+  @override
+  Future<void> save({
+    required String token,
+    required String meJson,
+    required bool remember,
+  }) async {
     this.token = token;
     me = meJson;
+    this.remember = remember;
   }
 
   @override
@@ -80,6 +111,7 @@ class MemoryTokenStore implements TokenStore {
   Future<void> clear() async {
     token = null;
     me = null;
+    remember = true;
   }
 
   @override

@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../api/token_store.dart';
+import 'biometrics.dart';
+
+export 'biometrics.dart' show BiometricOutcome;
 
 /// Ca đang mở của sạp, theo `shift` trong `GET /me`.
 class SessionShift {
@@ -77,7 +80,11 @@ class SessionDevice {
 /// Phiên đăng nhập: tài khoản, sạp, ca đang mở và các con số trên thanh điều hướng.
 ///
 /// Lấy từ `POST /auth/login` và `GET /me`. Token giữ trong kho bảo mật của máy khi
-/// người dùng tích "Ghi nhớ đăng nhập", không thì chỉ giữ tới khi tắt app.
+/// người dùng tích "Ghi nhớ đăng nhập" hoặc đã bật vân tay, không thì chỉ giữ tới khi tắt app.
+///
+/// Vân tay hoặc khuôn mặt ([biometrics]) không thay mật khẩu trên máy chủ: nó mở khóa token
+/// đã lưu trên máy. Đã bật vân tay thì mở app hoặc bấm "Khóa app" đều về màn Đăng nhập với
+/// phiên khóa ([locked]); máy xác nhận đúng người thì dùng lại phiên đó ([unlockWithBiometric]).
 class AppSession extends ChangeNotifier {
   AppSession._();
   static final instance = AppSession._();
@@ -85,14 +92,29 @@ class AppSession extends ChangeNotifier {
   /// Thay bằng [MemoryTokenStore] trong bài thử.
   TokenStore store = SecureTokenStore();
 
+  /// Vân tay hoặc khuôn mặt của máy; bài thử thay bằng bản giả.
+  Biometrics biometrics = DeviceBiometrics();
+
   ApiClient get _api => ApiClient.instance;
 
   /// Đổi giá trị khi đăng nhập hoặc đăng xuất; router nghe cái này để đưa về màn Đăng nhập.
   final authState = ValueNotifier<bool>(false);
   bool get loggedIn => authState.value;
 
-  /// Token đã lưu vào kho bảo mật (người dùng tích "Ghi nhớ đăng nhập").
+  /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập": token lưu vào kho bảo mật và không hết hạn.
   bool remembered = false;
+
+  /// Token của phiên đang khóa, chờ mở bằng vân tay hoặc khuôn mặt.
+  String? _lockedToken;
+
+  /// Máy giữ một phiên đã khóa (mở app khi đã bật vân tay, hoặc vừa bấm "Khóa app").
+  bool get locked => _lockedToken != null;
+
+  /// Mở app vào phiên đã khóa: màn Đăng nhập tự hỏi vân tay một lần rồi đặt lại false.
+  bool promptOnLogin = false;
+
+  /// Bản `GET /me` gần nhất (bỏ token), để lưu khi bật vân tay.
+  String? _meJson;
 
   int? userId;
   String staffName = '';
@@ -120,23 +142,111 @@ class AppSession extends ChangeNotifier {
   /// Giờ máy chủ lúc gọi `GET /me` gần nhất.
   DateTime? serverTime;
 
-  /// Số (chỉ chữ số) của tài khoản đã bật vân tay hoặc khuôn mặt trên máy này.
-  /// Giữ qua đăng xuất và tắt app (lưu ở [store]); `null` là máy chưa bật.
-  /// Vân tay vẫn là giả lập, chưa dùng gói sinh trắc thật.
+  /// Số (chỉ chữ số) của tài khoản đã bật vân tay hoặc khuôn mặt trên máy này; `null` là chưa bật.
+  /// Là cài đặt của máy (lưu ở [store]): đăng xuất hẳn vẫn giữ, lần đăng nhập bằng mật khẩu
+  /// sau của chính số đó lại lưu phiên để mở bằng vân tay. Tài khoản khác đăng nhập thì xóa.
   String? biometricPhone;
 
   /// Tài khoản đang đăng nhập đã bật vân tay hoặc khuôn mặt trên máy này.
   bool get biometricEnabled =>
       biometricPhone != null && biometricPhone == phoneDigits(phone);
 
-  /// Bật hoặc tắt vân tay cho tài khoản đang đăng nhập. Tắt chỉ có tác dụng khi
-  /// đang bật cho chính tài khoản này.
-  Future<void> setBiometricEnabled(bool on) async {
-    if (!on && !biometricEnabled) return;
-    biometricPhone = on ? phoneDigits(phone) : null;
+  /// Số [phoneText] mở được bằng vân tay: máy giữ phiên khóa của đúng số đó.
+  bool canUnlock(String phoneText) =>
+      locked &&
+      biometricPhone != null &&
+      phoneDigits(phoneText) == biometricPhone;
+
+  /// Token đang nằm trong kho bảo mật.
+  bool get _persisted => remembered || biometricEnabled;
+
+  /// Bật vân tay hoặc khuôn mặt cho tài khoản đang đăng nhập: hỏi máy một lần cho chắc
+  /// người dùng dùng được, cho phiên không hết hạn (`PUT /auth/remember` khi chưa ghi nhớ),
+  /// rồi lưu token vào kho bảo mật. Ném [ApiException] khi không gọi được máy chủ.
+  Future<BiometricOutcome> enableBiometric() async {
+    if (!await biometrics.available()) return BiometricOutcome.notAvailable;
+    final outcome = await biometrics.authenticate(
+      'Xác nhận để bật đăng nhập bằng vân tay hoặc khuôn mặt',
+    );
+    if (outcome != BiometricOutcome.success) return outcome;
+    final token = _api.token;
+    if (token == null) return BiometricOutcome.sessionEnded;
+    if (!remembered) {
+      await _api.put('/auth/remember', body: {'remember': true});
+    }
+    await store.save(
+      token: token,
+      meJson: _meJson ?? '{}',
+      remember: remembered,
+    );
+    await _writeBiometricPhone(phoneDigits(phone));
     notifyListeners();
+    return BiometricOutcome.success;
+  }
+
+  /// Tắt vân tay hoặc khuôn mặt. Lúc đăng nhập không tích "Ghi nhớ đăng nhập" thì bỏ token
+  /// khỏi kho bảo mật và cho phiên hết hạn lại sau 16 giờ như lúc đăng nhập.
+  Future<void> disableBiometric() async {
+    if (!biometricEnabled) return;
+    await _writeBiometricPhone(null);
+    notifyListeners();
+    if (remembered) return;
     try {
-      await store.writeBiometricPhone(biometricPhone);
+      await store.clear();
+    } on Exception {
+      // Kho bảo mật lỗi: lần mở app sau không còn vân tay nên token cũ không được dùng.
+    }
+    try {
+      await _api.put('/auth/remember', body: {'remember': false});
+    } on ApiException {
+      // Mất mạng: phiên vẫn không hết hạn; đăng xuất máy này ở mục Tài khoản trên máy khác được.
+    }
+  }
+
+  /// "Khóa app": giữ phiên trên máy và về màn Đăng nhập; mở lại bằng vân tay hoặc khuôn mặt.
+  /// Chỉ dùng khi [biometricEnabled] (token đã nằm trong kho bảo mật).
+  void lock() {
+    final token = _api.token;
+    if (!biometricEnabled || token == null) return;
+    _lockedToken = token;
+    promptOnLogin = false;
+    _api.token = null;
+    authState.value = false;
+    notifyListeners();
+  }
+
+  /// Mở phiên đã khóa: hỏi vân tay hoặc khuôn mặt, đúng người thì dùng lại token đã lưu.
+  /// Máy chủ không còn nhận token (bị đăng xuất từ máy khác, đổi mật khẩu ở máy khác)
+  /// thì xóa phiên và trả [BiometricOutcome.sessionEnded]. Mất mạng thì vẫn vào bằng
+  /// bản `GET /me` đã lưu, như mở app có ghi nhớ đăng nhập.
+  Future<BiometricOutcome> unlockWithBiometric() async {
+    final token = _lockedToken;
+    if (token == null) return BiometricOutcome.sessionEnded;
+    final outcome = await biometrics.authenticate(
+      'Mở Sạp Rau Củ bằng vân tay hoặc khuôn mặt',
+    );
+    if (outcome != BiometricOutcome.success) return outcome;
+    _api.onUnauthorized = _expire;
+    _api.token = token;
+    try {
+      await refreshMe();
+    } on ApiException catch (e) {
+      if (e.isUnauthorized || e.status == 403) {
+        await _clearLocal();
+        return BiometricOutcome.sessionEnded;
+      }
+    }
+    _lockedToken = null;
+    promptOnLogin = false;
+    authState.value = true;
+    notifyListeners();
+    return BiometricOutcome.success;
+  }
+
+  Future<void> _writeBiometricPhone(String? value) async {
+    biometricPhone = value;
+    try {
+      await store.writeBiometricPhone(value);
     } on Exception {
       // Kho bảo mật lỗi: lần mở app sau sẽ phải bật lại.
     }
@@ -147,21 +257,22 @@ class AppSession extends ChangeNotifier {
   int get shiftRevenue => shift?.revenue ?? 0;
 
   /// Mở app: lấy token đã lưu, hiện ngay bản `GET /me` đã lưu rồi tải lại.
-  /// Mất mạng thì vẫn vào app bằng bản đã lưu.
+  /// Mất mạng thì vẫn vào app bằng bản đã lưu. Đã bật vân tay cho tài khoản đó thì
+  /// không vào thẳng: giữ phiên khóa để màn Đăng nhập hỏi vân tay.
   Future<void> restore() async {
     _api.onUnauthorized = _expire;
     final String? token;
     final String? cached;
+    final bool remember;
     try {
       biometricPhone = await store.readBiometricPhone();
       token = await store.readToken();
       cached = await store.readMe();
+      remember = await store.readRemember();
     } on Exception {
       return;
     }
     if (token == null) return;
-    _api.token = token;
-    remembered = true;
     if (cached != null) {
       try {
         _applyMe(jsonDecode(cached) as Json);
@@ -169,6 +280,19 @@ class AppSession extends ChangeNotifier {
         // Bản lưu hỏng: bỏ qua, tải lại từ máy chủ.
       }
     }
+    remembered = remember;
+    // Bản lưu hỏng thì không biết số nào: có vân tay là khóa, cho chắc.
+    if (biometricPhone != null && (phone.isEmpty || biometricEnabled)) {
+      _lockedToken = token;
+      promptOnLogin = true;
+      return;
+    }
+    if (!remember) {
+      // Token chỉ giữ để mở bằng vân tay mà vân tay không còn bật cho tài khoản này.
+      await _clearLocal();
+      return;
+    }
+    _api.token = token;
     authState.value = true;
     try {
       await refreshMe();
@@ -179,6 +303,10 @@ class AppSession extends ChangeNotifier {
 
   /// `POST /auth/login`. Ném [ApiException] khi sai mật khẩu (`INVALID_CREDENTIALS`),
   /// tài khoản bị khóa (`ACCOUNT_LOCKED`), chưa gán sạp (`NO_STALL`), mất mạng...
+  ///
+  /// Số này đã bật vân tay trên máy thì phiên không hết hạn và được lưu để lần sau mở bằng
+  /// vân tay. Tài khoản khác đăng nhập thì vân tay của tài khoản trước tắt theo phiên của nó.
+  /// Phiên khóa cũ trên máy (nếu có) được đăng xuất khỏi máy chủ.
   Future<void> signIn({
     required String phone,
     required String password,
@@ -186,6 +314,8 @@ class AppSession extends ChangeNotifier {
     required bool tablet,
   }) async {
     _api.onUnauthorized = _expire;
+    final keepForBiometric =
+        biometricPhone != null && biometricPhone == phoneDigits(phone);
     final res = await _api.post(
       '/auth/login',
       body: {
@@ -194,23 +324,45 @@ class AppSession extends ChangeNotifier {
         'device_name': _deviceName(tablet),
         'device_type': tablet ? 'tablet' : 'phone',
         'platform': _platform,
-        'remember': remember,
+        'remember': remember || keepForBiometric,
       },
     );
     final token = res.str('token');
+    final oldToken = _lockedToken;
+    _lockedToken = null;
+    promptOnLogin = false;
     _api.token = token;
     remembered = remember;
     _applyMe(res);
-    if (remember) {
-      await store.save(token: token, meJson: jsonEncode(_meOnly(res)));
+    if (biometricPhone != null && !biometricEnabled) {
+      await _writeBiometricPhone(null);
+    }
+    if (_persisted) {
+      await store.save(token: token, meJson: _meJson!, remember: remember);
     } else {
       await store.clear();
+    }
+    if (oldToken != null && oldToken != token) {
+      await _revoke(oldToken, current: token);
     }
     authState.value = true;
     notifyListeners();
   }
 
-  /// `POST /auth/logout`, rồi xóa token trên máy dù máy chủ có trả lời hay không.
+  /// Đăng xuất phiên khóa cũ khỏi máy chủ (đăng nhập lại bằng mật khẩu thay cho vân tay).
+  Future<void> _revoke(String oldToken, {required String current}) async {
+    _api.token = oldToken;
+    try {
+      await _api.post('/auth/logout');
+    } on ApiException {
+      // Mất mạng hoặc phiên cũ đã hết: bỏ qua.
+    } finally {
+      _api.token = current;
+    }
+  }
+
+  /// Đăng xuất hẳn: `POST /auth/logout`, rồi xóa token trên máy dù máy chủ có trả lời hay không.
+  /// Cài đặt vân tay của máy ([biometricPhone]) vẫn giữ.
   Future<void> signOut() async {
     try {
       await _api.post('/auth/logout');
@@ -224,7 +376,7 @@ class AppSession extends ChangeNotifier {
   Future<void> refreshMe() async {
     final res = await _api.get('/me');
     _applyMe(res);
-    if (remembered) await store.saveMe(jsonEncode(res));
+    if (_persisted) await store.saveMe(_meJson!);
     notifyListeners();
   }
 
@@ -254,6 +406,8 @@ class AppSession extends ChangeNotifier {
   /// Dùng trong bài thử: vào thẳng trạng thái đã đăng nhập với một bản `GET /me`.
   @visibleForTesting
   void signInForTest(Json me) {
+    _lockedToken = null;
+    promptOnLogin = false;
     _applyMe(me);
     authState.value = true;
     notifyListeners();
@@ -263,11 +417,14 @@ class AppSession extends ChangeNotifier {
   @visibleForTesting
   void signOutForTest() {
     _api.token = null;
+    _lockedToken = null;
+    promptOnLogin = false;
     authState.value = false;
     notifyListeners();
   }
 
   void _applyMe(Json me) {
+    _meJson = jsonEncode(_meOnly(me));
     final user = me.obj('user');
     userId = user.integer('id');
     staffName = user.str('name');
@@ -305,6 +462,8 @@ class AppSession extends ChangeNotifier {
 
   Future<void> _clearLocal() async {
     _api.token = null;
+    _lockedToken = null;
+    promptOnLogin = false;
     remembered = false;
     shift = null;
     device = null;

@@ -74,6 +74,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Mở app bằng Face ID thay cho gõ mật khẩu trên máy này.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Chụp ảnh, quay video hàng lúc nhận hàng để gửi đầu mối.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

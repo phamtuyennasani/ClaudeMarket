@@ -14,12 +14,13 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../auth/widgets/biometric_dialogs.dart';
 import 'more_api.dart';
 import 'more_data.dart';
 import 'widgets/more_widgets.dart';
 
 /// G03 Tài khoản: thông tin nhân viên và các máy đang đăng nhập (từ phiên, `GET /me`),
-/// vân tay hoặc khuôn mặt (giả lập), đổi mật khẩu (`PUT /me/password`),
+/// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), đổi mật khẩu (`PUT /me/password`),
 /// đăng xuất máy khác (`DELETE /me/devices/{id}`), đăng xuất máy này.
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -32,19 +33,29 @@ class _AccountScreenState extends State<AccountScreen> {
   /// Máy khác đang được đăng xuất (nút đang quay).
   int? _signingOut;
 
-  void _setBiometric(bool value) {
-    unawaited(AppSession.instance.setBiometricEnabled(value));
-    showToast(
-      context,
-      value
-          ? 'Đã bật đăng nhập bằng vân tay hoặc khuôn mặt trên máy này.'
-          : 'Đã tắt đăng nhập bằng vân tay hoặc khuôn mặt.',
-    );
+  /// Đang bật hoặc tắt vân tay (máy đang hỏi vân tay, đang gọi máy chủ).
+  bool _biometricBusy = false;
+
+  Future<void> _setBiometric(bool value) async {
+    if (_biometricBusy) return;
+    setState(() => _biometricBusy = true);
+    try {
+      if (value) {
+        await enableBiometricWithFeedback(context);
+      } else {
+        await AppSession.instance.disableBiometric();
+        if (mounted) {
+          showToast(context, 'Đã tắt đăng nhập bằng vân tay hoặc khuôn mặt.');
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _biometricBusy = false);
+    }
   }
 
   /// Đổi mật khẩu xong: máy chủ đã đăng xuất các máy khác, vân tay/khuôn mặt phải bật lại.
   Future<void> _onPasswordChanged(int revoked) async {
-    unawaited(AppSession.instance.setBiometricEnabled(false));
+    unawaited(AppSession.instance.disableBiometric());
     showToast(
       context,
       revoked > 0

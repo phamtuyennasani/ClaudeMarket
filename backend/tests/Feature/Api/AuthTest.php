@@ -115,6 +115,36 @@ class AuthTest extends MarketTestCase
         $this->asToken($phone)->getJson('/api/v1/me')->assertOk()->assertJsonCount(0, 'other_devices');
     }
 
+    public function test_remember_changes_only_the_current_device_expiry(): void
+    {
+        $response = $this->postJson('/api/v1/auth/login', [
+            'phone' => '0935 555 447',
+            'password' => 'matkhau-thu-nghiem',
+            'device_name' => 'Điện thoại',
+        ])->assertOk();
+        $phone = $response->json('token');
+        $tablet = $this->login('iPad', 'tablet');
+        $this->assertNotNull($response->json('expires_at'));
+
+        // Bật vân tay: phiên của máy này không hết hạn nữa.
+        $this->asToken($phone)->putJson('/api/v1/auth/remember', ['remember' => true])
+            ->assertOk()->assertJsonPath('expires_at', null);
+        $this->travel(17)->hours();
+        $this->asToken($phone)->getJson('/api/v1/me')->assertOk();
+
+        // Tắt vân tay: hết hạn sau 16 giờ kể từ lúc tắt.
+        $this->asToken($phone)->putJson('/api/v1/auth/remember', ['remember' => false])
+            ->assertOk()->assertJsonPath('expires_at', fn ($v) => is_string($v));
+        $this->travel(15)->hours();
+        $this->asToken($phone)->getJson('/api/v1/me')->assertOk();
+        $this->travel(2)->hours();
+        $this->asToken($phone)->getJson('/api/v1/me')->assertUnauthorized();
+
+        // Máy kia không bị đổi.
+        $this->asToken($tablet)->getJson('/api/v1/me')->assertOk();
+        $this->asToken($tablet)->putJson('/api/v1/auth/remember', [])->assertStatus(422);
+    }
+
     public function test_logout_revokes_only_the_current_device(): void
     {
         $phone = $this->login('Điện thoại');

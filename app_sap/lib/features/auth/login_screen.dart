@@ -20,10 +20,11 @@ import 'widgets/login_hero.dart';
 /// - Điện thoại: khối ảnh trên cùng, phần đăng nhập là tấm trắng bo 24 đè lên ảnh 22 điểm.
 /// - Tablet: khối ảnh bên trái rộng 500, phần đăng nhập rộng 400 ở giữa phần còn lại.
 ///
-/// Đăng nhập bằng `POST /auth/login`. Vân tay hoặc khuôn mặt vẫn là giả lập
-/// (xem [showBiometricConfirm]): máy chưa giữ token nào thì phải dùng mật khẩu.
-/// Nút vân tay chỉ hiện khi số trong ô là tài khoản đã bật vân tay trên máy này
-/// ([AppSession.biometricPhone]); các chế độ `?demo=bio...` luôn hiện để soát Figma.
+/// Đăng nhập bằng `POST /auth/login`, hoặc mở phiên đã khóa bằng vân tay, khuôn mặt
+/// ([AppSession.unlockWithBiometric], máy hiện hộp Face ID hoặc vân tay của nó).
+/// Nút vân tay chỉ hiện khi máy giữ phiên khóa của đúng số trong ô ([AppSession.canUnlock]);
+/// mở app vào phiên khóa thì tự hỏi vân tay một lần. Các chế độ `?demo=bio...` luôn hiện nút
+/// và dùng hộp giả lập theo Figma ([showBiometricConfirm]) để soát giao diện.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.demo = LoginDemo.normal});
 
@@ -42,6 +43,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _remember = true;
   bool _loading = false;
 
+  /// Máy đang hỏi vân tay hoặc đang mở phiên.
+  bool _unlocking = false;
+
   /// Vừa xác nhận vân tay hoặc khuôn mặt không khớp.
   bool _bioFailed = false;
 
@@ -59,17 +63,23 @@ class _LoginScreenState extends State<LoginScreen> {
     return bio == null ? '' : formatPhone(bio);
   }
 
-  /// Hiện nút vân tay: số đang nhập đã bật vân tay trên máy này.
+  /// Hiện nút vân tay: máy giữ phiên khóa của số đang nhập.
   bool get _showBiometric {
     if (widget.demo != LoginDemo.normal) return true;
-    final bio = AppSession.instance.biometricPhone;
-    return bio != null && phoneDigits(_phone.text) == bio;
+    return AppSession.instance.canUnlock(_phone.text);
   }
 
   @override
   void initState() {
     super.initState();
     _bioFailed = widget.demo == LoginDemo.bioFail;
+    final session = AppSession.instance;
+    if (widget.demo == LoginDemo.normal && session.promptOnLogin) {
+      session.promptOnLogin = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _showBiometric) _useBiometric();
+      });
+    }
     if (widget.demo == LoginDemo.bio || widget.demo == LoginDemo.bioOffer) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -137,11 +147,14 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_passwordError != null) _passwordFocus.requestFocus();
       return;
     }
+    // Chỉ mời bật vân tay khi máy có vân tay hoặc khuôn mặt đã cài.
+    final session = AppSession.instance;
+    final offer =
+        !session.biometricEnabled &&
+        !AuthDemo.biometricOffered &&
+        await session.biometrics.available();
     if (!mounted) return;
     setState(() => _loading = false);
-
-    final offer =
-        !AppSession.instance.biometricEnabled && !AuthDemo.biometricOffered;
     _goHome(offerBiometric: offer);
   }
 
@@ -157,7 +170,52 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  /// Mở phiên đã khóa bằng vân tay hoặc khuôn mặt của máy.
   Future<void> _useBiometric() async {
+    if (widget.demo != LoginDemo.normal) return _useDemoBiometric();
+    if (_unlocking || _loading) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _unlocking = true;
+      _formError = null;
+    });
+    final outcome = await AppSession.instance.unlockWithBiometric();
+    if (!mounted) return;
+    setState(() => _unlocking = false);
+    String? error;
+    switch (outcome) {
+      case BiometricOutcome.success:
+        _goHome(offerBiometric: false);
+        return;
+      case BiometricOutcome.failed:
+        setState(() {
+          _bioFailed = true;
+          _password.clear();
+          _passwordError = null;
+        });
+      case BiometricOutcome.cancelled || BiometricOutcome.usePassword:
+        break;
+      case BiometricOutcome.notAvailable:
+        error =
+            'Máy không đọc được vân tay hoặc khuôn mặt (chưa cài, hoặc đã tắt cho '
+            'Sạp Rau Củ). Nhập mật khẩu để đăng nhập.';
+      case BiometricOutcome.lockedOut:
+        error =
+            'Máy tạm khóa vân tay vì thử sai nhiều lần. Nhập mật khẩu để đăng nhập.';
+      case BiometricOutcome.error:
+        error =
+            'Máy báo lỗi khi đọc vân tay hoặc khuôn mặt. Nhập mật khẩu để đăng nhập.';
+      case BiometricOutcome.sessionEnded:
+        error =
+            'Phiên đăng nhập trên máy này đã kết thúc. '
+            'Nhập mật khẩu để đăng nhập lại.';
+    }
+    if (error != null) setState(() => _formError = error);
+    _passwordFocus.requestFocus();
+  }
+
+  /// Các chế độ xem mẫu: hộp giả lập theo Figma, không gọi vân tay của máy.
+  Future<void> _useDemoBiometric() async {
     FocusScope.of(context).unfocus();
     final result = await showBiometricConfirm(context);
     if (!mounted) return;
@@ -343,7 +401,7 @@ class _LoginScreenState extends State<LoginScreen> {
           height: buttonHeight,
           expand: true,
           loading: _loading,
-          onPressed: _submit,
+          onPressed: _unlocking ? null : _submit,
         ),
         if (_showBiometric) ...[
           SizedBox(height: tablet ? 15.5 : 12.5),
@@ -355,6 +413,7 @@ class _LoginScreenState extends State<LoginScreen> {
             variant: ButtonVariant.secondary,
             height: buttonHeight,
             expand: true,
+            loading: _unlocking,
             onPressed: _loading ? null : _useBiometric,
           ),
         ],

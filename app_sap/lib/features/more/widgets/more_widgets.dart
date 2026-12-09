@@ -26,6 +26,17 @@ abstract final class MoreColors {
 
 /// Hỏi lại rồi đăng xuất, về màn đăng nhập.
 Future<void> confirmLogout(BuildContext context) async {
+  final session = AppSession.instance;
+  if (session.biometricEnabled) {
+    final lock = await _askLockOrSignOut(context);
+    if (lock == null || !context.mounted) return;
+    if (lock) {
+      session.lock();
+    } else {
+      await session.signOut();
+    }
+    return;
+  }
   final ok = await showConfirm(
     context,
     title: 'Đăng xuất khỏi máy này?',
@@ -39,6 +50,73 @@ Future<void> confirmLogout(BuildContext context) async {
   if (!ok || !context.mounted) return;
   // Router tự đưa về màn đăng nhập khi phiên kết thúc.
   await AppSession.instance.signOut();
+}
+
+/// Đã bật vân tay: hỏi "Khóa app" (true, mở lại bằng vân tay) hay "Đăng xuất hẳn" (false).
+/// Đóng hộp thì trả về null.
+Future<bool?> _askLockOrSignOut(BuildContext context) {
+  return showAppModal<bool>(
+    context,
+    title: 'Đăng xuất khỏi máy này?',
+    tabletWidth: 520,
+    builder: (context) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Vân tay hoặc khuôn mặt đang bật trên máy này.',
+          style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
+        ),
+        const SizedBox(height: 14),
+        const _LogoutChoice(
+          title: 'Khóa app',
+          text:
+              'Lần sau mở bằng vân tay hoặc khuôn mặt, không cần gõ mật khẩu.',
+        ),
+        const SizedBox(height: 10),
+        const _LogoutChoice(
+          title: 'Đăng xuất hẳn',
+          text:
+              'Lần sau phải nhập mật khẩu. Chọn khi đưa máy cho người khác dùng.',
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Đơn đã lưu và ca đang mở không bị ảnh hưởng.',
+          style: AppText.s(13.5, c: AppColors.textMuted, lh: 20),
+        ),
+      ],
+    ),
+    footer: (context) => ModalFooter(
+      actions: [
+        AppButton(
+          label: 'Đăng xuất hẳn',
+          icon: AppIcons.logout,
+          variant: ButtonVariant.danger,
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+        AppButton(
+          label: 'Khóa app',
+          icon: AppIcons.lock,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Một lựa chọn trong hộp "Đăng xuất khỏi máy này?": tên in đậm, giải thích bên dưới.
+class _LogoutChoice extends StatelessWidget {
+  const _LogoutChoice({required this.title, required this.text});
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(title, style: AppText.s(15, w: AppText.semibold, lh: 21)),
+      Text(text, style: AppText.s(14, c: AppColors.textSecondary, lh: 20)),
+    ],
+  );
 }
 
 /// Nút viền đỏ "Đăng xuất khỏi máy này".

@@ -18,7 +18,8 @@ php artisan serve
 
 Đăng nhập app bằng tài khoản nhân viên mẫu: số `0935 555 447`, mật khẩu là giá trị `MARKET_DEMO_PASSWORD`
 trong `backend/.env` (để trống thì seeder tạo mật khẩu ngẫu nhiên và in ra một lần).
-Tích "Ghi nhớ đăng nhập" thì token lưu trong kho bảo mật của máy, lần sau mở app vào thẳng Bán hàng.
+Tích "Ghi nhớ đăng nhập" thì token lưu trong kho bảo mật của máy, lần sau mở app vào thẳng Bán hàng
+(đã bật vân tay hoặc khuôn mặt thì hỏi vân tay trước, xem "Vân tay và khuôn mặt").
 
 Địa chỉ API mặc định (`lib/api/api_config.dart`): máy ảo iOS, macOS và web gọi `http://127.0.0.1:8000/api/v1`,
 máy ảo Android gọi `http://10.0.2.2:8000/api/v1`. Máy thật hoặc backend khác thì truyền địa chỉ khi chạy:
@@ -171,9 +172,10 @@ và `android/app/src/main/res/`. Máy ảo iOS hay giữ icon cũ: xóa app trê
 Số liệu trên màn là số thật từ API nên khác số ví dụ trong Figma. Ngoài ra:
 
 - Ô "Tiền khách đưa" ở Thanh toán mặc định bằng tổng đơn (Figma điền 1.000.000 làm ví dụ).
-- Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi số trong ô là tài khoản đã bật
-  vân tay trên máy này (bật ở hộp mời sau đăng nhập hoặc ở Tài khoản; lưu trong kho bảo mật, đăng xuất vẫn giữ).
-  Các khung `?demo=bio...` ở `/mau` vẫn hiện nút như Figma.
+- Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi máy giữ phiên khóa của đúng số
+  trong ô (xem "Vân tay và khuôn mặt"). Hộp "Xác nhận để đăng nhập" trong Figma được thay bằng hộp Face ID
+  hoặc vân tay của máy; các khung `?demo=bio...` ở `/mau` vẫn dùng hộp giả lập theo Figma.
+- Đăng xuất khi đã bật vân tay hỏi thêm "Khóa app" hay "Đăng xuất hẳn" (Figma chỉ có hộp đăng xuất).
 - Hộp chọn lô: bấm vào ô số lượng để gõ số lẻ (bán 2,5 kg); quy cách khác có thêm ô hệ số thực tế
   (một bịch thực tế bao nhiêu kg).
 - Sửa đơn (B03) có thêm nút "Thêm dòng"; chi tiết đơn (B02) có thêm khối các lần trả hàng.
@@ -181,10 +183,27 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
 - Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.
 
-## Chưa làm
+## Vân tay và khuôn mặt
 
-- Vân tay hoặc khuôn mặt vẫn giả lập (chưa dùng gói `local_auth`): bật chỉ ghi nhớ trên máy, và máy không giữ
-  phiên nào để vân tay mở lại sau khi đăng xuất, nên bấm nút ở màn Đăng nhập xong vẫn phải nhập mật khẩu.
+Dùng gói `local_auth` (Face ID, Touch ID; cảm biến vân tay hoặc khuôn mặt trên Android), chỉ nhận sinh
+trắc học, không nhận mã khóa máy. Vân tay không thay mật khẩu trên máy chủ: nó mở khóa token đã lưu trong
+kho bảo mật của máy (`lib/data/session.dart`, `lib/data/biometrics.dart`).
+
+- Bật: hộp mời sau lần đăng nhập bằng mật khẩu đầu tiên (chỉ khi máy có vân tay hoặc khuôn mặt đã cài),
+  hoặc công tắc ở Tài khoản. Máy hỏi vân tay một lần cho chắc; lúc đăng nhập không tích "Ghi nhớ đăng nhập"
+  thì app gọi `PUT /auth/remember` để phiên không hết hạn sau 16 giờ.
+- Mở app khi đã bật: không vào thẳng, dừng ở màn Đăng nhập và tự hỏi vân tay một lần. Khớp thì dùng lại
+  phiên cũ; máy chủ không còn nhận phiên (bị đăng xuất từ máy khác) thì báo nhập mật khẩu.
+- Đăng xuất: "Khóa app" giữ phiên, lần sau mở bằng vân tay; "Đăng xuất hẳn" hủy phiên trên máy chủ.
+  Cài đặt vân tay vẫn giữ cho số đó: lần đăng nhập bằng mật khẩu sau lại lưu phiên để mở bằng vân tay.
+  Tài khoản khác đăng nhập trên máy thì vân tay của tài khoản trước tắt.
+- Tắt ở Tài khoản, hoặc đổi mật khẩu: bỏ token khỏi kho (nếu không ghi nhớ) và phiên lại hết hạn sau 16 giờ.
+- Cài đặt máy: `NSFaceIDUsageDescription` trong `ios/Runner/Info.plist`; Android dùng `FlutterFragmentActivity`,
+  quyền `USE_BIOMETRIC` và theme AppCompat (hộp vân tay cần, Android 8 trở xuống không có thì văng app).
+- Thử trên máy ảo iOS: menu Features > Face ID > Enrolled, rồi Matching Face hoặc Non-matching Face khi hộp hiện.
+  Máy ảo Android: đặt mã khóa máy, thêm vân tay trong Cài đặt, chạm cảm biến bằng `adb -e emu finger touch 1`.
+
+## Chưa làm
 - Chưa nhận thông báo đẩy (FCM): chưa gọi `PUT /me/push-installations/{uuid}`. Mở một thông báo từ ngoài app
   dùng được đường dẫn `/thong-bao?id=`.
 - Chưa có chỗ ngừng khách (`PATCH /customers/{id}` với `is_active: false`) vì Figma không có màn này.

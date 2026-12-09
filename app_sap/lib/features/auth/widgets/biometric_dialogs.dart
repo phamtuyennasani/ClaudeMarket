@@ -1,12 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../api/api_client.dart';
 import '../../../core/layout.dart';
 import '../../../core/theme.dart';
 import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
+import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../auth_data.dart';
 import 'icon_dialog.dart';
@@ -14,7 +16,8 @@ import 'icon_dialog.dart';
 /// Kết quả hộp "Xác nhận để đăng nhập".
 enum BiometricResult { matched, mismatch, usePassword }
 
-/// A01 "Xác nhận để đăng nhập" (giả lập vân tay hoặc khuôn mặt).
+/// A01 "Xác nhận để đăng nhập", hộp dựng theo Figma. Chỉ dùng ở các chế độ xem mẫu
+/// `/dang-nhap?demo=bio...`: đăng nhập thật thì máy hiện hộp Face ID hoặc vân tay của nó.
 ///
 /// Chạm vào ô vân tay = máy nhận đúng; giữ lâu ô vân tay = không khớp.
 /// Trả về null nếu đóng hộp bằng cách bấm ra ngoài.
@@ -196,13 +199,46 @@ Future<bool> showBiometricOffer(BuildContext context) async {
     ),
   );
 
-  if (enable != true) return false;
-  await s.setBiometricEnabled(true);
-  if (context.mounted) {
-    showToast(
-      context,
-      'Đã bật đăng nhập bằng vân tay hoặc khuôn mặt trên máy này.',
-    );
+  if (enable != true || !context.mounted) return false;
+  return enableBiometricWithFeedback(context);
+}
+
+/// Bật vân tay hoặc khuôn mặt cho tài khoản đang đăng nhập (máy hỏi vân tay một lần)
+/// rồi báo kết quả. Trả về true nếu đã bật.
+Future<bool> enableBiometricWithFeedback(BuildContext context) async {
+  final BiometricOutcome outcome;
+  try {
+    outcome = await AppSession.instance.enableBiometric();
+  } on ApiException catch (e) {
+    if (context.mounted) showApiError(context, e);
+    return false;
   }
-  return true;
+  if (!context.mounted) return outcome == BiometricOutcome.success;
+  final (message, tone) = switch (outcome) {
+    BiometricOutcome.success => (
+      'Đã bật đăng nhập bằng vân tay hoặc khuôn mặt trên máy này.',
+      ToastTone.success,
+    ),
+    BiometricOutcome.notAvailable => (
+      'Máy này chưa cài vân tay hoặc khuôn mặt, hoặc chưa cho Sạp Rau Củ dùng. '
+          'Vào Cài đặt của máy để bật rồi thử lại.',
+      ToastTone.warn,
+    ),
+    BiometricOutcome.lockedOut => (
+      'Máy tạm khóa vân tay vì thử sai nhiều lần. Mở khóa máy rồi thử lại.',
+      ToastTone.warn,
+    ),
+    BiometricOutcome.failed => (
+      'Không xác nhận được vân tay hoặc khuôn mặt. Chưa bật.',
+      ToastTone.error,
+    ),
+    BiometricOutcome.error || BiometricOutcome.sessionEnded => (
+      'Máy báo lỗi khi đọc vân tay hoặc khuôn mặt. Thử lại sau.',
+      ToastTone.error,
+    ),
+    // Người dùng tự hủy: không báo gì.
+    BiometricOutcome.cancelled || BiometricOutcome.usePassword => (null, null),
+  };
+  if (message != null) showToast(context, message, tone: tone);
+  return outcome == BiometricOutcome.success;
 }

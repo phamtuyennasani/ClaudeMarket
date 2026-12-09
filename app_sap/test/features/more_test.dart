@@ -338,7 +338,7 @@ void main() {
     'Tài khoản: sai mật khẩu đang dùng thì báo dưới ô; đổi xong tắt vân tay',
     (tester) async {
       setScreenSize(tester, tabletSize);
-      await AppSession.instance.setBiometricEnabled(true);
+      await AppSession.instance.enableBiometric();
       final keys = <String?>[];
       var wrong = true;
       FakeApi.overrides['PUT /me/password'] = (req) {
@@ -388,7 +388,9 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(FakeApi.calls.last, 'GET /me');
+      expect(FakeApi.calls, contains('GET /me'));
+      // Lúc đăng nhập không ghi nhớ: phiên lại hết hạn sau 16 giờ.
+      expect(FakeApi.bodies['PUT /auth/remember'], {'remember': false});
       await unmountApp(tester);
     },
   );

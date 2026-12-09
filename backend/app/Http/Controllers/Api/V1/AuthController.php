@@ -94,6 +94,26 @@ class AuthController extends ApiController
         ]);
     }
 
+    /**
+     * Đổi hạn của phiên trên máy đang gọi. App gửi `remember: true` khi bật vân tay hoặc
+     * khuôn mặt (token phải sống tới lúc mở bằng vân tay), `false` khi tắt mà người dùng
+     * không tích "Ghi nhớ đăng nhập" (token lại hết hạn sau `market.session_hours` giờ).
+     */
+    public function remember(Request $request): JsonResponse
+    {
+        $data = $request->validate(['remember' => ['required', 'boolean']]);
+        $token = $this->deviceToken($request);
+
+        if ($token === null) {
+            throw DomainException::invalid('Không tìm thấy phiên đăng nhập của máy này.', 'DEVICE_NOT_FOUND');
+        }
+
+        $expiresAt = $data['remember'] ? null : now()->addHours((int) config('market.session_hours', 16));
+        $token->forceFill(['expires_at' => $expiresAt])->save();
+
+        return response()->json(['expires_at' => MarketTime::iso($expiresAt)]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         $token = $this->deviceToken($request);

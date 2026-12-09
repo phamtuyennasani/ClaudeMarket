@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:app_sap/api/token_store.dart';
 import 'package:app_sap/data/session.dart';
 import 'package:app_sap/features/auth/routes.dart';
 import 'package:flutter/material.dart';
@@ -85,7 +84,6 @@ void main() {
 
   group('nút vân tay hoặc khuôn mặt', () {
     const phoneButton = 'Dùng vân tay hoặc khuôn mặt';
-    const tabletButton = 'Đăng nhập bằng vân tay hoặc khuôn mặt';
 
     testWidgets('máy chưa bật vân tay: không có nút, không có dòng "hoặc"', (
       tester,
@@ -114,61 +112,5 @@ void main() {
       expect(find.text('Nhập mật khẩu'), findsOneWidget);
       await unmountApp(tester);
     });
-
-    testWidgets('đã bật cho số này thì có nút; gõ số khác thì nút ẩn', (
-      tester,
-    ) async {
-      FakeApi.install(signedIn: false);
-      AppSession.instance.biometricPhone = '0935555447';
-      setScreenSize(tester, phoneSize);
-      await pumpApp(tester, '/dang-nhap', routes: _routes);
-      final phone = find.byType(TextField).first;
-
-      await tester.enterText(phone, '0935 555 447');
-      await tester.pump();
-      expect(find.text(phoneButton), findsOneWidget);
-      expect(find.text('hoặc'), findsOneWidget);
-
-      await tester.enterText(phone, '0908 555 214');
-      await tester.pump();
-      expect(find.text(phoneButton), findsNothing);
-      await unmountApp(tester);
-    });
-
-    testWidgets('tablet, mở app mới: điền sẵn số đã bật vân tay và hiện nút', (
-      tester,
-    ) async {
-      FakeApi.install(signedIn: false);
-      AppSession.instance
-        ..phone = ''
-        ..biometricPhone = '0935555447';
-      setScreenSize(tester, tabletSize);
-      await pumpApp(tester, '/dang-nhap', routes: _routes);
-
-      expect(find.text('0935 555 447'), findsOneWidget);
-      expect(find.text(tabletButton), findsOneWidget);
-      await unmountApp(tester);
-    });
-
-    test(
-      'bật vân tay lưu vào máy, đăng xuất vẫn giữ, mở lại app đọc lại',
-      () async {
-        FakeApi.install();
-        final session = AppSession.instance;
-        final store = session.store as MemoryTokenStore;
-
-        await session.setBiometricEnabled(true);
-        expect(store.biometricPhone, '0935555447');
-
-        await session.signOut();
-        expect(session.loggedIn, isFalse);
-        expect(store.biometricPhone, '0935555447');
-
-        // Mở lại app: không còn token, vẫn biết máy đã bật vân tay cho số nào.
-        session.biometricPhone = null;
-        await session.restore();
-        expect(session.biometricPhone, '0935555447');
-      },
-    );
   });
 }

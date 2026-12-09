@@ -7,6 +7,10 @@ import 'package:app_sap/data/session.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'fake_biometrics.dart';
+
+export 'fake_biometrics.dart';
+
 /// API giả cho bài thử: trả các tệp JSON chụp từ backend thật (dữ liệu mẫu Sạp A1).
 ///
 /// Lệnh `GET /receipts?tab=todo` đọc `test/fixtures/GET/receipts@tab=todo.json`,
@@ -26,6 +30,10 @@ class FakeApi {
   /// Trả lời riêng cho một lệnh, ví dụ `overrides['POST /sales'] = (req) => ...`.
   static final overrides = <String, http.Response Function(http.Request)>{};
 
+  /// Vân tay giả của [AppSession] (mặc định máy có vân tay và lần nào cũng khớp).
+  static FakeBiometrics get biometrics =>
+      AppSession.instance.biometrics as FakeBiometrics;
+
   /// Thay [ApiClient.instance] bằng bản đọc tệp mẫu và đăng nhập sẵn bằng
   /// `test/fixtures/GET/me.json`.
   static void install({bool signedIn = true}) {
@@ -38,7 +46,10 @@ class FakeApi {
     );
     final session = AppSession.instance
       ..store = MemoryTokenStore()
-      ..biometricPhone = null;
+      ..biometrics = FakeBiometrics()
+      ..biometricPhone = null
+      ..remembered = false
+      ..promptOnLogin = false;
     ApiClient.instance.token = signedIn ? 'test-token' : null;
     if (signedIn) {
       session.signInForTest(fixture('GET/me'));
