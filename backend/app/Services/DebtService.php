@@ -258,6 +258,14 @@ class DebtService
                 'collection_id' => $collection->id,
             ], $reason);
 
+            // "Thu gần nhất" chỉ tính các lần thu còn hiệu lực.
+            $customer->last_collected_at = DebtEntry::query()
+                ->where('customer_id', $customer->id)
+                ->where('type', DebtEntryType::Collection)
+                ->whereHas('collection', fn ($q) => $q->whereNull('reversed_at'))
+                ->max('occurred_at');
+            $customer->save();
+
             Activity::log($stall->id, $user, 'debt.collection_reversed', $collection, [
                 'amount' => $collection->amount,
                 'reason' => $reason,

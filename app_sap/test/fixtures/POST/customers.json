@@ -1,0 +1,12 @@
+{
+ "data": {
+  "id": 9,
+  "name": "Quán bún Cô Ba",
+  "initials": "CB",
+  "phone": "0907555318",
+  "note": "Giao cổng sau",
+  "debt_balance": 0,
+  "last_collected_at": null,
+  "is_active": true
+ }
+}

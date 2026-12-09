@@ -1,0 +1,26 @@
+{
+ "data": {
+  "id": 8,
+  "name": "Chị Hạnh",
+  "initials": "CH",
+  "phone": "0939555472",
+  "note": null,
+  "debt_balance": 0,
+  "last_collected_at": null,
+  "is_active": true
+ },
+ "shift": {
+  "id": 4,
+  "new_debt": 0,
+  "debt_orders_count": 0,
+  "collected": 0,
+  "collections_count": 0
+ },
+ "ledger": [],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 0
+ }
+}

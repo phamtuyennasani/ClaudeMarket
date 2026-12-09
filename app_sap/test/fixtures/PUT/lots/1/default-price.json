@@ -1,0 +1,39 @@
+{
+ "data": {
+  "id": 1,
+  "product_id": 1,
+  "product_name": "Cà tím",
+  "base_unit": "kg",
+  "receipt_id": 1,
+  "receipt_code": "PN-051226-01",
+  "received_at": "2026-12-05T21:15:00+07:00",
+  "age_days": 4,
+  "is_aging": true,
+  "packaging": {
+   "id": 1,
+   "label": "Thùng 20 kg",
+   "unit_name": "thùng",
+   "base_qty": 20
+  },
+  "received_qty": 500,
+  "received_units": 25,
+  "adjusted_qty": 0,
+  "remaining_qty": 80,
+  "remaining_units": 4,
+  "default_sale_price": 290000,
+  "bao_price": 295000,
+  "bao_price_locked": true,
+  "sold_base_qty": 420,
+  "sold_units": 21,
+  "sold_amount": 7100000,
+  "avg_sale_price": 338095,
+  "profit": 905000,
+  "net_received_qty": 500,
+  "net_received_units": 25,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ },
+ "below_bao_price": true
+}

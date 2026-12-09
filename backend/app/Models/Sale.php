@@ -66,4 +66,14 @@ class Sale extends Model
     {
         return $this->hasMany(SaleReturn::class);
     }
+
+    /**
+     * Lần thu nợ sinh từ đơn: tiền dư lúc thanh toán, hoặc phần cấn nợ cũ khi sửa giảm đơn.
+     *
+     * @return HasMany<DebtCollection, $this>
+     */
+    public function debtCollections(): HasMany
+    {
+        return $this->hasMany(DebtCollection::class);
+    }
 }

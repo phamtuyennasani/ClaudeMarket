@@ -1,0 +1,46 @@
+{
+ "token": "test-token",
+ "token_type": "Bearer",
+ "expires_at": "2026-12-10T06:00:00+07:00",
+ "user": {
+  "id": 2,
+  "name": "Trần Thị Mai",
+  "initials": "TM",
+  "phone": "0935555447",
+  "role": "stall_staff"
+ },
+ "stall": {
+  "id": 1,
+  "code": "A1",
+  "name": "Sạp A1"
+ },
+ "shift": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": null
+ },
+ "device": {
+  "id": 1,
+  "name": "sandbox",
+  "device_type": "phone",
+  "platform": "ios",
+  "logged_in_at": "2026-12-09T12:01:41+07:00",
+  "last_used_at": "2026-12-09T12:06:25+07:00",
+  "is_current": true
+ },
+ "other_devices": [],
+ "badges": {
+  "receipts_todo": 2,
+  "notifications_unread": 2
+ },
+ "server_time": "2026-12-09T12:06:25+07:00"
+}

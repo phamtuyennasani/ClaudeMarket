@@ -48,11 +48,7 @@ class AppContext
         return [
             'user' => Present::user($user),
             'stall' => Present::stall($stall),
-            'shift' => [
-                ...Present::shift($shift),
-                'revenue' => $stats['revenue'],
-                'collected' => $stats['collected'],
-            ],
+            'shift' => Present::shift($shift, $stats),
             'device' => $devices->firstWhere('is_current', true),
             'other_devices' => $devices->where('is_current', false)->values()->all(),
             'badges' => $this->badges($user, $stall),

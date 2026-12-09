@@ -1,0 +1,190 @@
+# App sạp (Flutter, điện thoại và tablet)
+
+Giao diện dựng theo file Figma **ClaudeMarket - App sạp (tablet và điện thoại)**
+(`ny7GEVAPKqYW8XSg3t5cGS`): trang "Điện thoại (390 × 844)" có 45 khung, trang "Tablet (1180 × 820)" có 43 khung,
+trang "Biểu tượng" có 35 biểu tượng (đã tải về `assets/icons/`).
+
+App lấy dữ liệu từ API `/api/v1` của `backend/` (tài liệu: `backend/docs/api-app-sap.md`).
+
+## Chạy backend
+
+App cần backend Laravel chạy trên máy phát triển, mặc định ở cổng 8000:
+
+```bash
+cd backend
+php artisan migrate:fresh --seed   # chỉ lần đầu: tạo Sạp A1 và dữ liệu mẫu (xóa sạch dữ liệu cũ)
+php artisan serve
+```
+
+Đăng nhập app bằng tài khoản nhân viên mẫu: số `0935 555 447`, mật khẩu là giá trị `MARKET_DEMO_PASSWORD`
+trong `backend/.env` (để trống thì seeder tạo mật khẩu ngẫu nhiên và in ra một lần).
+Tích "Ghi nhớ đăng nhập" thì token lưu trong kho bảo mật của máy, lần sau mở app vào thẳng Bán hàng.
+
+Địa chỉ API mặc định (`lib/api/api_config.dart`): máy ảo iOS, macOS và web gọi `http://127.0.0.1:8000/api/v1`,
+máy ảo Android gọi `http://10.0.2.2:8000/api/v1`. Máy thật hoặc backend khác thì truyền địa chỉ khi chạy:
+
+```bash
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8000/api/v1
+```
+
+Máy thật cần backend nghe trên mạng LAN (`php artisan serve --host=0.0.0.0`). iOS và Android chỉ cho gọi `http://`
+tới mạng nội bộ ở bản phát triển (`NSAllowsLocalNetworking`, `usesCleartextTraffic` của bản debug); bản phát hành phải dùng `https://`.
+
+## Chạy thử
+
+```bash
+cd app_sap
+flutter pub get
+flutter run -d chrome        # hoặc máy ảo điện thoại / tablet
+```
+
+### Trên máy ảo iOS (Simulator)
+
+```bash
+open -a Simulator                       # mở Simulator; chọn máy ở menu File > Open Simulator
+cd app_sap
+flutter devices                         # xem tên máy ảo đang bật
+flutter run -d "iPhone 15 Pro"          # bố cục điện thoại
+flutter run -d "iPad Pro (11-inch) (4th generation)"   # bố cục tablet, xoay ngang bằng Cmd + →
+```
+
+iPad để dọc (834 điểm) vẫn hiện bố cục điện thoại; xoay ngang (1194 điểm) mới ra bố cục tablet như Figma.
+Lúc `flutter run` đang chạy: gõ `r` để nạp lại nhanh sau khi sửa mã, `R` để khởi động lại app, `q` để thoát.
+
+Chỉ dựng rồi cài thủ công (không cần giữ `flutter run`):
+
+```bash
+flutter build ios --simulator --debug
+xcrun simctl install booted build/ios/iphonesimulator/Runner.app
+xcrun simctl launch booted vn.claudemarket.appSap
+```
+
+### Trên máy ảo Android
+
+```bash
+flutter emulators                       # máy này có sẵn Pixel_8
+flutter emulators --launch Pixel_8
+flutter run -d emulator-5554            # tên máy lấy từ `flutter devices`
+```
+
+Muốn mở thẳng một màn để soát, vào `/mau` (cần đăng nhập trước) bằng cách tạm đổi `initialLocation`
+trong `lib/app/router.dart`. Số của đơn, phiếu, lô, khách trong các đường dẫn ở `/mau` theo dữ liệu mẫu của seeder.
+
+### Bố cục
+
+Từ 900 điểm chiều ngang trở lên app dùng bố cục tablet (`lib/core/layout.dart`). Figma vẽ tablet ở khổ 1180 × 820;
+ở tablet hẹp hơn (1024 × 768) lưới sản phẩm tự xuống 2 cột và bảng Đơn trong ca ẩn cột "Khách đưa".
+
+Bản web dùng để soát giao diện nên chạy bản release (`flutter build web --release`, rồi phục vụ thư mục `build/web`);
+bản debug trên `web-server` hiện đang trắng màn vì lỗi của công cụ gỡ lỗi Flutter web.
+
+## Kiểm thử
+
+```bash
+flutter test
+```
+
+Bài thử không gọi backend: `test/support/fake_api.dart` trả các tệp JSON trong `test/fixtures/`, chụp từ backend
+vừa seed (lệnh `GET /receipts?tab=todo` đọc `test/fixtures/GET/receipts@tab=todo.json`). Khi API đổi trường,
+chụp lại tệp mẫu tương ứng.
+
+- `test/screens_smoke_test.dart` mở mọi đường dẫn (danh sách theo nhóm ở `test/smoke_paths/`) ở khổ điện thoại
+  390 × 844, tablet 1180 × 820 và tablet hẹp 1024 × 768, bắt lỗi tràn bố cục và lỗi khi dựng; thêm các ca kiểm tra
+  hộp tự mở từ đường dẫn không kéo người dùng quay lại khi họ chuyển trang.
+- `test/features/<nhóm>_test.dart` thử luồng chính của từng nhóm: dữ liệu API hiện lên màn, lệnh ghi gửi đúng nội dung,
+  lỗi nghiệp vụ hiện đúng câu.
+
+Máy thử không có phông Inter nên bài thử nạp Arial (macOS) thay thế.
+
+Xem các trạng thái phụ của một màn bằng tham số `demo` trên đường dẫn, ví dụ `/ban-hang?demo=loading`,
+`/ban-hang?demo=empty`, `/don?demo=empty`. Danh sách đủ ở màn `/mau`.
+
+## Cấu trúc
+
+| Thư mục | Nội dung |
+|---|---|
+| `lib/api/` | `api_client.dart` (gọi API, lỗi `ApiException`, `Idempotency-Key`), `json.dart` (đọc JSON), `api_config.dart` (địa chỉ), `token_store.dart` (lưu token) |
+| `lib/core/` | `theme.dart` (màu, chữ Inter, bo góc), `format.dart` (tiền `1.515.000đ`, ngày giờ, bỏ dấu), `layout.dart` (điểm chuyển tablet, `Adaptive`, `DemoState`) |
+| `lib/widgets/` | Thành phần dùng chung: `AppPage` (khung màn, thanh điều hướng dưới / thanh bên), nút, ô nhập, thẻ, nhãn trạng thái, hộp ghi chú, bảng, hộp thoại |
+| `lib/data/` | Phiên đăng nhập (`session.dart`: tài khoản, sạp, ca đang mở, số trên thanh điều hướng), đơn đang tạo (`order_draft.dart`) |
+| `lib/app/` | `router.dart` gộp đường dẫn của mọi nhóm màn, `gallery_screen.dart` là màn `/mau` (danh mục khung Figma) |
+| `lib/features/<nhóm>/` | Màn của từng nhóm, `<nhóm>_api.dart` (mô hình và lệnh gọi API của nhóm), `routes.dart` |
+| `assets/app_icon/`, `tool/app_icon.py` | Ảnh nguồn của icon app và script tạo icon cho iOS, Android (xem "Icon và tên app") |
+
+## Quy ước khi dựng một màn
+
+- Mỗi màn bọc trong `AppPage(tab: NavTab.x, title:, subtitle:, body:)`. `AppPage` tự vẽ đầu trang,
+  thanh điều hướng dưới (điện thoại) hoặc thanh bên 92 điểm (tablet).
+- Màn con trên điện thoại truyền `onBack` để có nút quay lại và ẩn thanh điều hướng dưới;
+  nút hành động dưới cùng dùng `PhoneActionBar`.
+- Bố cục khác nhau giữa điện thoại và tablet dùng `Adaptive(phone: ..., tablet: ...)` hoặc `isTablet(context)`.
+- Máy tính bảng (cạnh ngắn từ 600 điểm) chỉ chạy ngang, để luôn đủ 900 điểm cho bố cục tablet: khóa trong
+  `lockOrientationForDevice()` (`lib/core/layout.dart`), `ios/Runner/Info.plist` (`~ipad`) và
+  `android/app/src/main/AndroidManifest.xml`. Điện thoại chỉ dựng dọc (cùng hàm, và
+  `UISupportedInterfaceOrientations` trong `Info.plist`).
+- Trên tablet, chi tiết mở bằng `showSideSheet` (ngăn phải 520) và hộp nhập bằng `showAppModal` (hộp giữa 660);
+  trên điện thoại `showAppModal` là ngăn trượt từ dưới.
+- Không viết mã màu hay cỡ chữ rời: dùng `AppColors`, `AppText.s(cỡ, w:, c:, lh:)`, `AppRadius`.
+- Biểu tượng: `AppIcon(AppIcons.tên)`. Khung "Biểu tượng/<tên>" trong Figma ứng với `AppIcons.<tên>`
+  (`check-box` → `checkBox`, `wifi-off` → `wifiOff`).
+- Thanh trạng thái (13:42, sóng, pin) và vạch home ở đáy khung điện thoại là của máy, không dựng.
+- Dữ liệu lấy qua `<nhóm>_api.dart` bằng `ApiClient.instance`. Đang tải dùng khung xương của màn, lỗi dùng
+  `LoadErrorView` (tự đổi sang "Mất kết nối" khi mất mạng), lỗi khi ghi dùng `showApiError` hoặc hiện dưới ô nhập.
+- Lệnh ghi (lưu đơn, thu nợ, nhận hàng, chốt ca...) tạo `ApiClient.newIdempotencyKey()` một lần khi bấm và giữ
+  tới khi thành công, để mất mạng bấm lại không ghi hai lần.
+- Tham số `?demo=` chỉ ép giao diện để soát khung Figma, không đổi dữ liệu.
+
+## Icon và tên app
+
+Tên hiện dưới icon là **Sạp Rau Củ**: `CFBundleDisplayName` trong `ios/Runner/Info.plist`,
+`android:label` trong `android/app/src/main/AndroidManifest.xml`, `title` trong `lib/main.dart`
+và `web/manifest.json`. Mã gói (`app_sap`) giữ nguyên.
+
+Icon là logo lá trắng trên nền xanh của app. Ảnh nguồn ở `assets/app_icon/`:
+`icon.png` (1024 × 1024, tràn viền, dùng cho iOS và icon Android cũ) và `foreground.png`
+(chỉ có lá trên nền trong, cho icon thích ứng Android). Đổi icon thì thay hai ảnh này rồi chạy:
+
+```bash
+python3 tool/app_icon.py
+```
+
+Script cần Pillow (`pip install Pillow`), ghi vào `ios/Runner/Assets.xcassets/AppIcon.appiconset/`
+và `android/app/src/main/res/`. Máy ảo iOS hay giữ icon cũ: xóa app trên máy ảo rồi cài lại.
+
+## Đường dẫn
+
+| Nhóm | Đường dẫn |
+|---|---|
+| Đăng nhập | `/dang-nhap` |
+| Bán hàng | `/ban-hang`, `/ban-hang/don-dang-tao` (chỉ điện thoại), `/ban-hang/chon-khach`, `/ban-hang/thanh-toan`, `/ban-hang/da-luu` |
+| Đơn và trả hàng | `/don`, `/don/:id`, `/don/:id/sua`, `/don/:id/tra-hang` |
+| Nhận hàng và giá báo | `/nhan-hang`, `/nhan-hang/:id`, `/nhan-hang/:id/xac-nhan`, `/nhan-hang/:id/gia-bao` |
+| Tồn kho | `/ton-kho`, `/ton-kho/:lotId` |
+| Khách sỉ và công nợ | `/khach`, `/khach/them`, `/khach/:id`, `/khach/:id/thu-no`, `/khach/:id/dao-thu-no?thu=<id lần thu>` |
+| Ca và chốt ca | `/ca`, `/ca/chot`, `/ca/chot/xac-nhan` |
+| Thêm, báo cáo, thông báo, tài khoản | `/them`, `/bao-cao`, `/thong-bao`, `/thong-bao?id=<id thông báo>`, `/tai-khoan` |
+
+`:id` là id của đơn, phiếu, lô, khách trong API.
+
+## Chỗ khác Figma
+
+Số liệu trên màn là số thật từ API nên khác số ví dụ trong Figma. Ngoài ra:
+
+- Ô "Tiền khách đưa" ở Thanh toán mặc định bằng tổng đơn (Figma điền 1.000.000 làm ví dụ).
+- Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi số trong ô là tài khoản đã bật
+  vân tay trên máy này (bật ở hộp mời sau đăng nhập hoặc ở Tài khoản; lưu trong kho bảo mật, đăng xuất vẫn giữ).
+  Các khung `?demo=bio...` ở `/mau` vẫn hiện nút như Figma.
+- Hộp chọn lô: bấm vào ô số lượng để gõ số lẻ (bán 2,5 kg); quy cách khác có thêm ô hệ số thực tế
+  (một bịch thực tế bao nhiêu kg).
+- Sửa đơn (B03) có thêm nút "Thêm dòng"; chi tiết đơn (B02) có thêm khối các lần trả hàng.
+- Sổ nợ có nút sửa thông tin khách.
+- Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
+- Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.
+
+## Chưa làm
+
+- Vân tay hoặc khuôn mặt vẫn giả lập (chưa dùng gói `local_auth`): bật chỉ ghi nhớ trên máy, và máy không giữ
+  phiên nào để vân tay mở lại sau khi đăng xuất, nên bấm nút ở màn Đăng nhập xong vẫn phải nhập mật khẩu.
+- Chưa nhận thông báo đẩy (FCM): chưa gọi `PUT /me/push-installations/{uuid}`. Mở một thông báo từ ngoài app
+  dùng được đường dẫn `/thong-bao?id=`.
+- Chưa có chỗ ngừng khách (`PATCH /customers/{id}` với `is_active: false`) vì Figma không có màn này.

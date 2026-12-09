@@ -1,0 +1,753 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/router_helpers.dart';
+import '../../core/format.dart';
+import '../../core/layout.dart';
+import '../../core/theme.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
+import '../../widgets/modals.dart';
+import 'receipt_media.dart';
+import 'receive_api.dart';
+import 'receive_data.dart';
+import 'widgets/receive_widgets.dart';
+
+/// Chữ cam đậm "Thiếu 20 kg so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
+const _shortText = Color(0xFF9A3412);
+
+String _checkHint() =>
+    'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
+    'Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Ảnh và video không bắt buộc, video tối đa $videoMaxMb MB.';
+
+/// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem.
+///
+/// Dữ liệu từ `GET /receipts/{id}`; số đã kiểm giữ trong [ReceiptChecks] để hộp
+/// xác nhận C03 dùng và để quay lại màn vẫn còn.
+class ReceiptCheckScreen extends StatefulWidget {
+  const ReceiptCheckScreen({super.key, required this.id});
+
+  /// Id phiếu trên đường dẫn.
+  final String id;
+
+  @override
+  State<ReceiptCheckScreen> createState() => _ReceiptCheckScreenState();
+}
+
+class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
+  late final int? _id = int.tryParse(widget.id);
+
+  Receipt? _receipt;
+  ReceiptCheck? _check;
+  Object? _error;
+
+  /// Ô nhập theo id dòng.
+  final _received = <int, TextEditingController>{};
+  final _prices = <int, TextEditingController>{};
+
+  @override
+  void initState() {
+    super.initState();
+    receiptsRevision.addListener(_load);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    receiptsRevision.removeListener(_load);
+    _check?.removeListener(_syncControllers);
+    for (final c in [..._received.values, ..._prices.values]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final id = _id;
+    if (id == null) return;
+    try {
+      final r = await fetchReceipt(id);
+      if (!mounted) return;
+      final checks = ReceiptChecks.instance;
+      ReceiptCheck? check;
+      if (r.state == ReceiptState.needsReceive) {
+        check = checks.attach(r);
+      } else {
+        checks.discard(id);
+      }
+      if (!identical(check, _check)) {
+        _check?.removeListener(_syncControllers);
+        check?.addListener(_syncControllers);
+      }
+      setState(() {
+        _receipt = r;
+        _check = check;
+        _error = null;
+      });
+      _syncControllers();
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  /// Tạo ô nhập cho dòng mới và cập nhật chữ khi số đổi từ nơi khác (tích Đủ, máy chủ).
+  void _syncControllers() {
+    final c = _check;
+    if (c == null) return;
+    for (final l in c.lines) {
+      final id = l.line.id;
+      final rec = _received.putIfAbsent(id, TextEditingController.new);
+      if (parseQtyInput(rec.text) != l.received) {
+        rec.text = qtyInput(l.received);
+      }
+      final price = _prices.putIfAbsent(id, TextEditingController.new);
+      final shown = parseMoney(price.text);
+      if (shown != (l.price ?? 0)) {
+        price.text = l.price == null || l.price! <= 0 ? '' : number(l.price!);
+      }
+    }
+  }
+
+  void _toggleFull(LineCheck l, bool full) =>
+      _check?.setReceived(l, full ? l.line.expectedQty : null);
+
+  void _onReceived(LineCheck l, String text) =>
+      _check?.setReceived(l, parseQtyInput(text));
+
+  void _onPrice(LineCheck l, String text) {
+    final p = parseMoney(text);
+    _check?.setPrice(l, p > 0 ? p : null);
+  }
+
+  void _submit(ReceiptCheck c) {
+    final pending = c.pending;
+    if (pending.isNotEmpty) {
+      showToast(
+        context,
+        'Còn ${pending.map((l) => l.line.productName).join(', ')} chưa kiểm. Tích Đủ hoặc nhập số thực nhận.',
+        tone: ToastTone.warn,
+      );
+      return;
+    }
+    final noPrice = c.lines.where((l) => l.missingPrice).toList();
+    if (noPrice.isNotEmpty) {
+      c.priceErrorLineId = noPrice.first.line.id;
+      c.touch();
+      showToast(
+        context,
+        '${noPrice.map((l) => l.line.productName).join(', ')}: chưa có giá bán mặc định.',
+        tone: ToastTone.warn,
+      );
+      return;
+    }
+    context.push('/nhan-hang/${c.receipt.id}/xac-nhan');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tablet = isTablet(context);
+    void back() => goBack(context, '/nhan-hang');
+    final tabletActions = [
+      TabletBackButton(onPressed: back),
+      const SizedBox(width: 10),
+      const ShiftChip(),
+      const SizedBox(width: 10),
+      const StaffChip(),
+    ];
+    final r = _receipt;
+
+    if (_id == null || r == null) {
+      final Widget body;
+      if (_id == null) {
+        body = const EmptyState(
+          icon: AppIcons.truck,
+          title: 'Không tìm thấy phiếu',
+          message: 'Phiếu này không có trong danh sách phiếu nhập của sạp.',
+        );
+      } else if (_error != null) {
+        body = LoadErrorView(
+          error: _error!,
+          onRetry: () {
+            setState(() => _error = null);
+            _load();
+          },
+        );
+      } else {
+        body = ListView(
+          padding: EdgeInsets.fromLTRB(
+            tablet ? 20 : 16,
+            14,
+            tablet ? 20 : 16,
+            16,
+          ),
+          children: [
+            for (var i = 0; i < 5; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              const SkeletonListCard(),
+            ],
+          ],
+        );
+      }
+      return AppPage(
+        tab: NavTab.receive,
+        title: 'Phiếu nhập hàng',
+        onBack: back,
+        tabletActions: tabletActions,
+        background: tablet ? AppColors.bg : Colors.white,
+        body: body,
+      );
+    }
+
+    final c = _check;
+    if (c == null) return _readOnly(r, tablet, back, tabletActions);
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => AppPage(
+        tab: NavTab.receive,
+        title: 'Nhận hàng ${r.code}',
+        subtitle: tablet
+            ? 'Kiểm từng dòng rồi cập nhật một lần. Tồn kho tăng ngay khi cập nhật.'
+            : 'Kiểm từng dòng rồi cập nhật một lần',
+        onBack: back,
+        background: tablet ? AppColors.bg : Colors.white,
+        tabletActions: tabletActions,
+        phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
+        body: tablet ? _tabletBody(c) : _phoneBody(c),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- Chỉ xem
+
+  Widget _readOnly(
+    Receipt r,
+    bool tablet,
+    VoidCallback back,
+    List<Widget> tabletActions,
+  ) {
+    final baoButton = switch (r.state) {
+      ReceiptState.needsBaoPrice => AppButton(
+        label: 'Nhập giá báo',
+        icon: AppIcons.edit,
+        height: tablet ? 52 : 48,
+        onPressed: () => context.push('/nhan-hang/${r.id}/gia-bao'),
+      ),
+      ReceiptState.done when r.isPricing => AppButton(
+        label: 'Sửa giá báo',
+        icon: AppIcons.edit,
+        variant: ButtonVariant.secondary,
+        height: tablet ? 52 : 48,
+        onPressed: () => context.push('/nhan-hang/${r.id}/gia-bao'),
+      ),
+      _ => null,
+    };
+    final note = _readOnlyNote(r);
+    final Widget body;
+    if (tablet) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                children: [
+                  _tabletReadOnlyTable(r),
+                  const SizedBox(height: 14),
+                  note,
+                ],
+              ),
+            ),
+          ),
+          if (baoButton != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Align(alignment: Alignment.centerRight, child: baoButton),
+            ),
+        ],
+      );
+    } else {
+      body = RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          children: [
+            for (var i = 0; i < r.lines.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _phoneReadOnlyCard(r.lines[i]),
+            ],
+            const SizedBox(height: 14),
+            note,
+          ],
+        ),
+      );
+    }
+    return AppPage(
+      tab: NavTab.receive,
+      title: 'Phiếu ${r.code}',
+      subtitle: receiptSummaryLine(r),
+      onBack: back,
+      background: tablet ? AppColors.bg : Colors.white,
+      tabletActions: tabletActions,
+      phoneBottom: baoButton == null
+          ? null
+          : PhoneActionBar(children: [baoButton]),
+      body: body,
+    );
+  }
+
+  Widget _phoneReadOnlyCard(ReceiptLine l) {
+    Widget kv(String label, String value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
+          ),
+          const SizedBox(height: 2),
+          Text(value, style: AppText.s(15, w: AppText.semibold, lh: 21)),
+        ],
+      ),
+    );
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _nameBlock(l.productName, lineSubtitle(l))),
+              const SizedBox(width: 8),
+              _lineStatusTag(l),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              kv('Thực nhận', '${qty(l.receivedQty ?? 0)} ${l.unit}'),
+              kv(
+                'Giá bán mặc định',
+                l.defaultSalePrice == null
+                    ? 'Chưa có'
+                    : money(l.defaultSalePrice!),
+              ),
+              kv('Ảnh, video', _mediaText(l.media)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabletReadOnlyTable(Receipt r) {
+    TextStyle cell() => AppText.s(15, lh: 22);
+    return FlexTable(
+      columns: const [
+        TableCol('Sản phẩm', flex: 200),
+        TableCol('Trên phiếu', flex: 130, align: TextAlign.right),
+        TableCol('Thực nhận', flex: 130, align: TextAlign.right),
+        TableCol('Giá bán mặc định', flex: 190, align: TextAlign.right),
+        TableCol('Giá báo', flex: 190, align: TextAlign.right),
+        TableCol('Tình trạng', flex: 208),
+      ],
+      rows: [
+        for (final l in r.lines)
+          FlexTableRow(
+            minHeight: 63,
+            cells: [
+              _nameBlock(l.productName, l.packaging.label),
+              Text(qty(l.expectedQty), style: cell()),
+              Text(qty(l.receivedQty ?? 0), style: cell()),
+              Text(
+                l.defaultSalePrice == null
+                    ? 'Chưa có'
+                    : money(l.defaultSalePrice!),
+                style: cell(),
+              ),
+              Text(
+                l.baoPrice == null ? 'Chưa có' : money(l.baoPrice!),
+                style: cell(),
+              ),
+              _lineStatusTag(l),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _lineStatusTag(ReceiptLine l) {
+    if (l.receivedQty == null) {
+      return const StatusTag('Chưa nhận', tone: TagTone.neutral);
+    }
+    if (l.receivedQty == 0) {
+      return const StatusTag('Không về', tone: TagTone.orange);
+    }
+    return l.isShort
+        ? StatusTag('Thiếu ${qty(l.shortage)} ${l.unit}', tone: TagTone.orange)
+        : const StatusTag('Đủ');
+  }
+
+  Widget _readOnlyNote(Receipt r) {
+    final shortNote = r.isShort ? ' Phần thiếu chờ đầu mối xác nhận.' : '';
+    switch (r.state) {
+      case ReceiptState.needsBaoPrice:
+        final due = r.baoPriceDueAt;
+        return Callout(
+          'Sạp đã cập nhật nhận hàng, không sửa lại số nhận được. '
+          'Còn ${r.baoMissingCount} dòng chưa có giá báo'
+          '${due == null ? '' : ', hạn hết ngày ${date(due)}'}.$shortNote',
+          tone: r.baoPriceOverdue ? CalloutTone.danger : CalloutTone.warn,
+        );
+      case ReceiptState.done when !r.isCompleted:
+        return Callout(
+          'Sạp đã nhận hàng và nhập đủ giá báo. Giá báo còn sửa được tới khi đầu mối hoàn tất phiếu.$shortNote',
+        );
+      case ReceiptState.cancelled:
+        return const Callout(
+          'Đầu mối đã hủy phiếu này.',
+          tone: CalloutTone.warn,
+        );
+      default:
+        return const Callout(
+          'Phiếu đã hoàn tất: sạp đã nhận hàng và đầu mối đã chốt giá báo. Không sửa được số trên phiếu.',
+        );
+    }
+  }
+
+  // ---------------------------------------------------------------- Điện thoại
+
+  Widget _phoneBody(ReceiptCheck c) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        for (var i = 0; i < c.lines.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _phoneLineCard(c, c.lines[i]),
+        ],
+        const SizedBox(height: 14),
+        Callout(_checkHint()),
+      ],
+    );
+  }
+
+  Widget _phoneLineCard(ReceiptCheck c, LineCheck l) {
+    Widget fieldLabel(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(
+        text,
+        style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
+      ),
+    );
+    final priceWarn = l.missingPrice || c.priceErrorLineId == l.line.id;
+    return AppCard(
+      attention: l.isShort,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _nameBlock(l.line.productName, lineSubtitle(l.line)),
+              ),
+              const SizedBox(width: 8),
+              _FullCheck(
+                value: l.isFull,
+                size: 28,
+                onChanged: (v) => _toggleFull(l, v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                flex: 96,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    fieldLabel('Thực nhận'),
+                    CompactNumberField(
+                      controller: _received[l.line.id]!,
+                      hint: 'Nhập số',
+                      warn: l.isShort,
+                      decimal: true,
+                      onChanged: (t) => _onReceived(l, t),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 132,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    fieldLabel('Giá bán mặc định'),
+                    CompactNumberField(
+                      controller: _prices[l.line.id]!,
+                      hint: 'Nhập giá',
+                      warn: priceWarn,
+                      inputFormatters: [MoneyInputFormatter()],
+                      onChanged: (t) => _onPrice(l, t),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              MediaButton(
+                label: l.mediaLabel,
+                busy: l.uploading > 0,
+                onTap: () => showLineMediaSheet(context, c, l),
+              ),
+            ],
+          ),
+          if (l.isShort) ...[
+            const SizedBox(height: 9.5),
+            Text(
+              _shortageText(l),
+              style: AppText.s(
+                12.5,
+                w: AppText.semibold,
+                c: _shortText,
+                lh: 18,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- Tablet
+
+  Widget _tabletBody(ReceiptCheck c) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _tabletTable(c),
+                const SizedBox(height: 14),
+                Callout(_checkHint()),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Row(
+            children: [
+              Expanded(child: _summaryText(c, tablet: true)),
+              const SizedBox(width: 16),
+              AppButton(
+                label: 'Cập nhật đã nhận hàng',
+                icon: AppIcons.check,
+                height: 52,
+                onPressed: () => _submit(c),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tabletTable(ReceiptCheck c) {
+    return FlexTable(
+      columns: const [
+        TableCol('Sản phẩm', flex: 169),
+        TableCol('Trên phiếu', flex: 139, align: TextAlign.right),
+        TableCol('Đủ', flex: 86),
+        TableCol('Thực nhận', flex: 196),
+        TableCol('Giá bán mặc định', flex: 244),
+        TableCol('Ảnh, video', flex: 214),
+      ],
+      rows: [
+        for (final l in c.lines)
+          FlexTableRow(
+            minHeight: 73,
+            color: l.isShort
+                ? AppColors.attentionRow
+                : l.isPending
+                ? AppColors.subtle
+                : Colors.white,
+            cells: [
+              _nameBlock(l.line.productName, l.line.packaging.label),
+              Text(
+                qty(l.line.expectedQty),
+                style: AppText.s(15, w: AppText.semibold, lh: 22),
+              ),
+              AppCheckbox(
+                value: l.isFull,
+                size: 30,
+                onChanged: (v) => _toggleFull(l, v),
+              ),
+              SizedBox(
+                width: 100,
+                child: CompactNumberField(
+                  controller: _received[l.line.id]!,
+                  hint: 'Nhập số',
+                  warn: l.isShort,
+                  decimal: true,
+                  onChanged: (t) => _onReceived(l, t),
+                ),
+              ),
+              SizedBox(
+                width: 130,
+                child: CompactNumberField(
+                  controller: _prices[l.line.id]!,
+                  hint: 'Nhập giá',
+                  warn: l.missingPrice || c.priceErrorLineId == l.line.id,
+                  inputFormatters: [MoneyInputFormatter()],
+                  onChanged: (t) => _onPrice(l, t),
+                ),
+              ),
+              MediaButton(
+                label: l.mediaLabel,
+                busy: l.uploading > 0,
+                onTap: () => showLineMediaSheet(context, c, l),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------- Dùng chung
+
+  Widget _nameBlock(String name, String sub) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(name, style: AppText.s(15, w: AppText.semibold, lh: 19.5)),
+      Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5)),
+    ],
+  );
+}
+
+/// "2 ảnh, 1 video" hoặc "Không có".
+String _mediaText(List<ReceiptMedia> media) {
+  final photos = media.where((m) => !m.isVideo).length;
+  final videos = media.length - photos;
+  final parts = [
+    if (photos > 0) '$photos ảnh',
+    if (videos > 0) '$videos video',
+  ];
+  return parts.isEmpty ? 'Không có' : parts.join(', ');
+}
+
+String _shortageText(LineCheck l) => l.received == 0
+    ? 'Hàng không về, thiếu ${qty(l.line.expectedQty)} ${l.line.unit} so với phiếu'
+    : 'Thiếu ${qty(l.shortage)} ${l.line.unit} so với phiếu';
+
+/// "Đã kiểm 5 trên 6 dòng. 4 đủ, 1 thiếu, còn Hành lá."
+Widget _summaryText(ReceiptCheck c, {required bool tablet}) {
+  final full = c.full.length;
+  final short = c.short.length;
+  final pending = c.pending;
+  final parts = [
+    if (full > 0) tablet ? '$full dòng đủ' : '$full đủ',
+    if (short > 0) tablet ? '$short dòng thiếu' : '$short thiếu',
+    if (pending.isNotEmpty)
+      'còn ${pending.map((l) => l.line.productName).join(', ')}',
+  ];
+  final size = tablet ? 15.0 : 14.0;
+  final lh = tablet ? 22.0 : 20.5;
+  return Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: 'Đã kiểm ${c.checkedCount} trên ${c.lines.length} dòng.',
+          style: AppText.s(size, w: AppText.semibold, lh: lh),
+        ),
+        if (parts.isNotEmpty)
+          TextSpan(
+            text: ' ${parts.join(', ')}.',
+            style: AppText.s(size, c: AppColors.textSecondary, lh: lh),
+          ),
+      ],
+    ),
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+  );
+}
+
+/// Ô tích "Đủ" kèm chữ, bấm cả cụm.
+class _FullCheck extends StatelessWidget {
+  const _FullCheck({
+    required this.value,
+    required this.onChanged,
+    this.size = 28,
+  });
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onChanged(!value),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppCheckbox(value: value, size: size, onChanged: onChanged),
+          const SizedBox(width: 8),
+          Text('Đủ', style: AppText.s(14.5, w: AppText.medium, lh: 21)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Thanh dưới của C02 trên điện thoại: dòng tóm tắt và nút cập nhật.
+class _PhoneSubmitBar extends StatelessWidget {
+  const _PhoneSubmitBar({required this.check, required this.onSubmit});
+  final ReceiptCheck check;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 11.5, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _summaryText(check, tablet: false),
+              const SizedBox(height: 10.5),
+              AppButton(
+                label: 'Cập nhật đã nhận hàng',
+                icon: AppIcons.check,
+                height: 54,
+                expand: true,
+                onPressed: onSubmit,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

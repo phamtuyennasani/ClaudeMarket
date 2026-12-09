@@ -1,0 +1,103 @@
+{
+ "data": [
+  {
+   "id": 1,
+   "name": "Cà tím",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 440,
+   "remaining_units": 22,
+   "unit_name": "thùng",
+   "default_sale_price": 340000,
+   "price_unit_name": "thùng"
+  },
+  {
+   "id": 2,
+   "name": "Su su",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 210,
+   "remaining_units": 21,
+   "unit_name": "bịch",
+   "default_sale_price": 95000,
+   "price_unit_name": "bịch"
+  },
+  {
+   "id": 3,
+   "name": "Bắp cải",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 306,
+   "remaining_units": 306,
+   "unit_name": "kg",
+   "default_sale_price": 12000,
+   "price_unit_name": "kg"
+  },
+  {
+   "id": 4,
+   "name": "Cà rốt",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 180,
+   "remaining_units": 18,
+   "unit_name": "bịch",
+   "default_sale_price": 160000,
+   "price_unit_name": "bịch"
+  },
+  {
+   "id": 5,
+   "name": "Xà lách",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 298,
+   "remaining_units": 19.866,
+   "unit_name": "thùng",
+   "default_sale_price": 280000,
+   "price_unit_name": "thùng"
+  },
+  {
+   "id": 6,
+   "name": "Hành lá",
+   "base_unit": "bó",
+   "lots_count": 1,
+   "remaining_qty": 166,
+   "remaining_units": 166,
+   "unit_name": "bó",
+   "default_sale_price": 6000,
+   "price_unit_name": "bó"
+  },
+  {
+   "id": 7,
+   "name": "Cà chua",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 80,
+   "remaining_units": 4,
+   "unit_name": "thùng",
+   "default_sale_price": 410000,
+   "price_unit_name": "thùng"
+  },
+  {
+   "id": 8,
+   "name": "Khổ qua",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 100,
+   "remaining_units": 10,
+   "unit_name": "bịch",
+   "default_sale_price": 150000,
+   "price_unit_name": "bịch"
+  },
+  {
+   "id": 9,
+   "name": "Bí đỏ",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 85,
+   "remaining_units": 85,
+   "unit_name": "kg",
+   "default_sale_price": 14000,
+   "price_unit_name": "kg"
+  }
+ ]
+}

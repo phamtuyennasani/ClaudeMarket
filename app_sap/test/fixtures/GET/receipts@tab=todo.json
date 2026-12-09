@@ -1,0 +1,46 @@
+{
+ "counts": {
+  "todo": 2,
+  "done": 2
+ },
+ "data": [
+  {
+   "id": 6,
+   "code": "PN-081226-01",
+   "status": "waiting",
+   "status_label": "Chờ nhận hàng",
+   "app_state": "needs_receive",
+   "note": "Hàng về khoảng 21 giờ",
+   "revision": 0,
+   "sent_at": "2026-12-08T13:05:00+07:00",
+   "received_at": null,
+   "bao_price_due_at": null,
+   "bao_price_overdue": false,
+   "lines_count": 6,
+   "short_lines_count": 0,
+   "bao_missing_count": 0
+  },
+  {
+   "id": 5,
+   "code": "PN-071226-02",
+   "status": "short",
+   "status_label": "Cần nhập giá báo",
+   "app_state": "needs_bao_price",
+   "note": null,
+   "revision": 0,
+   "sent_at": "2026-12-07T21:40:00+07:00",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "bao_price_due_at": "2026-12-09T23:59:59+07:00",
+   "bao_price_overdue": false,
+   "lines_count": 6,
+   "short_lines_count": 1,
+   "bao_missing_count": 2
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 2
+ }
+}

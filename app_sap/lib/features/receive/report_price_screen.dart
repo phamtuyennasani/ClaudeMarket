@@ -1,0 +1,575 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../api/api_client.dart';
+import '../../app/router_helpers.dart';
+import '../../core/format.dart';
+import '../../core/layout.dart';
+import '../../core/theme.dart';
+import '../../data/session.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
+import '../../widgets/modals.dart';
+import 'receive_api.dart';
+import 'receive_data.dart';
+import 'widgets/receive_widgets.dart';
+
+/// C04 Nhập giá báo (`/nhan-hang/:id/gia-bao`): sạp báo giá về đầu mối sau khi bán,
+/// theo quy cách nhập. Dữ liệu từ `GET /receipts/{id}/bao-prices`, lưu bằng `PUT`.
+class ReportPriceScreen extends StatefulWidget {
+  const ReportPriceScreen({super.key, required this.id});
+
+  /// Id phiếu trên đường dẫn.
+  final String id;
+
+  @override
+  State<ReportPriceScreen> createState() => _ReportPriceScreenState();
+}
+
+class _ReportPriceScreenState extends State<ReportPriceScreen> {
+  late final int? _id = int.tryParse(widget.id);
+
+  Receipt? _receipt;
+  Object? _error;
+  bool _saving = false;
+
+  /// Tạo khi bấm Lưu, giữ tới khi lưu xong để gửi lại khi mất mạng.
+  String? _idempotencyKey;
+
+  /// Ô giá báo của các dòng sửa được, theo id dòng.
+  final _controllers = <int, TextEditingController>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  bool _editable(Receipt r, ReceiptLine l) =>
+      r.canEditBaoPrice && !l.baoPriceLocked && l.lotId != null;
+
+  Future<void> _load() async {
+    final id = _id;
+    if (id == null) return;
+    try {
+      final r = await fetchBaoPrices(id);
+      if (!mounted) return;
+      String text(int? price) => price == null ? '' : number(price);
+      final before = {
+        for (final l in _receipt?.lines ?? const <ReceiptLine>[])
+          l.id: l.baoPrice,
+      };
+      setState(() {
+        _receipt = r;
+        _error = null;
+        for (final l in r.lines) {
+          final c = _controllers.remove(l.id);
+          if (!_editable(r, l)) {
+            c?.dispose();
+            continue;
+          }
+          if (c == null) {
+            _controllers[l.id] = TextEditingController(text: text(l.baoPrice));
+            continue;
+          }
+          // Giữ số người dùng đang gõ dở; ô chưa sửa thì lấy giá mới của máy chủ.
+          if (c.text == text(before[l.id])) c.text = text(l.baoPrice);
+          _controllers[l.id] = c;
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  bool _isMissing(ReceiptLine l) {
+    final c = _controllers[l.id];
+    return c != null && c.text.trim().isEmpty;
+  }
+
+  int _missing(Receipt r) => r.lines.where(_isMissing).length;
+
+  Future<void> _save(Receipt r) async {
+    final prices = <int, int>{
+      for (final l in r.lines)
+        if (_controllers[l.id] case final c?)
+          if (parseMoney(c.text) case final p when p > 0 && p != l.baoPrice)
+            l.id: p,
+    };
+    if (prices.isEmpty) {
+      showToast(
+        context,
+        _missing(r) == r.lines.where((l) => _controllers[l.id] != null).length
+            ? 'Nhập giá báo cho ít nhất một dòng rồi bấm Lưu.'
+            : 'Giá báo chưa đổi.',
+        tone: ToastTone.info,
+      );
+      return;
+    }
+    final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
+    setState(() => _saving = true);
+    try {
+      final saved = await saveBaoPrices(r.id, prices, idempotencyKey: key);
+      _idempotencyKey = null;
+      receiptsChanged();
+      _refreshBadges();
+      if (!mounted) return;
+      if (saved.baoMissingCount == 0) {
+        showToast(
+          context,
+          'Đã lưu giá báo ${saved.code}. Phiếu đã đủ giá báo.',
+        );
+        context.go('/nhan-hang');
+        return;
+      }
+      showToast(
+        context,
+        'Đã lưu giá báo. Còn ${saved.baoMissingCount} dòng chưa có giá báo.',
+      );
+      await _load();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (!e.isNetwork) _idempotencyKey = null;
+      showApiError(context, e);
+      // Đầu mối vừa chốt dòng (BAO_PRICE_LOCKED) hoặc phiếu đã đóng
+      // (RECEIPT_BAO_PRICE_CLOSED): tải lại để thấy đúng dòng còn sửa được.
+      if (e.isConflict) await _load();
+    } catch (e) {
+      if (mounted) showApiError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _refreshBadges() async {
+    try {
+      await AppSession.instance.refreshBadges();
+    } on Exception {
+      // Số trên nút Nhận hàng sẽ đúng lại ở lần tải sau.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tablet = isTablet(context);
+    void back() => goBack(context, '/nhan-hang');
+    final tabletActions = [
+      TabletBackButton(onPressed: back),
+      const SizedBox(width: 10),
+      const ShiftChip(),
+      const SizedBox(width: 10),
+      const StaffChip(),
+    ];
+    final r = _receipt;
+    final h = tablet ? 20.0 : 16.0;
+
+    if (r == null) {
+      final Widget body;
+      if (_id == null) {
+        body = Padding(
+          padding: EdgeInsets.all(h),
+          child: const SizedBox.expand(
+            child: EmptyCardState(
+              icon: AppIcons.check,
+              title: 'Không tìm thấy phiếu',
+              message: 'Phiếu này không có trong danh sách phiếu nhập của sạp.',
+            ),
+          ),
+        );
+      } else if (_error != null) {
+        body = LoadErrorView(
+          error: _error!,
+          onRetry: () {
+            setState(() => _error = null);
+            _load();
+          },
+        );
+      } else {
+        body = ListView(
+          padding: EdgeInsets.fromLTRB(h, 14, h, 16),
+          children: [
+            for (var i = 0; i < 5; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              const SkeletonListCard(),
+            ],
+          ],
+        );
+      }
+      return AppPage(
+        tab: NavTab.receive,
+        title: 'Giá báo',
+        onBack: back,
+        tabletActions: tabletActions,
+        background: tablet ? AppColors.bg : Colors.white,
+        body: body,
+      );
+    }
+
+    final canSave = r.canEditBaoPrice && _controllers.isNotEmpty;
+    final saveButton = AppButton(
+      label: 'Lưu giá báo',
+      icon: AppIcons.check,
+      height: tablet ? 52 : 54,
+      expand: !tablet,
+      loading: _saving,
+      onPressed: canSave ? () => _save(r) : null,
+    );
+
+    return AppPage(
+      tab: NavTab.receive,
+      title: 'Giá báo ${r.code}',
+      subtitle: tablet
+          ? 'Giá sạp báo về cho đầu mối sau khi bán. Tính theo quy cách nhập.'
+          : 'Giá sạp báo về đầu mối, theo quy cách nhập',
+      onBack: back,
+      tabletActions: tabletActions,
+      background: tablet ? AppColors.bg : Colors.white,
+      phoneBottom: canSave ? PhoneActionBar(children: [saveButton]) : null,
+      body: tablet
+          ? _tabletBody(r, canSave ? saveButton : null)
+          : _phoneBody(r),
+    );
+  }
+
+  Widget _deadlineCallout(Receipt r) {
+    if (!r.canEditBaoPrice) {
+      if (r.state == ReceiptState.needsReceive) {
+        return const Callout(
+          'Phiếu chưa nhận hàng nên chưa nhập giá báo được. Nhận hàng xong rồi nhập giá báo.',
+          tone: CalloutTone.warn,
+        );
+      }
+      return const Callout(
+        'Phiếu đã hoàn tất, giá báo chỉ đầu mối sửa.',
+        icon: AppIcons.lock,
+      );
+    }
+    final missing = _missing(r);
+    if (missing == 0) {
+      return const Callout(
+        'Đã đủ giá báo cho các dòng. Bấm Lưu giá báo để gửi về đầu mối.',
+        icon: AppIcons.check,
+      );
+    }
+    final due = r.baoPriceDueAt;
+    if (due == null) {
+      return Callout(
+        'Còn $missing dòng chưa có giá báo.',
+        tone: CalloutTone.warn,
+      );
+    }
+    if (r.baoPriceOverdue) {
+      return Callout(
+        'Còn $missing dòng chưa có giá báo. Đã quá hạn nhập (hết ngày ${date(due)}), nhập ngay để đầu mối tính tiền.',
+        tone: CalloutTone.danger,
+      );
+    }
+    final rec = r.receivedAt;
+    final days = rec == null
+        ? null
+        : DateTime(
+            due.year,
+            due.month,
+            due.day,
+          ).difference(DateTime(rec.year, rec.month, rec.day)).inDays;
+    return Callout(
+      'Còn $missing dòng chưa có giá báo. Hạn nhập là hết ngày ${date(due)}'
+      '${days == null || days <= 0 ? '' : ', tức $days ngày từ lúc nhận hàng'}.',
+      tone: CalloutTone.warn,
+    );
+  }
+
+  Widget _priceField(ReceiptLine l, {double? width}) => SizedBox(
+    width: width,
+    child: CompactNumberField(
+      controller: _controllers[l.id]!,
+      hint: 'Nhập giá',
+      warn: _isMissing(l),
+      inputFormatters: [MoneyInputFormatter()],
+      onChanged: (_) => setState(() {}),
+    ),
+  );
+
+  Widget _nameBlock(ReceiptLine l) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(l.productName, style: AppText.s(15, w: AppText.semibold, lh: 19.5)),
+      Text(
+        l.packaging.label,
+        style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+      ),
+    ],
+  );
+
+  String _avgText(ReceiptLine l) {
+    final avg = l.stats?.avgSalePrice;
+    return avg == null ? 'Chưa bán' : money(avg);
+  }
+
+  String _defaultText(ReceiptLine l) =>
+      l.defaultSalePrice == null ? 'Chưa có' : money(l.defaultSalePrice!);
+
+  /// Giá báo không sửa được: đã chốt, hàng không về, hoặc phiếu đã đóng.
+  (String, String?) _fixedBao(Receipt r, ReceiptLine l) {
+    if (l.lotId == null) return ('Không có', 'Hàng không về');
+    final price = l.baoPrice == null ? 'Chưa có' : money(l.baoPrice!);
+    if (l.baoPriceLocked) return (price, 'Đầu mối đã chốt');
+    return (price, r.isCompleted ? 'Phiếu đã hoàn tất' : null);
+  }
+
+  // ---------------------------------------------------------------- Điện thoại
+
+  Widget _phoneBody(Receipt r) {
+    // Dòng chưa có giá báo lên đầu, dòng không sửa được xuống cuối.
+    int rank(ReceiptLine l) =>
+        !_editable(r, l) ? 2 : (l.baoPrice == null ? 0 : 1);
+    final order = List.of(r.lines)..sort((a, b) => rank(a).compareTo(rank(b)));
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        children: [
+          _deadlineCallout(r),
+          for (final l in order) ...[
+            const SizedBox(height: 10),
+            _phoneCard(r, l),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneCard(Receipt r, ReceiptLine l) {
+    final missing = _isMissing(l);
+    final editable = _controllers.containsKey(l.id);
+    final stat = AppText.s(12.5, c: AppColors.textSecondary, lh: 19);
+    final (fixed, fixedNote) = _fixedBao(r, l);
+    return AppCard(
+      attention: missing,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _nameBlock(l)),
+              if (missing)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: StatusTag('Chưa có giá báo', tone: TagTone.orange),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Thực nhận ${qty(l.receivedQty ?? 0)}, đã bán ${qty(l.stats?.soldUnits ?? 0)}',
+                      style: stat,
+                    ),
+                    Text(
+                      l.stats?.avgSalePrice == null
+                          ? 'Chưa bán'
+                          : 'Bán bình quân ${_avgText(l)}',
+                      style: stat,
+                    ),
+                    Text('Giá bán mặc định ${_defaultText(l)}', style: stat),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 130,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Giá báo',
+                      style: AppText.s(
+                        12,
+                        c: AppColors.textSecondary,
+                        lh: 17.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    if (editable)
+                      _priceField(l)
+                    else ...[
+                      Row(
+                        children: [
+                          if (l.baoPriceLocked) ...[
+                            const AppIcon(
+                              AppIcons.lock,
+                              size: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Flexible(
+                            child: Text(
+                              fixed,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.s(16, w: AppText.semibold, lh: 23),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (fixedNote != null)
+                        Text(
+                          fixedNote,
+                          style: AppText.s(
+                            12,
+                            c: AppColors.textSecondary,
+                            lh: 17.5,
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- Tablet
+
+  Widget _tabletBody(Receipt r, Widget? saveButton) {
+    final cell = AppText.s(15, lh: 22);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+              children: [
+                _deadlineCallout(r),
+                const SizedBox(height: 14),
+                FlexTable(
+                  columns: const [
+                    TableCol('Sản phẩm', flex: 150),
+                    TableCol('Thực nhận', flex: 123, align: TextAlign.right),
+                    TableCol('Đã bán', flex: 92, align: TextAlign.right),
+                    TableCol(
+                      'Giá bán bình quân',
+                      flex: 185,
+                      align: TextAlign.right,
+                    ),
+                    TableCol(
+                      'Giá bán mặc định',
+                      flex: 179,
+                      align: TextAlign.right,
+                    ),
+                    TableCol('Giá báo', flex: 318),
+                  ],
+                  rows: [
+                    for (final l in r.lines)
+                      FlexTableRow(
+                        minHeight: _controllers.containsKey(l.id) ? 73 : 63,
+                        color: _isMissing(l)
+                            ? AppColors.attentionRow
+                            : Colors.white,
+                        cells: [
+                          _nameBlock(l),
+                          Text(qty(l.receivedQty ?? 0), style: cell),
+                          Text(qty(l.stats?.soldUnits ?? 0), style: cell),
+                          Text(_avgText(l), style: cell),
+                          Text(_defaultText(l), style: cell),
+                          if (_controllers.containsKey(l.id))
+                            _priceField(l, width: 140)
+                          else
+                            _tabletFixedBao(r, l),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Text(
+                      'Dòng đầu mối đã nhập giá vốn thì giá báo bị khóa, chỉ đầu mối sửa. '
+                      'Khi đầu mối sửa giá báo, sạp nhận thông báo.',
+                      style: AppText.s(
+                        13.5,
+                        c: AppColors.textSecondary,
+                        lh: 19.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (saveButton != null) ...[
+                const SizedBox(width: 16),
+                saveButton,
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tabletFixedBao(Receipt r, ReceiptLine l) {
+    final (fixed, note) = _fixedBao(r, l);
+    return Row(
+      children: [
+        Text(fixed, style: AppText.s(15, w: AppText.semibold, lh: 22)),
+        if (note != null) ...[
+          const SizedBox(width: 8),
+          if (l.baoPriceLocked) ...[
+            const AppIcon(
+              AppIcons.lock,
+              size: 14,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              note,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

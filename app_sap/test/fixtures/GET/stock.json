@@ -1,0 +1,459 @@
+{
+ "summary": {
+  "lots_count": 12,
+  "products_count": 9,
+  "aging_lots_count": 6,
+  "aging_lots": [
+   {
+    "id": 1,
+    "product_name": "Cà tím",
+    "received_at": "2026-12-05T21:15:00+07:00",
+    "age_days": 4
+   },
+   {
+    "id": 2,
+    "product_name": "Cà chua",
+    "received_at": "2026-12-05T21:15:00+07:00",
+    "age_days": 4
+   },
+   {
+    "id": 3,
+    "product_name": "Bí đỏ",
+    "received_at": "2026-12-05T21:15:00+07:00",
+    "age_days": 4
+   },
+   {
+    "id": 4,
+    "product_name": "Khổ qua",
+    "received_at": "2026-12-05T21:15:00+07:00",
+    "age_days": 4
+   },
+   {
+    "id": 6,
+    "product_name": "Bắp cải",
+    "received_at": "2026-12-06T20:50:00+07:00",
+    "age_days": 3
+   }
+  ],
+  "no_price_lots_count": 0
+ },
+ "data": [
+  {
+   "id": 1,
+   "name": "Cà tím",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 440,
+   "remaining_units": 22,
+   "unit_name": "thùng",
+   "default_sale_price": 340000,
+   "price_unit_name": "thùng",
+   "lots": [
+    {
+     "id": 1,
+     "product_id": 1,
+     "product_name": "Cà tím",
+     "base_unit": "kg",
+     "receipt_id": 1,
+     "receipt_code": "PN-051226-01",
+     "received_at": "2026-12-05T21:15:00+07:00",
+     "age_days": 4,
+     "is_aging": true,
+     "packaging": {
+      "id": 1,
+      "label": "Thùng 20 kg",
+      "unit_name": "thùng",
+      "base_qty": 20
+     },
+     "received_qty": 500,
+     "received_units": 25,
+     "adjusted_qty": 0,
+     "remaining_qty": 80,
+     "remaining_units": 4,
+     "default_sale_price": 340000,
+     "bao_price": 295000,
+     "bao_price_locked": true
+    },
+    {
+     "id": 9,
+     "product_id": 1,
+     "product_name": "Cà tím",
+     "base_unit": "kg",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 1,
+      "label": "Thùng 20 kg",
+      "unit_name": "thùng",
+      "base_qty": 20
+     },
+     "received_qty": 600,
+     "received_units": 30,
+     "adjusted_qty": 20,
+     "remaining_qty": 360,
+     "remaining_units": 18,
+     "default_sale_price": 340000,
+     "bao_price": 300000,
+     "bao_price_locked": true
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "Su su",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 210,
+   "remaining_units": 21,
+   "unit_name": "bịch",
+   "default_sale_price": 95000,
+   "price_unit_name": "bịch",
+   "lots": [
+    {
+     "id": 8,
+     "product_id": 2,
+     "product_name": "Su su",
+     "base_unit": "kg",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 4,
+      "label": "Bịch 10 kg",
+      "unit_name": "bịch",
+      "base_qty": 10
+     },
+     "received_qty": 500,
+     "received_units": 50,
+     "adjusted_qty": 0,
+     "remaining_qty": 210,
+     "remaining_units": 21,
+     "default_sale_price": 95000,
+     "bao_price": 80000,
+     "bao_price_locked": true
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "name": "Bắp cải",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 306,
+   "remaining_units": 306,
+   "unit_name": "kg",
+   "default_sale_price": 12000,
+   "price_unit_name": "kg",
+   "lots": [
+    {
+     "id": 6,
+     "product_id": 3,
+     "product_name": "Bắp cải",
+     "base_unit": "kg",
+     "receipt_id": 3,
+     "receipt_code": "PN-061226-01",
+     "received_at": "2026-12-06T20:50:00+07:00",
+     "age_days": 3,
+     "is_aging": true,
+     "packaging": {
+      "id": 6,
+      "label": "Ký",
+      "unit_name": "kg",
+      "base_qty": 1
+     },
+     "received_qty": 150,
+     "received_units": 150,
+     "adjusted_qty": 0,
+     "remaining_qty": 46,
+     "remaining_units": 46,
+     "default_sale_price": 12000,
+     "bao_price": 9500,
+     "bao_price_locked": true
+    },
+    {
+     "id": 10,
+     "product_id": 3,
+     "product_name": "Bắp cải",
+     "base_unit": "kg",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 6,
+      "label": "Ký",
+      "unit_name": "kg",
+      "base_qty": 1
+     },
+     "received_qty": 380,
+     "received_units": 380,
+     "adjusted_qty": 0,
+     "remaining_qty": 260,
+     "remaining_units": 260,
+     "default_sale_price": 12000,
+     "bao_price": 9500,
+     "bao_price_locked": false
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "name": "Cà rốt",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 180,
+   "remaining_units": 18,
+   "unit_name": "bịch",
+   "default_sale_price": 160000,
+   "price_unit_name": "bịch",
+   "lots": [
+    {
+     "id": 11,
+     "product_id": 4,
+     "product_name": "Cà rốt",
+     "base_unit": "kg",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 7,
+      "label": "Bịch 10 kg",
+      "unit_name": "bịch",
+      "base_qty": 10
+     },
+     "received_qty": 400,
+     "received_units": 40,
+     "adjusted_qty": 0,
+     "remaining_qty": 180,
+     "remaining_units": 18,
+     "default_sale_price": 160000,
+     "bao_price": 138000,
+     "bao_price_locked": false
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "name": "Xà lách",
+   "base_unit": "kg",
+   "lots_count": 2,
+   "remaining_qty": 298,
+   "remaining_units": 19.866,
+   "unit_name": "thùng",
+   "default_sale_price": 280000,
+   "price_unit_name": "thùng",
+   "lots": [
+    {
+     "id": 7,
+     "product_id": 5,
+     "product_name": "Xà lách",
+     "base_unit": "kg",
+     "receipt_id": 3,
+     "receipt_code": "PN-061226-01",
+     "received_at": "2026-12-06T20:50:00+07:00",
+     "age_days": 3,
+     "is_aging": true,
+     "packaging": {
+      "id": 9,
+      "label": "Thùng 15 kg",
+      "unit_name": "thùng",
+      "base_qty": 15
+     },
+     "received_qty": 90,
+     "received_units": 6,
+     "adjusted_qty": 0,
+     "remaining_qty": 28,
+     "remaining_units": 1.866,
+     "default_sale_price": 280000,
+     "bao_price": 240000,
+     "bao_price_locked": true
+    },
+    {
+     "id": 12,
+     "product_id": 5,
+     "product_name": "Xà lách",
+     "base_unit": "kg",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 9,
+      "label": "Thùng 15 kg",
+      "unit_name": "thùng",
+      "base_qty": 15
+     },
+     "received_qty": 300,
+     "received_units": 20,
+     "adjusted_qty": 0,
+     "remaining_qty": 270,
+     "remaining_units": 18,
+     "default_sale_price": 280000,
+     "bao_price": null,
+     "bao_price_locked": false
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "name": "Hành lá",
+   "base_unit": "bó",
+   "lots_count": 1,
+   "remaining_qty": 166,
+   "remaining_units": 166,
+   "unit_name": "bó",
+   "default_sale_price": 6000,
+   "price_unit_name": "bó",
+   "lots": [
+    {
+     "id": 13,
+     "product_id": 6,
+     "product_name": "Hành lá",
+     "base_unit": "bó",
+     "receipt_id": 5,
+     "receipt_code": "PN-071226-02",
+     "received_at": "2026-12-07T21:40:00+07:00",
+     "age_days": 2,
+     "is_aging": false,
+     "packaging": {
+      "id": 11,
+      "label": "Bó",
+      "unit_name": "bó",
+      "base_qty": 1
+     },
+     "received_qty": 300,
+     "received_units": 300,
+     "adjusted_qty": 0,
+     "remaining_qty": 166,
+     "remaining_units": 166,
+     "default_sale_price": 6000,
+     "bao_price": null,
+     "bao_price_locked": false
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "name": "Cà chua",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 80,
+   "remaining_units": 4,
+   "unit_name": "thùng",
+   "default_sale_price": 410000,
+   "price_unit_name": "thùng",
+   "lots": [
+    {
+     "id": 2,
+     "product_id": 7,
+     "product_name": "Cà chua",
+     "base_unit": "kg",
+     "receipt_id": 1,
+     "receipt_code": "PN-051226-01",
+     "received_at": "2026-12-05T21:15:00+07:00",
+     "age_days": 4,
+     "is_aging": true,
+     "packaging": {
+      "id": 12,
+      "label": "Thùng 20 kg",
+      "unit_name": "thùng",
+      "base_qty": 20
+     },
+     "received_qty": 180,
+     "received_units": 9,
+     "adjusted_qty": 0,
+     "remaining_qty": 80,
+     "remaining_units": 4,
+     "default_sale_price": 410000,
+     "bao_price": 365000,
+     "bao_price_locked": true
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "name": "Khổ qua",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 100,
+   "remaining_units": 10,
+   "unit_name": "bịch",
+   "default_sale_price": 150000,
+   "price_unit_name": "bịch",
+   "lots": [
+    {
+     "id": 4,
+     "product_id": 8,
+     "product_name": "Khổ qua",
+     "base_unit": "kg",
+     "receipt_id": 1,
+     "receipt_code": "PN-051226-01",
+     "received_at": "2026-12-05T21:15:00+07:00",
+     "age_days": 4,
+     "is_aging": true,
+     "packaging": {
+      "id": 14,
+      "label": "Bịch 10 kg",
+      "unit_name": "bịch",
+      "base_qty": 10
+     },
+     "received_qty": 100,
+     "received_units": 10,
+     "adjusted_qty": 0,
+     "remaining_qty": 100,
+     "remaining_units": 10,
+     "default_sale_price": 150000,
+     "bao_price": 128000,
+     "bao_price_locked": true
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "name": "Bí đỏ",
+   "base_unit": "kg",
+   "lots_count": 1,
+   "remaining_qty": 85,
+   "remaining_units": 85,
+   "unit_name": "kg",
+   "default_sale_price": 14000,
+   "price_unit_name": "kg",
+   "lots": [
+    {
+     "id": 3,
+     "product_id": 9,
+     "product_name": "Bí đỏ",
+     "base_unit": "kg",
+     "receipt_id": 1,
+     "receipt_code": "PN-051226-01",
+     "received_at": "2026-12-05T21:15:00+07:00",
+     "age_days": 4,
+     "is_aging": true,
+     "packaging": {
+      "id": 16,
+      "label": "Ký",
+      "unit_name": "kg",
+      "base_qty": 1
+     },
+     "received_qty": 100,
+     "received_units": 100,
+     "adjusted_qty": 0,
+     "remaining_qty": 85,
+     "remaining_units": 85,
+     "default_sale_price": 14000,
+     "bao_price": 11500,
+     "bao_price_locked": true
+    }
+   ]
+  }
+ ]
+}

@@ -13,7 +13,7 @@
 | CRM, đăng nhập và khung web | Xong, có test (mục 2.6) |
 | CRM, controller và đường dẫn web (74 đường dẫn `crm.*`) | Xong, có test (mục 2.7) |
 | CRM, giao diện Vue (29 trang, hộp thoại, ngăn kéo, 23 hộp xác nhận) | Xong, đã mở từng trang trên trình duyệt và so với bộ mẫu (mục 2.8) |
-| App Flutter | Chưa làm |
+| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Còn giả lập vân tay, chưa có thông báo đẩy |
 
 Kết quả kiểm tra lúc dừng:
 

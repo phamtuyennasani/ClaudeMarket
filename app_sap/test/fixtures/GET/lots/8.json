@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 8,
+  "product_id": 2,
+  "product_name": "Su su",
+  "base_unit": "kg",
+  "receipt_id": 5,
+  "receipt_code": "PN-071226-02",
+  "received_at": "2026-12-07T21:40:00+07:00",
+  "age_days": 2,
+  "is_aging": false,
+  "packaging": {
+   "id": 4,
+   "label": "Bịch 10 kg",
+   "unit_name": "bịch",
+   "base_qty": 10
+  },
+  "received_qty": 500,
+  "received_units": 50,
+  "adjusted_qty": 0,
+  "remaining_qty": 210,
+  "remaining_units": 21,
+  "default_sale_price": 95000,
+  "bao_price": 80000,
+  "bao_price_locked": true,
+  "sold_base_qty": 290,
+  "sold_units": 29,
+  "sold_amount": 2697000,
+  "avg_sale_price": 93000,
+  "profit": 377000,
+  "net_received_qty": 500,
+  "net_received_units": 50,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

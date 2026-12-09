@@ -1,0 +1,437 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/format.dart';
+import '../../core/layout.dart';
+import '../../core/theme.dart';
+import '../../data/order_draft.dart';
+import '../../data/session.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/inputs.dart';
+import '../../app/router_helpers.dart';
+import '../../widgets/load_states.dart';
+import '../../widgets/modals.dart';
+import 'sell_api.dart';
+import 'sell_data.dart';
+import 'widgets/customer_picker.dart';
+import 'widgets/lot_picker_sheet.dart';
+import 'widgets/order_panel.dart';
+import 'widgets/payment_form.dart';
+import 'widgets/product_card.dart';
+import 'widgets/saved_order_sheet.dart';
+import 'widgets/sell_states.dart';
+import 'widgets/view_order_bar.dart';
+
+/// A02 Bán hàng: lưới sản phẩm còn hàng, ô tìm không dấu và đơn đang tạo.
+///
+/// - Điện thoại: thanh "Xem đơn" trên thanh điều hướng (mở màn "Đơn đang tạo").
+/// - Tablet: cột phải "Đơn đang tạo" rộng 374.
+///
+/// Khung phụ: `?demo=loading` (H01), `empty` (đơn trống), `empty-stock` (I01),
+/// `no-result` (I02), `offline` (A07), `saving` (H03, mở thanh toán đang lưu).
+/// [showSaved] dùng cho `/ban-hang/da-luu` (A06): mở ngăn "Đã lưu đơn" trên màn này.
+class SellScreen extends StatefulWidget {
+  const SellScreen({
+    super.key,
+    this.demo = DemoState.normal,
+    this.emptyStock = false,
+    this.showSaved = false,
+  });
+
+  final DemoState demo;
+  final bool emptyStock;
+  final bool showSaved;
+
+  @override
+  State<SellScreen> createState() => _SellScreenState();
+}
+
+class _SellScreenState extends State<SellScreen> {
+  final _search = TextEditingController();
+
+  /// Đơn trống riêng cho chế độ xem mẫu "đơn trống": không đụng tới đơn thật.
+  final _demoDraft = OrderDraft();
+
+  SellCatalog get _data => SellCatalog.instance;
+  bool get _demoEmptyDraft =>
+      widget.demo == DemoState.empty || widget.emptyStock;
+  OrderDraft get _draft => _demoEmptyDraft ? _demoDraft : OrderDraft.instance;
+  bool get _offline => widget.demo == DemoState.offline;
+
+  /// Chế độ xem mẫu ép trạng thái, không cần dữ liệu thật.
+  bool get _forced => widget.demo == DemoState.loading || widget.emptyStock;
+
+  bool get _loading =>
+      widget.demo == DemoState.loading ||
+      (!_forced && _data.products == null && _data.error == null);
+
+  List<SellProduct> get _products =>
+      widget.emptyStock ? const [] : (_data.products ?? const []);
+
+  @override
+  void initState() {
+    super.initState();
+    _applyDemo();
+  }
+
+  @override
+  void didUpdateWidget(SellScreen old) {
+    super.didUpdateWidget(old);
+    // `/ban-hang` và `/ban-hang/da-luu` dùng chung một màn (cùng kiểu trang, không khóa),
+    // nên lưu đơn xong màn này được dùng lại: phải tự tải lại danh mục và mở hộp "Đã lưu đơn".
+    if (old.demo != widget.demo ||
+        old.emptyStock != widget.emptyStock ||
+        (widget.showSaved && !old.showSaved)) {
+      _applyDemo();
+    }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _demoDraft.dispose();
+    super.dispose();
+  }
+
+  void _applyDemo() {
+    if (widget.demo == DemoState.noResult) _search.text = kDemoNoResultQuery;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_forced) _load();
+      if (widget.showSaved) _openSaved();
+      if (widget.demo == DemoState.saving && !_draft.isEmpty) {
+        openPayment(context, demoSaving: true);
+      }
+    });
+  }
+
+  /// `GET /sell/products`. Đã có danh mục cũ mà tải lại lỗi thì giữ danh mục cũ và báo lỗi.
+  Future<void> _load() async {
+    final error = await _data.load();
+    if (error != null && mounted && _data.products != null) {
+      showApiError(context, error);
+    }
+  }
+
+  /// A06: hộp "Đã lưu đơn". Vừa lưu thì hiện đơn máy chủ trả về; mở thẳng đường dẫn
+  /// thì hiện đơn mới nhất của ca (`GET /sales`).
+  Future<void> _openSaved() async {
+    final openedAt = currentPath(context);
+    var sale = SellSession.lastSale;
+    SellSession.lastSale = null;
+    if (sale == null) {
+      try {
+        sale = await fetchLatestSale();
+      } on Object catch (e) {
+        if (!mounted || currentPath(context) != openedAt) return;
+        showApiError(context, e);
+        context.go('/ban-hang');
+        return;
+      }
+      if (!mounted || currentPath(context) != openedAt) return;
+      if (sale == null) {
+        showToast(context, 'Ca này chưa có đơn nào.');
+        context.go('/ban-hang');
+        return;
+      }
+    }
+    final action = await showSavedOrder(context, sale);
+    if (!mounted || currentPath(context) != openedAt) return;
+    if (action == SavedAction.viewOrder) {
+      context.go('/don/${sale.id}');
+    } else {
+      context.go('/ban-hang');
+    }
+  }
+
+  void _retry() {
+    showToast(context, 'Đã có mạng lại');
+    context.go('/ban-hang');
+  }
+
+  List<SellProduct> get _filtered {
+    final q = foldVietnamese(_search.text.trim());
+    if (q.isEmpty) return _products;
+    return _products.where((p) => foldVietnamese(p.name).contains(q)).toList();
+  }
+
+  void _openProduct(SellProduct p) =>
+      showLotPicker(context, productId: p.id, productName: p.name);
+
+  void _editLine(int i) {
+    final line = _draft.lines[i];
+    showLotPicker(
+      context,
+      productId: line.productId,
+      productName: line.productName,
+      editIndex: i,
+    );
+  }
+
+  String get _subtitle => widget.demo == DemoState.loading
+      ? AppSession.instance.stallName
+      : sellSubtitle();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_draft, AppSession.instance, _data]),
+      builder: (context, _) => Adaptive(phone: _phone, tablet: _tablet),
+    );
+  }
+
+  Widget _phone(BuildContext context) {
+    final session = AppSession.instance;
+    return AppPage(
+      tab: NavTab.sell,
+      title: 'Bán hàng',
+      subtitle: _subtitle,
+      background: Colors.white,
+      phoneActions: [
+        IconSquareButton(
+          icon: AppIcons.history,
+          tooltip: 'Đơn trong ca',
+          onPressed: () => context.go('/don'),
+        ),
+        IconSquareButton(
+          icon: AppIcons.bell,
+          tooltip: 'Thông báo',
+          badge: session.unreadNotifications,
+          onPressed: () => context.go('/thong-bao'),
+        ),
+      ],
+      body: Column(
+        children: [
+          if (_offline)
+            OfflineBanner(
+              message:
+                  'Mất kết nối mạng. Chưa lưu được đơn cho tới khi có mạng lại.',
+              onRetry: _retry,
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: SearchField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          Expanded(child: _catalog(tablet: false)),
+        ],
+      ),
+      phoneBottom: ViewOrderBar(
+        draft: _draft,
+        loading: _loading,
+        emptyText: widget.emptyStock
+            ? 'Đơn đang trống'
+            : 'Đơn đang trống, bấm sản phẩm để thêm',
+        onTap: () => context.push(
+          '/ban-hang/don-dang-tao${_offline ? '?demo=offline' : ''}',
+        ),
+      ),
+    );
+  }
+
+  Widget _tablet(BuildContext context) {
+    return AppPage(
+      tab: NavTab.sell,
+      title: 'Bán hàng',
+      subtitle: _subtitle,
+      body: Column(
+        children: [
+          if (_offline)
+            OfflineBanner(
+              message:
+                  'Mất kết nối mạng. Chưa lưu được đơn và các thao tác khác cho tới khi có mạng lại.',
+              onRetry: _retry,
+            ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SearchField(
+                                controller: _search,
+                                hint: 'Tìm sản phẩm, gõ không dấu cũng được',
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            AppButton(
+                              label: 'Đơn trong ca',
+                              icon: AppIcons.receipt,
+                              variant: ButtonVariant.secondary,
+                              onPressed: () => context.go('/don'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(child: _catalog(tablet: true)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  SizedBox(
+                    width: 374,
+                    child: OrderPanel(
+                      draft: _draft,
+                      loading: _loading,
+                      onCustomerTap: () => showCustomerPicker(context),
+                      onLineTap: _editLine,
+                      onPay: () => openPayment(context, offline: _offline),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Lưới sản phẩm hoặc khung trạng thái (đang tải, chưa có hàng, không có kết quả).
+  Widget _catalog({required bool tablet}) {
+    final gridPadding = tablet
+        ? EdgeInsets.zero
+        : const EdgeInsets.fromLTRB(16, 0, 16, 16);
+    // Tablet: thẻ rộng tối đa 240 nên khổ 1180 có 3 cột như Figma (212),
+    // tablet hẹp hơn (1024) tự xuống 2 cột để tên và giá không bị cắt.
+    final SliverGridDelegate grid = tablet
+        ? const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 240,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 110,
+          )
+        : const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            mainAxisExtent: 98.5,
+          );
+    final hintStyle = AppText.s(
+      tablet ? 13 : 12.5,
+      c: AppColors.textSecondary,
+      lh: tablet ? 19 : 18,
+    );
+
+    if (_loading) {
+      return CustomScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: gridPadding.copyWith(bottom: 0),
+            sliver: SliverGrid(
+              gridDelegate: grid,
+              delegate: SliverChildBuilderDelegate(
+                (context, i) => ProductCardSkeleton(tablet: tablet),
+                childCount: tablet ? 9 : 8,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(tablet ? 0 : 16, 11.5, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                'Đang tải sản phẩm còn hàng của sạp.',
+                style: hintStyle,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final emptyPadding = tablet
+        ? EdgeInsets.zero
+        : const EdgeInsets.fromLTRB(16, 0, 16, 20);
+    final error = _data.error;
+    if (!_forced && _data.products == null && error != null) {
+      return Padding(
+        padding: emptyPadding,
+        child: CardFrame(
+          child: LoadErrorView(error: error, onRetry: _load),
+        ),
+      );
+    }
+    if (_products.isEmpty) {
+      return Padding(
+        padding: emptyPadding,
+        child: EmptyCard(
+          icon: AppIcons.package,
+          title: 'Sạp chưa có hàng để bán',
+          message:
+              'Màn hình này chỉ hiện sản phẩm còn hàng. Khi đầu mối gửi phiếu và sạp nhận hàng xong, '
+              'sản phẩm sẽ hiện ở đây.',
+          action: AppButton(
+            label: 'Xem phiếu nhập hàng',
+            icon: AppIcons.truck,
+            onPressed: () => context.go('/nhan-hang'),
+          ),
+        ),
+      );
+    }
+
+    final items = _filtered;
+    if (items.isEmpty) {
+      return Padding(
+        padding: emptyPadding,
+        child: EmptyCard(
+          icon: AppIcons.search,
+          title: 'Không thấy sản phẩm nào khớp “${_search.text.trim()}”',
+          message:
+              'Sạp không còn lô nào của sản phẩm này, hoặc tên gõ chưa đúng. '
+              'Thử gõ ngắn hơn, không dấu cũng được.',
+          action: AppButton(
+            label: 'Xóa tìm kiếm',
+            variant: ButtonVariant.secondary,
+            onPressed: () => setState(_search.clear),
+          ),
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: gridPadding,
+            sliver: SliverGrid(
+              gridDelegate: grid,
+              delegate: SliverChildBuilderDelegate(
+                (context, i) => ProductCard(
+                  product: items[i],
+                  tablet: tablet,
+                  inOrder: _draft.containsProduct(items[i].id),
+                  onTap: () => _openProduct(items[i]),
+                ),
+                childCount: items.length,
+              ),
+            ),
+          ),
+          if (tablet)
+            SliverPadding(
+              padding: const EdgeInsets.only(top: 11.5, bottom: 8),
+              sliver: SliverToBoxAdapter(
+                child: Text(
+                  'Chỉ hiện sản phẩm còn hàng. Bấm một sản phẩm để chọn lô và số lượng.',
+                  style: hintStyle,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

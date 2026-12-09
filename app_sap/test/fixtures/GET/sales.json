@@ -1,0 +1,195 @@
+{
+ "shift": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": null,
+  "collected": null,
+  "shrink_qty": null
+ },
+ "summary": {
+  "orders_count": 6,
+  "debt_orders_count": 1,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "debt_collected": 500000,
+  "new_debt": 2296000,
+  "debt_customers_count": 1
+ },
+ "data": [
+  {
+   "id": 10,
+   "code": "DB-A1-081226-006",
+   "seq": 6,
+   "shift_id": 4,
+   "created_at": "2026-12-08T12:48:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 2,
+   "total_amount": 415000,
+   "paid_amount": 415000,
+   "debt_amount": 0,
+   "cash_given": 415000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false
+  },
+  {
+   "id": 9,
+   "code": "DB-A1-081226-005",
+   "seq": 5,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:55:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 2,
+    "name": "Quán phở Hồng",
+    "initials": "PH",
+    "phone": "0902555761",
+    "note": null,
+    "debt_balance": 2296000,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Quán phở Hồng",
+   "lines_count": 4,
+   "total_amount": 2296000,
+   "paid_amount": 0,
+   "debt_amount": 2296000,
+   "cash_given": 0,
+   "change_amount": 0,
+   "payment_status": "debt",
+   "payment_status_label": "Ghi nợ",
+   "returned_amount": 0,
+   "has_returns": false
+  },
+  {
+   "id": 8,
+   "code": "DB-A1-081226-004",
+   "seq": 4,
+   "shift_id": 4,
+   "created_at": "2026-12-08T11:20:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 1,
+   "total_amount": 190000,
+   "paid_amount": 190000,
+   "debt_amount": 0,
+   "cash_given": 190000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false
+  },
+  {
+   "id": 7,
+   "code": "DB-A1-081226-003",
+   "seq": 3,
+   "shift_id": 4,
+   "created_at": "2026-12-08T10:36:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 3,
+    "name": "Nguyễn Văn Hùng"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 3,
+   "total_amount": 5248800,
+   "paid_amount": 5248800,
+   "debt_amount": 0,
+   "cash_given": 5248800,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false
+  },
+  {
+   "id": 6,
+   "code": "DB-A1-081226-002",
+   "seq": 2,
+   "shift_id": 4,
+   "created_at": "2026-12-08T10:02:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": {
+    "id": 3,
+    "name": "Bếp cơm Bảy Thu",
+    "initials": "BT",
+    "phone": "0914555038",
+    "note": null,
+    "debt_balance": 0,
+    "last_collected_at": null,
+    "is_active": true
+   },
+   "customer_label": "Bếp cơm Bảy Thu",
+   "lines_count": 2,
+   "total_amount": 1236000,
+   "paid_amount": 1236000,
+   "debt_amount": 0,
+   "cash_given": 1236000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false
+  },
+  {
+   "id": 5,
+   "code": "DB-A1-081226-001",
+   "seq": 1,
+   "shift_id": 4,
+   "created_at": "2026-12-08T09:10:00+07:00",
+   "edited_at": null,
+   "seller": {
+    "id": 2,
+    "name": "Trần Thị Mai"
+   },
+   "customer": null,
+   "customer_label": "Khách lẻ",
+   "lines_count": 2,
+   "total_amount": 3684000,
+   "paid_amount": 3684000,
+   "debt_amount": 0,
+   "cash_given": 3684000,
+   "change_amount": 0,
+   "payment_status": "paid",
+   "payment_status_label": "Trả đủ",
+   "returned_amount": 0,
+   "has_returns": false
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 6
+ }
+}

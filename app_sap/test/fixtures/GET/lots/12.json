@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 12,
+  "product_id": 5,
+  "product_name": "Xà lách",
+  "base_unit": "kg",
+  "receipt_id": 5,
+  "receipt_code": "PN-071226-02",
+  "received_at": "2026-12-07T21:40:00+07:00",
+  "age_days": 2,
+  "is_aging": false,
+  "packaging": {
+   "id": 9,
+   "label": "Thùng 15 kg",
+   "unit_name": "thùng",
+   "base_qty": 15
+  },
+  "received_qty": 300,
+  "received_units": 20,
+  "adjusted_qty": 0,
+  "remaining_qty": 270,
+  "remaining_units": 18,
+  "default_sale_price": 280000,
+  "bao_price": null,
+  "bao_price_locked": false,
+  "sold_base_qty": 30,
+  "sold_units": 2,
+  "sold_amount": 524000,
+  "avg_sale_price": 262000,
+  "profit": null,
+  "net_received_qty": 300,
+  "net_received_units": 20,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

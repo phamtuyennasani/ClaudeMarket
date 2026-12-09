@@ -1,0 +1,171 @@
+{
+ "data": {
+  "id": 1,
+  "name": "Quán cơm Út Mười",
+  "initials": "ÚM",
+  "phone": "0908555214",
+  "note": null,
+  "debt_balance": 4060000,
+  "last_collected_at": "2026-12-08T08:20:00+07:00",
+  "is_active": true
+ },
+ "shift": {
+  "id": 4,
+  "new_debt": 0,
+  "debt_orders_count": 0,
+  "collected": 500000,
+  "collections_count": 1
+ },
+ "ledger": [
+  {
+   "id": 6,
+   "type": "collection",
+   "label": "Thu nợ",
+   "amount": -500000,
+   "balance_after": 4060000,
+   "occurred_at": "2026-12-08T08:20:00+07:00",
+   "in_open_shift": true,
+   "note": null,
+   "user": "Nguyễn Văn Hùng",
+   "sale": null,
+   "collection": {
+    "id": 3,
+    "customer_id": 1,
+    "shift_id": 4,
+    "sale_id": null,
+    "amount": 500000,
+    "note": null,
+    "collected_by": "Nguyễn Văn Hùng",
+    "created_at": "2026-12-08T08:20:00+07:00",
+    "is_reversed": false,
+    "reversed_at": null,
+    "reversal_reason": null,
+    "can_edit": true,
+    "can_reverse": true
+   }
+  },
+  {
+   "id": 5,
+   "type": "sale",
+   "label": "Đơn ghi nợ",
+   "amount": 2790000,
+   "balance_after": 4560000,
+   "occurred_at": "2026-12-07T20:35:00+07:00",
+   "in_open_shift": false,
+   "note": null,
+   "user": "Nguyễn Văn Hùng",
+   "sale": {
+    "id": 4,
+    "code": "DB-A1-071226-002",
+    "payment_status": "partial",
+    "payment_status_label": "Trả một phần"
+   },
+   "collection": null
+  },
+  {
+   "id": 4,
+   "type": "collection_reversal",
+   "label": "Đảo thu nợ",
+   "amount": 200000,
+   "balance_after": 1770000,
+   "occurred_at": "2026-12-07T16:40:00+07:00",
+   "in_open_shift": false,
+   "note": "Ghi nhầm khách",
+   "user": "Trần Thị Mai",
+   "sale": null,
+   "collection": {
+    "id": 2,
+    "customer_id": 1,
+    "shift_id": 3,
+    "sale_id": null,
+    "amount": 200000,
+    "note": null,
+    "collected_by": "Trần Thị Mai",
+    "created_at": "2026-12-07T11:05:00+07:00",
+    "is_reversed": true,
+    "reversed_at": "2026-12-07T16:40:00+07:00",
+    "reversal_reason": "Ghi nhầm khách",
+    "can_edit": false,
+    "can_reverse": false
+   }
+  },
+  {
+   "id": 3,
+   "type": "collection",
+   "label": "Thu nợ",
+   "amount": -200000,
+   "balance_after": 1570000,
+   "occurred_at": "2026-12-07T11:05:00+07:00",
+   "in_open_shift": false,
+   "note": null,
+   "user": "Trần Thị Mai",
+   "sale": null,
+   "collection": {
+    "id": 2,
+    "customer_id": 1,
+    "shift_id": 3,
+    "sale_id": null,
+    "amount": 200000,
+    "note": null,
+    "collected_by": "Trần Thị Mai",
+    "created_at": "2026-12-07T11:05:00+07:00",
+    "is_reversed": true,
+    "reversed_at": "2026-12-07T16:40:00+07:00",
+    "reversal_reason": "Ghi nhầm khách",
+    "can_edit": false,
+    "can_reverse": false
+   }
+  },
+  {
+   "id": 2,
+   "type": "collection",
+   "label": "Thu nợ",
+   "amount": -500000,
+   "balance_after": 1770000,
+   "occurred_at": "2026-12-06T09:30:00+07:00",
+   "in_open_shift": false,
+   "note": null,
+   "user": "Nguyễn Văn Hùng",
+   "sale": null,
+   "collection": {
+    "id": 1,
+    "customer_id": 1,
+    "shift_id": 1,
+    "sale_id": null,
+    "amount": 500000,
+    "note": null,
+    "collected_by": "Nguyễn Văn Hùng",
+    "created_at": "2026-12-06T09:30:00+07:00",
+    "is_reversed": false,
+    "reversed_at": null,
+    "reversal_reason": null,
+    "can_edit": false,
+    "can_reverse": true
+   }
+  },
+  {
+   "id": 1,
+   "type": "sale",
+   "label": "Đơn ghi nợ",
+   "amount": 2270000,
+   "balance_after": 2270000,
+   "occurred_at": "2026-12-06T08:30:00+07:00",
+   "in_open_shift": false,
+   "note": null,
+   "user": "Trần Thị Mai",
+   "sale": {
+    "id": 1,
+    "code": "DB-A1-051226-001",
+    "payment_status": "partial",
+    "payment_status_label": "Trả một phần"
+   },
+   "collection": null
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 6
+ }
+}

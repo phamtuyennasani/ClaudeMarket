@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 6,
+  "product_id": 3,
+  "product_name": "Bắp cải",
+  "base_unit": "kg",
+  "receipt_id": 3,
+  "receipt_code": "PN-061226-01",
+  "received_at": "2026-12-06T20:50:00+07:00",
+  "age_days": 3,
+  "is_aging": true,
+  "packaging": {
+   "id": 6,
+   "label": "Ký",
+   "unit_name": "kg",
+   "base_qty": 1
+  },
+  "received_qty": 150,
+  "received_units": 150,
+  "adjusted_qty": 0,
+  "remaining_qty": 46,
+  "remaining_units": 46,
+  "default_sale_price": 12000,
+  "bao_price": 9500,
+  "bao_price_locked": true,
+  "sold_base_qty": 100,
+  "sold_units": 100,
+  "sold_amount": 1200000,
+  "avg_sale_price": 12000,
+  "profit": 250000,
+  "net_received_qty": 150,
+  "net_received_units": 150,
+  "adjusted_units": 0,
+  "shrink_qty": 4,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

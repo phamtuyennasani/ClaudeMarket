@@ -1,0 +1,69 @@
+{
+ "data": {
+  "id": 10,
+  "code": "DB-A1-081226-006",
+  "seq": 6,
+  "shift_id": 4,
+  "created_at": "2026-12-08T12:48:00+07:00",
+  "edited_at": null,
+  "seller": {
+   "id": 3,
+   "name": "Nguyễn Văn Hùng"
+  },
+  "customer": null,
+  "customer_label": "Khách lẻ",
+  "lines_count": 2,
+  "total_amount": 415000,
+  "paid_amount": 415000,
+  "debt_amount": 0,
+  "cash_given": 415000,
+  "change_amount": 0,
+  "payment_status": "paid",
+  "payment_status_label": "Trả đủ",
+  "returned_amount": 0,
+  "has_returns": false,
+  "can_edit": true,
+  "can_return": true,
+  "lines": [
+   {
+    "id": 21,
+    "lot_id": 11,
+    "lot_received_at": "2026-12-07T21:40:00+07:00",
+    "lot_remaining_qty": 180,
+    "product_id": 4,
+    "product_name": "Cà rốt",
+    "packaging_id": 7,
+    "packaging_label": "Bịch 10 kg",
+    "unit_name": "bịch",
+    "unit_base_qty": 10,
+    "quantity": 2,
+    "base_qty": 20,
+    "unit_price": 160000,
+    "amount": 320000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 2
+   },
+   {
+    "id": 22,
+    "lot_id": 8,
+    "lot_received_at": "2026-12-07T21:40:00+07:00",
+    "lot_remaining_qty": 210,
+    "product_id": 2,
+    "product_name": "Su su",
+    "packaging_id": 4,
+    "packaging_label": "Bịch 10 kg",
+    "unit_name": "bịch",
+    "unit_base_qty": 10,
+    "quantity": 1,
+    "base_qty": 10,
+    "unit_price": 95000,
+    "amount": 95000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 1
+   }
+  ],
+  "returns": []
+ }
+}

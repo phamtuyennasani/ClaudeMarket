@@ -1,0 +1,12 @@
+{
+ "data": {
+  "id": 1,
+  "name": "Quán cơm Út Mười",
+  "initials": "ÚM",
+  "phone": "0908555214",
+  "note": "Giao cổng sau",
+  "debt_balance": 4060000,
+  "last_collected_at": "2026-12-08T08:20:00+07:00",
+  "is_active": true
+ }
+}

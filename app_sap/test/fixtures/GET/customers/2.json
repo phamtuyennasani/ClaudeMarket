@@ -1,0 +1,45 @@
+{
+ "data": {
+  "id": 2,
+  "name": "Quán phở Hồng",
+  "initials": "PH",
+  "phone": "0902555761",
+  "note": null,
+  "debt_balance": 2296000,
+  "last_collected_at": null,
+  "is_active": true
+ },
+ "shift": {
+  "id": 4,
+  "new_debt": 2296000,
+  "debt_orders_count": 1,
+  "collected": 0,
+  "collections_count": 0
+ },
+ "ledger": [
+  {
+   "id": 7,
+   "type": "sale",
+   "label": "Đơn ghi nợ",
+   "amount": 2296000,
+   "balance_after": 2296000,
+   "occurred_at": "2026-12-08T11:55:00+07:00",
+   "in_open_shift": true,
+   "note": null,
+   "user": "Trần Thị Mai",
+   "sale": {
+    "id": 9,
+    "code": "DB-A1-081226-005",
+    "payment_status": "debt",
+    "payment_status_label": "Ghi nợ"
+   },
+   "collection": null
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 1
+ }
+}

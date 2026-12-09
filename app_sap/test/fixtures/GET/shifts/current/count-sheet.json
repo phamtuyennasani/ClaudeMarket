@@ -1,0 +1,131 @@
+{
+ "shift": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": null,
+  "collected": null,
+  "shrink_qty": null
+ },
+ "stats": {
+  "orders_count": 6,
+  "revenue": 13069800,
+  "collected": 11273800
+ },
+ "lines": [
+  {
+   "lot_id": 1,
+   "product_id": 1,
+   "product_name": "Cà tím",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "packaging_label": "Thùng 20 kg",
+   "book_qty": 80
+  },
+  {
+   "lot_id": 9,
+   "product_id": 1,
+   "product_name": "Cà tím",
+   "base_unit": "kg",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Thùng 20 kg",
+   "book_qty": 360
+  },
+  {
+   "lot_id": 8,
+   "product_id": 2,
+   "product_name": "Su su",
+   "base_unit": "kg",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Bịch 10 kg",
+   "book_qty": 210
+  },
+  {
+   "lot_id": 6,
+   "product_id": 3,
+   "product_name": "Bắp cải",
+   "base_unit": "kg",
+   "received_at": "2026-12-06T20:50:00+07:00",
+   "packaging_label": "Ký",
+   "book_qty": 46
+  },
+  {
+   "lot_id": 10,
+   "product_id": 3,
+   "product_name": "Bắp cải",
+   "base_unit": "kg",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Ký",
+   "book_qty": 260
+  },
+  {
+   "lot_id": 11,
+   "product_id": 4,
+   "product_name": "Cà rốt",
+   "base_unit": "kg",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Bịch 10 kg",
+   "book_qty": 180
+  },
+  {
+   "lot_id": 7,
+   "product_id": 5,
+   "product_name": "Xà lách",
+   "base_unit": "kg",
+   "received_at": "2026-12-06T20:50:00+07:00",
+   "packaging_label": "Thùng 15 kg",
+   "book_qty": 28
+  },
+  {
+   "lot_id": 12,
+   "product_id": 5,
+   "product_name": "Xà lách",
+   "base_unit": "kg",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Thùng 15 kg",
+   "book_qty": 270
+  },
+  {
+   "lot_id": 13,
+   "product_id": 6,
+   "product_name": "Hành lá",
+   "base_unit": "bó",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "packaging_label": "Bó",
+   "book_qty": 166
+  },
+  {
+   "lot_id": 2,
+   "product_id": 7,
+   "product_name": "Cà chua",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "packaging_label": "Thùng 20 kg",
+   "book_qty": 80
+  },
+  {
+   "lot_id": 4,
+   "product_id": 8,
+   "product_name": "Khổ qua",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "packaging_label": "Bịch 10 kg",
+   "book_qty": 100
+  },
+  {
+   "lot_id": 3,
+   "product_id": 9,
+   "product_name": "Bí đỏ",
+   "base_unit": "kg",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "packaging_label": "Ký",
+   "book_qty": 85
+  }
+ ]
+}

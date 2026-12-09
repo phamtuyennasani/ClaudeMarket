@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../api/api_client.dart';
+import '../../core/layout.dart';
+import '../../data/session.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
+import '../../widgets/modals.dart';
+import 'customers_api.dart';
+
+/// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
+/// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
+/// Trả về khách vừa lưu, hoặc null nếu hủy.
+Future<WholesaleCustomer?> showAddCustomer(
+  BuildContext context, {
+  WholesaleCustomer? edit,
+}) {
+  final key = GlobalKey<_AddCustomerBodyState>();
+  final saving = ValueNotifier(false);
+  final tablet = isTablet(context);
+  return showAppModal<WholesaleCustomer>(
+    context,
+    title: edit == null ? 'Thêm khách sỉ' : 'Sửa thông tin khách',
+    subtitle: edit == null
+        ? 'Khách của ${AppSession.instance.stallName}, được mua nợ'
+        : edit.name,
+    tabletWidth: 600,
+    builder: (_) => _AddCustomerBody(key: key, edit: edit, saving: saving),
+    footer: (ctx) => ValueListenableBuilder<bool>(
+      valueListenable: saving,
+      builder: (ctx, busy, _) => ModalFooter(
+        actions: [
+          AppButton(
+            label: 'Hủy',
+            variant: ButtonVariant.secondary,
+            onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+          ),
+          AppButton(
+            label: edit == null ? 'Thêm khách' : 'Lưu thay đổi',
+            icon: tablet ? AppIcons.check : null,
+            loading: busy,
+            onPressed: () => key.currentState?.submit(),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _AddCustomerBody extends StatefulWidget {
+  const _AddCustomerBody({super.key, required this.saving, this.edit});
+  final WholesaleCustomer? edit;
+  final ValueNotifier<bool> saving;
+
+  @override
+  State<_AddCustomerBody> createState() => _AddCustomerBodyState();
+}
+
+class _AddCustomerBodyState extends State<_AddCustomerBody> {
+  late final _name = TextEditingController(text: widget.edit?.name ?? '');
+  late final _phone = TextEditingController(
+    text: widget.edit?.phoneLabel ?? '',
+  );
+  late final _note = TextEditingController(text: widget.edit?.note ?? '');
+  String? _nameError;
+  String? _phoneError;
+  String? _noteError;
+
+  /// Lỗi không gắn với ô nào (mất mạng...).
+  String? _formError;
+
+  /// Mã chống ghi hai lần: tạo khi bấm thêm, giữ tới khi thành công.
+  String? _idempotencyKey;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (widget.saving.value) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() {
+        _nameError = 'Nhập tên khách';
+        _formError = null;
+      });
+      return;
+    }
+    widget.saving.value = true;
+    setState(() {
+      _nameError = _phoneError = _noteError = _formError = null;
+    });
+    try {
+      final edit = widget.edit;
+      final saved = edit == null
+          ? await createCustomer(
+              name: name,
+              phone: _phone.text,
+              note: _note.text,
+              idempotencyKey: _idempotencyKey ??= ApiClient.newIdempotencyKey(),
+            )
+          : await updateCustomer(
+              edit.id,
+              name: name,
+              phone: _phone.text,
+              note: _note.text,
+            );
+      if (!mounted) return;
+      Navigator.of(context).pop(saved);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      widget.saving.value = false;
+      setState(() {
+        if (e.code == 'CUSTOMER_PHONE_TAKEN') {
+          _phoneError = e.message;
+        } else if (e.errors.isNotEmpty) {
+          _nameError = e.fieldError('name');
+          _phoneError = e.fieldError('phone');
+          _noteError = e.fieldError('note');
+          if (_nameError == null && _phoneError == null && _noteError == null) {
+            _formError = e.message;
+          }
+        } else {
+          _formError = e.message;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      widget.saving.value = false;
+      setState(() => _formError = errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tablet = isTablet(context);
+
+    final nameField = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Tên khách'),
+        AppTextField(
+          controller: _name,
+          height: 48,
+          hint: 'Ví dụ: Quán bún Cô Ba',
+          error: _nameError != null,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_nameError != null || _formError != null) {
+              setState(() => _nameError = _formError = null);
+            }
+          },
+        ),
+        if (_nameError != null) FieldHint(_nameError!, error: true),
+      ],
+    );
+    final phoneField = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Điện thoại'),
+        AppTextField(
+          controller: _phone,
+          height: 48,
+          hint: 'Ví dụ: 0907 555 318',
+          keyboardType: TextInputType.phone,
+          inputFormatters: [_PhoneFormatter()],
+          error: _phoneError != null,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_phoneError != null || _formError != null) {
+              setState(() => _phoneError = _formError = null);
+            }
+          },
+        ),
+        if (_phoneError != null) FieldHint(_phoneError!, error: true),
+      ],
+    );
+    final noteField = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Ghi chú'),
+        AppTextField(
+          controller: _note,
+          height: 48,
+          hint: 'Địa chỉ, người nhận hàng',
+          error: _noteError != null,
+          textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (_noteError != null || _formError != null) {
+              setState(() => _noteError = _formError = null);
+            }
+          },
+          onSubmitted: (_) => submit(),
+        ),
+        if (_noteError != null) FieldHint(_noteError!, error: true),
+        if (_formError != null) FieldHint(_formError!, error: true),
+      ],
+    );
+    final callout = Callout(
+      widget.edit == null
+          ? 'Khách mới bắt đầu với nợ bằng 0. Khách đã có giao dịch thì chỉ ngừng, không xóa.'
+          : 'Sửa tên, điện thoại hoặc ghi chú. Nợ và sổ nợ của khách giữ nguyên.',
+    );
+
+    if (tablet) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 1.5),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: nameField),
+              const SizedBox(width: 14),
+              Expanded(child: phoneField),
+            ],
+          ),
+          const SizedBox(height: 13.5),
+          noteField,
+          const SizedBox(height: 14),
+          callout,
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        nameField,
+        const SizedBox(height: 11.5),
+        phoneField,
+        const SizedBox(height: 11.5),
+        noteField,
+        const SizedBox(height: 12),
+        callout,
+      ],
+    );
+  }
+}
+
+/// Gõ số điện thoại thành nhóm 4-3-3: "0907 555 318".
+class _PhoneFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length > 11) digits = digits.substring(0, 11);
+    final b = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i == 4 || i == 7) b.write(' ');
+      b.write(digits[i]);
+    }
+    final text = b.toString();
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}

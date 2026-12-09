@@ -1,0 +1,73 @@
+{
+ "product": {
+  "id": 2,
+  "name": "Su su",
+  "base_unit": "kg"
+ },
+ "packagings": [
+  {
+   "id": 4,
+   "label": "Bịch 10 kg",
+   "unit_name": "bịch",
+   "base_qty": 10
+  },
+  {
+   "id": 5,
+   "label": "Ký",
+   "unit_name": "kg",
+   "base_qty": 1
+  }
+ ],
+ "lots": [
+  {
+   "id": 8,
+   "product_id": 2,
+   "product_name": "Su su",
+   "base_unit": "kg",
+   "receipt_id": 5,
+   "receipt_code": "PN-071226-02",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "age_days": 2,
+   "is_aging": false,
+   "packaging": {
+    "id": 4,
+    "label": "Bịch 10 kg",
+    "unit_name": "bịch",
+    "base_qty": 10
+   },
+   "received_qty": 500,
+   "received_units": 50,
+   "adjusted_qty": 0,
+   "remaining_qty": 210,
+   "remaining_units": 21,
+   "default_sale_price": 95000,
+   "bao_price": 80000,
+   "bao_price_locked": true,
+   "is_oldest": false,
+   "sale_options": [
+    {
+     "packaging_id": 4,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10,
+     "suggested_price": 95000,
+     "max_quantity": 21,
+     "is_lot_packaging": true,
+     "is_base_unit": false,
+     "factor_editable": false
+    },
+    {
+     "packaging_id": 5,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1,
+     "suggested_price": 9500,
+     "max_quantity": 210,
+     "is_lot_packaging": false,
+     "is_base_unit": true,
+     "factor_editable": false
+    }
+   ]
+  }
+ ]
+}

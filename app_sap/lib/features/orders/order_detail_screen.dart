@@ -1,0 +1,467 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/router_helpers.dart';
+import '../../core/format.dart';
+import '../../core/theme.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/modals.dart';
+import 'orders_api.dart';
+import 'orders_data.dart';
+import 'widgets/order_bits.dart';
+
+/// Nút ở chân ngăn chi tiết đơn trên tablet (và chỗ bấm tên khách sỉ).
+enum OrderSheetAction { edit, returnGoods, customer }
+
+/// B02 trên tablet: ngăn phải 520 nằm trên bảng B01. [sale] là dòng của bảng
+/// (đủ cho tiêu đề); phần thân tải `GET /sales/{id}`, trừ khi [loaded] (vừa tải xong).
+/// Trả về nút người dùng bấm để màn gọi điều hướng tiếp.
+Future<OrderSheetAction?> showOrderSheet(
+  BuildContext context,
+  Sale sale, {
+  bool loaded = false,
+}) {
+  final store = OrdersStore.instance;
+  if (!loaded) store.loadDetail(sale.id);
+  return showSideSheet<OrderSheetAction>(
+    context,
+    title: 'Đơn ${sale.code}',
+    subtitle: sale.soldNote,
+    builder: (context) => ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final detail = store.detail(sale.id);
+        if (detail == null) {
+          return SaleLoadView(
+            error: store.detailError(sale.id),
+            padded: false,
+            onRetry: () => store.loadDetail(sale.id),
+            onBack: () => Navigator.of(context).pop(),
+          );
+        }
+        return OrderDetailBody(
+          sale: detail,
+          tablet: true,
+          onCustomer: () =>
+              Navigator.of(context).pop(OrderSheetAction.customer),
+        );
+      },
+    ),
+    footer: (context) => ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final detail = store.detail(sale.id);
+        return ModalFooter(
+          stretch: true,
+          actions: [
+            AppButton(
+              label: 'Khách trả hàng',
+              icon: AppIcons.undo,
+              variant: ButtonVariant.secondary,
+              onPressed: detail != null && detail.canReturn
+                  ? () =>
+                        Navigator.of(context).pop(OrderSheetAction.returnGoods)
+                  : null,
+            ),
+            AppButton(
+              label: 'Sửa đơn',
+              icon: AppIcons.edit,
+              onPressed: detail != null && detail.canEdit
+                  ? () => Navigator.of(context).pop(OrderSheetAction.edit)
+                  : null,
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// B02 Chi tiết đơn trên điện thoại (màn con của `/don`), tải `GET /sales/{id}`.
+class OrderDetailScreen extends StatefulWidget {
+  const OrderDetailScreen({super.key, required this.id});
+
+  /// `null` khi đường dẫn không phải id số.
+  final int? id;
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.id;
+    if (id != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) OrdersStore.instance.loadDetail(id);
+      });
+    }
+  }
+
+  void _back() => goBack(context, '/don');
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.id;
+    if (id == null) {
+      return AppPage(
+        tab: NavTab.sell,
+        title: 'Chi tiết đơn',
+        onBack: _back,
+        body: OrderNotFound(onBack: _back),
+      );
+    }
+    final store = OrdersStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final sale = store.detail(id);
+        if (sale == null) {
+          return AppPage(
+            tab: NavTab.sell,
+            title: 'Chi tiết đơn',
+            onBack: _back,
+            background: Colors.white,
+            body: SaleLoadView(
+              error: store.detailError(id),
+              onRetry: () => store.loadDetail(id),
+              onBack: () => context.go('/don'),
+            ),
+          );
+        }
+        return AppPage(
+          tab: NavTab.sell,
+          title: 'Đơn ${sale.code}',
+          subtitle: sale.soldNote,
+          onBack: _back,
+          background: Colors.white,
+          phoneBottom: PhoneActionBar(
+            children: [
+              AppButton(
+                label: 'Khách trả hàng',
+                variant: ButtonVariant.secondary,
+                onPressed: sale.canReturn
+                    ? () => context.push('/don/${sale.id}/tra-hang')
+                    : null,
+              ),
+              AppButton(
+                label: 'Sửa đơn',
+                onPressed: sale.canEdit
+                    ? () => context.push('/don/${sale.id}/sua')
+                    : null,
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh: () => store.loadDetail(id),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              child: OrderDetailBody(
+                sale: sale,
+                tablet: false,
+                onCustomer: () {
+                  final c = sale.customer;
+                  if (c != null) context.push('/khach/${c.id}');
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Nội dung chi tiết đơn, dùng chung cho màn điện thoại và ngăn phải tablet.
+class OrderDetailBody extends StatelessWidget {
+  const OrderDetailBody({
+    super.key,
+    required this.sale,
+    required this.tablet,
+    this.onCustomer,
+  });
+
+  final Sale sale;
+  final bool tablet;
+
+  /// Bấm tên khách sỉ: sang sổ nợ của khách.
+  final VoidCallback? onCustomer;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = SizedBox(height: tablet ? 14 : 12);
+    final onTap = sale.isRetail ? null : onCustomer;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tablet
+            ? Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  child: _CustomerRow(sale: sale, tappable: onTap != null),
+                ),
+              )
+            : AppCard(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                onTap: onTap,
+                child: _CustomerRow(sale: sale, tappable: onTap != null),
+              ),
+        if (sale.lines.isNotEmpty) ...[
+          gap,
+          tablet ? _LinesTable(sale: sale) : _LinesCard(sale: sale),
+        ],
+        gap,
+        SummaryBox(
+          lines: [
+            SummaryLine('Tổng tiền', money(sale.total), emphasis: true),
+            SummaryLine('Khách đưa', money(sale.cashGiven)),
+            if (sale.change > 0) SummaryLine('Tiền thối', money(sale.change)),
+            if (sale.oldDebtPaid > 0)
+              SummaryLine('Trả nợ cũ', money(sale.oldDebtPaid)),
+            if (!sale.isRetail)
+              SummaryLine('Ghi nợ từ đơn này', money(sale.debt)),
+            if (sale.returnedAmount > 0)
+              SummaryLine('Khách đã trả hàng', money(sale.returnedAmount)),
+          ],
+        ),
+        if (sale.returns.isNotEmpty) ...[gap, _ReturnsList(sale: sale)],
+        gap,
+        Callout(
+          _ruleText(sale),
+          tone: sale.canEdit ? CalloutTone.success : CalloutTone.warn,
+        ),
+      ],
+    );
+  }
+
+  static String _ruleText(Sale sale) {
+    if (sale.canEdit) {
+      return 'Sửa được khi ca còn mở và đơn chưa có trả hàng. Không đổi khách, không xóa hết dòng.';
+    }
+    final more = sale.canReturn
+        ? 'Vẫn ghi nhận thêm trả hàng được.'
+        : 'Hàng của đơn đã trả hết.';
+    if (sale.hasReturns) {
+      return 'Đơn đã có trả hàng nên không sửa được nữa. $more';
+    }
+    return 'Ca của đơn này đã chốt nên không sửa được. Bán nhầm thì ghi khách trả hàng.';
+  }
+}
+
+class _CustomerRow extends StatelessWidget {
+  const _CustomerRow({required this.sale, required this.tappable});
+  final Sale sale;
+
+  /// Khách sỉ: bấm để xem sổ nợ, có mũi tên bên phải.
+  final bool tappable;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = sale.customerNote;
+    return Row(
+      children: [
+        Expanded(
+          child: note == null
+              ? Text(
+                  sale.customerLabel,
+                  style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+                )
+              : TwoLineText(sale.customerLabel, note),
+        ),
+        const SizedBox(width: 10),
+        OrderTags(sale, gap: 4),
+        if (tappable) ...[
+          const SizedBox(width: 6),
+          const AppIcon(
+            AppIcons.right,
+            size: 18,
+            color: AppColors.textSecondary,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// "Đã trả 2 bịch" dưới dòng hàng có trả.
+Widget? _returnedNote(SaleLine l, {bool end = false}) => l.returnedQuantity > 0
+    ? Text(
+        'Đã trả ${qty(l.returnedQuantity)} ${l.unitName}',
+        textAlign: end ? TextAlign.right : TextAlign.left,
+        style: AppText.s(
+          12.5,
+          w: AppText.medium,
+          c: OrderColors.returned,
+          lh: 17,
+        ),
+      )
+    : null;
+
+/// Điện thoại: mỗi dòng hàng một hàng trong thẻ, tiền bên phải.
+class _LinesCard extends StatelessWidget {
+  const _LinesCard({required this.sale});
+  final Sale sale;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        children: [
+          for (var i = 0; i < sale.lines.length; i++) ...[
+            if (i > 0) const HDivider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TwoLineText(
+                      sale.lines[i].productName,
+                      sale.lines[i].lotLabel,
+                      below: _returnedNote(sale.lines[i]),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  TwoLineText(
+                    money(sale.lines[i].amount),
+                    '${sale.lines[i].qtyLabel} × ${money(sale.lines[i].unitPrice)}',
+                    end: true,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Tablet: bảng Sản phẩm và lô / Số lượng / Giá / Thành tiền, viền #EDF1EF bo 12.
+class _LinesTable extends StatelessWidget {
+  const _LinesTable({required this.sale});
+  final Sale sale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      foregroundDecoration: cardBorder(
+        radius: AppRadius.lg,
+        color: AppColors.divider,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: AppTable(
+        bordered: false,
+        rowHeight: 62,
+        columns: const [
+          TableCol('Sản phẩm và lô', flex: 1455),
+          TableCol('Số lượng', flex: 930, align: TextAlign.right),
+          TableCol('Giá', flex: 1130, align: TextAlign.right),
+          TableCol('Thành tiền', flex: 1225, align: TextAlign.right),
+        ],
+        rows: [
+          for (final l in sale.lines)
+            [
+              TwoLineText(l.productName, l.lotLabel),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [cellText(l.qtyLabel), ?_returnedNote(l, end: true)],
+              ),
+              cellText(money(l.unitPrice)),
+              cellText(money(l.amount), w: AppText.semibold),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Các lần khách trả hàng của đơn: giờ, giá trị, phần trừ nợ, tiền trả lại, hàng trả.
+class _ReturnsList extends StatelessWidget {
+  const _ReturnsList({required this.sale});
+  final Sale sale;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = {for (final l in sale.lines) l.id: l};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle('Khách trả hàng', size: 15.5),
+        const SizedBox(height: 8),
+        for (var i = 0; i < sale.returns.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          _ReturnCard(ret: sale.returns[i], lines: names),
+        ],
+      ],
+    );
+  }
+}
+
+class _ReturnCard extends StatelessWidget {
+  const _ReturnCard({required this.ret, required this.lines});
+  final SaleReturn ret;
+  final Map<int, SaleLine> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final moneyNotes = <String>[
+      if (ret.debtOffset > 0) 'trừ nợ ${money(ret.debtOffset)}',
+      if (ret.cashRefund > 0) 'trả lại ${money(ret.cashRefund)} tiền mặt',
+    ];
+    final goods = [
+      for (final l in ret.lines)
+        if (lines[l.saleLineId] case final line?)
+          '${line.productName} ${qty(l.quantity)} ${line.unitName}',
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Lúc ${time(ret.createdAt)} ${dayMonth(ret.createdAt)}',
+                  style: AppText.s(14, w: AppText.medium, lh: 20),
+                ),
+              ),
+              Text(
+                money(ret.total),
+                style: AppText.s(15, w: AppText.semibold, lh: 22),
+              ),
+            ],
+          ),
+          if (goods.isNotEmpty)
+            Text(
+              goods.join(', '),
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          if (moneyNotes.isNotEmpty)
+            Text(
+              moneyNotes.join(', '),
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+        ],
+      ),
+    );
+  }
+}

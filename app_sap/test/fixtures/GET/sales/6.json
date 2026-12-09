@@ -1,0 +1,78 @@
+{
+ "data": {
+  "id": 6,
+  "code": "DB-A1-081226-002",
+  "seq": 2,
+  "shift_id": 4,
+  "created_at": "2026-12-08T10:02:00+07:00",
+  "edited_at": null,
+  "seller": {
+   "id": 2,
+   "name": "Trần Thị Mai"
+  },
+  "customer": {
+   "id": 3,
+   "name": "Bếp cơm Bảy Thu",
+   "initials": "BT",
+   "phone": "0914555038",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true
+  },
+  "customer_label": "Bếp cơm Bảy Thu",
+  "lines_count": 2,
+  "total_amount": 1236000,
+  "paid_amount": 1236000,
+  "debt_amount": 0,
+  "cash_given": 1236000,
+  "change_amount": 0,
+  "payment_status": "paid",
+  "payment_status_label": "Trả đủ",
+  "returned_amount": 0,
+  "has_returns": false,
+  "can_edit": true,
+  "can_return": true,
+  "lines": [
+   {
+    "id": 11,
+    "lot_id": 11,
+    "lot_received_at": "2026-12-07T21:40:00+07:00",
+    "lot_remaining_qty": 180,
+    "product_id": 4,
+    "product_name": "Cà rốt",
+    "packaging_id": 7,
+    "packaging_label": "Bịch 10 kg",
+    "unit_name": "bịch",
+    "unit_base_qty": 10,
+    "quantity": 6,
+    "base_qty": 60,
+    "unit_price": 160000,
+    "amount": 960000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 6
+   },
+   {
+    "id": 12,
+    "lot_id": 13,
+    "lot_received_at": "2026-12-07T21:40:00+07:00",
+    "lot_remaining_qty": 166,
+    "product_id": 6,
+    "product_name": "Hành lá",
+    "packaging_id": 11,
+    "packaging_label": "Bó",
+    "unit_name": "bó",
+    "unit_base_qty": 1,
+    "quantity": 46,
+    "base_qty": 46,
+    "unit_price": 6000,
+    "amount": 276000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 46
+   }
+  ],
+  "returns": []
+ }
+}

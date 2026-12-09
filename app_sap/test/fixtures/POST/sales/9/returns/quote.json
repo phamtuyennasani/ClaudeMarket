@@ -1,0 +1,14 @@
+{
+ "total_amount": 184000,
+ "debt_offset_amount": 184000,
+ "cash_refund_amount": 0,
+ "debt_before": 2296000,
+ "debt_after": 2112000,
+ "lines": [
+  {
+   "sale_line_id": 18,
+   "quantity": 2,
+   "amount": 184000
+  }
+ ]
+}

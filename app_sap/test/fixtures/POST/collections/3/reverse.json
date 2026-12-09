@@ -1,0 +1,27 @@
+{
+ "data": {
+  "id": 3,
+  "customer_id": 1,
+  "shift_id": 4,
+  "sale_id": null,
+  "amount": 500000,
+  "note": null,
+  "collected_by": "Nguyễn Văn Hùng",
+  "created_at": "2026-12-08T08:20:00+07:00",
+  "is_reversed": true,
+  "reversed_at": "2026-12-09T12:22:08+07:00",
+  "reversal_reason": "Ghi nhầm khách",
+  "can_edit": false,
+  "can_reverse": false
+ },
+ "customer": {
+  "id": 1,
+  "name": "Quán cơm Út Mười",
+  "initials": "ÚM",
+  "phone": "0908555214",
+  "note": null,
+  "debt_balance": 4560000,
+  "last_collected_at": "2026-12-08T08:20:00+07:00",
+  "is_active": true
+ }
+}

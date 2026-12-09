@@ -1,0 +1,73 @@
+{
+ "product": {
+  "id": 8,
+  "name": "Khổ qua",
+  "base_unit": "kg"
+ },
+ "packagings": [
+  {
+   "id": 14,
+   "label": "Bịch 10 kg",
+   "unit_name": "bịch",
+   "base_qty": 10
+  },
+  {
+   "id": 15,
+   "label": "Ký",
+   "unit_name": "kg",
+   "base_qty": 1
+  }
+ ],
+ "lots": [
+  {
+   "id": 4,
+   "product_id": 8,
+   "product_name": "Khổ qua",
+   "base_unit": "kg",
+   "receipt_id": 1,
+   "receipt_code": "PN-051226-01",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "age_days": 4,
+   "is_aging": true,
+   "packaging": {
+    "id": 14,
+    "label": "Bịch 10 kg",
+    "unit_name": "bịch",
+    "base_qty": 10
+   },
+   "received_qty": 100,
+   "received_units": 10,
+   "adjusted_qty": 0,
+   "remaining_qty": 100,
+   "remaining_units": 10,
+   "default_sale_price": 150000,
+   "bao_price": 128000,
+   "bao_price_locked": true,
+   "is_oldest": false,
+   "sale_options": [
+    {
+     "packaging_id": 14,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10,
+     "suggested_price": 150000,
+     "max_quantity": 10,
+     "is_lot_packaging": true,
+     "is_base_unit": false,
+     "factor_editable": false
+    },
+    {
+     "packaging_id": 15,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1,
+     "suggested_price": 15000,
+     "max_quantity": 100,
+     "is_lot_packaging": false,
+     "is_base_unit": true,
+     "factor_editable": false
+    }
+   ]
+  }
+ ]
+}

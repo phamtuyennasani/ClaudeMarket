@@ -47,7 +47,7 @@ class SaleController extends ApiController
         $stats = $this->metrics->forShift($shift);
 
         return response()->json([
-            'shift' => Present::shift($shift),
+            'shift' => Present::shift($shift, $shift->isOpen() ? $stats : null),
             'summary' => [
                 'orders_count' => $stats['orders_count'],
                 'debt_orders_count' => $stats['debt_orders_count'],

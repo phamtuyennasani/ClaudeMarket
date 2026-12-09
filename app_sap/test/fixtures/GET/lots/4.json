@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 4,
+  "product_id": 8,
+  "product_name": "Khổ qua",
+  "base_unit": "kg",
+  "receipt_id": 1,
+  "receipt_code": "PN-051226-01",
+  "received_at": "2026-12-05T21:15:00+07:00",
+  "age_days": 4,
+  "is_aging": true,
+  "packaging": {
+   "id": 14,
+   "label": "Bịch 10 kg",
+   "unit_name": "bịch",
+   "base_qty": 10
+  },
+  "received_qty": 100,
+  "received_units": 10,
+  "adjusted_qty": 0,
+  "remaining_qty": 100,
+  "remaining_units": 10,
+  "default_sale_price": 150000,
+  "bao_price": 128000,
+  "bao_price_locked": true,
+  "sold_base_qty": 0,
+  "sold_units": 0,
+  "sold_amount": 0,
+  "avg_sale_price": null,
+  "profit": 0,
+  "net_received_qty": 100,
+  "net_received_units": 10,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

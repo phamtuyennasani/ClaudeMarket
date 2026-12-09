@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 3,
+  "product_id": 9,
+  "product_name": "Bí đỏ",
+  "base_unit": "kg",
+  "receipt_id": 1,
+  "receipt_code": "PN-051226-01",
+  "received_at": "2026-12-05T21:15:00+07:00",
+  "age_days": 4,
+  "is_aging": true,
+  "packaging": {
+   "id": 16,
+   "label": "Ký",
+   "unit_name": "kg",
+   "base_qty": 1
+  },
+  "received_qty": 100,
+  "received_units": 100,
+  "adjusted_qty": 0,
+  "remaining_qty": 85,
+  "remaining_units": 85,
+  "default_sale_price": 14000,
+  "bao_price": 11500,
+  "bao_price_locked": true,
+  "sold_base_qty": 15,
+  "sold_units": 15,
+  "sold_amount": 210000,
+  "avg_sale_price": 14000,
+  "profit": 37500,
+  "net_received_qty": 100,
+  "net_received_units": 100,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

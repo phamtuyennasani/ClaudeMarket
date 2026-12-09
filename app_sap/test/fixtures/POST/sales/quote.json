@@ -1,0 +1,26 @@
+{
+ "total_amount": 680000,
+ "cash_given": 700000,
+ "paid_amount": 680000,
+ "debt_amount": 0,
+ "debt_payment_amount": 0,
+ "change_amount": 20000,
+ "payment_status": "paid",
+ "payment_status_label": "Trả đủ",
+ "debt_before": null,
+ "debt_after": null,
+ "lines": [
+  {
+   "lot_id": 1,
+   "product_name": "Cà tím",
+   "packaging_id": 1,
+   "packaging_label": "Thùng 20 kg",
+   "unit_name": "thùng",
+   "unit_base_qty": 20,
+   "quantity": 2,
+   "base_qty": 40,
+   "unit_price": 340000,
+   "amount": 680000
+  }
+ ]
+}

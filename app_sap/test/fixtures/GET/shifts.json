@@ -1,0 +1,45 @@
+{
+ "data": [
+  {
+   "id": 3,
+   "work_date": "2026-12-07",
+   "label": "Ca ngày 07/12",
+   "status": "closed",
+   "opened_at": "2026-12-07T06:05:00+07:00",
+   "closed_at": "2026-12-08T06:12:00+07:00",
+   "closed_by": "Nguyễn Văn Hùng",
+   "orders_count": 2,
+   "next_order_no": null,
+   "revenue": 7590000,
+   "collected": 4800000,
+   "shrink_qty": 6,
+   "shrink_by_unit": [
+    {
+     "unit": "kg",
+     "qty": 6
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "work_date": "2026-12-05",
+   "label": "Ca ngày 05/12",
+   "status": "closed",
+   "opened_at": "2026-12-05T21:15:00+07:00",
+   "closed_at": "2026-12-07T06:05:00+07:00",
+   "closed_by": "Nguyễn Văn Hùng",
+   "orders_count": 2,
+   "next_order_no": null,
+   "revenue": 4090000,
+   "collected": 2320000,
+   "shrink_qty": 0,
+   "shrink_by_unit": []
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 20,
+  "total": 2
+ }
+}

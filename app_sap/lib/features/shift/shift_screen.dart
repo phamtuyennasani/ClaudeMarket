@@ -1,0 +1,529 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/router_helpers.dart';
+import '../../core/format.dart';
+import '../../core/layout.dart';
+import '../../core/theme.dart';
+import '../../data/session.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/load_states.dart';
+import 'shift_api.dart';
+import 'widgets/shift_parts.dart';
+
+/// F01 Ca làm việc: ca đang mở và số liệu (`GET /shifts/current`), các ca trước
+/// (`GET /shifts`), nút chốt ca.
+///
+/// Điện thoại: vào từ màn Thêm (nút quay lại về `/them`, thanh dưới vẫn chọn "Thêm").
+/// Tablet: mục "Ca" trên thanh bên.
+/// Xem trạng thái phụ: `/ca?demo=loading`, `/ca?demo=empty` (chưa có ca nào đã chốt).
+class ShiftScreen extends StatefulWidget {
+  const ShiftScreen({super.key});
+
+  @override
+  State<ShiftScreen> createState() => _ShiftScreenState();
+}
+
+class _ShiftScreenState extends State<ShiftScreen> {
+  final _session = AppSession.instance;
+
+  bool _started = false;
+  bool _loading = false;
+  Object? _error;
+  CurrentShift? _current;
+  List<ShiftInfo> _previous = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _session.addListener(_onSession);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    // Khung "đang tải" chỉ là giao diện, không gọi API.
+    if (demoStateOf(GoRouterState.of(context).uri) != DemoState.loading) {
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_onSession);
+    super.dispose();
+  }
+
+  /// Ca trong phiên đổi (vừa chốt ca, ca mới tự mở): tải lại.
+  void _onSession() {
+    final loaded = _current;
+    if (loaded == null || _loading) return;
+    final id = _session.shift?.id;
+    if (id != null && id != loaded.shift.id) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait<Object>([
+        fetchCurrentShift(),
+        fetchClosedShifts(),
+      ]);
+      _current = results[0] as CurrentShift;
+      _previous = results[1] as List<ShiftInfo>;
+    } on Object catch (e) {
+      _error = e;
+      // Đã có số liệu (kéo để tải lại): giữ số cũ, chỉ báo lỗi.
+      if (_current != null && mounted) showApiError(context, e);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final demo = demoStateOf(GoRouterState.of(context).uri);
+    final tablet = isTablet(context);
+    final current = _current;
+    final emptyHistory = demo == DemoState.empty;
+
+    final Widget body;
+    if (demo == DemoState.loading || (current == null && _error == null)) {
+      body = _Loading(tablet: tablet);
+    } else if (current == null) {
+      body = LoadErrorView(error: _error!, onRetry: _load);
+    } else {
+      final data = _ShiftData(
+        current: current,
+        previous: _previous,
+        history: emptyHistory ? const [] : _previous,
+      );
+      body = RefreshIndicator(
+        onRefresh: _load,
+        child: tablet ? _TabletBody(data: data) : _PhoneBody(data: data),
+      );
+    }
+
+    return AppPage(
+      tab: NavTab.shift,
+      title: 'Ca làm việc',
+      subtitle: tablet
+          ? 'Ca tự mở sau khi chốt ca trước. Sạp chốt ca vào buổi sáng.'
+          : 'Ca tự mở sau khi chốt ca trước',
+      onBack: () => goBack(context, NavTab.more.path),
+      showPhoneNav: true,
+      background: tablet ? AppColors.bg : Colors.white,
+      tabletActions: const [ShiftChip(), SizedBox(width: 10), StaffChip()],
+      body: body,
+    );
+  }
+}
+
+/// Dữ liệu đã tải của màn ca.
+class _ShiftData {
+  const _ShiftData({
+    required this.current,
+    required this.previous,
+    required this.history,
+  });
+
+  final CurrentShift current;
+
+  /// Các ca đã chốt, mới nhất trước.
+  final List<ShiftInfo> previous;
+
+  /// Các ca hiện ở bảng "Các ca trước" (rỗng khi `?demo=empty`).
+  final List<ShiftInfo> history;
+
+  ShiftInfo get shift => current.shift;
+  ShiftStats get stats => current.stats;
+  ShiftInfo? get lastClosed => previous.isEmpty ? null : previous.first;
+}
+
+void _startClosing(BuildContext context) => context.go('/ca/chot');
+
+/// Sạp chốt ca vào sáng hôm sau: ca mang ngày hôm nay thì sáng mai mới chốt được.
+String _closeNote(DateTime workDate) {
+  final today = DateUtils.dateOnly(DateTime.now());
+  return DateUtils.dateOnly(workDate).isBefore(today)
+      ? 'Đã tới lúc chốt ca này, nên chốt trước 7 giờ sáng.'
+      : 'Chốt ca này vào sáng mai, trước 7 giờ.';
+}
+
+/// "06:12 hôm nay", "21:15 hôm qua", "21:15 ngày 05/12".
+String _openedAt(DateTime at) {
+  final today = DateUtils.dateOnly(DateTime.now());
+  final day = DateUtils.dateOnly(at);
+  final when = day == today
+      ? 'hôm nay'
+      : day == DateUtils.addDaysToDate(today, -1)
+      ? 'hôm qua'
+      : 'ngày ${dayMonth(at)}';
+  return '${time(at)} $when';
+}
+
+String _phoneNote(_ShiftData d) {
+  final prev = d.lastClosed;
+  final note = _closeNote(d.shift.workDate);
+  return prev == null
+      ? note
+      : 'Ca mở ngay sau khi chốt ca ${dayMonth(prev.workDate)}. $note';
+}
+
+String _tabletNote(_ShiftData d) {
+  final prev = d.lastClosed;
+  final opened = d.shift.openedAt;
+  final note = _closeNote(d.shift.workDate);
+  if (opened == null) return note;
+  return prev == null
+      ? 'Mở lúc ${time(opened)}. $note'
+      : 'Mở lúc ${time(opened)} sau khi chốt ca ${dayMonth(prev.workDate)}. $note';
+}
+
+List<ShiftStat> _stats(ShiftStats s, {required bool tablet}) => [
+  ShiftStat('Số đơn', '${s.ordersCount} đơn', 'trong ca này'),
+  ShiftStat(
+    'Doanh thu',
+    money(s.revenue),
+    s.newDebt > 0 ? 'gồm ${money(s.newDebt)} ghi nợ' : 'gồm cả ghi nợ',
+  ),
+  ShiftStat(
+    'Tiền đã thu',
+    money(s.collected),
+    '${tablet ? 'cộng' : 'gồm'} ${money(s.debtCollected)} thu nợ',
+  ),
+  ShiftStat('Lợi nhuận của sạp', money(s.profit), 'doanh thu trừ giá báo'),
+];
+
+/// Lô chưa có giá báo chưa được tính vào lợi nhuận.
+Widget? _missingBaoNote(ShiftStats s) => s.lotsMissingBaoPrice > 0
+    ? Callout(
+        'Lợi nhuận chưa tính ${s.lotsMissingBaoPrice} lô chưa có giá báo. '
+        'Đầu mối nhập giá báo xong thì số này tự cập nhật.',
+        tone: CalloutTone.warn,
+      )
+    : null;
+
+String _dateTime(DateTime? d) => d == null ? '' : '${dayMonth(d)} ${time(d)}';
+
+/// Hao hụt của ca theo từng đơn vị gốc: "4 kg, 2 bó".
+String _shrink(ShiftInfo s) => s.shrinkLabel;
+
+const _openTag = StatusTag('Đang mở', tone: TagTone.blue, dot: true);
+const _closedTag = StatusTag('Đã chốt', tone: TagTone.success, dot: true);
+
+// ---------------------------------------------------------------- Điện thoại
+
+class _PhoneBody extends StatelessWidget {
+  const _PhoneBody({required this.data});
+  final _ShiftData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = data.shift;
+    final history = data.history;
+    final missing = _missingBaoNote(data.stats);
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const ClockTile(size: 44, iconSize: 22, radius: AppRadius.lg),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ca ngày ${dayMonth(c.workDate)}',
+                          style: AppText.s(17, w: AppText.semibold, lh: 23),
+                        ),
+                        if (c.openedAt != null)
+                          Text(
+                            'Mở lúc ${_openedAt(c.openedAt!)}',
+                            style: AppText.s(
+                              12.5,
+                              c: AppColors.textSecondary,
+                              lh: 17,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _openTag,
+                ],
+              ),
+              const SizedBox(height: 11.5),
+              Text(
+                _phoneNote(data),
+                style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
+              ),
+              const SizedBox(height: 12.5),
+              AppButton(
+                label: 'Chốt ca',
+                icon: AppIcons.check,
+                expand: true,
+                onPressed: () => _startClosing(context),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ShiftStatGrid(
+          items: _stats(data.stats, tablet: false),
+          columns: 2,
+          tablet: false,
+        ),
+        if (missing != null) ...[const SizedBox(height: 12), missing],
+        const SizedBox(height: 12),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 11, 14, 5),
+                child: Text(
+                  'Các ca trước',
+                  style: AppText.s(16.5, w: AppText.semibold, lh: 24),
+                ),
+              ),
+              if (history.isEmpty)
+                const _NoHistory()
+              else
+                for (var i = 0; i < history.length; i++) ...[
+                  if (i > 0) const HDivider(),
+                  _PhoneHistoryRow(shift: history[i]),
+                ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PhoneHistoryRow extends StatelessWidget {
+  const _PhoneHistoryRow({required this.shift});
+  final ShiftInfo shift;
+
+  @override
+  Widget build(BuildContext context) {
+    final by = shift.closedBy;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12.5, 14, 13.5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Ca ${dayMonth(shift.workDate)}',
+                  style: AppText.s(15, w: AppText.semibold, lh: 22),
+                ),
+              ),
+              _closedTag,
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${shift.ordersCount} đơn, hao hụt ${_shrink(shift)}',
+                  style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
+                ),
+              ),
+              Text(
+                money(shift.revenue),
+                style: AppText.s(13.5, w: AppText.semibold, lh: 19.5),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Chốt ${_dateTime(shift.closedAt)}${by == null ? '' : ', $by'}',
+            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoHistory extends StatelessWidget {
+  const _NoHistory();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+    child: Text(
+      'Chưa có ca nào đã chốt.',
+      style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- Tablet
+
+class _TabletBody extends StatelessWidget {
+  const _TabletBody({required this.data});
+  final _ShiftData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = data.shift;
+    final history = data.history;
+    final missing = _missingBaoNote(data.stats);
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      children: [
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Row(
+            children: [
+              const ClockTile(size: 52, iconSize: 26, radius: AppRadius.card),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Ca ngày ${dayMonth(c.workDate)}',
+                            style: AppText.s(18, w: AppText.semibold, lh: 24.5),
+                          ),
+                        ),
+                        const SizedBox(width: 10.5),
+                        _openTag,
+                      ],
+                    ),
+                    Text(
+                      _tabletNote(data),
+                      style: AppText.s(
+                        15,
+                        c: AppColors.textSecondary,
+                        lh: 20.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              AppButton(
+                label: 'Chốt ca',
+                icon: AppIcons.check,
+                height: 52,
+                onPressed: () => _startClosing(context),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        ShiftStatGrid(
+          items: _stats(data.stats, tablet: true),
+          columns: 4,
+          tablet: true,
+        ),
+        if (missing != null) ...[const SizedBox(height: 14), missing],
+        const SizedBox(height: 14),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 13, 20, 15),
+                child: Text(
+                  'Các ca trước',
+                  style: AppText.s(16.5, w: AppText.semibold, lh: 24),
+                ),
+              ),
+              if (history.isEmpty)
+                const _NoHistory()
+              else
+                AppTable(
+                  bordered: false,
+                  rowHeight: 51.5,
+                  columns: const [
+                    TableCol('Ca', flex: 124),
+                    TableCol('Trạng thái', flex: 128),
+                    TableCol('Mở lúc', flex: 142),
+                    TableCol('Chốt lúc', flex: 142),
+                    TableCol('Người chốt', flex: 187),
+                    TableCol('Số đơn', flex: 81, align: TextAlign.right),
+                    TableCol('Doanh thu', flex: 147, align: TextAlign.right),
+                    TableCol('Hao hụt', flex: 97, align: TextAlign.right),
+                  ],
+                  rows: [
+                    for (final s in history)
+                      [
+                        Text(
+                          'Ca ${dayMonth(s.workDate)}',
+                          style: AppText.s(15, w: AppText.semibold, lh: 22),
+                        ),
+                        _closedTag,
+                        _cellText(_dateTime(s.openedAt)),
+                        _cellText(_dateTime(s.closedAt)),
+                        _cellText(s.closedBy ?? ''),
+                        _cellText('${s.ordersCount}'),
+                        _cellText(money(s.revenue)),
+                        _cellText(_shrink(s)),
+                      ],
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static Widget _cellText(String text) => Text(
+    text,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: AppText.s(15, lh: 22),
+  );
+}
+
+// ---------------------------------------------------------------- Đang tải
+
+class _Loading extends StatelessWidget {
+  const _Loading({required this.tablet});
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final heights = tablet
+        ? const [90.0, 96.5, 246.5]
+        : const [185.0, 169.5, 240.0];
+    return ListView(
+      padding: tablet
+          ? const EdgeInsets.fromLTRB(20, 16, 20, 20)
+          : const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        for (var i = 0; i < heights.length; i++) ...[
+          if (i > 0) SizedBox(height: tablet ? 14 : 12),
+          Skeleton(height: heights[i], radius: AppRadius.card),
+        ],
+      ],
+    );
+  }
+}

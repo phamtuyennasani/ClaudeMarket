@@ -1,0 +1,95 @@
+{
+ "product": {
+  "id": 3,
+  "name": "Bắp cải",
+  "base_unit": "kg"
+ },
+ "packagings": [
+  {
+   "id": 6,
+   "label": "Ký",
+   "unit_name": "kg",
+   "base_qty": 1
+  }
+ ],
+ "lots": [
+  {
+   "id": 6,
+   "product_id": 3,
+   "product_name": "Bắp cải",
+   "base_unit": "kg",
+   "receipt_id": 3,
+   "receipt_code": "PN-061226-01",
+   "received_at": "2026-12-06T20:50:00+07:00",
+   "age_days": 3,
+   "is_aging": true,
+   "packaging": {
+    "id": 6,
+    "label": "Ký",
+    "unit_name": "kg",
+    "base_qty": 1
+   },
+   "received_qty": 150,
+   "received_units": 150,
+   "adjusted_qty": 0,
+   "remaining_qty": 46,
+   "remaining_units": 46,
+   "default_sale_price": 12000,
+   "bao_price": 9500,
+   "bao_price_locked": true,
+   "is_oldest": true,
+   "sale_options": [
+    {
+     "packaging_id": 6,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1,
+     "suggested_price": 12000,
+     "max_quantity": 46,
+     "is_lot_packaging": true,
+     "is_base_unit": true,
+     "factor_editable": false
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "product_id": 3,
+   "product_name": "Bắp cải",
+   "base_unit": "kg",
+   "receipt_id": 5,
+   "receipt_code": "PN-071226-02",
+   "received_at": "2026-12-07T21:40:00+07:00",
+   "age_days": 2,
+   "is_aging": false,
+   "packaging": {
+    "id": 6,
+    "label": "Ký",
+    "unit_name": "kg",
+    "base_qty": 1
+   },
+   "received_qty": 380,
+   "received_units": 380,
+   "adjusted_qty": 0,
+   "remaining_qty": 260,
+   "remaining_units": 260,
+   "default_sale_price": 12000,
+   "bao_price": 9500,
+   "bao_price_locked": false,
+   "is_oldest": false,
+   "sale_options": [
+    {
+     "packaging_id": 6,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1,
+     "suggested_price": 12000,
+     "max_quantity": 260,
+     "is_lot_packaging": true,
+     "is_base_unit": true,
+     "factor_editable": false
+    }
+   ]
+  }
+ ]
+}

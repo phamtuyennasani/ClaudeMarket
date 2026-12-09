@@ -1,0 +1,62 @@
+{
+ "data": {
+  "id": 3,
+  "code": "PN-061226-01",
+  "status": "completed",
+  "status_label": "Hoàn tất",
+  "app_state": "done",
+  "note": null,
+  "revision": 0,
+  "sent_at": "2026-12-06T20:50:00+07:00",
+  "received_at": "2026-12-06T20:50:00+07:00",
+  "bao_price_due_at": "2026-12-08T23:59:59+07:00",
+  "bao_price_overdue": false,
+  "lines_count": 2,
+  "short_lines_count": 0,
+  "bao_missing_count": 0,
+  "lines": [
+   {
+    "id": 6,
+    "product_id": 3,
+    "product_name": "Bắp cải",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 6,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1
+    },
+    "expected_qty": 150,
+    "received_qty": 150,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 12000,
+    "lot_id": 6,
+    "bao_price": 9500,
+    "bao_price_locked": true,
+    "media": []
+   },
+   {
+    "id": 7,
+    "product_id": 5,
+    "product_name": "Xà lách",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 9,
+     "label": "Thùng 15 kg",
+     "unit_name": "thùng",
+     "base_qty": 15
+    },
+    "expected_qty": 6,
+    "received_qty": 6,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 280000,
+    "lot_id": 7,
+    "bao_price": 240000,
+    "bao_price_locked": true,
+    "media": []
+   }
+  ]
+ }
+}

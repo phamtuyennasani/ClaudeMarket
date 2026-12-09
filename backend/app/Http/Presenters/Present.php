@@ -46,9 +46,18 @@ final class Present
         return ['id' => $stall->id, 'code' => $stall->code, 'name' => $stall->name];
     }
 
-    /** @return array<string, mixed> */
-    public static function shift(Shift $shift): array
+    /**
+     * Ca làm việc. Ca đang mở chưa có số chốt: truyền [$stats] (MetricsService::forShift)
+     * để có số đơn, doanh thu, tiền đã thu tính tới lúc này thay vì null.
+     * Nạp sẵn `counts.lot.product` thì có thêm hao hụt theo từng đơn vị gốc.
+     *
+     * @param  array{orders_count: int, revenue: int, collected: int}|null  $stats
+     * @return array<string, mixed>
+     */
+    public static function shift(Shift $shift, ?array $stats = null): array
     {
+        $open = $shift->isOpen();
+
         return [
             'id' => $shift->id,
             'work_date' => $shift->work_date->toDateString(),
@@ -57,12 +66,31 @@ final class Present
             'opened_at' => MarketTime::iso($shift->opened_at),
             'closed_at' => MarketTime::iso($shift->closed_at),
             'closed_by' => $shift->relationLoaded('closer') && $shift->closer !== null ? $shift->closer->name : null,
-            'orders_count' => $shift->isOpen() ? $shift->order_seq : $shift->orders_count,
-            'next_order_no' => $shift->isOpen() ? $shift->order_seq + 1 : null,
-            'revenue' => $shift->revenue,
-            'collected' => $shift->collected,
+            'orders_count' => $stats['orders_count'] ?? ($open ? (int) $shift->order_seq : $shift->orders_count),
+            'next_order_no' => $open ? (int) $shift->order_seq + 1 : null,
+            'revenue' => $stats['revenue'] ?? $shift->revenue,
+            'collected' => $stats['collected'] ?? $shift->collected,
+            // Tổng hao hụt cộng mọi đơn vị gốc (kg lẫn bó): chỉ dùng để biết có hao hụt hay không.
+            // Hiện số thì dùng shrink_by_unit.
             'shrink_qty' => Qty::num($shift->shrink_qty),
+            'shrink_by_unit' => $shift->relationLoaded('counts') ? self::shrinkByUnit($shift) : null,
         ];
+    }
+
+    /**
+     * Hao hụt lúc chốt ca, cộng theo đơn vị gốc của sản phẩm: [{unit: "kg", qty: 4}, {unit: "bó", qty: 2}].
+     *
+     * @return array<int, array{unit: string, qty: int|float}>
+     */
+    public static function shrinkByUnit(Shift $shift): array
+    {
+        return $shift->counts
+            ->filter(fn ($count): bool => $count->shrink_qty > 0)
+            ->groupBy(fn ($count): string => $count->lot->product->base_unit)
+            ->map(fn ($items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('shrink_qty'))])
+            ->sortKeys()
+            ->values()
+            ->all();
     }
 
     /** @return array<string, mixed> */
@@ -77,7 +105,40 @@ final class Present
             'debt_balance' => $customer->debt_balance,
             'last_collected_at' => MarketTime::iso($customer->last_collected_at),
             'is_active' => $customer->is_active,
+            ...self::customerRecent($customer),
         ];
+    }
+
+    /**
+     * Đơn ghi nợ và lần thu gần nhất, chỉ khi đã nạp sẵn `lastDebtSale` và `lastCollection`
+     * (danh sách khách). Khách chưa có thì trường là null.
+     *
+     * @return array<string, mixed>
+     */
+    private static function customerRecent(Customer $customer): array
+    {
+        $recent = [];
+
+        if ($customer->relationLoaded('lastDebtSale')) {
+            $sale = $customer->lastDebtSale;
+            $recent['last_debt_sale'] = $sale === null ? null : [
+                'id' => $sale->id,
+                'code' => $sale->code,
+                'created_at' => MarketTime::iso($sale->created_at),
+                'debt_amount' => $sale->debt_amount,
+            ];
+        }
+
+        if ($customer->relationLoaded('lastCollection')) {
+            $collection = $customer->lastCollection;
+            $recent['last_collection'] = $collection === null ? null : [
+                'id' => $collection->id,
+                'created_at' => MarketTime::iso($collection->created_at),
+                'amount' => $collection->amount,
+            ];
+        }
+
+        return $recent;
     }
 
     /** @return array<string, mixed> */
@@ -166,6 +227,8 @@ final class Present
             $open = $sale->shift->isOpen();
             $data['can_edit'] = $open && $sale->returned_amount === 0;
             $data['can_return'] = $sale->lines->contains(fn (SaleLine $l): bool => $l->quantity > $l->returned_quantity);
+            // Phần tiền khách đưa đã trừ vào nợ cũ (không tính vào paid_amount của đơn).
+            $data['debt_payment_amount'] = (int) $sale->debtCollections()->whereNull('reversed_at')->sum('amount');
             $data['lines'] = $sale->lines->map(fn (SaleLine $l): array => self::saleLine($l))->all();
             $data['returns'] = $sale->returns->map(fn (SaleReturn $r): array => self::saleReturn($r))->all();
         }

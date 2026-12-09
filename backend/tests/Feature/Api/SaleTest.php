@@ -56,6 +56,7 @@ class SaleTest extends MarketTestCase
             ->assertJsonPath('data.debt_amount', 515000)
             ->assertJsonPath('data.payment_status', 'partial')
             ->assertJsonPath('data.payment_status_label', 'Trả một phần')
+            ->assertJsonPath('data.debt_payment_amount', 0)
             ->assertJsonPath('debt_after', 18915000)
             ->assertJsonCount(3, 'data.lines');
 
@@ -112,7 +113,10 @@ class SaleTest extends MarketTestCase
         $response->assertJsonPath('data.paid_amount', 680000)
             ->assertJsonPath('data.debt_amount', 0)
             ->assertJsonPath('data.change_amount', 320000)
+            ->assertJsonPath('data.debt_payment_amount', 1000000)
             ->assertJsonPath('debt_after', 0);
+
+        $this->getJson('/api/v1/sales/'.$response->json('data.id'))->assertJsonPath('data.debt_payment_amount', 1000000);
 
         $collection = DebtCollection::query()->where('customer_id', $small->id)->firstOrFail();
         $this->assertSame(1000000, $collection->amount);

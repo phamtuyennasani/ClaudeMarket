@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 13,
+  "product_id": 6,
+  "product_name": "Hành lá",
+  "base_unit": "bó",
+  "receipt_id": 5,
+  "receipt_code": "PN-071226-02",
+  "received_at": "2026-12-07T21:40:00+07:00",
+  "age_days": 2,
+  "is_aging": false,
+  "packaging": {
+   "id": 11,
+   "label": "Bó",
+   "unit_name": "bó",
+   "base_qty": 1
+  },
+  "received_qty": 300,
+  "received_units": 300,
+  "adjusted_qty": 0,
+  "remaining_qty": 166,
+  "remaining_units": 166,
+  "default_sale_price": 6000,
+  "bao_price": null,
+  "bao_price_locked": false,
+  "sold_base_qty": 134,
+  "sold_units": 134,
+  "sold_amount": 781800,
+  "avg_sale_price": 5834,
+  "profit": null,
+  "net_received_qty": 300,
+  "net_received_units": 300,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

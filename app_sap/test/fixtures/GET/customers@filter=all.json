@@ -1,0 +1,125 @@
+{
+ "summary": {
+  "owing_count": 2,
+  "all_count": 8,
+  "total_debt": 6356000
+ },
+ "data": [
+  {
+   "id": 1,
+   "name": "Quán cơm Út Mười",
+   "initials": "ÚM",
+   "phone": "0908555214",
+   "note": null,
+   "debt_balance": 4060000,
+   "last_collected_at": "2026-12-08T08:20:00+07:00",
+   "is_active": true,
+   "last_debt_sale": {
+    "id": 4,
+    "code": "DB-A1-071226-002",
+    "created_at": "2026-12-07T20:35:00+07:00",
+    "debt_amount": 2790000
+   },
+   "last_collection": {
+    "id": 3,
+    "created_at": "2026-12-08T08:20:00+07:00",
+    "amount": 500000
+   }
+  },
+  {
+   "id": 2,
+   "name": "Quán phở Hồng",
+   "initials": "PH",
+   "phone": "0902555761",
+   "note": null,
+   "debt_balance": 2296000,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": {
+    "id": 9,
+    "code": "DB-A1-081226-005",
+    "created_at": "2026-12-08T11:55:00+07:00",
+    "debt_amount": 2296000
+   },
+   "last_collection": null
+  },
+  {
+   "id": 5,
+   "name": "Anh Sáu",
+   "initials": "AS",
+   "phone": "0977555306",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  },
+  {
+   "id": 3,
+   "name": "Bếp cơm Bảy Thu",
+   "initials": "BT",
+   "phone": "0914555038",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  },
+  {
+   "id": 8,
+   "name": "Chị Hạnh",
+   "initials": "CH",
+   "phone": "0939555472",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  },
+  {
+   "id": 6,
+   "name": "Cô Lan bún bò",
+   "initials": "BB",
+   "phone": "0986555417",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  },
+  {
+   "id": 4,
+   "name": "Căn tin Nguyễn Du",
+   "initials": "ND",
+   "phone": "0913555120",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  },
+  {
+   "id": 7,
+   "name": "Quán Tư Lùn",
+   "initials": "TL",
+   "phone": "0918555529",
+   "note": null,
+   "debt_balance": 0,
+   "last_collected_at": null,
+   "is_active": true,
+   "last_debt_sale": null,
+   "last_collection": null
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 50,
+  "total": 8
+ }
+}

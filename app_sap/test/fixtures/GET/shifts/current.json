@@ -1,0 +1,29 @@
+{
+ "data": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "open",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 6,
+  "next_order_no": 7,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": null
+ },
+ "stats": {
+  "orders_count": 6,
+  "revenue": 13069800,
+  "sales_paid": 10773800,
+  "new_debt": 2296000,
+  "debt_orders_count": 1,
+  "debt_customers_count": 1,
+  "debt_collected": 500000,
+  "cash_refunded": 0,
+  "collected": 11273800,
+  "profit": 1368000,
+  "lots_missing_bao_price": 2
+ }
+}

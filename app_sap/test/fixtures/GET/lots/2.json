@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 2,
+  "product_id": 7,
+  "product_name": "Cà chua",
+  "base_unit": "kg",
+  "receipt_id": 1,
+  "receipt_code": "PN-051226-01",
+  "received_at": "2026-12-05T21:15:00+07:00",
+  "age_days": 4,
+  "is_aging": true,
+  "packaging": {
+   "id": 12,
+   "label": "Thùng 20 kg",
+   "unit_name": "thùng",
+   "base_qty": 20
+  },
+  "received_qty": 180,
+  "received_units": 9,
+  "adjusted_qty": 0,
+  "remaining_qty": 80,
+  "remaining_units": 4,
+  "default_sale_price": 410000,
+  "bao_price": 365000,
+  "bao_price_locked": true,
+  "sold_base_qty": 100,
+  "sold_units": 5,
+  "sold_amount": 2050000,
+  "avg_sale_price": 410000,
+  "profit": 225000,
+  "net_received_qty": 180,
+  "net_received_units": 9,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

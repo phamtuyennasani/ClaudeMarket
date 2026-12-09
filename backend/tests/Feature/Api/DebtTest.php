@@ -3,6 +3,8 @@
 namespace Tests\Feature\Api;
 
 use App\Models\Stall;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Date;
 
 class DebtTest extends MarketTestCase
 {
@@ -108,6 +110,67 @@ class DebtTest extends MarketTestCase
             ->assertJsonPath('ledger.1.collection.is_reversed', true);
 
         $this->getJson('/api/v1/shifts/current')->assertOk()->assertJsonPath('stats.debt_collected', -2500000);
+    }
+
+    public function test_reversing_the_latest_collection_moves_last_collected_back_to_the_one_still_valid(): void
+    {
+        $first = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 1000000])
+            ->assertCreated()->json('data.created_at');
+
+        Date::setTestNow(CarbonImmutable::parse('2026-12-08 15:00:00', 'Asia/Ho_Chi_Minh'));
+        $second = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 500000])
+            ->assertCreated()->json('data.id');
+
+        $this->getJson('/api/v1/customers/'.$this->customer->id)
+            ->assertJsonPath('data.last_collected_at', '2026-12-08T15:00:00+07:00');
+
+        $this->postJson('/api/v1/collections/'.$second.'/reverse', ['reason' => 'Ghi nhầm số'])->assertOk();
+
+        $this->getJson('/api/v1/customers/'.$this->customer->id)
+            ->assertJsonPath('data.last_collected_at', $first);
+        $this->getJson('/api/v1/customers?filter=owing')
+            ->assertJsonPath('data.0.last_collected_at', $first);
+    }
+
+    public function test_customer_list_shows_the_latest_debt_order_and_the_latest_valid_collection(): void
+    {
+        $other = $this->makeCustomer($this->stall, 'Chị Hạnh', '0939555472');
+
+        $this->getJson('/api/v1/customers?filter=all')
+            ->assertOk()
+            ->assertJsonPath('data.0.last_debt_sale', null)
+            ->assertJsonPath('data.0.last_collection', null)
+            ->assertJsonPath('data.1.id', $other->id)
+            ->assertJsonPath('data.1.last_debt_sale', null);
+
+        // Đơn ghi nợ 515.000đ lúc 13:42, rồi đơn trả đủ lúc 14:00 (không phải đơn ghi nợ).
+        $debtSale = $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated()->json('data');
+        Date::setTestNow(CarbonImmutable::parse('2026-12-08 14:00:00', 'Asia/Ho_Chi_Minh'));
+        $this->postJson('/api/v1/sales', [
+            'customer_id' => $this->customer->id,
+            'cash_given' => 24000,
+            'lines' => [['lot_id' => $this->lots['Bắp cải']->id, 'quantity' => 2, 'unit_price' => 12000]],
+        ])->assertCreated();
+
+        // Thu 2.500.000đ lúc 15:00, rồi thu 1.000.000đ lúc 16:00 và đảo lần sau.
+        Date::setTestNow(CarbonImmutable::parse('2026-12-08 15:00:00', 'Asia/Ho_Chi_Minh'));
+        $kept = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 2500000])
+            ->assertCreated()->json('data.id');
+        Date::setTestNow(CarbonImmutable::parse('2026-12-08 16:00:00', 'Asia/Ho_Chi_Minh'));
+        $reversed = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 1000000])
+            ->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/collections/'.$reversed.'/reverse', ['reason' => 'Ghi nhầm số'])->assertOk();
+
+        $this->getJson('/api/v1/customers?filter=owing')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $this->customer->id)
+            ->assertJsonPath('data.0.last_debt_sale.id', $debtSale['id'])
+            ->assertJsonPath('data.0.last_debt_sale.code', $debtSale['code'])
+            ->assertJsonPath('data.0.last_debt_sale.created_at', '2026-12-08T13:42:00+07:00')
+            ->assertJsonPath('data.0.last_debt_sale.debt_amount', 515000)
+            ->assertJsonPath('data.0.last_collection.id', $kept)
+            ->assertJsonPath('data.0.last_collection.created_at', '2026-12-08T15:00:00+07:00')
+            ->assertJsonPath('data.0.last_collection.amount', 2500000);
     }
 
     public function test_decreasing_an_order_after_the_debt_was_collected_refunds_cash(): void

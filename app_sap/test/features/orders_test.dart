@@ -1,0 +1,479 @@
+import 'dart:convert';
+
+import 'package:app_sap/features/orders/orders_data.dart';
+import 'package:app_sap/features/orders/routes.dart';
+import 'package:app_sap/widgets/buttons.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+
+import '../smoke_paths/orders.dart';
+import '../support/test_app.dart';
+
+/// Đường dẫn của nhóm Đơn, thêm vài trang đích để thử chuyển trang.
+final _routes = <RouteBase>[
+  ...orderRoutes,
+  GoRoute(path: '/nhan-hang', builder: (_, _) => const Text('Màn Nhận hàng')),
+  GoRoute(
+    path: '/khach/:id',
+    builder: (_, s) => Text('Sổ nợ khách ${s.pathParameters['id']}'),
+  ),
+];
+
+http.Response _json(Object body, [int status = 200]) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+  await _settle(tester);
+}
+
+/// Nút chính theo nhãn (AppButton).
+Finder _button(String label) => find.widgetWithText(AppButton, label);
+
+void main() {
+  setUpAppTests();
+
+  // ---------------------------------------------------------------- mở mọi màn
+
+  for (final (name, size) in [
+    ('điện thoại', phoneSize),
+    ('tablet', tabletSize),
+    ('tablet hẹp', narrowTabletSize),
+  ]) {
+    for (final path in orderSmokePaths) {
+      testWidgets('$name $path', (tester) async {
+        setScreenSize(tester, size);
+        final errors = captureFlutterErrors();
+
+        await pumpApp(tester, path, routes: orderRoutes);
+        await tester.pump(const Duration(seconds: 2));
+        await unmountApp(tester);
+
+        expect(errors, isEmpty, reason: errors.join('\n\n'));
+      });
+    }
+  }
+
+  for (final path in orderAutoOpenPaths) {
+    testWidgets('tablet: rời $path sang /nhan-hang không bị kéo lại', (
+      tester,
+    ) async {
+      setScreenSize(tester, tabletSize);
+      final router = await pumpApp(tester, path, routes: _routes);
+
+      router.go('/nhan-hang');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/nhan-hang');
+      await unmountApp(tester);
+    });
+  }
+
+  // ---------------------------------------------------------------- B01
+
+  testWidgets('B01 điện thoại: số liệu ca và thẻ đơn lấy từ GET /sales', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don', routes: _routes);
+    await _settle(tester);
+
+    expect(FakeApi.calls, contains('GET /sales?per_page=100'));
+    expect(find.text('6 đơn'), findsOneWidget);
+    expect(find.text('1 đơn có ghi nợ'), findsOneWidget);
+    expect(find.text('13.069.800đ'), findsOneWidget);
+    expect(find.text('gồm 500.000đ thu nợ'), findsOneWidget);
+    expect(find.text('DB-A1-081226-006'), findsOneWidget);
+    expect(find.text('11:55, Quán phở Hồng, 4 dòng'), findsOneWidget);
+    expect(find.text('Ghi nợ 2.296.000đ'), findsWidgets);
+    expect(find.text('Khách đưa 415.000đ'), findsOneWidget);
+
+    await _tap(tester, find.text('DB-A1-081226-005'));
+    expect(find.text('Đơn DB-A1-081226-005'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B01 tablet: bấm dòng mở ngăn chi tiết, nút theo can_edit', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Khách đưa'), findsOneWidget);
+    expect(find.text('5.248.800đ'), findsNWidgets(2));
+
+    await tester.tap(find.text('DB-A1-081226-005'));
+    await _settle(tester);
+
+    expect(FakeApi.calls, contains('GET /sales/9'));
+    expect(find.text('Bắp cải'), findsOneWidget);
+    expect(find.text('Lô nhận 07/12, Bịch 10 kg'), findsNWidgets(2));
+    final edit = tester.widget<AppButton>(_button('Sửa đơn'));
+    expect(edit.onPressed, isNotNull);
+
+    // Tên khách sỉ dẫn sang sổ nợ của khách.
+    await tester.tap(find.text('Quán phở Hồng').last);
+    await _settle(tester);
+    expect(find.text('Sổ nợ khách 2'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B01: tải lỗi thì hiện khung lỗi, bấm Thử lại tải lại', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /sales'] = (_) => throw http.ClientException('x');
+    OrdersStore.instance.page = null;
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Mất kết nối'), findsOneWidget);
+
+    FakeApi.overrides.remove('GET /sales');
+    await tester.tap(_button('Thử lại'));
+    await _settle(tester);
+    expect(find.text('DB-A1-081226-006'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  // ---------------------------------------------------------------- B02
+
+  testWidgets('B02 điện thoại: dòng hàng, lô, quy cách và tiền của đơn', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Đơn DB-A1-081226-005'), findsOneWidget);
+    expect(find.text('08/12/2026 11:55, Trần Thị Mai bán'), findsOneWidget);
+    expect(find.text('Khách sỉ, 0902 555 761'), findsOneWidget);
+    expect(find.text('120 kg × 11.300đ'), findsOneWidget);
+    expect(find.text('6 bịch × 92.000đ'), findsOneWidget);
+    expect(find.text('Ghi nợ từ đơn này'), findsOneWidget);
+    expect(tester.widget<AppButton>(_button('Sửa đơn')).onPressed, isNotNull);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B02: đơn của ca đã chốt thì tắt nút Sửa đơn', (tester) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/1', routes: _routes);
+    await _settle(tester);
+
+    expect(tester.widget<AppButton>(_button('Sửa đơn')).onPressed, isNull);
+    expect(
+      tester.widget<AppButton>(_button('Khách trả hàng')).onPressed,
+      isNotNull,
+    );
+    expect(find.textContaining('Ca của đơn này đã chốt'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B02: đơn có trả hàng hiện số đã trả và các lần trả', (
+    tester,
+  ) async {
+    final returned = FakeApi.fixture('POST/sales/9/returns')['sale'];
+    FakeApi.overrides['GET /sales/9'] = (_) => _json({'data': returned});
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Có trả hàng'), findsOneWidget);
+    expect(find.text('Đã trả 2 bịch'), findsOneWidget);
+    expect(find.text('Khách đã trả hàng'), findsOneWidget);
+    expect(find.text('Su su 2 bịch'), findsOneWidget);
+    expect(find.text('trừ nợ 184.000đ'), findsOneWidget);
+    expect(tester.widget<AppButton>(_button('Sửa đơn')).onPressed, isNull);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B02: id không có thì báo không tìm thấy', (tester) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/999', routes: _routes);
+    await _settle(tester);
+    expect(find.text('Không tìm thấy đơn'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  // ---------------------------------------------------------------- B03
+
+  testWidgets('B03: giảm số lượng, bỏ dòng, gửi PUT đúng và báo trừ nợ', (
+    tester,
+  ) async {
+    String? key;
+    final ok = FakeApi.fixture('PUT/sales/9');
+    FakeApi.overrides['PUT /sales/9'] = (req) {
+      key = req.headers['Idempotency-Key'];
+      return _json(ok);
+    };
+    setScreenSize(tester, tabletSize);
+    final router = await pumpApp(tester, '/don/9/sua', routes: _routes);
+    await _settle(tester);
+
+    // Ô thứ ba là số lượng Su su (Bắp cải: số lượng, giá; Su su: số lượng...).
+    await tester.enterText(find.byType(TextField).at(2), '4');
+    await _settle(tester);
+    expect(find.text('Đã sửa'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Bỏ dòng này').last);
+    await _settle(tester);
+    // Giảm 184.000đ + 84.000đ, đơn ghi nợ nên trừ vào nợ.
+    expect(find.text('2.028.000đ'), findsOneWidget);
+    expect(find.text('Trừ vào nợ'), findsOneWidget);
+
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    expect(FakeApi.bodies['PUT /sales/9'], {
+      'lines': [
+        {'id': 17, 'quantity': 120, 'unit_price': 11300},
+        {'id': 18, 'quantity': 4, 'unit_price': 92000},
+        {'id': 19, 'quantity': 2, 'unit_price': 152000},
+      ],
+    });
+    expect(key, isNotNull);
+    expect(find.textContaining('trừ nợ 268.000đ'), findsOneWidget);
+    expect(find.textContaining('Nợ của khách 2.028.000đ'), findsOneWidget);
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/don');
+    expect(FakeApi.calls, contains('GET /me'));
+    expect(OrdersStore.instance.detail(9)!.total, 2028000);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B03 khách lẻ: đơn tăng thì gửi extra_cash bằng phần tăng', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/10/sua', routes: _routes);
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField).at(0), '3');
+    await _settle(tester);
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    final body = FakeApi.bodies['PUT /sales/10']! as Map;
+    expect(body['extra_cash'], 160000);
+    expect((body['lines'] as List).first, {
+      'id': 21,
+      'quantity': 3,
+      'unit_price': 160000,
+    });
+    expect(find.textContaining('thu thêm 160.000đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B03: mất mạng thì bấm lại gửi đúng Idempotency-Key cũ', (
+    tester,
+  ) async {
+    final keys = <String?>[];
+    var fail = true;
+    final ok = FakeApi.fixture('PUT/sales/10');
+    FakeApi.overrides['PUT /sales/10'] = (req) {
+      keys.add(req.headers['Idempotency-Key']);
+      if (fail) throw http.ClientException('offline');
+      return _json(ok);
+    };
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/10/sua', routes: _routes);
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField).at(0), '3');
+    await _settle(tester);
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+    expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+
+    fail = false;
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    expect(keys, hasLength(2));
+    expect(keys.first, isNotNull);
+    expect(keys.last, keys.first);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B03: lỗi nghiệp vụ DEBT_WOULD_BE_NEGATIVE hiện đúng câu', (
+    tester,
+  ) async {
+    const message =
+        'Khách đã trả nợ của đơn này bằng một lần thu nợ riêng nên phần giảm lớn hơn số tiền đã trả cho đơn.';
+    FakeApi.overrides['PUT /sales/9'] = (_) =>
+        _json({'message': message, 'code': 'DEBT_WOULD_BE_NEGATIVE'}, 422);
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/9/sua', routes: _routes);
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField).at(2), '1');
+    await _settle(tester);
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    // Hiện trong hộp ghi chú đầu trang và ở thanh thông báo; vẫn ở màn sửa.
+    expect(find.text(message), findsNWidgets(2));
+    expect(find.text('Sửa đơn DB-A1-081226-005'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B03: ca đã chốt (409) thì tải lại và khóa màn sửa', (
+    tester,
+  ) async {
+    const message =
+        'Ca của đơn này đã chốt nên không sửa được. Bán nhầm thì ghi khách trả hàng.';
+    FakeApi.overrides['PUT /sales/9'] = (_) {
+      FakeApi.overrides['GET /sales/9'] = (_) {
+        final j = FakeApi.fixture('GET/sales/9');
+        (j['data'] as Map)['can_edit'] = false;
+        return _json(j);
+      };
+      return _json({'message': message, 'code': 'SALE_SHIFT_CLOSED'}, 409);
+    };
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/9/sua', routes: _routes);
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField).at(2), '5');
+    await _settle(tester);
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    expect(find.text(message), findsWidgets);
+    expect(_button('Lưu thay đổi'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B03: thêm dòng mới từ lô của sản phẩm, gửi như POST /sales', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/10/sua', routes: _routes);
+    await _settle(tester);
+
+    await tester.tap(_button('Thêm dòng'));
+    await _settle(tester);
+    expect(FakeApi.calls, contains('GET /sell/products'));
+
+    await tester.tap(find.text('Cà tím'));
+    await _settle(tester);
+    expect(FakeApi.calls, contains('GET /sell/products/1'));
+    expect(find.text('Lô cũ nhất'), findsOneWidget);
+
+    // Hộp thêm dòng: ô số lượng rồi ô giá; giá nạp sẵn giá gợi ý của lô.
+    final modalFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(modalFields.first, '2');
+    await _settle(tester);
+    await tester.tap(_button('Thêm vào đơn'));
+    await _settle(tester);
+    expect(find.text('Dòng mới'), findsOneWidget);
+
+    await tester.tap(_button('Lưu thay đổi'));
+    await _settle(tester);
+
+    final lines = (FakeApi.bodies['PUT /sales/10']! as Map)['lines'] as List;
+    expect(lines.last, {
+      'lot_id': 1,
+      'packaging_id': 1,
+      'quantity': 2,
+      'unit_price': 340000,
+    });
+    await unmountApp(tester);
+  });
+
+  // ---------------------------------------------------------------- B04
+
+  testWidgets('B04: chọn số trả, tính thử, ghi nhận có Idempotency-Key', (
+    tester,
+  ) async {
+    String? key;
+    final ok = FakeApi.fixture('POST/sales/9/returns');
+    FakeApi.overrides['POST /sales/9/returns'] = (req) {
+      key = req.headers['Idempotency-Key'];
+      return _json(ok, 201);
+    };
+    setScreenSize(tester, phoneSize);
+    final router = await pumpApp(tester, '/don/9/tra-hang', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Đã mua 6 bịch'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(1), '2');
+    await _settle(tester);
+
+    expect(FakeApi.bodies['POST /sales/9/returns/quote'], {
+      'lines': [
+        {'sale_line_id': 18, 'quantity': 2},
+      ],
+    });
+    expect(find.text('Trả 184.000đ'), findsOneWidget);
+    expect(find.text('2.112.000đ'), findsOneWidget);
+
+    await tester.tap(_button('Ghi nhận trả hàng'));
+    await _settle(tester);
+
+    expect(FakeApi.bodies['POST /sales/9/returns'], {
+      'lines': [
+        {'sale_line_id': 18, 'quantity': 2},
+      ],
+    });
+    expect(key, isNotNull);
+    expect(
+      find.text(
+        'Đã ghi nhận trả hàng 184.000đ, trừ nợ 184.000đ. Nợ còn 2.112.000đ.',
+      ),
+      findsOneWidget,
+    );
+    // Về chi tiết đơn, tải lại danh sách và ca.
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/don/9');
+    expect(FakeApi.calls, contains('GET /sales?per_page=100'));
+    expect(FakeApi.calls, contains('GET /me'));
+    await unmountApp(tester);
+  });
+
+  testWidgets('B04: RETURN_EXCEEDS_SOLD hiện câu của máy chủ', (tester) async {
+    const message = 'Su su: chỉ còn trả được 4 bịch.';
+    FakeApi.overrides['POST /sales/9/returns'] = (_) => _json({
+      'message': message,
+      'code': 'RETURN_EXCEEDS_SOLD',
+      'meta': {'sale_line_id': 18, 'max_quantity': 4},
+    }, 422);
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9/tra-hang', routes: _routes);
+    await _settle(tester);
+
+    await tester.enterText(find.byType(TextField).at(1), '5');
+    await _settle(tester);
+    await tester.tap(_button('Ghi nhận trả hàng'));
+    await _settle(tester);
+
+    expect(find.text(message), findsWidgets);
+    expect(find.text('Tối đa 4 bịch'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B04 tablet: hộp trả hàng mở sẵn từ đường dẫn', (tester) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/9/tra-hang', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Khách trả hàng'), findsOneWidget);
+    expect(find.text('Hành lá'), findsOneWidget);
+    await unmountApp(tester);
+  });
+}

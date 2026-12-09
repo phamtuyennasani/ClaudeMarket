@@ -85,7 +85,8 @@ class ReportStockNotificationTest extends MarketTestCase
 
         $response = $this->getJson('/api/v1/reports/summary?range=7d')->assertOk();
 
-        $response->assertJsonPath('from', '2026-12-08')
+        // Đầu và cuối khoảng 7 ngày tính tới hôm nay, không phải ngày của ca sớm nhất có số liệu.
+        $response->assertJsonPath('from', '2026-12-03')
             ->assertJsonPath('to', '2026-12-09')
             ->assertJsonPath('shifts_count', 2)
             ->assertJsonPath('summary.orders_count', 2)
@@ -115,6 +116,26 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertOk()
             ->assertJsonPath('summary.revenue', 340000)
             ->assertJsonPath('summary.profit', 0)
+            ->assertJsonPath('summary.lots_missing_bao_price', 1);
+    }
+
+    public function test_a_lot_without_bao_price_sold_in_two_shifts_is_counted_once(): void
+    {
+        $unpriced = $this->makeLot($this->stall, 'Cà tím', 'Thùng 20 kg', 5, 340000, '2026-12-07 21:40');
+        $sale = fn () => $this->postJson('/api/v1/sales', [
+            'customer_id' => null,
+            'cash_given' => 340000,
+            'lines' => [['lot_id' => $unpriced->id, 'quantity' => 1, 'unit_price' => 340000]],
+        ])->assertCreated();
+
+        $sale();
+        Date::setTestNow(CarbonImmutable::parse('2026-12-09 06:12:00', 'Asia/Ho_Chi_Minh'));
+        $this->closeShiftCleanly();
+        $sale();
+
+        $this->getJson('/api/v1/reports/summary?range=7d')
+            ->assertOk()
+            ->assertJsonPath('shifts_count', 2)
             ->assertJsonPath('summary.lots_missing_bao_price', 1);
     }
 

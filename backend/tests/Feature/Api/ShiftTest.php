@@ -84,6 +84,39 @@ class ShiftTest extends MarketTestCase
         $this->assertSame(1, Shift::query()->where('status', 'open')->count());
     }
 
+    public function test_shrinkage_is_split_by_base_unit_and_open_shift_figures_are_filled_everywhere(): void
+    {
+        $this->makeProduct('Hành lá', 'bó', ['Bó' => ['bó', 1]]);
+        $this->lots['Hành lá'] = $this->makeLot($this->stall, 'Hành lá', 'Bó', 50, 6000, '2026-12-07 21:40', 4000);
+
+        $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated();
+
+        // Ca đang mở: số đơn, doanh thu, tiền đã thu có ở mọi chỗ trả ca, không phải null.
+        $this->getJson('/api/v1/sales')->assertOk()
+            ->assertJsonPath('shift.orders_count', 1)
+            ->assertJsonPath('shift.revenue', 1515000)
+            ->assertJsonPath('shift.collected', 1000000);
+        $this->getJson('/api/v1/shifts/current/count-sheet')->assertOk()
+            ->assertJsonPath('shift.revenue', 1515000)
+            ->assertJsonPath('shift.collected', 1000000)
+            ->assertJsonPath('shift.shrink_by_unit', null);
+
+        Date::setTestNow(CarbonImmutable::parse('2026-12-09 06:12:00', 'Asia/Ho_Chi_Minh'));
+
+        // Bắp cải hụt 4 kg, hành lá hụt 2 bó: không cộng thành "6".
+        $perUnit = [['unit' => 'bó', 'qty' => 2], ['unit' => 'kg', 'qty' => 4]];
+
+        $this->postJson('/api/v1/shifts/current/close', [
+            'lines' => $this->countLines(['Bắp cải' => [108, 'Bóc lá ngoài'], 'Hành lá' => [48, 'Héo']]),
+        ])->assertOk()
+            ->assertJsonPath('closed.shrink_by_unit', $perUnit)
+            ->assertJsonPath('current.orders_count', 0)
+            ->assertJsonPath('current.next_order_no', 1)
+            ->assertJsonPath('current.shrink_by_unit', null);
+
+        $this->getJson('/api/v1/shifts')->assertOk()->assertJsonPath('data.0.shrink_by_unit', $perUnit);
+    }
+
     public function test_closing_is_refused_when_the_book_changed_while_counting(): void
     {
         $lines = $this->countLines();

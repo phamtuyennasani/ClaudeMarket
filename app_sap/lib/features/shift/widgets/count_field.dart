@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/theme.dart';
+
+/// Tone viền của ô nhập trong bảng đếm tồn.
+enum CountFieldTone {
+  normal,
+
+  /// Ô đếm của lô đang hao hụt: viền cam #C2410C ([AppColors.badge]).
+  attention,
+
+  /// Đếm vượt số trên sổ hoặc thiếu ghi chú: viền đỏ.
+  error,
+}
+
+/// Ô nhập cao 46, bo 12 của màn chốt ca (số đếm được, ghi chú hao hụt).
+///
+/// Bản cục bộ vì [AppTextField] chưa cho đặt màu viền riêng (viền cam cho lô hao hụt).
+class CountField extends StatefulWidget {
+  const CountField({
+    super.key,
+    required this.controller,
+    this.hint,
+    this.number = false,
+    this.tone = CountFieldTone.normal,
+    this.onChanged,
+    this.textInputAction,
+  });
+
+  final TextEditingController controller;
+  final String? hint;
+
+  /// Ô số lượng: căn phải, bàn phím số, cho gõ số lẻ (2,5).
+  final bool number;
+  final CountFieldTone tone;
+  final ValueChanged<String>? onChanged;
+  final TextInputAction? textInputAction;
+
+  /// Đọc "2,5" hoặc "2.5" ra 2.5; trống thì null.
+  static double? parseQty(String text) {
+    final t = text.trim().replaceAll(',', '.');
+    if (t.isEmpty) return null;
+    return double.tryParse(t);
+  }
+
+  /// 80 -> "80", 2.5 -> "2,5".
+  /// Không chèn dấu chấm nghìn để [parseQty] đọc lại được.
+  static String formatQty(double? value) {
+    if (value == null) return '';
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value
+        .toStringAsFixed(3)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceAll('.', ',');
+  }
+
+  @override
+  State<CountField> createState() => _CountFieldState();
+}
+
+class _CountFieldState extends State<CountField> {
+  final _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final border = switch (widget.tone) {
+      CountFieldTone.error => AppColors.danger,
+      CountFieldTone.attention => AppColors.badge,
+      CountFieldTone.normal =>
+        _focused ? AppColors.primary : AppColors.borderStrong,
+    };
+    final ring = _focused && widget.tone == CountFieldTone.normal;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      height: 46,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: border),
+        boxShadow: ring
+            ? const [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
+            : null,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      alignment: Alignment.center,
+      child: TextField(
+        controller: widget.controller,
+        focusNode: _focus,
+        textAlign: widget.number ? TextAlign.end : TextAlign.start,
+        keyboardType: widget.number
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        inputFormatters: widget.number
+            ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))]
+            : null,
+        textInputAction: widget.textInputAction,
+        onChanged: widget.onChanged,
+        style: AppText.s(16, lh: 23),
+        decoration: InputDecoration(
+          isCollapsed: true,
+          border: InputBorder.none,
+          hintText: widget.hint,
+          hintStyle: AppText.s(16, c: AppColors.placeholder, lh: 23),
+        ),
+      ),
+    );
+  }
+}

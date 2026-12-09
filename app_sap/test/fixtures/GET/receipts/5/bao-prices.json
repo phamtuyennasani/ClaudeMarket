@@ -1,0 +1,189 @@
+{
+ "data": {
+  "id": 5,
+  "code": "PN-071226-02",
+  "status": "short",
+  "status_label": "Cần nhập giá báo",
+  "app_state": "needs_bao_price",
+  "note": null,
+  "revision": 0,
+  "sent_at": "2026-12-07T21:40:00+07:00",
+  "received_at": "2026-12-07T21:40:00+07:00",
+  "bao_price_due_at": "2026-12-09T23:59:59+07:00",
+  "bao_price_overdue": false,
+  "lines_count": 6,
+  "short_lines_count": 1,
+  "bao_missing_count": 2,
+  "lines": [
+   {
+    "id": 9,
+    "product_id": 2,
+    "product_name": "Su su",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 4,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10
+    },
+    "expected_qty": 50,
+    "received_qty": 50,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 95000,
+    "lot_id": 8,
+    "bao_price": 80000,
+    "bao_price_locked": true,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 290,
+     "sold_units": 29,
+     "sold_amount": 2697000,
+     "avg_sale_price": 93000,
+     "profit": 377000
+    }
+   },
+   {
+    "id": 10,
+    "product_id": 1,
+    "product_name": "Cà tím",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 1,
+     "label": "Thùng 20 kg",
+     "unit_name": "thùng",
+     "base_qty": 20
+    },
+    "expected_qty": 30,
+    "received_qty": 30,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 340000,
+    "lot_id": 9,
+    "bao_price": 300000,
+    "bao_price_locked": true,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 260,
+     "sold_units": 13,
+     "sold_amount": 4303000,
+     "avg_sale_price": 331000,
+     "profit": 403000
+    }
+   },
+   {
+    "id": 11,
+    "product_id": 3,
+    "product_name": "Bắp cải",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 6,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1
+    },
+    "expected_qty": 400,
+    "received_qty": 380,
+    "short_qty": 20,
+    "short_base_qty": 20,
+    "default_sale_price": 12000,
+    "lot_id": 10,
+    "bao_price": 9500,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 120,
+     "sold_units": 120,
+     "sold_amount": 1356000,
+     "avg_sale_price": 11300,
+     "profit": 216000
+    }
+   },
+   {
+    "id": 12,
+    "product_id": 4,
+    "product_name": "Cà rốt",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 7,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10
+    },
+    "expected_qty": 40,
+    "received_qty": 40,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 160000,
+    "lot_id": 11,
+    "bao_price": 138000,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 220,
+     "sold_units": 22,
+     "sold_amount": 3408000,
+     "avg_sale_price": 154909,
+     "profit": 372000
+    }
+   },
+   {
+    "id": 13,
+    "product_id": 5,
+    "product_name": "Xà lách",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 9,
+     "label": "Thùng 15 kg",
+     "unit_name": "thùng",
+     "base_qty": 15
+    },
+    "expected_qty": 20,
+    "received_qty": 20,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 280000,
+    "lot_id": 12,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 30,
+     "sold_units": 2,
+     "sold_amount": 524000,
+     "avg_sale_price": 262000,
+     "profit": null
+    }
+   },
+   {
+    "id": 14,
+    "product_id": 6,
+    "product_name": "Hành lá",
+    "base_unit": "bó",
+    "packaging": {
+     "id": 11,
+     "label": "Bó",
+     "unit_name": "bó",
+     "base_qty": 1
+    },
+    "expected_qty": 300,
+    "received_qty": 300,
+    "short_qty": 0,
+    "short_base_qty": 0,
+    "default_sale_price": 6000,
+    "lot_id": 13,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": {
+     "sold_base_qty": 134,
+     "sold_units": 134,
+     "sold_amount": 781800,
+     "avg_sale_price": 5834,
+     "profit": null
+    }
+   }
+  ],
+  "can_edit": true
+ }
+}

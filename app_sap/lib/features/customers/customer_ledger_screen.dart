@@ -1,0 +1,786 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../api/api_client.dart';
+import '../../app/router_helpers.dart';
+import '../../core/format.dart';
+import '../../core/layout.dart';
+import '../../core/theme.dart';
+import '../../widgets/app_icon.dart';
+import '../../widgets/app_page.dart';
+import '../../widgets/buttons.dart';
+import '../../widgets/display.dart';
+import '../../widgets/load_states.dart';
+import '../../widgets/modals.dart';
+import 'add_customer_sheet.dart';
+import 'collect_debt_sheet.dart';
+import 'customers_api.dart';
+import 'reverse_collection_dialog.dart';
+import 'widgets/customer_widgets.dart';
+
+/// Việc mở sẵn khi vào sổ nợ bằng đường dẫn con.
+enum LedgerAction {
+  /// `/khach/:id/thu-no` (E03).
+  collect,
+
+  /// `/khach/:id/dao-thu-no` (E04).
+  reverse,
+}
+
+/// E02 Sổ nợ một khách (`GET /customers/{id}`): nợ hiện tại, ghi nợ và đã thu trong ca,
+/// các dòng sổ. Điện thoại: danh sách thẻ, nút "Thu nợ" ở đáy. Tablet: dải ô số liệu và bảng.
+class CustomerLedgerScreen extends StatefulWidget {
+  const CustomerLedgerScreen({
+    super.key,
+    required this.customerId,
+    this.autoOpen,
+    this.collectionId,
+  });
+
+  /// Id khách trên đường dẫn; `null` khi đường dẫn không phải số.
+  final int? customerId;
+  final LedgerAction? autoOpen;
+
+  /// Lần thu cần đảo khi [autoOpen] là [LedgerAction.reverse] (`?thu=<id>`);
+  /// mặc định lần thu gần nhất còn đảo được.
+  final int? collectionId;
+
+  @override
+  State<CustomerLedgerScreen> createState() => _CustomerLedgerScreenState();
+}
+
+class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
+  final _sync = CustomerSync.instance;
+
+  CustomerLedger? _data;
+  Object? _error;
+  bool _loadingMore = false;
+  int _seq = 0;
+  DemoState _demo = DemoState.normal;
+  bool _started = false;
+
+  /// Đường dẫn lúc mở màn, để hộp tự mở không kéo người dùng quay lại khi họ đã chuyển trang.
+  String? _openedAt;
+  late bool _autoPending = widget.autoOpen != null;
+
+  String get _home => '/khach/${widget.customerId}';
+
+  @override
+  void initState() {
+    super.initState();
+    _sync.addListener(_onSync);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _openedAt = currentPath(context);
+      _maybeAutoOpen();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _demo = demoStateOf(GoRouterState.of(context).uri);
+    // `?demo=loading`: giữ khung đang tải, không gọi API.
+    if (_demo != DemoState.loading && widget.customerId != null) _load();
+  }
+
+  @override
+  void dispose() {
+    _sync.removeListener(_onSync);
+    super.dispose();
+  }
+
+  void _onSync() {
+    if (_data != null || _error != null) _load(silent: true);
+  }
+
+  /// Tải trang đầu của sổ. [silent]: giữ dữ liệu đang hiện, lỗi thì báo bằng thanh thông báo.
+  Future<void> _load({bool silent = false}) async {
+    final id = widget.customerId;
+    if (id == null) return;
+    final seq = ++_seq;
+    if (!silent && _error != null) setState(() => _error = null);
+    try {
+      final data = await fetchLedger(id);
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _data = data;
+        _error = null;
+      });
+      _maybeAutoOpen();
+    } catch (e) {
+      if (!mounted || seq != _seq) return;
+      if (silent && _data != null) {
+        showApiError(context, e);
+      } else {
+        setState(() => _error = e);
+      }
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final data = _data;
+    if (data == null || !data.hasMore || _loadingMore) return;
+    final seq = _seq;
+    setState(() => _loadingMore = true);
+    try {
+      final next = await fetchLedger(data.customer.id, page: data.page + 1);
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        if (seq == _seq) _data = data.append(next);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      showApiError(context, e);
+    }
+  }
+
+  void _maybeAutoOpen() {
+    final data = _data;
+    if (!_autoPending || _openedAt == null || data == null || !mounted) return;
+    _autoPending = false;
+    if (currentPath(context) != _openedAt) return;
+    _runAutoOpen(data);
+  }
+
+  Future<void> _runAutoOpen(CustomerLedger data) async {
+    final openedAt = _openedAt;
+    switch (widget.autoOpen!) {
+      case LedgerAction.collect:
+        if (data.customer.debt <= 0) {
+          showToast(context, 'Khách này đang không nợ');
+        } else {
+          await _collect(data.customer);
+        }
+      case LedgerAction.reverse:
+        final entry = data.collectionToReverse(widget.collectionId);
+        if (entry == null) {
+          showToast(
+            context,
+            widget.collectionId == null
+                ? 'Khách này không có lần thu nào cần đảo'
+                : 'Không thấy lần thu này trong sổ nợ của khách',
+          );
+        } else if (!entry.isReversibleCollection) {
+          showToast(context, 'Lần thu này đã được đảo rồi');
+        } else {
+          await _reverse(data, entry.collection!);
+        }
+    }
+    if (mounted && currentPath(context) == openedAt) goBack(context, _home);
+  }
+
+  Future<void> _collect(
+    WholesaleCustomer c, {
+    DebtCollection? edit,
+    VoidCallback? onReverse,
+  }) async {
+    final result = await showCollectDebt(
+      context,
+      c,
+      edit: edit,
+      onReverse: onReverse,
+    );
+    if (result == null || !mounted) return;
+    showToast(
+      context,
+      edit == null
+          ? 'Đã thu nợ, nợ còn ${money(result.customer.debt)}'
+          : 'Đã sửa lần thu, nợ còn ${money(result.customer.debt)}',
+    );
+  }
+
+  Future<void> _reverse(CustomerLedger data, DebtCollection c) async {
+    final result = await showReverseCollection(
+      context,
+      data.customer,
+      c,
+      openShiftId: data.shift.shiftId,
+    );
+    if (result == null || !mounted) return;
+    showToast(
+      context,
+      'Đã đảo lần thu ngày ${dayMonth(c.createdAt)}, nợ là ${money(result.customer.debt)}',
+    );
+  }
+
+  Future<void> _editCustomer(WholesaleCustomer c) async {
+    final saved = await showAddCustomer(context, edit: c);
+    if (saved == null || !mounted) return;
+    showToast(context, 'Đã lưu thông tin khách ${saved.name}');
+  }
+
+  /// Dòng gắn với đơn (đơn ghi nợ, trả hàng, tiền dư) thì mở chi tiết đơn.
+  void _openOrder(LedgerEntry e) {
+    final sale = e.sale;
+    if (sale == null) return;
+    context.push('/don/${sale.id}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    if (widget.customerId == null ||
+        (error is ApiException && error.isNotFound)) {
+      return _notFound(context);
+    }
+    final data = _data;
+    if (data == null || _demo == DemoState.loading) {
+      return _shell(
+        context,
+        title: 'Sổ nợ',
+        subtitle: error == null ? 'Đang tải sổ nợ' : null,
+        body: error != null
+            ? LoadErrorView(error: error, onRetry: _load)
+            : isTablet(context)
+            ? const _TabletLoading()
+            : const _PhoneLoading(),
+      );
+    }
+    return _page(context, data);
+  }
+
+  Widget _notFound(BuildContext context) => AppPage(
+    tab: NavTab.customers,
+    title: 'Sổ nợ',
+    onBack: () => goBack(context, '/khach'),
+    tabletShowsBack: true,
+    body: EmptyState(
+      icon: AppIcons.users,
+      title: 'Không tìm thấy khách',
+      message: 'Khách này không còn trong danh sách khách sỉ của sạp.',
+      action: AppButton(
+        label: 'Về danh sách khách',
+        variant: ButtonVariant.secondary,
+        onPressed: () => context.go('/khach'),
+      ),
+    ),
+  );
+
+  /// Khung trang chung: đầu trang, nút Thu nợ (tắt khi chưa có dữ liệu hoặc khách hết nợ).
+  Widget _shell(
+    BuildContext context, {
+    required String title,
+    String? subtitle,
+    required Widget body,
+    CustomerLedger? data,
+  }) {
+    final c = data?.customer;
+    final canCollect = c != null && c.debt > 0;
+    return AppPage(
+      tab: NavTab.customers,
+      title: title,
+      subtitle: subtitle,
+      onBack: () => goBack(context, '/khach'),
+      background: isTablet(context) ? AppColors.bg : Colors.white,
+      phoneActions: [
+        IconSquareButton(
+          icon: AppIcons.edit,
+          tooltip: 'Sửa thông tin khách',
+          onPressed: c == null ? null : () => _editCustomer(c),
+        ),
+      ],
+      tabletActions: [
+        CompactButton(
+          label: 'Quay lại',
+          icon: AppIcons.back,
+          height: 44,
+          onPressed: () => goBack(context, '/khach'),
+        ),
+        const SizedBox(width: 10),
+        CompactButton(
+          label: 'Sửa khách',
+          icon: AppIcons.edit,
+          height: 44,
+          onPressed: c == null ? null : () => _editCustomer(c),
+        ),
+        const SizedBox(width: 10),
+        CompactButton(
+          label: 'Thu nợ',
+          tone: CompactTone.primary,
+          icon: AppIcons.coins,
+          height: 44,
+          onPressed: canCollect ? () => _collect(c) : null,
+        ),
+        const SizedBox(width: 10),
+        const ShiftChip(),
+        const SizedBox(width: 10),
+        const StaffChip(),
+      ],
+      phoneBottom: PhoneActionBar(
+        children: [
+          AppButton(
+            label: 'Thu nợ',
+            icon: AppIcons.coins,
+            height: 54,
+            onPressed: canCollect ? () => _collect(c) : null,
+          ),
+        ],
+      ),
+      body: body,
+    );
+  }
+
+  Widget _page(BuildContext context, CustomerLedger data) {
+    final tablet = isTablet(context);
+    final c = data.customer;
+    final phone = c.phoneLabel;
+    final who = ['Khách sỉ', ?phone, if (!c.isActive) 'đã ngừng'].join(', ');
+    return _shell(
+      context,
+      title: c.name,
+      subtitle: tablet
+          ? '$who. Nợ cộng dồn theo khách, không theo từng đơn.'
+          : who,
+      data: data,
+      body: RefreshIndicator(
+        onRefresh: () => _load(silent: true),
+        child: tablet ? _tablet(data) : _phone(data),
+      ),
+    );
+  }
+
+  Widget? _action(CustomerLedger data, LedgerEntry e, {required bool tablet}) {
+    final col = e.collection;
+    if (e.kind != LedgerKind.collection || col == null) return null;
+    if (col.canEdit) {
+      return CompactButton(
+        label: 'Sửa',
+        height: 38,
+        onPressed: () => _collect(
+          data.customer,
+          edit: col,
+          onReverse: () => _reverse(data, col),
+        ),
+      );
+    }
+    if (col.canReverse) {
+      return CompactButton(
+        label: 'Đảo',
+        tone: CompactTone.dangerOutline,
+        height: 38,
+        onPressed: () => _reverse(data, col),
+      );
+    }
+    if (col.isReversed) {
+      return Text(
+        'Đã đảo',
+        style: tablet
+            ? AppText.s(15, c: AppColors.textSecondary, lh: 22)
+            : AppText.s(13, c: AppColors.textSecondary, lh: 19),
+      );
+    }
+    return null;
+  }
+
+  /// "Sau đơn lúc 13:42" / "Sau lần thu ngày 07/12" theo dòng sổ mới nhất.
+  String? _balanceNote(CustomerLedger data) {
+    final last = data.entries.firstOrNull;
+    if (last == null) return null;
+    final what = switch (last.kind) {
+      LedgerKind.sale => 'đơn',
+      LedgerKind.collection => 'lần thu',
+      LedgerKind.reversal => 'lần đảo thu',
+      LedgerKind.saleReturn => 'lần trả hàng',
+      LedgerKind.opening => 'nợ đầu kỳ',
+      LedgerKind.other => 'dòng sổ',
+    };
+    final when = last.inOpenShift
+        ? 'lúc ${time(last.at)}'
+        : 'ngày ${dayMonth(last.at)}';
+    return 'sau $what $when';
+  }
+
+  Widget _moreButton(CustomerLedger data) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Center(
+      child: AppButton(
+        label: 'Xem các dòng cũ hơn',
+        variant: ButtonVariant.secondary,
+        loading: _loadingMore,
+        onPressed: _loadMore,
+      ),
+    ),
+  );
+
+  // ---------------------------------------------------------------- điện thoại
+
+  Widget _phone(CustomerLedger data) {
+    final c = data.customer;
+    final note = _balanceNote(data);
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            border: Border.all(color: AppColors.border),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 13.5, 16, 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nợ hiện tại',
+                style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
+              ),
+              Text(
+                money(c.debt),
+                style: AppText.s(28, w: AppText.semibold, lh: 36.5),
+              ),
+              Text(
+                '${note == null ? '' : '${note[0].toUpperCase()}${note.substring(1)}. '}'
+                'Nợ cộng dồn theo khách, không theo từng đơn.',
+                style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        StatStrip(cells: _shiftCells(data, tablet: false)),
+        const SizedBox(height: 12),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+          ),
+          foregroundDecoration: cardBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: data.entries.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'Chưa có giao dịch nào với khách này.',
+                    textAlign: TextAlign.center,
+                    style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < data.entries.length; i++)
+                      _PhoneEntry(
+                        entry: data.entries[i],
+                        first: i == 0,
+                        action: _action(data, data.entries[i], tablet: false),
+                        onTap: () => _openOrder(data.entries[i]),
+                      ),
+                  ],
+                ),
+        ),
+        if (data.hasMore) _moreButton(data),
+      ],
+    );
+  }
+
+  List<Widget> _shiftCells(CustomerLedger data, {required bool tablet}) => [
+    StatCell(
+      tablet: tablet,
+      label: 'Ghi nợ trong ca này',
+      value: money(data.shift.newDebt),
+      caption: '${data.shift.debtOrdersCount} đơn',
+    ),
+    StatCell(
+      tablet: tablet,
+      label: 'Đã thu trong ca này',
+      value: money(data.shift.collected),
+      caption: '${data.shift.collectionsCount} lần thu',
+    ),
+  ];
+
+  // -------------------------------------------------------------------- tablet
+
+  static const _columns = [
+    TableCol('Thời gian', flex: 169),
+    TableCol('Loại', flex: 131),
+    TableCol('Chứng từ', flex: 354),
+    TableCol('Phát sinh', flex: 142, align: TextAlign.right),
+    TableCol('Nợ sau', flex: 142, align: TextAlign.right),
+    TableCol('', flex: 106),
+  ];
+
+  Widget _tablet(CustomerLedger data) {
+    final c = data.customer;
+    final cell = AppText.s(15, lh: 22);
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatStrip(
+            cells: [
+              StatCell(
+                tablet: true,
+                label: 'Nợ hiện tại',
+                value: money(c.debt),
+                caption: _balanceNote(data) ?? ' ',
+              ),
+              ..._shiftCells(data, tablet: true),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (data.entries.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppRadius.card),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                'Chưa có giao dịch nào với khách này.',
+                textAlign: TextAlign.center,
+                style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
+              ),
+            )
+          else
+            AppTable(
+              columns: _columns,
+              rowHeight: 51,
+              onRowTap: (i) => _openOrder(data.entries[i]),
+              rows: [
+                for (final e in data.entries)
+                  [
+                    Text(dayTimeLabel(e.at), maxLines: 1, style: cell),
+                    LedgerTag(e),
+                    Tooltip(
+                      message: ledgerDocument(e),
+                      child: Text(
+                        ledgerDocument(e),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cell,
+                      ),
+                    ),
+                    Text(
+                      signedMoney(e.amount),
+                      maxLines: 1,
+                      style: AppText.s(
+                        15,
+                        w: AppText.semibold,
+                        c: amountColor(e.amount),
+                        lh: 22,
+                      ),
+                    ),
+                    Text(
+                      money(e.balanceAfter),
+                      maxLines: 1,
+                      style: AppText.s(15, w: AppText.semibold, lh: 22),
+                    ),
+                    _action(data, e, tablet: true) ?? const SizedBox.shrink(),
+                  ],
+              ],
+            ),
+          if (data.hasMore) _moreButton(data),
+        ],
+      ),
+    );
+  }
+}
+
+/// Một dòng sổ nợ trên điện thoại: nhãn loại và số phát sinh, chứng từ, giờ và nợ sau.
+class _PhoneEntry extends StatelessWidget {
+  const _PhoneEntry({
+    required this.entry,
+    required this.first,
+    this.action,
+    this.onTap,
+  });
+  final LedgerEntry entry;
+  final bool first;
+  final Widget? action;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = entry;
+    final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 18);
+    return Material(
+      color: Colors.white,
+      child: InkWell(
+        onTap: e.sale != null ? onTap : null,
+        child: Container(
+          decoration: BoxDecoration(
+            border: first
+                ? null
+                : const Border(top: BorderSide(color: AppColors.divider)),
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 13.5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  LedgerTag(e),
+                  const Spacer(),
+                  Text(
+                    signedMoney(e.amount),
+                    style: AppText.s(
+                      15,
+                      w: AppText.semibold,
+                      c: amountColor(e.amount),
+                      lh: 22,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5.5),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(ledgerDocument(e), style: sub),
+                        Text(
+                          '${dayTimeLabel(e.at)}, nợ sau ${money(e.balanceAfter)}',
+                          style: sub,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (action != null) ...[const SizedBox(width: 10), action!],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------- khung đang tải
+
+class _PhoneLoading extends StatelessWidget {
+  const _PhoneLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget card(Widget child) => Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      foregroundDecoration: cardBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        card(
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Skeleton(width: 80, height: 12),
+                SizedBox(height: 12),
+                Skeleton(width: 190, height: 28),
+                SizedBox(height: 12),
+                Skeleton(width: 260, height: 11),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        card(
+          Column(
+            children: [
+              for (var i = 0; i < 4; i++)
+                Container(
+                  decoration: BoxDecoration(
+                    border: i == 0
+                        ? null
+                        : const Border(
+                            top: BorderSide(color: AppColors.divider),
+                          ),
+                  ),
+                  padding: const EdgeInsets.all(14),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Skeleton(width: 80, height: 22),
+                          Spacer(),
+                          Skeleton(width: 100, height: 16),
+                        ],
+                      ),
+                      SizedBox(height: 10),
+                      Skeleton(width: 210, height: 11),
+                      SizedBox(height: 8),
+                      Skeleton(width: 170, height: 11),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TabletLoading extends StatelessWidget {
+  const _TabletLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget cell(String label) => Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(18, 13.5, 18, 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppText.s(13, c: AppColors.textSecondary, lh: 19)),
+          const SizedBox(height: 6),
+          const Skeleton(width: 130, height: 20),
+          const SizedBox(height: 8),
+          const Skeleton(width: 80, height: 10),
+        ],
+      ),
+    );
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatStrip(
+            cells: [
+              cell('Nợ hiện tại'),
+              cell('Ghi nợ trong ca này'),
+              cell('Đã thu trong ca này'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          AppTable(
+            columns: _CustomerLedgerScreenState._columns,
+            rowHeight: 51,
+            rows: [
+              for (final w in const [210.0, 180.0, 230.0, 160.0, 200.0, 190.0])
+                [
+                  const Skeleton(width: 100, height: 14),
+                  const Skeleton(width: 76, height: 22),
+                  Skeleton(width: w, height: 14),
+                  const Skeleton(width: 92, height: 14),
+                  const Skeleton(width: 92, height: 14),
+                  const SizedBox.shrink(),
+                ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -58,9 +58,9 @@ Mã lỗi: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWOR
 | Lệnh | Việc |
 |---|---|
 | `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name`, `lots_count`, `default_sale_price` của lô cũ nhất. |
-| `GET /sell/products/{id}` | Màn chọn lô. `lots` xếp cũ trước, lô đầu có `is_oldest`. Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
+| `GET /sell/products/{id}` | Màn chọn lô. `lots` xếp cũ trước. Sản phẩm có từ hai lô thì lô đầu có `is_oldest: true` (chỉ một lô thì không đánh dấu). Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
 | `POST /sales/quote` | Tính thử màn Thanh toán, không lưu. Cùng nội dung với `POST /sales`. |
-| `POST /sales` | Lưu đơn. Trả 201 với đơn đầy đủ và `debt_after`. |
+| `POST /sales` | Lưu đơn. Trả 201 với đơn đầy đủ (như `GET /sales/{id}`) và `debt_after`. |
 
 Nội dung `POST /sales`:
 
@@ -87,7 +87,7 @@ Nội dung `POST /sales`:
 - Lô nhập theo đơn vị gốc thì một mục vừa là `is_lot_packaging` vừa là `is_base_unit`.
 - `unit_base_qty` chỉ nhận ở cách bán thứ ba. Gửi hệ số khác hệ số đang có ở hai cách còn lại thì 422 `FACTOR_NOT_EDITABLE` (`meta.unit_base_qty` là hệ số đúng).
 - Tồn trừ theo `quantity` × hệ số. Dòng trả về có `unit_base_qty` (hệ số đã dùng) và `base_qty` (lượng đã trừ theo đơn vị gốc); `POST /sales/quote` cũng trả hai số này.
-- Chỉ nhận tiền mặt. Tiền khách đưa trả cho đơn này trước (`paid_amount`), phần thiếu thành `debt_amount`. Phần dư của khách sỉ trừ vào nợ cũ (sinh một lần thu nợ gắn với đơn), còn dư nữa là `change_amount` trả lại khách.
+- Chỉ nhận tiền mặt. Tiền khách đưa trả cho đơn này trước (`paid_amount`), phần thiếu thành `debt_amount`. Phần dư của khách sỉ trừ vào nợ cũ (sinh một lần thu nợ gắn với đơn, số tiền ở `debt_payment_amount`), còn dư nữa là `change_amount` trả lại khách. Tiền khách đưa = `paid_amount` + `debt_payment_amount` + `change_amount`.
 - `payment_status`: `paid` (Trả đủ), `partial` (Trả một phần), `debt` (Ghi nợ).
 - Mã đơn dạng `DB-A1-081226-015`: mã sạp, ngày của ca, số thứ tự trong ca.
 
@@ -97,8 +97,8 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_N
 
 | Lệnh | Việc |
 |---|---|
-| `GET /sales` | Đơn của ca đang mở, mới nhất trước, kèm `summary`. Thêm `shift_id` để xem ca trước. |
-| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `lines`, `returns`. |
+| `GET /sales` | Đơn của ca đang mở, mới nhất trước, kèm `shift` và `summary`. Thêm `shift_id` để xem ca trước. |
+| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `lines`, `returns`. |
 | `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`. |
@@ -121,7 +121,7 @@ Ví dụ giữ một dòng, bỏ các dòng khác và thêm một dòng bán the
 
 Tiền và nợ sau khi sửa:
 
-- Đơn tăng: khách sỉ thì phần tăng ghi thêm vào nợ, trừ phần `extra_cash`. Khách lẻ phải đưa đủ phần tăng.
+- Đơn tăng: khách sỉ thì phần tăng ghi thêm vào nợ, trừ phần `extra_cash`. Khách lẻ phải gửi `extra_cash` ít nhất bằng phần tăng, thiếu thì 422 `RETAIL_MUST_PAY_FULL` (`meta.missing_amount`); đưa dư thì phần dư là `change_amount`.
 - Đơn giảm xử lý như một lần trả hàng. Đơn có ghi nợ thì phần giảm cấn vào **tổng nợ hiện tại của khách** trước (`debt_offset_amount`), khách hết nợ mới trả lại tiền (`cash_refund_amount`). Đơn đã trả đủ thì trả lại tiền, nợ khác để nguyên.
 - Phần cấn vượt quá nợ của chính đơn này là tiền khách đã trả cho đơn, nay chuyển sang trả nợ cũ: hệ thống sinh một lần thu nợ gắn với đơn, giống tiền dư lúc thanh toán.
 - Kết quả trả về có `cash_refund_amount`, `debt_offset_amount`, `change_amount`, `debt_change` (nợ của khách thay đổi bao nhiêu, âm là giảm) và `debt_after`.
@@ -140,16 +140,18 @@ Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả 
 
 - Đơn trả một phần hoặc ghi nợ: trừ vào nợ hiện tại của khách trước (`debt_offset_amount`), phần còn lại trả tiền mặt (`cash_refund_amount`).
 - Đơn đã trả đủ: trả lại tiền mặt, nợ để nguyên.
+- Trả hàng không đổi `total_amount`, `paid_amount`, `debt_amount`, `payment_status` của đơn. Tiền hàng trả cộng vào `returned_amount` của đơn và của từng dòng; từng lần trả nằm trong `returns`. Đơn còn phải thu = `total_amount` − `returned_amount`.
+- `note` của lần trả được lưu và trả lại trong `returns[].note`.
 
-Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`.
+Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`.
 
 ## Nhận hàng và giá báo (C01 đến C04)
 
 | Lệnh | Việc |
 |---|---|
 | `GET /receipts?tab=todo\|done` | Danh sách phiếu và `counts`. `app_state`: `needs_receive`, `needs_bao_price`, `done`, `cancelled`. |
-| `GET /receipts/{id}` | Chi tiết. Phiếu chờ nhận có `suggested_default_sale_price` cho từng dòng. |
-| `POST /receipts/{id}/receive` | `lines: [{line_id, received_qty, default_sale_price}]`, đủ mọi dòng của phiếu. |
+| `GET /receipts/{id}` | Chi tiết, có `revision`. Phiếu chờ nhận có `suggested_default_sale_price` cho từng dòng. |
+| `POST /receipts/{id}/receive` | `revision`, `lines: [{line_id, received_qty, default_sale_price, note?}]`, đủ mọi dòng của phiếu. |
 | `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Mỗi dòng nhiều ảnh và tối đa một video: dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`, xóa video cũ rồi tải lại. Ảnh tối đa 15 MB. Video mặc định tối đa 200 MB, chủ đầu mối đổi được ở trang Cài đặt của CRM; quá cỡ thì trả 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb` là giới hạn đang áp dụng. |
 | `GET /receipt-media/{id}`, `DELETE /receipt-media/{id}` | Xem và xóa tệp. |
 | `GET /receipts/{id}/bao-prices` | Màn giá báo. Mỗi dòng có `stats` (đã bán, giá bán bình quân) và `bao_price_locked`. |
@@ -159,14 +161,18 @@ Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LIN
 - Cập nhật xong tồn tăng ngay và sạp không sửa lại được. Có dòng thiếu thì phiếu ở trạng thái `short`, chờ đầu mối xác nhận.
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
 - Dòng đầu mối đã chốt thì 409 `BAO_PRICE_LOCKED`.
+- `revision` tăng mỗi lần đầu mối sửa phiếu. Gửi `revision` của phiếu app đang hiện; đầu mối đã sửa sau đó thì 409 `RECEIPT_CHANGED` (`meta.revision` là số mới): tải lại phiếu, xem các dòng đã đổi rồi gửi lại. Không gửi `revision` thì máy chủ không kiểm.
+- Phiếu đầu mối đã hủy: xem phiếu, màn giá báo và tải tệp trả 410 `RECEIPT_CANCELLED`; `POST receive` trả 409 cùng mã.
+- Phiếu đã hoàn tất hoặc đã hủy thì không thêm, không xóa ảnh và video: 409 `RECEIPT_CLOSED`.
+- `RECEIPT_LINE_NOT_FOUND`: `POST receive` gửi dòng không thuộc phiếu (422), `PUT bao-prices` gửi dòng không thuộc phiếu hoặc dòng hàng không về (422, `meta.line_id`), tải tệp lên dòng không thuộc phiếu (404).
 
-Mã lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `MEDIA_TOO_LARGE`, `MEDIA_VIDEO_LIMIT`.
+Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `RECEIPT_CLOSED`, `RECEIPT_LINE_NOT_FOUND`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `BAO_PRICE_LOCKED`, `MEDIA_TOO_LARGE`, `MEDIA_VIDEO_LIMIT`, `MEDIA_NOT_FOUND`.
 
 ## Tồn kho (D01, D02)
 
 | Lệnh | Việc |
 |---|---|
-| `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. |
+| `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. `summary.aging_lots` chỉ liệt kê tối đa 5 lô cũ nhất để hiện ở hộp cảnh báo; đủ số ở `aging_lots_count`, đủ danh sách là các lô có `is_aging` trong `data`. |
 | `GET /lots/{id}` | Thực nhận, đã bán, còn lại, hao hụt, giá báo, giá bán bình quân, lợi nhuận trên lô, và `adjustments` (lịch sử điều chỉnh tồn). |
 | `PUT /lots/{id}/default-price` | `default_sale_price`. Chỉ khi lô còn hàng. Trả `below_bao_price` để app cảnh báo bán lỗ. |
 
@@ -180,13 +186,20 @@ Mã lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQ
 
 | Lệnh | Việc |
 |---|---|
-| `GET /customers?filter=owing\|all&q=` | Khách của sạp và `summary` (số khách đang nợ, tổng nợ). `q` tìm theo tên không dấu hoặc số điện thoại. |
+| `GET /customers?filter=owing\|all&q=` | Khách của sạp và `summary` (số khách đang nợ, tổng nợ). `q` tìm theo tên không dấu hoặc số điện thoại. Mỗi khách có thêm `last_debt_sale` và `last_collection`. |
 | `POST /customers` | `name`, `phone?`, `note?`. Khách mới có nợ bằng 0. |
 | `GET /customers/{id}` | Sổ nợ: số dư, số liệu trong ca đang mở, các dòng sổ mới nhất trước. |
 | `PATCH /customers/{id}` | Sửa `name`, `phone`, `note`, hoặc ngừng bằng `is_active: false`. Còn nợ thì không ngừng được. |
 | `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`. Không thu quá nợ hiện tại. |
 | `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở. |
 | `POST /collections/{id}/reverse` | Đảo thu nợ: `reason` bắt buộc. Bút toán đảo ghi vào ca đang mở. |
+
+Hai cột "Đơn ghi nợ gần nhất" và "Lần thu gần nhất" của bảng khách (chỉ có trong `GET /customers`, khách chưa có thì `null`):
+
+- `last_debt_sale`: `{id, code, created_at, debt_amount}`, đơn mới nhất của khách còn phần ghi nợ. `debt_amount` là phần ghi nợ của đơn đó, không phải tổng đơn.
+- `last_collection`: `{id, created_at, amount}`, lần thu nợ mới nhất chưa bị đảo, kể cả phần tiền dư lúc thanh toán đơn.
+
+`last_collected_at` là giờ của lần thu nợ còn hiệu lực gần nhất: đảo lần thu đó thì lùi về lần thu trước, không còn lần nào thì `null`.
 
 Mỗi dòng sổ có `type`: `opening`, `sale` (Đơn ghi nợ), `collection` (Thu nợ), `collection_reversal` (Đảo thu nợ), `sale_return` (Trả hàng trừ nợ). Dòng thu nợ kèm `collection.can_edit` và `collection.can_reverse` để app hiện nút Sửa hoặc Đảo.
 
@@ -201,10 +214,18 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 | `GET /shifts/current/count-sheet` | Bảng đếm: mọi lô còn hàng kèm `book_qty` (số trên sổ, đơn vị gốc). |
 | `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`. Trả `closed` và `current` (ca mới). |
 
+- Mỗi sạp mỗi ngày chốt một lần: ca của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`).
 - Gửi đủ mọi lô trong bảng đếm. `book_qty` là số trên sổ app đã thấy lúc đếm.
-- Số trên sổ đã đổi (có đơn hoặc phiếu mới trong lúc đếm) hay thiếu lô: 409 `STOCK_CHANGED`, `meta.lots` liệt kê các lô phải đếm lại kèm `book_qty` mới.
-- `counted_qty` từ 0 tới `book_qty`. Phần chênh ghi là hao hụt. Lớn hơn sổ thì 422 `COUNT_OUT_OF_RANGE`.
+- Số trên sổ đã đổi (có đơn hoặc phiếu mới trong lúc đếm) hay thiếu lô: 409 `STOCK_CHANGED`. Mỗi mục của `meta.lots` có `lot_id`, `product_name`, `book_qty` (số trên sổ lúc này) và `seen_book_qty` (số app đã gửi, `null` nếu app thiếu lô đó). Máy chủ kiểm `STOCK_CHANGED` trên mọi lô trước, rồi mới kiểm số đếm.
+- `counted_qty` từ 0 tới `book_qty`. Phần chênh ghi là hao hụt. Lớn hơn sổ thì 422 `COUNT_OUT_OF_RANGE` (`meta.lot_id`, `meta.book_qty`). Lô có hao hụt phải có `note`, thiếu thì 422 `SHRINK_NOTE_REQUIRED` (`meta.lot_id`).
 - Chốt xong ca kế tiếp tự mở. Đơn và lần thu nợ của ca đã chốt không sửa được nữa.
+
+Số liệu của ca (`shift` trong mọi kết quả):
+
+- Ca đang mở có `orders_count`, `revenue`, `collected` tính tới lúc xem. Ca vừa mở sau khi chốt có `orders_count` bằng 0.
+- Ca đã chốt có thêm `shrink_by_unit`: hao hụt lúc chốt cộng theo đơn vị gốc, ví dụ `[{"unit": "bó", "qty": 2}, {"unit": "kg", "qty": 4}]`. App hiện số hao hụt từ trường này. `shrink_qty` cộng chung mọi đơn vị nên chỉ dùng để biết ca có hao hụt hay không. Ca đang mở có `shrink_by_unit` là `null`.
+
+Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`.
 
 ## Báo cáo và thông báo (G01, G02)
 
@@ -215,7 +236,8 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 | `GET /notifications/{id}` | Tải nội dung một thông báo khi mở từ push. |
 | `POST /notifications/{id}/read`, `POST /notifications/read-all` | Đánh dấu đã đọc. |
 
-Lợi nhuận của sạp = doanh thu trừ giá báo của phần hàng đã bán. Lô chưa có giá báo chưa được tính vào tổng; `lots_missing_bao_price` cho biết còn bao nhiêu lô như vậy.
+- `from`, `to`: đầu và cuối khoảng đang xem (`7d` là 7 ngày tính cả hôm nay). Ca đang mở mang ngày cũ hơn đầu khoảng thì `from` lùi về ngày của ca đó. `shifts_count` là số ca có trong khoảng.
+- Lợi nhuận của sạp = doanh thu trừ giá báo của phần hàng đã bán. Lô chưa có giá báo chưa được tính vào tổng; `lots_missing_bao_price` là số lô như vậy có bán trong khoảng, mỗi lô tính một lần dù bán qua nhiều ca.
 
 Mỗi dòng của `profit_by_lot`:
 

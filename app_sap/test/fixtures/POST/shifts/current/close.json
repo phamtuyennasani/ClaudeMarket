@@ -1,0 +1,37 @@
+{
+ "closed": {
+  "id": 4,
+  "work_date": "2026-12-08",
+  "label": "Ca ngày 08/12",
+  "status": "closed",
+  "opened_at": "2026-12-08T06:12:00+07:00",
+  "closed_at": "2026-12-09T12:12:01+07:00",
+  "closed_by": "Trần Thị Mai",
+  "orders_count": 6,
+  "next_order_no": null,
+  "revenue": 13069800,
+  "collected": 11273800,
+  "shrink_qty": 6,
+  "shrink_by_unit": [
+   {
+    "unit": "kg",
+    "qty": 6
+   }
+  ]
+ },
+ "current": {
+  "id": 5,
+  "work_date": "2026-12-09",
+  "label": "Ca ngày 09/12",
+  "status": "open",
+  "opened_at": "2026-12-09T12:12:01+07:00",
+  "closed_at": null,
+  "closed_by": null,
+  "orders_count": 0,
+  "next_order_no": 1,
+  "revenue": null,
+  "collected": null,
+  "shrink_qty": null,
+  "shrink_by_unit": null
+ }
+}

@@ -1,0 +1,97 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:app_sap/api/api_client.dart';
+import 'package:app_sap/api/token_store.dart';
+import 'package:app_sap/data/session.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// API giả cho bài thử: trả các tệp JSON chụp từ backend thật (dữ liệu mẫu Sạp A1).
+///
+/// Lệnh `GET /receipts?tab=todo` đọc `test/fixtures/GET/receipts@tab=todo.json`,
+/// `POST /sales/quote` đọc `test/fixtures/POST/sales/quote.json`. Không có tệp kèm tham số
+/// thì thử tệp không tham số (`?q=` tìm kiếm rơi về danh sách đủ). Không có tệp nào thì 404.
+///
+/// Thêm tệp mẫu: chạy lệnh thật trên backend rồi lưu kết quả vào đúng đường dẫn.
+class FakeApi {
+  FakeApi._();
+
+  /// Các lệnh đã gọi, dạng `GET /sales/10`, để bài thử kiểm tra.
+  static final calls = <String>[];
+
+  /// Nội dung JSON của các lệnh ghi đã gửi, theo thứ tự.
+  static final bodies = <String, Object?>{};
+
+  /// Trả lời riêng cho một lệnh, ví dụ `overrides['POST /sales'] = (req) => ...`.
+  static final overrides = <String, http.Response Function(http.Request)>{};
+
+  /// Thay [ApiClient.instance] bằng bản đọc tệp mẫu và đăng nhập sẵn bằng
+  /// `test/fixtures/GET/me.json`.
+  static void install({bool signedIn = true}) {
+    calls.clear();
+    bodies.clear();
+    overrides.clear();
+    ApiClient.instance = ApiClient(
+      client: MockClient(_handle),
+      baseUrl: 'http://test/api/v1',
+    );
+    final session = AppSession.instance
+      ..store = MemoryTokenStore()
+      ..biometricPhone = null;
+    ApiClient.instance.token = signedIn ? 'test-token' : null;
+    if (signedIn) {
+      session.signInForTest(fixture('GET/me'));
+    } else {
+      session.signOutForTest();
+    }
+  }
+
+  /// Đọc một tệp mẫu, ví dụ `fixture('GET/sales/10')`.
+  static Json fixture(String name) =>
+      jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Json;
+
+  static Future<http.Response> _handle(http.Request req) async {
+    final path = req.url.path.replaceFirst('/api/v1', '');
+    final key = '${req.method} $path';
+    calls.add(req.url.hasQuery ? '$key?${req.url.query}' : key);
+    final type = req.headers['content-type'] ?? '';
+    if (type.contains('multipart/form-data')) {
+      bodies[key] = 'multipart';
+    } else if (req.bodyBytes.isNotEmpty) {
+      bodies[key] = jsonDecode(req.body);
+    }
+
+    final override = overrides[key];
+    if (override != null) return override(req);
+
+    final query =
+        req.url.queryParameters.entries
+            .map((e) => '${e.key}=${e.value}')
+            .toList()
+          ..sort();
+    final base = 'test/fixtures/${req.method}$path';
+    final candidates = [
+      if (query.isNotEmpty) '$base@${query.join('&')}.json',
+      '$base.json',
+    ];
+    for (final f in candidates) {
+      final file = File(f);
+      if (file.existsSync()) {
+        return http.Response.bytes(
+          file.readAsBytesSync(),
+          req.method == 'POST' && !path.endsWith('/quote') ? 201 : 200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+    }
+    return http.Response(
+      jsonEncode({
+        'message': 'Không có tệp mẫu cho $key',
+        'code': 'NO_FIXTURE',
+      }),
+      404,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
+}

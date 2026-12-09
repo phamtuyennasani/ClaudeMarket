@@ -51,6 +51,7 @@ class CustomerController extends ApiController
             ->orderByDesc($owing ? 'debt_balance' : 'is_active')
             ->orderByDesc('debt_balance')
             ->orderBy('name')
+            ->with(['lastDebtSale', 'lastCollection'])
             ->paginate($this->perPage($request, 50));
 
         return response()->json([

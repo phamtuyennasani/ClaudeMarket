@@ -1,0 +1,38 @@
+{
+ "data": {
+  "id": 11,
+  "product_id": 4,
+  "product_name": "Cà rốt",
+  "base_unit": "kg",
+  "receipt_id": 5,
+  "receipt_code": "PN-071226-02",
+  "received_at": "2026-12-07T21:40:00+07:00",
+  "age_days": 2,
+  "is_aging": false,
+  "packaging": {
+   "id": 7,
+   "label": "Bịch 10 kg",
+   "unit_name": "bịch",
+   "base_qty": 10
+  },
+  "received_qty": 400,
+  "received_units": 40,
+  "adjusted_qty": 0,
+  "remaining_qty": 180,
+  "remaining_units": 18,
+  "default_sale_price": 160000,
+  "bao_price": 138000,
+  "bao_price_locked": false,
+  "sold_base_qty": 220,
+  "sold_units": 22,
+  "sold_amount": 3408000,
+  "avg_sale_price": 154909,
+  "profit": 372000,
+  "net_received_qty": 400,
+  "net_received_units": 40,
+  "adjusted_units": 0,
+  "shrink_qty": 0,
+  "can_change_default_price": true,
+  "adjustments": []
+ }
+}

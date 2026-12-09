@@ -1,0 +1,51 @@
+{
+ "data": {
+  "id": 11,
+  "code": "DB-A1-081226-007",
+  "seq": 7,
+  "shift_id": 4,
+  "created_at": "2026-12-09T12:14:03+07:00",
+  "edited_at": null,
+  "seller": {
+   "id": 2,
+   "name": "Trần Thị Mai"
+  },
+  "customer": null,
+  "customer_label": "Khách lẻ",
+  "lines_count": 1,
+  "total_amount": 680000,
+  "paid_amount": 680000,
+  "debt_amount": 0,
+  "cash_given": 700000,
+  "change_amount": 20000,
+  "payment_status": "paid",
+  "payment_status_label": "Trả đủ",
+  "returned_amount": 0,
+  "has_returns": false,
+  "can_edit": true,
+  "can_return": true,
+  "lines": [
+   {
+    "id": 23,
+    "lot_id": 1,
+    "lot_received_at": "2026-12-05T21:15:00+07:00",
+    "lot_remaining_qty": 40,
+    "product_id": 1,
+    "product_name": "Cà tím",
+    "packaging_id": 1,
+    "packaging_label": "Thùng 20 kg",
+    "unit_name": "thùng",
+    "unit_base_qty": 20,
+    "quantity": 2,
+    "base_qty": 40,
+    "unit_price": 340000,
+    "amount": 680000,
+    "returned_quantity": 0,
+    "returned_amount": 0,
+    "returnable_quantity": 2
+   }
+  ],
+  "returns": []
+ },
+ "debt_after": null
+}

@@ -1,0 +1,153 @@
+{
+ "data": {
+  "id": 6,
+  "code": "PN-081226-01",
+  "status": "waiting",
+  "status_label": "Chờ nhận hàng",
+  "app_state": "needs_receive",
+  "note": "Hàng về khoảng 21 giờ",
+  "revision": 0,
+  "sent_at": "2026-12-08T13:05:00+07:00",
+  "received_at": null,
+  "bao_price_due_at": null,
+  "bao_price_overdue": false,
+  "lines_count": 6,
+  "short_lines_count": 0,
+  "bao_missing_count": 0,
+  "lines": [
+   {
+    "id": 15,
+    "product_id": 2,
+    "product_name": "Su su",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 4,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10
+    },
+    "expected_qty": 50,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 95000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   },
+   {
+    "id": 16,
+    "product_id": 1,
+    "product_name": "Cà tím",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 1,
+     "label": "Thùng 20 kg",
+     "unit_name": "thùng",
+     "base_qty": 20
+    },
+    "expected_qty": 30,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 340000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   },
+   {
+    "id": 17,
+    "product_id": 3,
+    "product_name": "Bắp cải",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 6,
+     "label": "Ký",
+     "unit_name": "kg",
+     "base_qty": 1
+    },
+    "expected_qty": 400,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 12000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   },
+   {
+    "id": 18,
+    "product_id": 4,
+    "product_name": "Cà rốt",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 7,
+     "label": "Bịch 10 kg",
+     "unit_name": "bịch",
+     "base_qty": 10
+    },
+    "expected_qty": 40,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 160000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   },
+   {
+    "id": 19,
+    "product_id": 5,
+    "product_name": "Xà lách",
+    "base_unit": "kg",
+    "packaging": {
+     "id": 9,
+     "label": "Thùng 15 kg",
+     "unit_name": "thùng",
+     "base_qty": 15
+    },
+    "expected_qty": 20,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 280000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   },
+   {
+    "id": 20,
+    "product_id": 6,
+    "product_name": "Hành lá",
+    "base_unit": "bó",
+    "packaging": {
+     "id": 11,
+     "label": "Bó",
+     "unit_name": "bó",
+     "base_qty": 1
+    },
+    "expected_qty": 300,
+    "received_qty": null,
+    "short_qty": null,
+    "short_base_qty": null,
+    "default_sale_price": 6000,
+    "lot_id": null,
+    "bao_price": null,
+    "bao_price_locked": false,
+    "media": [],
+    "stats": null
+   }
+  ],
+  "can_edit": false
+ }
+}

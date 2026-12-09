@@ -1,0 +1,598 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/format.dart';
+import '../../../core/theme.dart';
+import '../../../widgets/app_icon.dart';
+import '../../../widgets/buttons.dart';
+import '../../../widgets/display.dart';
+import '../../../widgets/inputs.dart';
+import '../../../widgets/load_states.dart';
+import '../../../widgets/modals.dart';
+import '../orders_api.dart';
+import '../orders_data.dart';
+
+/// Dòng thêm mới khi sửa đơn: lô, cách bán, số lượng và giá đã chọn.
+class NewSaleLine {
+  const NewSaleLine({
+    required this.productName,
+    required this.lotId,
+    required this.lotReceivedAt,
+    required this.option,
+    required this.quantity,
+    required this.price,
+  });
+
+  final String productName;
+  final int lotId;
+  final DateTime? lotReceivedAt;
+  final SaleOption option;
+  final num quantity;
+  final int price;
+
+  /// "Lô nhận 07/12", thêm quy cách khi một đơn vị không phải 1 ("Lô nhận 07/12, Bịch 10 kg").
+  String get lotLabel {
+    final at = lotReceivedAt;
+    final lot = at == null ? 'Lô #$lotId' : 'Lô nhận ${dayMonth(at)}';
+    return option.baseQty != 1 ? '$lot, ${option.label}' : lot;
+  }
+}
+
+/// Thêm một dòng vào đơn đang sửa (B03): chọn sản phẩm (`GET /sell/products`), rồi lô,
+/// cách bán, số lượng và giá (`GET /sell/products/{id}`). Trả về dòng đã chọn.
+Future<NewSaleLine?> showAddLineSheet(BuildContext context) {
+  final controller = AddLineController()..loadProducts();
+  return showAppModal<NewSaleLine>(
+    context,
+    title: 'Thêm dòng vào đơn',
+    subtitle: 'Chọn sản phẩm, lô và số lượng',
+    builder: (context) => _AddLineBody(controller: controller),
+    footer: (context) => ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => ModalFooter(
+        actions: [
+          AppButton(
+            label: 'Hủy',
+            variant: ButtonVariant.secondary,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          AppButton(
+            label: 'Thêm vào đơn',
+            icon: AppIcons.plus,
+            onPressed: controller.canAdd
+                ? () => Navigator.of(context).pop(controller.result)
+                : null,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Trạng thái chọn dòng mới, dùng chung cho thân và chân hộp.
+/// Thân hộp ([_AddLineBody]) giữ và hủy đối tượng này.
+class AddLineController extends ChangeNotifier {
+  List<PickProduct>? products;
+  Object? productsError;
+  String query = '';
+
+  PickProduct? product;
+  PickProductDetail? detail;
+  Object? detailError;
+  PickLot? lot;
+  SaleOption? option;
+
+  final qtyCtrl = TextEditingController(text: '1');
+  final priceCtrl = TextEditingController();
+  bool _closed = false;
+
+  void _notify() {
+    if (!_closed) notifyListeners();
+  }
+
+  Future<void> loadProducts() async {
+    productsError = null;
+    _notify();
+    try {
+      final list = await fetchPickProducts();
+      if (_closed) return;
+      products = list;
+    } on Exception catch (e) {
+      if (_closed) return;
+      productsError = e;
+    }
+    _notify();
+  }
+
+  void setQuery(String q) {
+    query = q;
+    _notify();
+  }
+
+  /// Sản phẩm khớp ô tìm (gõ không dấu cũng được).
+  List<PickProduct> get visible {
+    final all = products ?? const <PickProduct>[];
+    final q = foldVietnamese(query.trim());
+    if (q.isEmpty) return all;
+    return all.where((p) => foldVietnamese(p.name).contains(q)).toList();
+  }
+
+  Future<void> pickProduct(PickProduct p) async {
+    product = p;
+    detail = null;
+    detailError = null;
+    lot = null;
+    option = null;
+    _notify();
+    try {
+      final d = await fetchPickProduct(p.id);
+      if (_closed || product != p) return;
+      detail = d;
+      if (d.lots.isNotEmpty) _setLot(d.lots.first);
+    } on Exception catch (e) {
+      if (_closed || product != p) return;
+      detailError = e;
+    }
+    _notify();
+  }
+
+  /// Quay lại danh sách sản phẩm.
+  void clearProduct() {
+    product = null;
+    detail = null;
+    detailError = null;
+    lot = null;
+    option = null;
+    _notify();
+  }
+
+  void pickLot(PickLot l) {
+    _setLot(l);
+    _notify();
+  }
+
+  void pickOption(SaleOption o) {
+    option = o;
+    _resetPrice();
+    _notify();
+  }
+
+  /// Chọn lô: cách bán mặc định là quy cách của lô.
+  void _setLot(PickLot l) {
+    lot = l;
+    option = l.options.isEmpty
+        ? null
+        : l.options.firstWhere(
+            (o) => o.isLotPackaging,
+            orElse: () => l.options.first,
+          );
+    _resetPrice();
+  }
+
+  void _resetPrice() {
+    final p = option?.suggestedPrice;
+    priceCtrl.text = p == null ? '' : number(p);
+  }
+
+  void edited() => _notify();
+
+  num? get quantity => parseQty(qtyCtrl.text);
+  int get price => parseMoney(priceCtrl.text);
+
+  String? get qtyError {
+    final o = option;
+    final q = quantity;
+    if (o == null) return null;
+    if (q == null || q <= 0) return 'Số lượng phải lớn hơn 0';
+    if (q > o.maxQuantity) {
+      return 'Lô chỉ còn ${qty(o.maxQuantity)} ${o.unitName}';
+    }
+    return null;
+  }
+
+  bool get canAdd =>
+      product != null &&
+      lot != null &&
+      option != null &&
+      qtyError == null &&
+      price > 0;
+
+  NewSaleLine get result => NewSaleLine(
+    productName: product!.name,
+    lotId: lot!.id,
+    lotReceivedAt: lot!.receivedAt,
+    option: option!,
+    quantity: quantity!,
+    price: price,
+  );
+
+  @override
+  void dispose() {
+    _closed = true;
+    qtyCtrl.dispose();
+    priceCtrl.dispose();
+    super.dispose();
+  }
+}
+
+class _AddLineBody extends StatefulWidget {
+  const _AddLineBody({required this.controller});
+  final AddLineController controller;
+
+  @override
+  State<_AddLineBody> createState() => _AddLineBodyState();
+}
+
+class _AddLineBodyState extends State<_AddLineBody> {
+  AddLineController get c => widget.controller;
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) =>
+          c.product == null ? _products() : _lotAndQuantity(),
+    );
+  }
+
+  // ---------------------------------------------------------------- bước 1
+
+  Widget _products() {
+    final list = c.visible;
+    final Widget content;
+    if (c.productsError != null) {
+      content = LoadErrorView(error: c.productsError!, onRetry: c.loadProducts);
+    } else if (c.products == null) {
+      content = const _RowsSkeleton();
+    } else if (list.isEmpty) {
+      content = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Text(
+          c.products!.isEmpty
+              ? 'Sạp chưa có sản phẩm nào còn hàng.'
+              : 'Không có sản phẩm khớp "${c.query.trim()}".',
+          textAlign: TextAlign.center,
+          style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+        ),
+      );
+    } else {
+      content = AppCard(
+        child: Column(
+          children: [
+            for (var i = 0; i < list.length; i++) ...[
+              if (i > 0) const HDivider(),
+              _ProductRow(
+                product: list[i],
+                onTap: () => c.pickProduct(list[i]),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SearchField(onChanged: c.setQuery),
+        const SizedBox(height: 12),
+        content,
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------- bước 2
+
+  Widget _lotAndQuantity() {
+    final p = c.product!;
+    final d = c.detail;
+    final header = Row(
+      children: [
+        Expanded(
+          child: Text(
+            p.name,
+            style: AppText.s(16.5, w: AppText.semibold, lh: 24),
+          ),
+        ),
+        AppButton(
+          label: 'Đổi sản phẩm',
+          variant: ButtonVariant.ghost,
+          height: 40,
+          fontSize: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          onPressed: c.clearProduct,
+        ),
+      ],
+    );
+    final Widget content;
+    if (c.detailError != null) {
+      content = LoadErrorView(
+        error: c.detailError!,
+        onRetry: () => c.pickProduct(p),
+      );
+    } else if (d == null) {
+      content = const _RowsSkeleton(count: 2);
+    } else if (d.lots.isEmpty) {
+      content = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Text(
+          'Sản phẩm này đã hết hàng.',
+          textAlign: TextAlign.center,
+          style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+        ),
+      );
+    } else {
+      content = _form(d);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, const SizedBox(height: 8), content],
+    );
+  }
+
+  Widget _form(PickProductDetail d) {
+    final o = c.option;
+    final err = c.qtyError;
+    final q = c.quantity;
+    final total = err == null && q != null ? (q * c.price).round() : 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Lô'),
+        for (var i = 0; i < d.lots.length; i++) ...[
+          if (i > 0) const SizedBox(height: 8),
+          _LotCard(
+            lot: d.lots[i],
+            selected: c.lot?.id == d.lots[i].id,
+            onTap: () => c.pickLot(d.lots[i]),
+          ),
+        ],
+        if (c.lot != null && c.lot!.options.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const FieldLabel('Cách bán'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final opt in c.lot!.options)
+                _Choice(
+                  label: opt.label,
+                  selected: identical(opt, o),
+                  onTap: () => c.pickOption(opt),
+                ),
+            ],
+          ),
+        ],
+        if (o != null) ...[
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FieldLabel('Số lượng, ${o.unitName}'),
+                    AppTextField(
+                      controller: c.qtyCtrl,
+                      height: 48,
+                      textAlign: TextAlign.right,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
+                      ],
+                      error: err != null,
+                      onChanged: (_) => c.edited(),
+                    ),
+                    FieldHint(
+                      err ?? 'Tối đa ${qty(o.maxQuantity)} ${o.unitName}',
+                      error: err != null,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FieldLabel('Giá một ${o.unitName}'),
+                    AppTextField(
+                      controller: c.priceCtrl,
+                      height: 48,
+                      textAlign: TextAlign.right,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [MoneyInputFormatter()],
+                      error: c.price <= 0,
+                      onChanged: (_) => c.edited(),
+                    ),
+                    FieldHint(
+                      c.price <= 0
+                          ? 'Giá bán phải lớn hơn 0'
+                          : 'Thành tiền ${money(total)}',
+                      error: c.price <= 0,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ProductRow extends StatelessWidget {
+  const _ProductRow({required this.product, required this.onTap});
+  final PickProduct product;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = product;
+    final price = p.defaultPrice;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    style: AppText.s(15, w: AppText.semibold, lh: 20),
+                  ),
+                  Text(
+                    'Còn ${qty(p.remainingUnits)} ${p.unitName}, ${p.lotsCount} lô',
+                    style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
+                  ),
+                ],
+              ),
+            ),
+            if (price != null)
+              Text(
+                '${money(price)}/${p.priceUnitName ?? p.unitName}',
+                style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
+              ),
+            const SizedBox(width: 4),
+            const AppIcon(
+              AppIcons.right,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LotCard extends StatelessWidget {
+  const _LotCard({
+    required this.lot,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PickLot lot;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = lot.receivedAt;
+    final own = lot.options.where((o) => o.isLotPackaging).firstOrNull;
+    return AppCard(
+      selected: selected,
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  at == null ? 'Lô #${lot.id}' : 'Lô nhận ${dayMonth(at)}',
+                  style: AppText.s(15, w: AppText.semibold, lh: 20),
+                ),
+                if (own != null)
+                  Text(
+                    'Còn ${qty(own.maxQuantity)} ${own.unitName}, ${own.label}',
+                    style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
+                  ),
+              ],
+            ),
+          ),
+          if (lot.isOldest) const StatusTag('Lô cũ nhất', tone: TagTone.warn),
+        ],
+      ),
+    );
+  }
+}
+
+/// Nút chọn một cách bán ("Thùng 20 kg", "Ký").
+class _Choice extends StatelessWidget {
+  const _Choice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primaryTint : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(
+          color: selected ? AppColors.primary : AppColors.borderStrong,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(
+            label,
+            style: AppText.s(
+              14,
+              w: selected ? AppText.semibold : AppText.regular,
+              c: selected ? AppColors.primaryText : AppColors.text,
+              lh: 20,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Vài hàng xương lúc đang tải danh sách sản phẩm hoặc lô.
+class _RowsSkeleton extends StatelessWidget {
+  const _RowsSkeleton({this.count = 4});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var i = 0; i < count; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Skeleton(width: 140.0 - i * 10, height: 14, radius: 6),
+                      const SizedBox(height: 8),
+                      const Skeleton(width: 110, height: 10, radius: 5),
+                    ],
+                  ),
+                ),
+                const Skeleton(width: 80, height: 14, radius: 6),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

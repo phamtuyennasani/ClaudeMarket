@@ -1,0 +1,16 @@
+{
+ "data": {
+  "id": "24af762f-5e61-4db1-a68c-e6aba688b7c8",
+  "kind": "receipt.bao_price_changed",
+  "title": "Đầu mối sửa giá báo",
+  "body": "Bắp cải, PN-071226-02: 9.000đ thành 9.500đ.",
+  "data": {
+   "stall_id": 1,
+   "receipt_id": 5,
+   "lot_id": 10
+  },
+  "read_at": "2026-12-09T12:29:45+07:00",
+  "created_at": "2026-12-08T08:02:00+07:00"
+ },
+ "unread_count": 1
+}

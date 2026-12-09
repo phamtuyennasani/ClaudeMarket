@@ -1,0 +1,46 @@
+{
+ "counts": {
+  "todo": 2,
+  "done": 2
+ },
+ "data": [
+  {
+   "id": 3,
+   "code": "PN-061226-01",
+   "status": "completed",
+   "status_label": "Hoàn tất",
+   "app_state": "done",
+   "note": null,
+   "revision": 0,
+   "sent_at": "2026-12-06T20:50:00+07:00",
+   "received_at": "2026-12-06T20:50:00+07:00",
+   "bao_price_due_at": "2026-12-08T23:59:59+07:00",
+   "bao_price_overdue": false,
+   "lines_count": 2,
+   "short_lines_count": 0,
+   "bao_missing_count": 0
+  },
+  {
+   "id": 1,
+   "code": "PN-051226-01",
+   "status": "completed",
+   "status_label": "Hoàn tất",
+   "app_state": "done",
+   "note": null,
+   "revision": 0,
+   "sent_at": "2026-12-05T21:15:00+07:00",
+   "received_at": "2026-12-05T21:15:00+07:00",
+   "bao_price_due_at": "2026-12-07T23:59:59+07:00",
+   "bao_price_overdue": false,
+   "lines_count": 4,
+   "short_lines_count": 0,
+   "bao_missing_count": 0
+  }
+ ],
+ "meta": {
+  "current_page": 1,
+  "last_page": 1,
+  "per_page": 30,
+  "total": 2
+ }
+}

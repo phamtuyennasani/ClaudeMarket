@@ -33,6 +33,7 @@ class ReportController extends ApiController
 
         if ($range === 'shift') {
             $shifts = collect([$current]);
+            $rangeFrom = $rangeTo = $current->work_date->toDateString();
         } else {
             $to = MarketTime::today();
             $from = $to->subDays($range === '7d' ? 6 : 29);
@@ -46,6 +47,11 @@ class ReportController extends ApiController
             if (! $shifts->contains('id', $current->id)) {
                 $shifts->push($current);
             }
+
+            // Đầu và cuối khoảng đang xem (không phải ngày của ca sớm nhất có số liệu).
+            // Ca đang mở cũ hơn đầu khoảng thì khoảng tính từ ngày của ca đó.
+            $rangeFrom = min($from->toDateString(), $current->work_date->toDateString());
+            $rangeTo = max($to->toDateString(), $current->work_date->toDateString());
         }
 
         $ids = $shifts->pluck('id')->all();
@@ -70,6 +76,9 @@ class ReportController extends ApiController
                 ? null
                 : $byLot[$row['lot_id']]['profit'] + $row['profit'];
         }
+
+        // Lô thiếu giá báo đếm theo lô, không theo ca: một lô bán qua hai ca chỉ tính một lần.
+        $lotsMissingBao = count(array_filter($byLot, fn (array $row): bool => $row['profit'] === null));
 
         uasort($byLot, fn (array $a, array $b): int => [$b['profit'] !== null, $b['profit'], $b['amount']] <=> [$a['profit'] !== null, $a['profit'], $a['amount']]);
 
@@ -106,14 +115,14 @@ class ReportController extends ApiController
 
         return response()->json([
             'range' => $range,
-            'from' => $shifts->min(fn (Shift $s) => $s->work_date)?->toDateString(),
-            'to' => $shifts->max(fn (Shift $s) => $s->work_date)?->toDateString(),
+            'from' => $rangeFrom,
+            'to' => $rangeTo,
             'shifts_count' => $shifts->count(),
             'summary' => [
                 ...$total,
                 'collected_ratio' => $total['revenue'] > 0 ? round($total['collected'] / $total['revenue'], 4) : null,
                 'profit_margin' => $total['revenue'] > 0 ? round($total['profit'] / $total['revenue'], 4) : null,
-                'lots_missing_bao_price' => array_sum(array_column($per, 'lots_missing_bao_price')),
+                'lots_missing_bao_price' => $lotsMissingBao,
             ],
             'revenue_by_shift' => $shifts->map(fn (Shift $s): array => [
                 ...Present::shift($s),

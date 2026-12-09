@@ -28,7 +28,7 @@ class ShiftController extends ApiController
         $stats = $this->metrics->forShift($shift);
 
         return response()->json([
-            'data' => [...Present::shift($shift), 'revenue' => $stats['revenue'], 'collected' => $stats['collected']],
+            'data' => Present::shift($shift, $stats),
             'stats' => $stats,
         ]);
     }
@@ -39,7 +39,7 @@ class ShiftController extends ApiController
         $page = Shift::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('status', ShiftStatus::Closed)
-            ->with('closer')
+            ->with(['closer', 'counts.lot.product'])
             ->orderByDesc('work_date')
             ->paginate($this->perPage($request, 20));
 
@@ -67,7 +67,7 @@ class ShiftController extends ApiController
         $stats = $this->metrics->forShift($shift);
 
         return response()->json([
-            'shift' => Present::shift($shift),
+            'shift' => Present::shift($shift, $stats),
             'stats' => [
                 'orders_count' => $stats['orders_count'],
                 'revenue' => $stats['revenue'],
@@ -103,8 +103,8 @@ class ShiftController extends ApiController
         $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines']);
 
         return response()->json([
-            'closed' => Present::shift($result['closed']->load('closer')),
-            'current' => Present::shift($result['next']),
+            'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product'])),
+            'current' => Present::shift($result['next']->refresh()),
         ]);
     }
 }
