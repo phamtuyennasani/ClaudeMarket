@@ -48,9 +48,9 @@ class ProductController extends CrmController
                 'note' => $p->note,
                 'is_active' => $p->is_active,
                 'in_use' => isset($used[$p->id]),
-                'lots_count' => (int) ($lots->get($p->id)?->c ?? 0),
+                'lots_count' => (int) ($lots->get($p->id)->c ?? 0),
                 // Số sạp đang giữ các lô còn hàng, hiện trong hộp X09 Ngừng sản phẩm.
-                'lots_stalls_count' => (int) ($lots->get($p->id)?->s ?? 0),
+                'lots_stalls_count' => (int) ($lots->get($p->id)->s ?? 0),
                 'updated_at' => MarketTime::iso($p->updated_at),
                 'packagings' => $p->packagings->map(fn (ProductPackaging $k): array => [
                     'id' => $k->id,
