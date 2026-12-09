@@ -15,6 +15,7 @@ use App\Models\Stall;
 use App\Models\User;
 use App\Services\DebtService;
 use App\Services\ShiftService;
+use App\Support\MarketSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
@@ -48,6 +49,7 @@ abstract class MarketTestCase extends TestCase
     {
         parent::setUp();
 
+        MarketSettings::flush();
         Date::setTestNow(CarbonImmutable::parse('2026-12-08 13:42:00', 'Asia/Ho_Chi_Minh'));
 
         $this->stall = Stall::create(['code' => 'A1', 'name' => 'Sạp A1']);

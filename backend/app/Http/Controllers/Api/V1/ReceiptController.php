@@ -12,8 +12,10 @@ use App\Models\ReceiptLineMedia;
 use App\Services\AppContext;
 use App\Services\LotStats;
 use App\Services\ReceiptService;
+use App\Support\MarketSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -129,7 +131,10 @@ class ReceiptController extends ApiController
         return $this->baoPrices($request, $receipt);
     }
 
-    /** Ảnh hoặc video kèm một dòng khi kiểm hàng. Không bắt buộc, video tối đa 200 MB. */
+    /**
+     * Ảnh hoặc video kèm một dòng khi kiểm hàng, không bắt buộc. Mỗi dòng nhiều ảnh và tối đa một video;
+     * dung lượng video theo ô "Dung lượng video tối đa" ở trang Cài đặt của CRM.
+     */
     public function storeMedia(Request $request, int $receipt, int $line): JsonResponse
     {
         $model = $this->find($request, $receipt);
@@ -151,28 +156,43 @@ class ReceiptController extends ApiController
 
         $file = $request->file('file');
         $isVideo = str_starts_with((string) $file->getMimeType(), 'video/');
-        $maxKb = (int) config($isVideo ? 'market.media.video_max_kb' : 'market.media.image_max_kb');
+        $maxMb = $isVideo
+            ? MarketSettings::int('video_max_mb')
+            : intdiv((int) config('market.media.image_max_kb'), 1024);
 
-        if ($file->getSize() > $maxKb * 1024) {
+        if ($file->getSize() > $maxMb * 1024 * 1024) {
             throw DomainException::invalid(
-                $isVideo ? 'Video tối đa 200 MB.' : 'Ảnh tối đa 15 MB.',
+                sprintf($isVideo ? 'Video tối đa %d MB.' : 'Ảnh tối đa %d MB.', $maxMb),
                 'MEDIA_TOO_LARGE',
+                ['max_mb' => $maxMb],
             );
         }
 
         $disk = (string) config('market.media.disk', 'local');
-        $path = $file->store('receipts/'.$model->id.'/'.$lineModel->id, $disk);
+        $uploader = $this->user($request);
 
-        $media = ReceiptLineMedia::create([
-            'receipt_line_id' => $lineModel->id,
-            'type' => $isVideo ? 'video' : 'image',
-            'disk' => $disk,
-            'path' => $path,
-            'mime' => $file->getMimeType(),
-            'size' => $file->getSize(),
-            'original_name' => $file->getClientOriginalName(),
-            'uploaded_by' => $this->user($request)->id,
-        ]);
+        // Khóa dòng để hai lần tải cùng lúc không cùng lọt qua bước kiểm "đã có video".
+        $media = DB::transaction(function () use ($model, $lineModel, $file, $isVideo, $disk, $uploader): ReceiptLineMedia {
+            ReceiptLine::query()->whereKey($lineModel->id)->lockForUpdate()->first();
+
+            if ($isVideo && ReceiptLineMedia::query()->where('receipt_line_id', $lineModel->id)->where('type', 'video')->exists()) {
+                throw DomainException::conflict(
+                    'Dòng này đã có một video. Xóa video cũ rồi mới tải video khác.',
+                    'MEDIA_VIDEO_LIMIT',
+                );
+            }
+
+            return ReceiptLineMedia::create([
+                'receipt_line_id' => $lineModel->id,
+                'type' => $isVideo ? 'video' : 'image',
+                'disk' => $disk,
+                'path' => $file->store('receipts/'.$model->id.'/'.$lineModel->id, $disk),
+                'mime' => $file->getMimeType(),
+                'size' => $file->getSize(),
+                'original_name' => $file->getClientOriginalName(),
+                'uploaded_by' => $uploader->id,
+            ]);
+        });
 
         return response()->json(['data' => Present::media($media)], 201);
     }

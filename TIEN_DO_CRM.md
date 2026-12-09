@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt).
+- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt) và sửa ba điểm tester báo (mục 2.9).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -17,9 +17,9 @@
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: **234 trên 234 đạt** (4.015 phép kiểm).
+- `php artisan test`: **243 trên 243 đạt** (4.180 phép kiểm).
 - `vendor/bin/pint --test`: sạch.
-- `vendor/bin/phpstan analyse`: 0 lỗi.
+- `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
@@ -71,7 +71,6 @@ Còn lệch, chưa sửa:
 
 - Sửa đơn chưa thêm được dòng mới.
 - Giảm đơn mới chỉ trừ nợ của chính đơn đó, chưa cấn vào tổng nợ của khách như trả hàng.
-- Chưa giới hạn một video mỗi dòng.
 
 ### 2.4 Dịch vụ CRM (đã có test)
 
@@ -213,6 +212,18 @@ Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
 - **Danh mục:** trang Sạp không có ô tìm và vẫn hỏi lại khi sửa; trang Sản phẩm ẩn cột "Đơn vị bán" (suy từ tên quy cách), đơn vị gốc là ô gõ chữ, sản phẩm chưa dùng có nút thùng rác; ngừng và mở lại nhà cung cấp nằm trong hộp Sửa.
 - **Hệ thống:** thẻ hộp thư tên "Gửi tới đầu mối", không có ô "chỉ chưa đọc" và cột người gửi; giờ ở Cài đặt chọn theo bước 30 phút, số điện thoại chủ chỉ đọc; trang Phân quyền lưu tên và số điện thoại cùng nút "Lưu quyền".
 
+### 2.9 Sửa theo góp ý của tester (09/12/2026, chưa commit)
+
+| Điểm | Đã sửa | Có test |
+|---|---|---|
+| Ô "Dung lượng video tối đa" ở Cài đặt không có tác dụng | Chỗ tải lên của app đọc `video_max_mb` từ `MarketSettings`; bỏ `market.media.video_max_kb` trong `config/market.php`. Lỗi `MEDIA_TOO_LARGE` kèm `meta.max_mb` | Có |
+| Chưa giới hạn một video mỗi dòng | Dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`; ảnh không giới hạn | Có |
+| Báo cáo cắt ở 2.000 dòng mà không báo | Lợi nhuận theo lô và Hao hụt gửi `truncated_at`, trang hiện dải vàng "Báo cáo chưa đủ". Giới hạn nằm ở `market.report_row_limit` (biến `MARKET_REPORT_ROW_LIMIT`, mặc định 2.000) | Có |
+
+`docs/api-app-sap.md` đã thêm hai mã lỗi trên. Cùng ngày có hai chỉnh giao diện: ô chọn sạp dùng chung `Combobox` có ô tìm (bảng chọn đặt theo màn hình để không bị hộp thoại cắt), và thanh bên rộng 280px thay cho 240px của bộ mẫu theo yêu cầu.
+
+Tester báo mà chưa sửa: thông báo khi Admin sửa giá báo lần hai (cần chọn cách hiểu), lịch sử sửa đơn trên CRM chưa có người sửa và giá trị trước sau (Nhật ký cũng không hiện vì `sale.updated` chỉ ghi vào `properties`), chủ đầu mối quên mật khẩu chưa có cách tự đặt lại, và hai điểm còn lệch ở mục 2.3.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -267,7 +278,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] `php artisan test`, `vendor/bin/pint`, `vendor/bin/phpstan analyse` (chạy lại sau khi xong các việc còn lại bên dưới).
 - [x] `npm run types:check`, `npm run build`.
 - [x] Mở từng trang trên trình duyệt, so với bộ mẫu (mục 2.8).
-- [ ] Chạy migration trên MySQL. Tới giờ mới chạy trên SQLite, vì tài khoản `root` không mật khẩu trong `.env.example` bị MySQL trên máy này từ chối.
+- [x] Chạy migration trên MySQL. Kiểm ngày 09/12 bằng `php artisan migrate:status`: cả 12 migration đã chạy trên MySQL 8.4, cơ sở dữ liệu `claude_market`, và CRM ở `localhost:8000` đang chạy trên đó. Bộ test vẫn chạy trên SQLite trong bộ nhớ.
 - [ ] Cập nhật `backend/docs/api-app-sap.md`: `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới.
 - [ ] Gỡ phần 2FA và passkey còn giữ lại của bộ khởi tạo (mục 2.6).
 

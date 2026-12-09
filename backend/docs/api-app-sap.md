@@ -111,7 +111,7 @@ Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LIN
 | `GET /receipts?tab=todo\|done` | Danh sách phiếu và `counts`. `app_state`: `needs_receive`, `needs_bao_price`, `done`, `cancelled`. |
 | `GET /receipts/{id}` | Chi tiết. Phiếu chờ nhận có `suggested_default_sale_price` cho từng dòng. |
 | `POST /receipts/{id}/receive` | `lines: [{line_id, received_qty, default_sale_price}]`, đủ mọi dòng của phiếu. |
-| `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Ảnh tối đa 15 MB, video tối đa 200 MB. |
+| `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Mỗi dòng nhiều ảnh và tối đa một video: dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`, xóa video cũ rồi tải lại. Ảnh tối đa 15 MB. Video mặc định tối đa 200 MB, chủ đầu mối đổi được ở trang Cài đặt của CRM; quá cỡ thì trả 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb` là giới hạn đang áp dụng. |
 | `GET /receipt-media/{id}`, `DELETE /receipt-media/{id}` | Xem và xóa tệp. |
 | `GET /receipts/{id}/bao-prices` | Màn giá báo. Mỗi dòng có `stats` (đã bán, giá bán bình quân) và `bao_price_locked`. |
 | `PUT /receipts/{id}/bao-prices` | `lines: [{line_id, bao_price}]`. Gửi dòng nào lưu dòng đó. |
@@ -121,7 +121,7 @@ Mã lỗi: `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LIN
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
 - Dòng đầu mối đã chốt thì 409 `BAO_PRICE_LOCKED`.
 
-Mã lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `MEDIA_TOO_LARGE`.
+Mã lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `MEDIA_TOO_LARGE`, `MEDIA_VIDEO_LIMIT`.
 
 ## Tồn kho (D01, D02)
 

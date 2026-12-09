@@ -17,10 +17,13 @@ return [
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 
+    // Dung lượng video tối đa không đặt ở đây: chủ đầu mối đặt ở trang Cài đặt của CRM (video_max_mb).
     'media' => [
         'disk' => env('MARKET_MEDIA_DISK', 'local'),
         'image_max_kb' => 15 * 1024,
-        'video_max_kb' => 200 * 1024,
     ],
+
+    // Báo cáo dạng danh sách (lợi nhuận theo lô, hao hụt) tải tối đa số dòng này; vượt thì trang báo rõ là chưa đủ.
+    'report_row_limit' => (int) env('MARKET_REPORT_ROW_LIMIT', 2000),
 
 ];

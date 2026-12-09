@@ -8,6 +8,7 @@ use App\Models\Lot;
 use App\Models\Receipt;
 use App\Models\Stall;
 use App\Models\User;
+use App\Support\MarketSettings;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -194,6 +195,60 @@ class ReceiptTest extends MarketTestCase
 
         $this->deleteJson('/api/v1/receipt-media/'.$media['id'])->assertOk();
         $this->getJson('/api/v1/receipts/'.$this->receipt->id)->assertOk()->assertJsonCount(0, 'data.lines.0.media');
+    }
+
+    public function test_video_size_limit_follows_the_crm_setting(): void
+    {
+        Storage::fake('local');
+        $url = '/api/v1/receipts/'.$this->receipt->id.'/lines/'.$this->receipt->lines()->firstOrFail()->id.'/media';
+        $video = fn (int $mb) => ['file' => UploadedFile::fake()->create('kiem-hang.mp4', $mb * 1024, 'video/mp4')];
+
+        // Chưa sửa Cài đặt thì giới hạn là 200 MB.
+        $this->post($url, $video(201), ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'MEDIA_TOO_LARGE')
+            ->assertJsonPath('message', 'Video tối đa 200 MB.')
+            ->assertJsonPath('meta.max_mb', 200);
+
+        // Chủ đầu mối hạ xuống 50 MB ở trang Cài đặt: video 60 MB bị từ chối, 40 MB thì nhận.
+        MarketSettings::put(['video_max_mb' => 50]);
+
+        $this->post($url, $video(60), ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Video tối đa 50 MB.')
+            ->assertJsonPath('meta.max_mb', 50);
+        $this->post($url, $video(40), ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.type', 'video');
+
+        // Ảnh không theo ô cài đặt này, vẫn tối đa 15 MB.
+        $this->post($url, ['file' => UploadedFile::fake()->create('su-su.jpg', 16 * 1024, 'image/jpeg')], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Ảnh tối đa 15 MB.');
+    }
+
+    public function test_a_line_takes_many_photos_but_only_one_video(): void
+    {
+        Storage::fake('local');
+        [$first, $second] = $this->receipt->lines()->orderBy('id')->get()->all();
+        $url = fn ($line) => '/api/v1/receipts/'.$this->receipt->id.'/lines/'.$line->id.'/media';
+        $video = fn () => ['file' => UploadedFile::fake()->create('kiem-hang.mp4', 1024, 'video/mp4')];
+        $photo = fn () => ['file' => UploadedFile::fake()->image('su-su.jpg')];
+
+        $kept = $this->post($url($first), $video(), ['Accept' => 'application/json'])->assertCreated()->json('data');
+
+        $this->post($url($first), $video(), ['Accept' => 'application/json'])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'MEDIA_VIDEO_LIMIT');
+
+        // Ảnh thì không giới hạn số lượng, và dòng khác vẫn tải video của nó được.
+        $this->post($url($first), $photo(), ['Accept' => 'application/json'])->assertCreated();
+        $this->post($url($first), $photo(), ['Accept' => 'application/json'])->assertCreated();
+        $this->post($url($second), $video(), ['Accept' => 'application/json'])->assertCreated();
+        $this->assertSame(1, $first->media()->where('type', 'video')->count());
+        $this->assertSame(2, $first->media()->where('type', 'image')->count());
+
+        // Xóa video cũ thì tải video khác được.
+        $this->deleteJson('/api/v1/receipt-media/'.$kept['id'])->assertOk();
+        $this->post($url($first), $video(), ['Accept' => 'application/json'])->assertCreated();
     }
 
     public function test_draft_and_cancelled_receipts_are_hidden_from_the_stall(): void

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import Banner from '@/components/crm/Banner.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
@@ -9,7 +10,7 @@ import ReportFilters from '@/components/crm/ReportFilters.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
 import StallCode from '@/components/crm/StallCode.vue';
 import { useFilters } from '@/composables/useFilters';
-import { fold, money, qty } from '@/lib/format';
+import { fold, money, number, qty } from '@/lib/format';
 import { IconLayers } from '@/lib/icons';
 import type { LotRow, SupplierOption } from '@/types';
 
@@ -25,6 +26,8 @@ defineOptions({
 
 const props = defineProps<{
     lots: LotRow[];
+    /** Số lô tối đa báo cáo tải về khi kỳ có nhiều hơn thế; null là đã tải đủ. */
+    truncated_at: number | null;
     suppliers: SupplierOption[];
     filters: {
         stall_id: string | null;
@@ -90,6 +93,12 @@ function units(lot: LotRow, baseQty: number): string {
         title="Lợi nhuận theo lô"
         description="Mỗi lô là một dòng phiếu đã nhận. Lợi nhuận sạp tính trên phần đã bán, lợi nhuận đầu mối tính trên số thực nhận."
     />
+
+    <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">
+        Kỳ này có nhiều hơn {{ number(truncated_at) }} lô nên trang chỉ hiện
+        {{ number(truncated_at) }} lô nhận gần nhất. Thu hẹp khoảng ngày hoặc
+        lọc theo sạp, sản phẩm, nhà cung cấp để xem đủ.
+    </Banner>
 
     <section class="crm-panel overflow-hidden" style="--px: 12px; --py: 11px">
         <ReportFilters

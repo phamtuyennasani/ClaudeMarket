@@ -197,6 +197,31 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->assertSame(1, Shift::query()->where('stall_id', $this->stall->id)->where('status', ShiftStatus::Closed)->count());
     }
 
+    public function test_shrinkage_report_says_when_the_period_has_more_rows_than_it_loads(): void
+    {
+        $shift = app(ShiftService::class)->current($this->stall);
+        $this->at('2026-12-09 09:30');
+        $this->signIn($this->admin);
+
+        $this->act('post', '/shifts/'.$shift->id.'/close', ['lines' => [
+            ['lot_id' => $this->lots['Cà tím']->id, 'book_qty' => 80, 'counted_qty' => 78, 'note' => 'Dập 2 kg'],
+            ['lot_id' => $this->lots['Su su']->id, 'book_qty' => 120, 'counted_qty' => 114, 'note' => 'Héo 6 kg'],
+            ['lot_id' => $this->lots['Bắp cải']->id, 'book_qty' => 142, 'counted_qty' => 142],
+        ]])->assertRedirect('/shifts/'.$shift->id);
+
+        $this->get('/reports/shrinkage')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('rows', 2)
+            ->where('by_stall.0.shrink_qty', 8)
+            ->where('truncated_at', null));
+
+        // Giới hạn còn một dòng: số tổng chỉ tính trên dòng đã tải, nên trang phải được báo là chưa đủ.
+        config(['market.report_row_limit' => 1]);
+        $this->get('/reports/shrinkage')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('rows', 1)
+            ->where('by_stall.0.lines_count', 1)
+            ->where('truncated_at', 1));
+    }
+
     public function test_close_on_behalf_with_counted_stock_records_shrinkage(): void
     {
         $shift = app(ShiftService::class)->current($this->stall);
@@ -236,6 +261,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('rows.0.closed_by', 'Chủ đầu mối')
             ->where('rows.0.stall.code', 'A1')
             ->where('by_stall.0.shrink_qty', 6)
+            ->where('truncated_at', null)
             ->has('products', 3)
             ->where('filters.product_id', null));
 

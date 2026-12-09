@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import Banner from '@/components/crm/Banner.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
@@ -8,7 +9,7 @@ import ReportFilters from '@/components/crm/ReportFilters.vue';
 import StallCode from '@/components/crm/StallCode.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
 import { useFilters } from '@/composables/useFilters';
-import { dayMonth, qty } from '@/lib/format';
+import { dayMonth, number, qty } from '@/lib/format';
 import { IconLayers } from '@/lib/icons';
 import type { CountLine, ProductOption, StallRef } from '@/types';
 
@@ -38,6 +39,8 @@ const props = defineProps<{
         shifts_count: number;
         shrink_qty: number;
     }[];
+    /** Số dòng tối đa báo cáo tải về khi kỳ có nhiều hơn thế; null là đã tải đủ. */
+    truncated_at: number | null;
     products: ProductOption[];
     filters: {
         stall_id: string | null;
@@ -110,6 +113,13 @@ watch(
         title="Hao hụt"
         description="Hao hụt chỉ ghi khi sạp chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế, kèm ghi chú."
     />
+
+    <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">
+        Kỳ này có nhiều hơn {{ number(truncated_at) }} dòng hao hụt nên trang
+        chỉ hiện {{ number(truncated_at) }} dòng của các ca gần nhất, và các số
+        tổng bên dưới chỉ tính trên phần đó. Thu hẹp khoảng ngày hoặc lọc theo
+        sạp, sản phẩm để xem đủ.
+    </Banner>
 
     <StatStrip :items="stats" />
 

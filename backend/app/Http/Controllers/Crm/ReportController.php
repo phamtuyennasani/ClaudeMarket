@@ -86,8 +86,9 @@ class ReportController extends CrmController
             ->with(['product', 'stall', 'supplier', 'receipt'])
             ->orderByDesc('received_at')
             ->orderByDesc('id')
-            ->limit(2000)
+            ->limit(self::rowLimit() + 1)
             ->get();
+        $truncatedAt = self::cut($lots);
 
         $stats = $this->lotStats->forLots($lots->modelKeys());
         $rows = $lots->map(fn (Lot $lot): array => CrmPresent::lot($lot, $seesCost, $stats[$lot->id]));
@@ -106,6 +107,7 @@ class ReportController extends CrmController
         return Inertia::render('crm/reports/LotProfit', [
             'lots' => $rows->all(),
             'summary' => $summary,
+            'truncated_at' => $truncatedAt,
             'products' => $this->productOptions(),
             'suppliers' => $this->supplierOptions(),
             'filters' => $this->filters($request, ['stall_id', 'product_id', 'supplier_id'])
@@ -131,8 +133,9 @@ class ReportController extends CrmController
             ->with(['shift.stall', 'shift.closer', 'lot.product'])
             ->orderByDesc('shift_id')
             ->orderBy('id')
-            ->limit(2000)
+            ->limit(self::rowLimit() + 1)
             ->get();
+        $truncatedAt = self::cut($counts);
 
         return Inertia::render('crm/reports/Shrinkage', [
             'rows' => $counts->map(fn (ShiftCount $count): array => StockController::count($count) + [
@@ -148,9 +151,35 @@ class ReportController extends CrmController
                 'shifts_count' => $items->pluck('shift_id')->unique()->count(),
                 'shrink_qty' => Qty::num((int) $items->sum('shrink_qty')),
             ])->values()->all(),
+            'truncated_at' => $truncatedAt,
             'products' => $this->productOptions($productId > 0 ? [$productId] : []),
             'filters' => $this->filters($request, ['stall_id', 'product_id']) + ['from' => $from->toDateString(), 'to' => $to->toDateString()],
         ]);
+    }
+
+    /** Số dòng tối đa một báo cáo dạng danh sách tải về. */
+    private static function rowLimit(): int
+    {
+        return max(1, (int) config('market.report_row_limit', 2000));
+    }
+
+    /**
+     * Truy vấn lấy dư một dòng để biết kỳ báo cáo có nhiều hơn giới hạn hay không. Có thì bỏ dòng dư
+     * và trả về giới hạn, để trang báo rõ là danh sách và các số tổng chưa đủ; không thì trả null.
+     *
+     * @param  Collection<int, covariant \Illuminate\Database\Eloquent\Model>  $rows
+     */
+    private static function cut(Collection $rows): ?int
+    {
+        $limit = self::rowLimit();
+
+        if ($rows->count() <= $limit) {
+            return null;
+        }
+
+        $rows->pop();
+
+        return $limit;
     }
 
     /**

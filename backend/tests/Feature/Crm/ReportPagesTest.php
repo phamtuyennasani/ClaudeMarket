@@ -134,6 +134,31 @@ class ReportPagesTest extends CrmWebTestCase
             ->where('summary.missing_hub_prices', 3));
     }
 
+    public function test_lot_profit_report_says_when_the_period_has_more_lots_than_it_loads(): void
+    {
+        $newest = $this->lotOf($this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]), 'Su su');
+        $this->signIn($this->admin);
+
+        // Bảy ngày gần nhất có bốn lô. Tải đủ thì không báo gì.
+        config(['market.report_row_limit' => 4]);
+        $this->get('/reports/lot-profit')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('lots', 4)
+            ->where('truncated_at', null));
+
+        // Giới hạn còn ba lô: giữ ba lô nhận gần nhất và báo rõ giới hạn để trang nhắc người xem.
+        config(['market.report_row_limit' => 3]);
+        $this->get('/reports/lot-profit')->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('lots', 3)
+            ->where('lots.0.id', $newest->id)
+            ->where('summary.lots_count', 3)
+            ->where('truncated_at', 3));
+
+        // Lọc hẹp lại cho vừa giới hạn thì hết báo.
+        $this->get('/reports/lot-profit?supplier_id='.$newest->supplier_id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('lots', 1)
+            ->where('truncated_at', null));
+    }
+
     public function test_stall_reports_follow_permission_and_scope(): void
     {
         $this->sell();
