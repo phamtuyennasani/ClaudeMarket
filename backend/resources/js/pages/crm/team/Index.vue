@@ -11,6 +11,7 @@ import Modal from '@/components/crm/Modal.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import PasswordField from '@/components/crm/PasswordField.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
+import StallSelect from '@/components/crm/StallSelect.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
@@ -149,16 +150,7 @@ async function unlock(member: AccountRow) {
                 />
             </FilterField>
             <FilterField label="Phạm vi sạp" :basis="160" :max="200">
-                <select v-model="stallFilter" class="crm-input">
-                    <option :value="null">Tất cả</option>
-                    <option
-                        v-for="stall in page.props.auth.stalls ?? []"
-                        :key="stall.id"
-                        :value="stall.id"
-                    >
-                        {{ stall.name }}
-                    </option>
-                </select>
+                <StallSelect v-model="stallFilter" all-label="Tất cả" />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
                 <select v-model="status" class="crm-input">

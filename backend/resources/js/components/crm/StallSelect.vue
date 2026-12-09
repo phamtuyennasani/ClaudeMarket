@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import Combobox from '@/components/crm/Combobox.vue';
+import type { ComboOption } from '@/components/crm/Combobox.vue';
 
 // Ô chọn sạp, lấy danh sách sạp trong phạm vi từ dữ liệu khung. Dùng cho ô lọc và cho biểu mẫu.
-// Thuộc tính truyền vào (class, id) gắn lên thẻ select, không gắn lên khung bọc ngoài.
-defineOptions({ inheritAttrs: false });
+// Dựng trên Combobox để có ô tìm và bảng chọn giống mọi ô chọn khác của CRM.
 
 const props = withDefaults(
     defineProps<{
@@ -42,52 +43,44 @@ const stalls = computed(() =>
     ),
 );
 
+const value = computed(() =>
+    props.modelValue === null ||
+    props.modelValue === undefined ||
+    props.modelValue === ''
+        ? null
+        : Number(props.modelValue),
+);
+
+const options = computed<ComboOption[]>(() =>
+    stalls.value.map((stall) => ({
+        id: stall.id,
+        name: stall.is_active ? stall.name : `${stall.name} (đã ngừng)`,
+    })),
+);
+
 const picked = computed(
-    () =>
-        stalls.value.find((stall) => stall.id === Number(props.modelValue)) ??
-        null,
+    () => stalls.value.find((stall) => stall.id === value.value) ?? null,
 );
 </script>
 
 <template>
-    <span class="relative block">
-        <span
-            v-if="chip && picked"
-            class="pointer-events-none absolute top-1/2 left-1.5 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-md bg-brand-soft text-[10px] font-bold text-brand-strong"
-            aria-hidden="true"
-        >
-            {{ picked.code }}
-        </span>
-        <select
-            v-bind="$attrs"
-            class="crm-input"
-            :class="[
-                chip && picked ? 'pl-9' : '',
-                picked || allLabel !== null ? '' : 'text-ink-4',
-            ]"
-            :value="modelValue ?? ''"
-            :disabled="disabled"
-            :aria-invalid="invalid ? 'true' : undefined"
-            aria-label="Sạp"
-            @change="
-                emit(
-                    'update:modelValue',
-                    ($event.target as HTMLSelectElement).value === ''
-                        ? null
-                        : Number(($event.target as HTMLSelectElement).value),
-                )
-            "
-        >
-            <option v-if="allLabel !== null" value="">{{ allLabel }}</option>
-            <option v-else value="" disabled>{{ placeholder }}</option>
-            <option
-                v-for="stall in stalls"
-                :key="stall.id"
-                :value="stall.id"
-                class="text-ink"
+    <Combobox
+        :model-value="value"
+        :options="options"
+        :placeholder="allLabel ?? placeholder"
+        search-label="Tìm sạp"
+        :clearable="allLabel !== null"
+        :invalid="invalid"
+        :disabled="disabled"
+        @update:model-value="(id) => emit('update:modelValue', id)"
+    >
+        <template v-if="chip && picked" #prefix>
+            <span
+                class="-ml-1 flex size-[22px] flex-none items-center justify-center rounded-md bg-brand-soft text-[10px] font-bold text-brand-strong"
+                aria-hidden="true"
             >
-                {{ stall.name }}{{ stall.is_active ? '' : ' (đã ngừng)' }}
-            </option>
-        </select>
-    </span>
+                {{ picked.code }}
+            </span>
+        </template>
+    </Combobox>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core';
+import { onClickOutside, useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, watch } from 'vue';
 import { fold } from '@/lib/format';
 import { IconDown } from '@/lib/icons';
@@ -7,6 +7,8 @@ import { IconDown } from '@/lib/icons';
 // Ô chọn có tìm kiếm theo bộ mẫu: ô đóng trông như nút chọn, mở ra là bảng có ô tìm ở trên.
 // Gõ không dấu vẫn tìm được. Đi được hết bằng bàn phím: gõ chữ hoặc mũi tên để mở,
 // mũi tên để chọn, Enter để nhận, Esc để đóng.
+// Bảng chọn đặt theo màn hình (position: fixed) nên không bị thân hộp thoại hay bảng cuộn ngang cắt mất;
+// thiếu chỗ phía dưới thì bảng mở lên trên.
 export type ComboOption = {
     id: number;
     name: string;
@@ -48,6 +50,9 @@ const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
 const list = ref<HTMLElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
+const probe = ref<HTMLElement | null>(null);
+const panelStyle = ref<Record<string, string>>({});
 const open = ref(false);
 const term = ref('');
 const cursor = ref(0);
@@ -76,6 +81,42 @@ watch(term, () => {
     cursor.value = 0;
 });
 
+/**
+ * Tính chỗ đặt bảng theo ô đóng. Ô mốc "probe" cho biết gốc tọa độ của phần tử fixed:
+ * trong hộp thoại (khung có translate) gốc là góc hộp thoại, ngoài ra là góc màn hình.
+ */
+function place() {
+    const anchor = trigger.value?.getBoundingClientRect();
+    const origin = probe.value?.getBoundingClientRect();
+
+    if (!open.value || !anchor || !origin) {
+        return;
+    }
+
+    const gap = 6;
+    const edge = 16;
+    const width = Math.min(props.panelWidth, window.innerWidth - edge * 2);
+    const height = panel.value?.offsetHeight ?? 0;
+    const left = Math.max(
+        edge,
+        Math.min(anchor.left, window.innerWidth - edge - width),
+    );
+    const below = anchor.bottom + gap;
+    const above = anchor.top - gap - height;
+    const top =
+        below + height > window.innerHeight - 8 && above >= 8 ? above : below;
+
+    panelStyle.value = {
+        width: `${width}px`,
+        left: `${left - origin.left}px`,
+        top: `${top - origin.top}px`,
+    };
+}
+
+watch(rows, place, { flush: 'post' });
+useEventListener(window, 'resize', place, { passive: true });
+useEventListener(window, 'scroll', place, { capture: true, passive: true });
+
 onClickOutside(root, () => close());
 
 function show(seed = '') {
@@ -91,7 +132,10 @@ function show(seed = '') {
               0,
               rows.value.findIndex((o) => o.id === props.modelValue),
           );
-    void nextTick(() => input.value?.focus());
+    void nextTick(() => {
+        place();
+        input.value?.focus({ preventScroll: true });
+    });
 }
 
 function close(refocus = false) {
@@ -171,16 +215,27 @@ defineExpose({ focus: () => trigger.value?.focus() });
             @click="open ? close() : show()"
             @keydown="onTriggerKey"
         >
-            <span class="truncate" :class="{ 'text-ink-4': !selected }">
+            <slot name="prefix" :selected="selected" />
+            <span
+                class="min-w-0 flex-1 truncate"
+                :class="{ 'text-ink-4': !selected }"
+            >
                 {{ selected?.name ?? placeholder }}
             </span>
             <IconDown class="text-ink-3" />
         </button>
 
+        <span
+            v-if="open"
+            ref="probe"
+            class="pointer-events-none fixed top-0 left-0 size-0"
+            aria-hidden="true"
+        />
         <div
             v-if="open"
-            class="crm-pop absolute top-[calc(100%+6px)] left-0 z-40 max-w-[calc(100vw-32px)] rounded-xl border border-border bg-white p-2 text-sm font-normal text-ink shadow-[0_8px_24px_rgba(16,41,31,0.16)]"
-            :style="{ width: `${panelWidth}px` }"
+            ref="panel"
+            class="crm-pop fixed z-40 rounded-xl border border-border bg-white p-2 text-sm font-normal text-ink shadow-[0_8px_24px_rgba(16,41,31,0.16)]"
+            :style="panelStyle"
         >
             <input
                 ref="input"

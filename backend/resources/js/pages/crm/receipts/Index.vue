@@ -166,7 +166,7 @@ function supplierText(names: string[]): string {
                 :max="200"
             >
                 <StallSelect
-                    class="crm-input-lg"
+                    class="[&>button]:h-9 [&>button]:px-3"
                     :model-value="filters.state.stall_id"
                     @update:model-value="
                         (id) => filters.set('stall_id', id ? String(id) : null)

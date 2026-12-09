@@ -7,7 +7,7 @@ import { NAV, canOpen } from '@/lib/nav';
 import type { NavEntry } from '@/lib/nav';
 import { logout } from '@/routes';
 
-// Thanh bên rộng 240px theo bộ mẫu: tên đầu mối, các mục theo nhóm, số việc chờ bên phải mục,
+// Thanh bên rộng 280px (bộ mẫu là 240px, đã nới theo yêu cầu): tên đầu mối, các mục theo nhóm, số việc chờ bên phải mục,
 // ô tài khoản và nút đăng xuất ở dưới cùng. Thu gọn thì chỉ còn biểu tượng.
 defineProps<{ collapsed: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();

@@ -12,7 +12,7 @@ import { pageCrumbs } from '@/composables/useCrumbs';
 import { IconAlert, IconPanel } from '@/lib/icons';
 import type { BreadcrumbItem } from '@/types';
 
-// Khung của CRM theo bộ mẫu: thanh bên 240px, thanh trên 56px, vùng nội dung nền xám xanh nhạt
+// Khung của CRM theo bộ mẫu: thanh bên 280px (bộ mẫu là 240px, đã nới theo yêu cầu), thanh trên 56px, vùng nội dung nền xám xanh nhạt
 // với lề 20px trên, 24px hai bên và 28px dưới, các khối cách nhau 16px.
 const props = withDefaults(defineProps<{ breadcrumbs?: BreadcrumbItem[] }>(), {
     breadcrumbs: () => [],
@@ -74,7 +74,7 @@ onUnmounted(() => {
         <!-- Thanh bên trên màn hình rộng -->
         <aside
             class="sticky top-0 hidden h-screen flex-none transition-[width] duration-200 lg:block"
-            :class="collapsed ? 'w-[68px]' : 'w-60'"
+            :class="collapsed ? 'w-[68px]' : 'w-70'"
         >
             <Sidebar :collapsed="collapsed" />
         </aside>
@@ -85,7 +85,7 @@ onUnmounted(() => {
                 class="absolute inset-0 bg-[rgba(16,41,31,0.5)]"
                 @click="mobileOpen = false"
             />
-            <aside class="crm-pop absolute inset-y-0 left-0 w-60">
+            <aside class="crm-pop absolute inset-y-0 left-0 w-70">
                 <Sidebar :collapsed="false" @navigate="mobileOpen = false" />
             </aside>
         </div>
