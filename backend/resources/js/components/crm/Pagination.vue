@@ -78,7 +78,7 @@ function go(page: number) {
         <div v-if="meta.last_page > 1" class="flex gap-1.5">
             <button
                 type="button"
-                class="inline-flex size-8 items-center justify-center rounded-lg border border-field bg-white text-ink-2 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+                class="inline-flex size-8 items-center justify-center rounded-lg border border-field bg-card text-ink-2 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
                 :disabled="meta.current_page <= 1"
                 aria-label="Trang trước"
                 @click="go(meta.current_page - 1)"
@@ -99,7 +99,7 @@ function go(page: number) {
                     :class="
                         page === meta.current_page
                             ? 'border-brand bg-brand-soft font-semibold text-brand-strong'
-                            : 'border-field bg-white text-ink-2 hover:bg-hover'
+                            : 'border-field bg-card text-ink-2 hover:bg-hover'
                     "
                     :aria-current="
                         page === meta.current_page ? 'page' : undefined
@@ -111,7 +111,7 @@ function go(page: number) {
             </template>
             <button
                 type="button"
-                class="inline-flex size-8 items-center justify-center rounded-lg border border-field bg-white text-ink-2 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+                class="inline-flex size-8 items-center justify-center rounded-lg border border-field bg-card text-ink-2 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
                 :disabled="meta.current_page >= meta.last_page"
                 aria-label="Trang sau"
                 @click="go(meta.current_page + 1)"

@@ -50,19 +50,19 @@ export function notificationLook(item: NotificationItem): {
     box: string;
 } {
     if (item.kind.startsWith('shift.')) {
-        return { icon: IconStore, box: 'bg-[#ffefe2] text-[#9a3412]' };
+        return { icon: IconStore, box: 'bg-warn-bg text-warn-fg' };
     }
 
     if (item.kind.includes('overdue') || item.kind.includes('reminder')) {
-        return { icon: IconClock, box: 'bg-[#fdecec] text-[#b42318]' };
+        return { icon: IconClock, box: 'bg-danger-bg text-danger-fg' };
     }
 
     if (item.kind.includes('short')) {
-        return { icon: IconAlert, box: 'bg-[#fef3c7] text-[#92400e]' };
+        return { icon: IconAlert, box: 'bg-amber-bg text-amber-fg' };
     }
 
     if (item.kind.includes('price')) {
-        return { icon: IconTag, box: 'bg-[#e7effe] text-[#1d4ed8]' };
+        return { icon: IconTag, box: 'bg-info-bg text-info-fg' };
     }
 
     if (item.kind.startsWith('receipt.')) {

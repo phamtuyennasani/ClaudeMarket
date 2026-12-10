@@ -28,7 +28,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
             class="flex h-11 flex-none items-center gap-2 px-2.5 text-[13.5px] whitespace-nowrap"
             :class="
                 tab.value === modelValue
-                    ? 'font-semibold text-brand-strong shadow-[inset_0_-2px_0_#0D8558]'
+                    ? 'font-semibold text-brand-strong shadow-[inset_0_-2px_0_var(--color-brand)]'
                     : 'font-medium text-ink-3 hover:text-ink'
             "
             @click="emit('update:modelValue', tab.value)"

@@ -55,7 +55,7 @@ function hint(item: (typeof props.items)[number]): string {
 <template>
     <div role="img" aria-label="Biểu đồ cột">
         <div
-            class="flex items-end border-b border-[#cbd6d0]"
+            class="flex items-end border-b border-field"
             :style="{ height: `${height}px` }"
         >
             <div
@@ -75,12 +75,12 @@ function hint(item: (typeof props.items)[number]): string {
                 </span>
                 <div
                     v-if="item.value === null"
-                    class="h-3 w-[60%] max-w-10 flex-none rounded-t-[4px] border border-b-0 border-dashed border-[#d9a24a] bg-[#fff4e0]"
+                    class="h-3 w-[60%] max-w-10 flex-none rounded-t-[4px] border border-b-0 border-dashed border-caution-line bg-caution-bg"
                 />
                 <div
                     v-else
                     class="crm-grow-y w-[60%] max-w-10 flex-none rounded-t-[4px]"
-                    :class="item.value < 0 ? 'bg-[#d9655b]' : 'bg-brand'"
+                    :class="item.value < 0 ? 'bg-danger-bar' : 'bg-chart-green'"
                     :style="{
                         height: `${Math.max((Math.abs(item.value) / max) * 82, item.value === 0 ? 0 : 1.5)}%`,
                     }"

@@ -315,7 +315,7 @@ function submitUnmark() {
 
         <div
             v-if="chosen.length > 0"
-            class="flex flex-wrap items-center gap-3 border-t border-border bg-[#f1f8f4] px-5 py-2.5"
+            class="flex flex-wrap items-center gap-3 border-t border-border bg-brand-tint px-5 py-2.5"
         >
             <span class="font-semibold text-ink">
                 Đã chọn {{ chosen.length }} khoản, tổng
@@ -434,8 +434,8 @@ function submitUnmark() {
                                     row.status === 'paid'
                                         ? 'bg-brand-soft text-brand-strong'
                                         : row.status === 'waiting'
-                                          ? 'bg-[#fff4e0] text-[#7a4a00]'
-                                          : 'bg-[#ffefe2] text-[#9a3412]'
+                                          ? 'bg-caution-bg text-caution-fg'
+                                          : 'bg-warn-bg text-warn-fg'
                                 "
                             >
                                 {{

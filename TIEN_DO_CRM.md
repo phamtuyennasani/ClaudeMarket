@@ -335,6 +335,32 @@ Thiết kế ở hai artboard "Chi trong ca, điện thoại" và "Chi trong ca,
 | Test | Chữ gợi ý ghi chú đổi thành "Ghi chú, không bắt buộc"; thêm test tablet (ô tiền khoản khác thẳng cột với ô Lương, nút thêm ở dưới dòng mới) |
 | Ô tiền đầu màn (tablet) | Bảy ô một hàng bị cắt chữ ("Thu chuyển kho...") nên xếp lại thành 2 hàng 4 cột: Tổng doanh thu, Tiền đơn mới, Tiền thu nợ, Thu tiền mặt; rồi Thu chuyển khoản, Tổng chi, Tiền báo cáo (rộng 2 cột, số màu xanh, chú thích "tổng doanh thu trừ tổng chi, nộp về đầu mối"). `ShiftStat` có thêm `span` và `valueColor` |
 
+### 2.16 Giao diện tối cho CRM (10/12/2026)
+
+Yêu cầu: CRM có giao diện tối và nút chuyển Sáng, Tối, Tự động (theo hệ điều hành) trên thanh trên; nhớ lựa chọn, tải trang không nháy trắng; mọi trang đọc được, chữ đạt tương phản 4,5:1; giữ xanh nhận diện `#0D8558`. Chỉ CRM web, không đụng `app_sap/`.
+
+| Phần | Đã làm |
+|---|---|
+| `resources/css/app.css` | Màu riêng của CRM chuyển sang khối `@theme static` (giá trị sáng) và được đổi một chỗ trong khối `.dark` (giá trị tối), cùng các biến kiểu shadcn. Thêm biến cho mọi màu trước đây viết cứng trong trang: `row-hover`, `brand-tint`, `brand-ink`, `brand-hover`, `brand-deep`, cặp nền và chữ `teal`, `info`, `warn`, `amber`, `caution`, `danger`, `violet`, nền dòng `warn-row`, `danger-row`, màu biểu đồ `chart-green`, `chart-blue`... Các lớp dùng chung (nút, ô nhập, checkbox, bảng, ghi chú, khung đang tải) dùng biến. Biến thể `dark:` theo lớp `.dark`. Lúc đổi chế độ tắt chuyển động màu một khung (`crm-theme-switch`) để cả trang đổi cùng lúc |
+| 37 tệp trang và thành phần | Thay khoảng 180 mã màu `bg-[#...]`, `text-[#...]` và 43 chỗ `bg-white` bằng tên biến (`bg-card`, `bg-warn-bg`, `text-amber-strong`...). Biểu đồ (Tổng quan, `LineChart`, `BarChart`), ảnh chữ cái sản phẩm (`ProductThumb`) dùng `var(--color-...)`. Giữ nguyên màu cố định ở chỗ vốn tối: thẻ ảnh chợ ở trang Đăng nhập, hộp xem ảnh và video của phiếu |
+| `composables/useAppearance.ts` | Lấy lại từ bộ khởi tạo (đã bị xóa ở commit c0d5200), sửa cho CRM: lưu localStorage và cookie `appearance`, `cycleAppearance` đổi lần lượt Sáng, Tối, Tự động; Tự động đổi theo hệ điều hành ngay khi hệ điều hành đổi; tab khác đổi thì tab này theo. `initializeTheme()` gọi ở `app.ts` trước khi dựng trang |
+| `HandleAppearance`, `app.blade.php` | Dùng lại middleware có sẵn; thêm lọc giá trị cookie (chỉ `light`, `dark`, `system`). Chọn Tối thì máy chủ gắn sẵn `class="dark"` vào `<html>`; chọn Tự động thì đoạn mã nhỏ trong `<head>` hỏi hệ điều hành trước khi vẽ. Nền `html` đặt sẵn cho cả hai chế độ nên không nháy trắng |
+| `shell/ThemeToggle.vue` | Nút trên thanh trên, cuối hàng nút: ô vuông 40px bo 11, nền xanh xám nhạt, viền mảnh, biểu tượng xanh đậm; mặt trời (Sáng), mặt trăng (Tối), màn hình (Tự động). `aria-label` và `title`: "Giao diện: Sáng. Bấm để chuyển sang Tối" |
+| Thông báo ngắn | `Toaster` nhận `theme` theo chế độ đang dùng (ở khung CRM và trang Đăng nhập) |
+| Test | `tests/Feature/AppearanceTest.php` (4 test): không có cookie thì theo hệ điều hành, cookie `dark` gắn sẵn lớp `.dark`, cookie `light`, giá trị lạ thì về `system` và không in ra trang |
+
+Bảng màu tối: nền trang `#0E1412`, khối `#151C19`, viền `#2B3732`, chữ `#E3EBE7` / `#C4CFC9` / `#A3B0AA` / `#8D9A94`, chữ và liên kết xanh `#5FD0A0`. Nền nút chính vẫn là `#0D8558` (chữ trắng 4,65:1); nút nguy hiểm `#C0392B`.
+
+Đã xem trên trình duyệt (dev server riêng ở cổng 8010 vì cổng 8000 đang do phiên khác dùng): Tổng quan, Phiếu nhập và chi tiết phiếu, Tồn kho, Ca, Khách và Nhà cung cấp, hai báo cáo, Sản phẩm, ngăn kéo Sửa sản phẩm, hộp Thêm khách sỉ, ô chọn có tìm kiếm, lịch khoảng ngày, bảng thông báo, menu Tạo mới, trang Đăng nhập; ở cả hai chế độ. Quét tương phản bằng script trên 28 trang ở chế độ tối (đọc màu chữ và màu nền thật của từng chữ đang hiện): không chỗ nào dưới 4,5:1, trừ dấu "/" ngăn đường dẫn vị trí (cố ý mờ, đã ẩn khỏi trình đọc màn hình). Tải lại trang vẫn giữ chế độ; Tự động đổi theo hệ điều hành khi giả lập đổi sáng, tối. Thanh trên vẫn cao 56px (lề dọc giảm từ 8 xuống 6px để nút 40px vừa).
+
+Kiểm tra: `npx vp check --fix` (42 tệp), `npx vp lint resources/js`, `npx vue-tsc --noEmit`, `npm run build`, `vendor/bin/pint --test`, phpstan cho middleware đều sạch; `php artisan test` **311 trên 311 đạt**.
+
+Còn để ngỏ:
+
+- Chế độ sáng giữ màu cũ. Vài màu gần nhau được gộp làm một biến nên lệch rất ít so với trước: nền dòng nhận thiếu `#FFF7ED` thành `#FFF9F2`, nền thông báo chưa đọc `#FBFDFC` thành `#F7FAF8`, nền nhãn số chưa đọc `#FDE3E0` thành `#FDECEC`.
+- Có từ trước, chưa sửa: ở chế độ sáng, hai dòng chữ nhỏ ở đầu thanh bên ("2 sạp đang hoạt động", "Chủ đầu mối") màu `ink-4` trên nền `canvas` chỉ đạt 4,24:1.
+- Bóng đổ của bảng thả xuống, hộp thoại vẫn là màu xanh đen của bản sáng, trên nền tối gần như không thấy; các khối này có viền nên vẫn tách khỏi nền.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

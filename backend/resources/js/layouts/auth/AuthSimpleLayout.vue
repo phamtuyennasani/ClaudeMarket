@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
 import { Toaster } from '@/components/ui/sonner';
+import { useAppearance } from '@/composables/useAppearance';
 import { IconLeaf, IconShield } from '@/lib/icons';
 
 // T01 Đăng nhập: nửa trái là thẻ ảnh chợ có lời giới thiệu, nửa phải là biểu mẫu trên nền trắng.
@@ -10,10 +11,11 @@ defineProps<{
 }>();
 
 const page = usePage();
+const { resolvedAppearance } = useAppearance();
 </script>
 
 <template>
-    <div class="flex min-h-svh flex-wrap gap-3.5 bg-white p-3.5">
+    <div class="flex min-h-svh flex-wrap gap-3.5 bg-card p-3.5">
         <section
             class="relative flex min-h-[520px] min-w-0 flex-[1_1_440px] flex-col justify-between gap-8 overflow-hidden rounded-[22px] bg-[#0B3B29] px-[clamp(22px,5vw,44px)] pt-[38px] pb-[34px] text-white"
         >
@@ -29,7 +31,7 @@ const page = usePage();
 
             <div class="relative flex items-center gap-3">
                 <span
-                    class="flex size-11 flex-none items-center justify-center rounded-[13px] bg-white text-brand-strong"
+                    class="flex size-11 flex-none items-center justify-center rounded-[13px] bg-white text-[#0b6b47]"
                 >
                     <IconLeaf width="22" height="22" />
                 </span>
@@ -92,6 +94,10 @@ const page = usePage();
             </div>
         </section>
 
-        <Toaster position="bottom-center" rich-colors />
+        <Toaster
+            position="bottom-center"
+            rich-colors
+            :theme="resolvedAppearance"
+        />
     </div>
 </template>

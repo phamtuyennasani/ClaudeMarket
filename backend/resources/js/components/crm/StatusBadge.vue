@@ -16,12 +16,12 @@ withDefaults(defineProps<{ tone?: Tone; dot?: boolean }>(), {
         class="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap"
         :class="{
             'bg-brand-soft text-brand-strong': tone === 'ok',
-            'bg-[#ddf4f1] text-[#0f766e]': tone === 'teal',
-            'bg-[#e7effe] text-[#1d4ed8]': tone === 'info',
-            'bg-[#ffefe2] text-[#9a3412]': tone === 'warn',
-            'bg-[#fef3c7] text-[#92400e]': tone === 'amber',
-            'bg-[#fdecec] text-[#b42318]': tone === 'danger',
-            'bg-[#efeafd] text-[#5b34b8]': tone === 'violet',
+            'bg-teal-bg text-teal-fg': tone === 'teal',
+            'bg-info-bg text-info-fg': tone === 'info',
+            'bg-warn-bg text-warn-fg': tone === 'warn',
+            'bg-amber-bg text-amber-fg': tone === 'amber',
+            'bg-danger-bg text-danger-fg': tone === 'danger',
+            'bg-violet-bg text-violet-fg': tone === 'violet',
             'bg-idle-bg text-idle-fg': tone === 'idle',
         }"
     >

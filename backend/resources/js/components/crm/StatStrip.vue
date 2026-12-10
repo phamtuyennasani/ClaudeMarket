@@ -19,7 +19,7 @@ defineProps<{ items: Stat[] }>();
             <div
                 class="crm-stat-value"
                 :class="{
-                    'text-[#b45309]': item.tone === 'warn',
+                    'text-amber-strong': item.tone === 'warn',
                     'text-danger-fg': item.tone === 'danger',
                     'text-brand-strong': item.tone === 'ok',
                 }"

@@ -6,14 +6,15 @@ import { computed, ref, watch } from 'vue';
 // mang cùng màu ở cả hai nơi. Cỡ, bo góc và cỡ chữ do nơi dùng đặt qua class.
 const props = defineProps<{ name: string; url: string | null }>();
 
-// Cặp nền và chữ lấy từ nhãn trạng thái, bỏ màu đỏ để không lẫn với báo lỗi.
+// Cặp nền và chữ lấy từ nhãn trạng thái, bỏ màu đỏ để không lẫn với báo lỗi. Dùng biến màu để
+// giao diện tối tự đổi sang cặp tối.
 const TONES = [
-    ['#e6f4ec', '#0b6b47'],
-    ['#ddf4f1', '#0f766e'],
-    ['#e7effe', '#1d4ed8'],
-    ['#ffefe2', '#9a3412'],
-    ['#fef3c7', '#92400e'],
-    ['#efeafd', '#5b34b8'],
+    ['var(--color-brand-soft)', 'var(--color-brand-strong)'],
+    ['var(--color-teal-bg)', 'var(--color-teal-fg)'],
+    ['var(--color-info-bg)', 'var(--color-info-fg)'],
+    ['var(--color-warn-bg)', 'var(--color-warn-fg)'],
+    ['var(--color-amber-bg)', 'var(--color-amber-fg)'],
+    ['var(--color-violet-bg)', 'var(--color-violet-fg)'],
 ] as const;
 
 const failed = ref(false);

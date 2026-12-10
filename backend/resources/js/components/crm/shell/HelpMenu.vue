@@ -21,7 +21,7 @@ const tips = [
     <div ref="root" class="relative flex-none">
         <button
             type="button"
-            class="flex size-9 items-center justify-center rounded-lg border border-border bg-white text-ink-2 hover:bg-hover"
+            class="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-ink-2 hover:bg-hover"
             aria-label="Trợ giúp"
             :aria-expanded="open"
             @click="open = !open"
@@ -32,7 +32,7 @@ const tips = [
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[340px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-white text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[340px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
         >
             <div
                 class="flex items-center justify-between border-b border-border bg-canvas px-4 py-2.5"

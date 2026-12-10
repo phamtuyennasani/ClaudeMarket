@@ -277,7 +277,7 @@ onMounted(() => {
         <div
             class="grid gap-px border-t border-line bg-gap sm:grid-cols-2 lg:grid-cols-3"
         >
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Tiền đã thu</div>
                 <div class="mt-0.5 text-lg font-semibold">
                     {{ money(shift.collected) }}
@@ -291,7 +291,7 @@ onMounted(() => {
                     >
                 </div>
             </div>
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Sạp chi trong ca</div>
                 <div class="mt-0.5 text-lg font-semibold">
                     {{ money(shift.expenses_total) }}
@@ -304,7 +304,7 @@ onMounted(() => {
                     }}
                 </div>
             </div>
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Tiền phải nộp</div>
                 <div class="mt-0.5 text-lg font-semibold">
                     {{ money(due) }}
@@ -313,7 +313,7 @@ onMounted(() => {
                     tiền báo cáo của sạp: tiền đã thu trừ tổng chi
                 </div>
             </div>
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Thực nhận</div>
                 <div class="mt-0.5 text-lg font-semibold">
                     <template v-if="confirmed">
@@ -322,7 +322,7 @@ onMounted(() => {
                     <span v-else class="text-ink-3">Chưa nhận</span>
                 </div>
             </div>
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Chênh lệch</div>
                 <div
                     class="mt-0.5 text-lg font-semibold"
@@ -339,7 +339,7 @@ onMounted(() => {
                     <span v-else class="text-ink-3">–</span>
                 </div>
             </div>
-            <div class="bg-white px-5 py-3.5">
+            <div class="bg-card px-5 py-3.5">
                 <div class="text-[13px] text-ink-3">Ghi chú xác nhận</div>
                 <div class="mt-1 text-[13.5px] break-words">
                     <template v-if="shift.confirm_note">
@@ -439,7 +439,7 @@ onMounted(() => {
                     <tr
                         v-for="line in counts"
                         :key="line.lot_id"
-                        :class="{ '!bg-[#fff9f2]': line.shrink_qty > 0 }"
+                        :class="{ '!bg-warn-row': line.shrink_qty > 0 }"
                     >
                         <td>
                             <Link

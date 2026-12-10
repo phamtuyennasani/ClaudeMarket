@@ -70,7 +70,7 @@ async function signOut() {
 <template>
     <nav
         aria-label="Điều hướng chính"
-        class="flex h-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-white p-3"
+        class="flex h-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-card p-3"
     >
         <div
             class="mb-2 flex flex-none items-center gap-2.5 rounded-[10px] bg-canvas p-2 text-ink-4"
@@ -122,7 +122,7 @@ async function signOut() {
                     <component :is="item.icon" />
                     <span
                         v-if="collapsed && badge(item) > 0"
-                        class="absolute -top-1 -right-1 size-2 rounded-full bg-[#c2410c]"
+                        class="absolute -top-1 -right-1 size-2 rounded-full bg-alert"
                     />
                 </span>
                 <template v-if="!collapsed">
@@ -173,7 +173,7 @@ async function signOut() {
                 </Link>
                 <button
                     type="button"
-                    class="flex size-[30px] flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-white hover:text-danger-fg"
+                    class="flex size-[30px] flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-card hover:text-danger-fg"
                     aria-label="Đăng xuất"
                     title="Đăng xuất"
                     data-test="logout-button"

@@ -64,10 +64,10 @@ const editing = ref(false);
 /** Màu nhãn của từng loại dòng trên sổ, theo bộ mẫu. */
 const LOOK: Record<string, string> = {
     opening: 'bg-idle-bg text-idle-fg',
-    sale: 'bg-[#ffefe2] text-[#9a3412]',
+    sale: 'bg-warn-bg text-warn-fg',
     collection: 'bg-brand-soft text-brand-strong',
-    collection_reversal: 'bg-[#efeafd] text-[#5b34b8]',
-    sale_return: 'bg-[#ddf4f1] text-[#0f766e]',
+    collection_reversal: 'bg-violet-bg text-violet-fg',
+    sale_return: 'bg-teal-bg text-teal-fg',
 };
 
 function stamp(value: string): string {

@@ -7,7 +7,9 @@ import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
 import Sidebar from '@/components/crm/shell/Sidebar.vue';
+import ThemeToggle from '@/components/crm/shell/ThemeToggle.vue';
 import { Toaster } from '@/components/ui/sonner';
+import { useAppearance } from '@/composables/useAppearance';
 import { pageCrumbs } from '@/composables/useCrumbs';
 import { IconAlert, IconPanel } from '@/lib/icons';
 import type { BreadcrumbItem } from '@/types';
@@ -19,6 +21,7 @@ const props = withDefaults(defineProps<{ breadcrumbs?: BreadcrumbItem[] }>(), {
 });
 
 const page = usePage();
+const { resolvedAppearance } = useAppearance();
 
 // Trang có tên riêng (mã phiếu, tên khách) tự ghi đường dẫn qua useCrumbs; còn lại lấy đường dẫn khai báo sẵn.
 const crumbs = computed(() =>
@@ -82,7 +85,7 @@ onUnmounted(() => {
         <!-- Thanh bên dạng lớp phủ trên màn hình hẹp -->
         <div v-if="mobileOpen" class="fixed inset-0 z-40 lg:hidden">
             <div
-                class="absolute inset-0 bg-[rgba(16,41,31,0.5)]"
+                class="absolute inset-0 bg-scrim"
                 @click="mobileOpen = false"
             />
             <aside class="crm-pop absolute inset-y-0 left-0 w-70">
@@ -92,7 +95,7 @@ onUnmounted(() => {
 
         <div class="flex min-w-0 flex-1 flex-col">
             <header
-                class="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-white px-4 py-2 sm:px-6"
+                class="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-card px-4 py-1.5 sm:px-6"
             >
                 <button
                     type="button"
@@ -108,7 +111,12 @@ onUnmounted(() => {
                     class="flex min-w-0 items-center gap-2 text-[13.5px] text-ink-3"
                 >
                     <template v-for="(crumb, index) in crumbs" :key="index">
-                        <span v-if="index > 0" class="text-[#a9b4ae]">/</span>
+                        <span
+                            v-if="index > 0"
+                            class="text-ink-5"
+                            aria-hidden="true"
+                            >/</span
+                        >
                         <span
                             v-if="index === crumbs.length - 1 || !crumb.href"
                             class="truncate"
@@ -136,12 +144,13 @@ onUnmounted(() => {
                     <CreateMenu />
                     <NotificationBell />
                     <HelpMenu />
+                    <ThemeToggle />
                 </div>
             </header>
 
             <div
                 v-if="offline || failed"
-                class="flex items-center gap-2.5 bg-[#fdecec] px-6 py-2.5 text-[13px] text-[#8f1d14]"
+                class="flex items-center gap-2.5 bg-danger-bg px-6 py-2.5 text-[13px] text-danger-ink"
                 role="alert"
             >
                 <IconAlert />
@@ -170,6 +179,10 @@ onUnmounted(() => {
         </div>
 
         <ConfirmHost />
-        <Toaster position="bottom-center" rich-colors />
+        <Toaster
+            position="bottom-center"
+            rich-colors
+            :theme="resolvedAppearance"
+        />
     </div>
 </template>

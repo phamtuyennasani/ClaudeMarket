@@ -30,10 +30,10 @@ const emit = defineEmits<{ close: [] }>();
     <DialogRoot :open="open" @update:open="(value) => !value && emit('close')">
         <DialogPortal>
             <DialogOverlay
-                class="fixed inset-0 z-50 bg-[rgba(16,41,31,0.5)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+                class="fixed inset-0 z-50 bg-scrim data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
             />
             <DialogContent
-                class="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-white shadow-[-16px_0_48px_rgba(16,41,31,0.24)] duration-300 outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right"
+                class="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-card shadow-[-16px_0_48px_rgba(16,41,31,0.24)] duration-300 outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:slide-in-from-right"
                 :style="{ maxWidth: `${width}px` }"
                 @escape-key-down="(event) => busy && event.preventDefault()"
                 @pointer-down-outside="

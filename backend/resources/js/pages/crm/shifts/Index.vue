@@ -406,7 +406,7 @@ function reloadSheet() {
                         v-for="shift in shifts.data"
                         :key="shift.id"
                         class="is-link"
-                        :class="{ '!bg-[#fff9f2]': shift.is_due }"
+                        :class="{ '!bg-warn-row': shift.is_due }"
                         @click="router.visit(`/shifts/${shift.id}`)"
                     >
                         <td>
@@ -597,7 +597,7 @@ function reloadSheet() {
                             v-for="line in closing.lines"
                             :key="line.lot_id"
                             :class="{
-                                '!bg-[#fff9f2]':
+                                '!bg-warn-row':
                                     mode === 'count' && shrink(line) > 0,
                             }"
                         >
@@ -632,7 +632,7 @@ function reloadSheet() {
                                         :max="line.book_qty"
                                         class="crm-input h-8 w-[76px] px-2"
                                         :class="{
-                                            '!border-[#c2410c]':
+                                            '!border-warn-strong':
                                                 shrink(line) > 0,
                                         }"
                                         :aria-label="`Tồn chốt của ${line.product_name}`"
@@ -745,7 +745,7 @@ function reloadSheet() {
                     />
                     <button
                         type="button"
-                        class="flex size-8 flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-[#fdecec] hover:text-danger-fg"
+                        class="flex size-8 flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-danger-bg hover:text-danger-fg"
                         title="Bỏ khoản chi này"
                         aria-label="Bỏ khoản chi này"
                         @click="removeOther(row.key)"

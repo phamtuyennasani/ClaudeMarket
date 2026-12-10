@@ -54,10 +54,10 @@ function submitLabel(): string {
     <DialogRoot :open="open" @update:open="(value) => !value && emit('close')">
         <DialogPortal>
             <DialogOverlay
-                class="fixed inset-0 z-50 bg-[rgba(16,41,31,0.5)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+                class="fixed inset-0 z-50 bg-scrim data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
             />
             <DialogContent
-                class="fixed top-[min(150px,14vh)] left-1/2 z-50 flex max-h-[calc(100vh-min(150px,14vh)-24px)] w-[calc(100%-3rem)] -translate-x-1/2 flex-col rounded-[14px] bg-white shadow-[0_24px_64px_rgba(16,41,31,0.32)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+                class="fixed top-[min(150px,14vh)] left-1/2 z-50 flex max-h-[calc(100vh-min(150px,14vh)-24px)] w-[calc(100%-3rem)] -translate-x-1/2 flex-col rounded-[14px] bg-card shadow-[0_24px_64px_rgba(16,41,31,0.32)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
                 :style="{ maxWidth: `${width}px` }"
                 @escape-key-down="(event) => busy && event.preventDefault()"
                 @pointer-down-outside="

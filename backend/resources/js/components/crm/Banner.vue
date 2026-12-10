@@ -15,10 +15,10 @@ const props = withDefaults(
 const look = computed(
     () =>
         ({
-            info: { icon: IconInfo, box: 'bg-[#f1f8f4] text-[#2f4a3d]' },
-            blue: { icon: IconInfo, box: 'bg-[#e7effe] text-[#1e3a8a]' },
-            warn: { icon: IconAlert, box: 'bg-[#fff4e0] text-[#7a4a00]' },
-            error: { icon: IconAlert, box: 'bg-[#fdecec] text-[#8f1d14]' },
+            info: { icon: IconInfo, box: 'bg-brand-tint text-brand-ink' },
+            blue: { icon: IconInfo, box: 'bg-info-bg text-info-ink' },
+            warn: { icon: IconAlert, box: 'bg-caution-bg text-caution-fg' },
+            error: { icon: IconAlert, box: 'bg-danger-bg text-danger-ink' },
             locked: { icon: IconLock, box: 'bg-idle-bg text-idle-fg' },
         })[props.tone],
 );

@@ -234,7 +234,7 @@ defineExpose({ focus: () => trigger.value?.focus() });
         <div
             v-if="open"
             ref="panel"
-            class="crm-pop fixed z-40 rounded-xl border border-border bg-white p-2 text-sm font-normal text-ink shadow-[0_8px_24px_rgba(16,41,31,0.16)]"
+            class="crm-pop fixed z-40 rounded-xl border border-border bg-card p-2 text-sm font-normal text-ink shadow-[0_8px_24px_rgba(16,41,31,0.16)]"
             :style="panelStyle"
         >
             <input

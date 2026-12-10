@@ -267,7 +267,7 @@ type Kpi = {
 };
 
 const UP = 'bg-brand-soft text-brand-strong';
-const DOWN = 'bg-[#fdecec] text-danger-fg';
+const DOWN = 'bg-danger-bg text-danger-fg';
 const FLAT = 'bg-idle-bg text-idle-fg';
 
 function change(current: number | null, previous: number | null) {
@@ -330,8 +330,8 @@ const kpis = computed<Kpi[]>(() => {
             key: 'revenue',
             label: 'Doanh thu các sạp',
             icon: IconBanknote,
-            box: 'bg-brand-soft text-brand',
-            stroke: '#0D8558',
+            box: 'bg-brand-soft text-brand dark:text-brand-strong',
+            stroke: 'var(--color-chart-green)',
             value: moneyShort(sales.totals.revenue),
             ...change(sales.totals.revenue, sales.previous.revenue),
             sub: `${number(sales.totals.orders_count)} đơn`,
@@ -344,8 +344,8 @@ const kpis = computed<Kpi[]>(() => {
             key: 'hub',
             label: 'Lợi nhuận đầu mối',
             icon: IconTrending,
-            box: 'bg-[#efeafd] text-[#6d3fd6]',
-            stroke: '#6D3FD6',
+            box: 'bg-violet-bg text-violet-strong',
+            stroke: 'var(--color-violet-strong)',
             value: moneyShort(props.hub.profit),
             ...change(props.hub.profit, props.hub.previous_profit),
             sub:
@@ -364,8 +364,8 @@ const kpis = computed<Kpi[]>(() => {
                 key: 'profit',
                 label: 'Lợi nhuận các sạp',
                 icon: IconStore,
-                box: 'bg-[#e7effe] text-[#2563eb]',
-                stroke: '#2563EB',
+                box: 'bg-info-bg text-info-strong',
+                stroke: 'var(--color-chart-blue)',
                 value: moneyShort(sales.totals.profit),
                 ...change(sales.totals.profit, sales.previous.profit),
                 sub:
@@ -378,8 +378,8 @@ const kpis = computed<Kpi[]>(() => {
                 key: 'collected',
                 label: 'Tiền các sạp đã thu',
                 icon: IconCoins,
-                box: 'bg-[#ddf4f1] text-[#0f766e]',
-                stroke: '#0F766E',
+                box: 'bg-teal-bg text-teal-fg',
+                stroke: 'var(--color-teal-fg)',
                 value: moneyShort(sales.totals.collected),
                 ...change(sales.totals.collected, sales.previous.collected),
                 sub: `${Math.round(sales.totals.revenue > 0 ? (sales.totals.collected / sales.totals.revenue) * 100 : 0)}% doanh thu`,
@@ -395,8 +395,8 @@ const kpis = computed<Kpi[]>(() => {
             key: 'debt',
             label: 'Khách nợ các sạp',
             icon: IconUsers,
-            box: 'bg-[#ffefe2] text-[#c2410c]',
-            stroke: '#C2410C',
+            box: 'bg-warn-bg text-warn-strong',
+            stroke: 'var(--color-warn-strong)',
             value: moneyShort(props.debtors.total),
             chip: 'Hiện tại',
             chipClass: FLAT,
@@ -516,9 +516,9 @@ type TodoRow = {
 };
 
 const TODO_LOOK: Record<string, { icon: CrmIcon; box: string }> = {
-    waiting: { icon: IconTruck, box: 'bg-[#e7effe] text-[#1d4ed8]' },
-    short: { icon: IconAlert, box: 'bg-[#ffefe2] text-[#c2410c]' },
-    bao_overdue: { icon: IconClock, box: 'bg-[#fdecec] text-danger-fg' },
+    waiting: { icon: IconTruck, box: 'bg-info-bg text-info-fg' },
+    short: { icon: IconAlert, box: 'bg-warn-bg text-warn-strong' },
+    bao_overdue: { icon: IconClock, box: 'bg-danger-bg text-danger-fg' },
     missing_cost: { icon: IconTag, box: 'bg-brand-soft text-brand-strong' },
 };
 
@@ -570,7 +570,7 @@ const todoRows = computed(() => {
             count: 1,
             href: `/shifts?stall_id=${shift.stall.id}`,
             icon: IconStore,
-            box: 'bg-[#ffefe2] text-[#c2410c]',
+            box: 'bg-warn-bg text-warn-strong',
         });
     }
 
@@ -582,7 +582,7 @@ const todoRows = computed(() => {
             count: 1,
             href: `/shifts/${shift.id}`,
             icon: IconClock,
-            box: 'bg-[#fef3c7] text-[#92400e]',
+            box: 'bg-amber-bg text-amber-fg',
         });
     }
 
@@ -637,7 +637,7 @@ const shiftDayLabel = computed(() => {
 });
 
 // Doanh thu theo sản phẩm: bốn sản phẩm đứng đầu và phần còn lại, vẽ thành vòng tròn.
-const DONUT = ['#0D8558', '#2563EB', '#D97706', '#7C3AED'];
+const DONUT = ['var(--color-chart-green)', 'var(--color-chart-blue)', 'var(--color-chart-amber)', 'var(--color-chart-violet)'];
 const RING = 2 * Math.PI * 54;
 
 const productRows = computed(() => {
@@ -656,7 +656,7 @@ const productRows = computed(() => {
     }));
 
     if (rest > 0) {
-        rows.push({ name: 'Khác', revenue: rest, color: '#B8C4BE' });
+        rows.push({ name: 'Khác', revenue: rest, color: 'var(--color-chart-rest)' });
     }
 
     const total = rows.reduce((sum, row) => sum + row.revenue, 0);
@@ -680,11 +680,11 @@ const productRows = computed(() => {
 });
 
 const RECEIPT_BARS: { status: ReceiptStatus; color: string }[] = [
-    { status: 'draft', color: '#8B9892' },
-    { status: 'waiting', color: '#2563EB' },
-    { status: 'short', color: '#D9590C' },
-    { status: 'received', color: '#0F9488' },
-    { status: 'completed', color: '#0D8558' },
+    { status: 'draft', color: 'var(--color-chart-gray)' },
+    { status: 'waiting', color: 'var(--color-chart-blue)' },
+    { status: 'short', color: 'var(--color-chart-orange)' },
+    { status: 'received', color: 'var(--color-chart-teal)' },
+    { status: 'completed', color: 'var(--color-chart-green)' },
 ];
 
 const receiptMax = computed(() =>
@@ -696,16 +696,16 @@ const receiptMax = computed(() =>
 
 function activityColor(row: ActivityRow): string {
     if (row.action.endsWith('cancelled') || row.action.endsWith('deleted')) {
-        return '#B42318';
+        return 'var(--color-chart-red)';
     }
 
     if (row.kind === 'qty' || row.action.includes('short')) {
-        return '#D9590C';
+        return 'var(--color-chart-orange)';
     }
 
     return row.kind === 'cost' || row.kind === 'bao' || row.kind === 'default'
-        ? '#2563EB'
-        : '#0D8558';
+        ? 'var(--color-chart-blue)'
+        : 'var(--color-chart-green)';
 }
 
 function activityText(row: ActivityRow): string {
@@ -732,7 +732,7 @@ function activityText(row: ActivityRow): string {
             </div>
         </div>
         <div class="flex items-center gap-2 text-[13px] text-ink-3">
-            <span class="size-2 rounded-full bg-[#19a06c]" />
+            <span class="size-2 rounded-full bg-chart-live" />
             Cập nhật lúc {{ time(loadedAt) }}
             <button
                 type="button"
@@ -770,7 +770,7 @@ function activityText(row: ActivityRow): string {
         <div
             v-for="kpi in kpis"
             :key="kpi.key"
-            class="flex min-w-0 flex-[1_1_200px] flex-col gap-2.5 bg-white p-4"
+            class="flex min-w-0 flex-[1_1_200px] flex-col gap-2.5 bg-card p-4"
         >
             <div class="flex items-center gap-2.5">
                 <span
@@ -799,7 +799,7 @@ function activityText(row: ActivityRow): string {
                     <polyline
                         :points="kpi.spark"
                         fill="none"
-                        :stroke="kpi.stroke"
+                        :style="{ stroke: kpi.stroke }"
                         stroke-width="1.75"
                         stroke-linejoin="round"
                         stroke-linecap="round"
@@ -856,7 +856,7 @@ function activityText(row: ActivityRow): string {
                     </span>
                     <span class="flex items-center gap-1.5">
                         <span
-                            class="h-0 w-4 border-t-2 border-dashed border-[#8b9892]"
+                            class="h-0 w-4 border-t-2 border-dashed border-chart-gray"
                         />
                         Kỳ trước,
                         {{
@@ -887,7 +887,7 @@ function activityText(row: ActivityRow): string {
                 <h2 class="crm-panel-title">Việc cần xử lý</h2>
                 <span
                     v-if="todoTotal > 0"
-                    class="rounded-md bg-[#ffefe2] px-2 py-px text-xs font-semibold text-[#9a3412]"
+                    class="rounded-md bg-warn-bg px-2 py-px text-xs font-semibold text-warn-fg"
                 >
                     {{ todoTotal }} việc
                 </span>
@@ -911,7 +911,7 @@ function activityText(row: ActivityRow): string {
                     v-for="row in todoRows"
                     :key="row.key"
                     :href="row.href"
-                    class="flex items-center gap-3 border-t border-line px-5 py-[11px] text-ink hover:bg-[#f7faf8]"
+                    class="flex items-center gap-3 border-t border-line px-5 py-[11px] text-ink hover:bg-row-hover"
                 >
                     <span
                         class="flex size-[34px] flex-none items-center justify-center rounded-[9px]"
@@ -933,7 +933,7 @@ function activityText(row: ActivityRow): string {
             </template>
             <Link
                 href="/notifications"
-                class="mt-auto border-t border-line px-5 py-3 text-[13px] font-medium text-brand-strong hover:text-[#084f35]"
+                class="mt-auto border-t border-line px-5 py-3 text-[13px] font-medium text-brand-strong hover:text-brand-hover"
             >
                 Mở trung tâm thông báo
             </Link>
@@ -951,7 +951,7 @@ function activityText(row: ActivityRow): string {
             <Link
                 v-if="sales"
                 :href="`/reports/stall-revenue?from=${filters.from}&to=${filters.to}`"
-                class="text-[13px] font-medium text-brand-strong hover:text-[#084f35]"
+                class="text-[13px] font-medium text-brand-strong hover:text-brand-hover"
             >
                 Mở báo cáo doanh thu sạp
             </Link>
@@ -1007,7 +1007,7 @@ function activityText(row: ActivityRow): string {
                                         class="h-1.5 w-24 flex-none rounded-[3px] bg-gap"
                                     >
                                         <span
-                                            class="crm-grow-x block h-1.5 rounded-[3px] bg-brand"
+                                            class="crm-grow-x block h-1.5 rounded-[3px] bg-chart-green"
                                             :style="{ width: `${row.width}%` }"
                                         />
                                     </span>
@@ -1057,7 +1057,7 @@ function activityText(row: ActivityRow): string {
                                 :class="
                                     row.last_shift.closed_at
                                         ? 'bg-brand-soft text-brand-strong'
-                                        : 'bg-[#ffefe2] text-[#9a3412]'
+                                        : 'bg-warn-bg text-warn-fg'
                                 "
                             >
                                 <span
@@ -1110,7 +1110,7 @@ function activityText(row: ActivityRow): string {
                             cy="70"
                             r="54"
                             fill="none"
-                            :stroke="row.color"
+                            :style="{ stroke: row.color }"
                             stroke-width="16"
                             :stroke-dasharray="row.dash"
                             :stroke-dashoffset="row.offset"
@@ -1199,7 +1199,7 @@ function activityText(row: ActivityRow): string {
             </div>
             <Link
                 href="/receipts"
-                class="mt-auto text-[13px] font-medium text-brand-strong hover:text-[#084f35]"
+                class="mt-auto text-[13px] font-medium text-brand-strong hover:text-brand-hover"
             >
                 Mở danh sách phiếu
             </Link>
@@ -1251,7 +1251,7 @@ function activityText(row: ActivityRow): string {
                 </span>
                 <Link
                     href="/payables"
-                    class="font-semibold whitespace-nowrap text-brand-strong hover:text-[#084f35]"
+                    class="font-semibold whitespace-nowrap text-brand-strong hover:text-brand-hover"
                 >
                     {{ moneyShort(payables.amount) }}
                 </Link>

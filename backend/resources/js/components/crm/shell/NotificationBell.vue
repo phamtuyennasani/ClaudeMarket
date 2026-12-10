@@ -91,7 +91,7 @@ function openItem(item: NotificationItem) {
     <div ref="root" class="relative flex-none">
         <button
             type="button"
-            class="relative flex size-9 items-center justify-center rounded-lg border border-border bg-white text-ink-2 hover:bg-hover"
+            class="relative flex size-9 items-center justify-center rounded-lg border border-border bg-card text-ink-2 hover:bg-hover"
             :aria-label="
                 unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'
             "
@@ -102,7 +102,7 @@ function openItem(item: NotificationItem) {
             <IconBell />
             <span
                 v-if="unread > 0"
-                class="absolute -top-[5px] -right-[5px] h-4 min-w-4 rounded-full bg-[#c2410c] px-1 text-center text-[10px] leading-4 font-bold text-white"
+                class="absolute -top-[5px] -right-[5px] h-4 min-w-4 rounded-full bg-alert px-1 text-center text-[10px] leading-4 font-bold text-white"
             >
                 {{ unread > 99 ? '99+' : unread }}
             </span>
@@ -110,7 +110,7 @@ function openItem(item: NotificationItem) {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[420px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-white text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[420px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
         >
             <div
                 class="flex items-center justify-between gap-3 bg-canvas px-4 py-3"
@@ -121,7 +121,7 @@ function openItem(item: NotificationItem) {
                     </span>
                     <span
                         v-if="unread > 0"
-                        class="rounded-xl bg-[#fde3e0] px-2.5 py-0.5 text-xs font-semibold text-danger-fg"
+                        class="rounded-xl bg-danger-bg px-2.5 py-0.5 text-xs font-semibold text-danger-fg"
                     >
                         {{ unread }} chưa đọc
                     </span>
@@ -201,7 +201,7 @@ function openItem(item: NotificationItem) {
             >
                 <Link
                     href="/notifications"
-                    class="flex items-center gap-1.5 text-[13px] font-semibold text-brand-strong hover:text-[#084f35]"
+                    class="flex items-center gap-1.5 text-[13px] font-semibold text-brand-strong hover:text-brand-hover"
                     @click="open = false"
                 >
                     Xem tất cả

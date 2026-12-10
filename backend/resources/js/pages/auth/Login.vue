@@ -33,11 +33,11 @@ const { blocked: passwordBlocked, guard: guardPassword } = usePasswordGuard();
 
 // Ô nhập của trang đăng nhập theo bộ mẫu: cao 46, bo 10, biểu tượng bên trái, viền xanh khi đang nhập.
 const fieldClass =
-    'flex h-[46px] items-center gap-2.5 rounded-[10px] border bg-white pr-1.5 pl-3 text-ink-4 transition-[border-color,box-shadow] duration-150';
+    'flex h-[46px] items-center gap-2.5 rounded-[10px] border bg-card pr-1.5 pl-3 text-ink-4 transition-[border-color,box-shadow] duration-150';
 const fieldTone = (error?: string) =>
     error
-        ? 'border-[#b42318] focus-within:shadow-[0_0_0_3px_#fde4e1]'
-        : 'border-field focus-within:border-brand focus-within:shadow-[0_0_0_3px_#d5efe2]';
+        ? 'border-danger-fg focus-within:shadow-[0_0_0_3px_var(--color-danger-ring)]'
+        : 'border-field focus-within:border-brand focus-within:shadow-[0_0_0_3px_var(--color-brand-ring)]';
 const inputClass =
     'h-10 min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-ink-4 focus-visible:outline-none';
 </script>
@@ -143,9 +143,9 @@ const inputClass =
     </Form>
 
     <div
-        class="flex gap-2.5 rounded-[10px] bg-[#F1F8F4] px-3.5 py-3 text-[13px] leading-[1.45] text-[#2F4A3D]"
+        class="flex gap-2.5 rounded-[10px] bg-brand-tint px-3.5 py-3 text-[13px] leading-[1.45] text-brand-ink"
     >
-        <span class="flex pt-px text-brand">
+        <span class="flex pt-px text-brand dark:text-brand-strong">
             <IconTablet width="18" height="18" />
         </span>
         <span>

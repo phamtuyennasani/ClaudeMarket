@@ -260,7 +260,7 @@ const productRows = computed(() => byProfit(props.report.by_product));
                             <td>
                                 <span
                                     v-if="day.missing_prices > 0"
-                                    class="inline-flex rounded-md bg-[#fef3c7] px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-[#92400e]"
+                                    class="inline-flex rounded-md bg-amber-bg px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-amber-fg"
                                 >
                                     {{ day.missing_prices }} dòng thiếu giá
                                 </span>

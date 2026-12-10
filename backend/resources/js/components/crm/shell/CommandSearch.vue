@@ -76,7 +76,7 @@ function go(href: string | undefined) {
 <template>
     <div ref="root" class="relative min-w-0 flex-[0_1_340px]">
         <label
-            class="flex h-9 items-center gap-2 rounded-lg border border-border bg-subtle pr-2 pl-3 text-ink-3 transition-[border-color,box-shadow,background-color] focus-within:border-brand focus-within:bg-white focus-within:shadow-[0_0_0_3px_#D5EFE2]"
+            class="flex h-9 items-center gap-2 rounded-lg border border-border bg-subtle pr-2 pl-3 text-ink-3 transition-[border-color,box-shadow,background-color] focus-within:border-brand focus-within:bg-card focus-within:shadow-[0_0_0_3px_var(--color-brand-ring)]"
         >
             <IconSearch />
             <input
@@ -93,7 +93,7 @@ function go(href: string | undefined) {
                 @keydown.esc="dismiss"
             />
             <span
-                class="hidden rounded-[5px] border border-border bg-white px-1.5 py-px text-[11px] font-medium whitespace-nowrap sm:block"
+                class="hidden rounded-[5px] border border-border bg-card px-1.5 py-px text-[11px] font-medium whitespace-nowrap sm:block"
             >
                 Ctrl K
             </span>
@@ -101,7 +101,7 @@ function go(href: string | undefined) {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[460px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-white text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[460px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
         >
             <div
                 class="flex items-center justify-between gap-3 border-b border-border bg-canvas px-4 py-2.5"
@@ -131,7 +131,7 @@ function go(href: string | undefined) {
                     class="flex flex-none items-center gap-3 rounded-[10px] px-3 py-[9px] text-left text-ink"
                     :class="
                         index === cursor
-                            ? 'bg-[#e9f0ec] shadow-[inset_3px_0_0_#0D8558]'
+                            ? 'bg-pick shadow-[inset_3px_0_0_var(--color-brand)]'
                             : ''
                     "
                     @mouseenter="cursor = index"
@@ -140,7 +140,7 @@ function go(href: string | undefined) {
                     <span
                         class="flex size-[38px] flex-none items-center justify-center rounded-[10px] text-brand-strong"
                         :class="
-                            index === cursor ? 'bg-[#d5e5dc]' : 'bg-idle-bg'
+                            index === cursor ? 'bg-pick-strong' : 'bg-idle-bg'
                         "
                     >
                         <component :is="item.icon" width="18" height="18" />

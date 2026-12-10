@@ -91,9 +91,9 @@ onMounted(() => {
             v-for="stall in stall_totals"
             :key="stall.id"
             type="button"
-            class="crm-stat text-left hover:bg-[#f7faf8]"
+            class="crm-stat text-left hover:bg-row-hover"
             :class="{
-                '!bg-[#f1f8f4]': Number(filters.state.stall_id) === stall.id,
+                '!bg-brand-tint': Number(filters.state.stall_id) === stall.id,
             }"
             :aria-pressed="Number(filters.state.stall_id) === stall.id"
             :title="`Lọc danh sách theo ${stall.name}`"

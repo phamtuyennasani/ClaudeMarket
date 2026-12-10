@@ -936,7 +936,7 @@ onBeforeUnmount(() => {
                     <div
                         :data-row="row"
                         class="grid grid-cols-[var(--cols)] items-center gap-2 border-t border-line px-5 py-2"
-                        :class="{ 'bg-[#fff6f5]': rowMessage(line) }"
+                        :class="{ 'bg-danger-row': rowMessage(line) }"
                         @keydown.enter="onEnter($event, row)"
                     >
                         <span class="text-center text-[13px] text-ink-3">
@@ -1050,7 +1050,7 @@ onBeforeUnmount(() => {
                             "
                             type="button"
                             tabindex="-1"
-                            class="flex size-8 items-center justify-center rounded-lg text-ink-4 hover:bg-[#fdecec] hover:text-danger-fg"
+                            class="flex size-8 items-center justify-center rounded-lg text-ink-4 hover:bg-danger-bg hover:text-danger-fg"
                             :aria-label="`Bỏ dòng ${row + 1}`"
                             @click="removeLine(row)"
                         >
@@ -1060,7 +1060,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div
                         v-if="rowMessage(line)"
-                        class="bg-[#fff6f5] pr-5 pb-2.5 pl-14"
+                        class="bg-danger-row pr-5 pb-2.5 pl-14"
                         role="alert"
                     >
                         <span

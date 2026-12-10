@@ -711,7 +711,7 @@ async function destroy(product: Product) {
                 />
                 <div
                     v-if="imagePreview"
-                    class="mt-1 flex items-start gap-4 rounded-xl border bg-[#f7fbf9] p-[13px]"
+                    class="mt-1 flex items-start gap-4 rounded-xl border bg-row-hover p-[13px]"
                     :class="dragging ? 'border-brand' : 'border-border'"
                     @dragover.prevent="dragging = true"
                     @dragleave="dragging = false"
@@ -720,7 +720,7 @@ async function destroy(product: Product) {
                     <img
                         :src="imagePreview"
                         :alt="`Ảnh ${form.name || 'sản phẩm'}`"
-                        class="size-[106px] flex-none rounded-[10px] border border-border bg-white object-cover"
+                        class="size-[106px] flex-none rounded-[10px] border border-border bg-card object-cover"
                     />
                     <div class="flex min-w-0 flex-col items-start gap-2 pt-px">
                         <p class="text-[13.5px] leading-[20.5px] font-normal">
@@ -766,7 +766,7 @@ async function destroy(product: Product) {
                     :class="
                         dragging
                             ? 'border-brand bg-brand-soft'
-                            : 'border-[#9cc8b2] bg-[#f7fbf9] hover:border-brand'
+                            : 'border-brand-line bg-row-hover hover:border-brand'
                     "
                     @click="imageInput?.click()"
                     @keydown.enter.prevent="imageInput?.click()"
@@ -776,7 +776,7 @@ async function destroy(product: Product) {
                     @drop.prevent="dropFile"
                 >
                     <span
-                        class="flex size-[72px] flex-none items-center justify-center rounded-xl bg-brand-soft text-brand"
+                        class="flex size-[72px] flex-none items-center justify-center rounded-xl bg-brand-soft text-brand dark:text-brand-strong"
                     >
                         <IconImage class="size-[30px]" />
                     </span>

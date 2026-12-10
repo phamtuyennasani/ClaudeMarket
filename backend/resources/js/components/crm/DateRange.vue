@@ -143,7 +143,7 @@ const months = computed(() =>
 
 function dayClass(day: string): string {
     if (day > today()) {
-        return 'cursor-default text-[#a9b4ae]';
+        return 'cursor-default text-ink-5';
     }
 
     if (day === start.value || day === end.value) {
@@ -222,9 +222,9 @@ function pick(day: string) {
             v-if="look === 'pill'"
             type="button"
             aria-label="Chọn khoảng ngày"
-            class="flex h-9 items-center gap-2 rounded-[9px] border border-field bg-white pr-2.5 pl-3 text-[13px] font-medium whitespace-nowrap text-ink hover:border-[#8fa89c]"
+            class="flex h-9 items-center gap-2 rounded-[9px] border border-field bg-card pr-2.5 pl-3 text-[13px] font-medium whitespace-nowrap text-ink hover:border-field-hover"
             :class="{
-                'border-brand shadow-[0_0_0_3px_#D5EFE2] hover:border-brand':
+                'border-brand shadow-[0_0_0_3px_var(--color-brand-ring)] hover:border-brand':
                     open,
             }"
             :aria-expanded="open"
@@ -256,7 +256,7 @@ function pick(day: string) {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[42px] z-40 flex max-w-[calc(100vw-32px)] overflow-x-auto rounded-xl border border-border bg-white shadow-[0_16px_40px_rgba(16,41,31,0.18)]"
+            class="crm-pop absolute top-[42px] z-40 flex max-w-[calc(100vw-32px)] overflow-x-auto rounded-xl border border-border bg-card shadow-[0_16px_40px_rgba(16,41,31,0.18)]"
             :class="align === 'right' ? 'right-0' : 'left-0'"
         >
             <div

@@ -1,13 +1,41 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') === 'dark'])>
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
-        {{-- CRM chỉ có giao diện sáng. Đặt màu nền ngay từ đầu để trang không nháy trắng trước khi CSS tải xong. --}}
+        {{--
+            Giao diện sáng, tối hoặc theo hệ điều hành (cookie "appearance", xem HandleAppearance và useAppearance).
+            Chọn Tối thì máy chủ đã gắn lớp .dark; chọn Tự động thì đoạn mã dưới hỏi hệ điều hành trước khi vẽ trang.
+            Màu nền đặt ngay từ đầu để trang không nháy trắng trước khi CSS tải xong.
+        --}}
+        <script>
+            (function () {
+                var appearance = @js($appearance ?? 'system');
+
+                try {
+                    var saved = localStorage.getItem('appearance');
+
+                    if (saved === 'light' || saved === 'dark' || saved === 'system') {
+                        appearance = saved;
+                    }
+                } catch (e) {}
+
+                var dark = appearance === 'dark'
+                    || (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+                document.documentElement.classList.toggle('dark', dark);
+            })();
+        </script>
+
         <style>
             html {
                 background-color: #F3F6F4;
+            }
+
+            html.dark {
+                background-color: #0E1412;
+                color-scheme: dark;
             }
         </style>
 

@@ -236,12 +236,12 @@ async function send() {
                     <button
                         type="button"
                         class="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-subtle"
-                        :class="{ 'bg-[#fbfdfc]': item.read_at === null }"
+                        :class="{ 'bg-row-hover': item.read_at === null }"
                         @click="open(item)"
                     >
                         <span
                             class="size-2 flex-none rounded-full"
-                            :class="{ 'bg-[#c2410c]': item.read_at === null }"
+                            :class="{ 'bg-alert': item.read_at === null }"
                             :aria-label="
                                 item.read_at === null ? 'Chưa đọc' : undefined
                             "
@@ -405,8 +405,8 @@ async function send() {
                         class="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 font-normal text-ink"
                         :class="
                             form.stall_ids.includes(stall.id)
-                                ? 'border-brand bg-[#f1f8f4]'
-                                : 'border-[#cbd6d0] bg-white'
+                                ? 'border-brand bg-brand-tint'
+                                : 'border-field bg-card'
                         "
                     >
                         <input

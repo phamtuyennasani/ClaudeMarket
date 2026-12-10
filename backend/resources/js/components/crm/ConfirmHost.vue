@@ -29,12 +29,12 @@ const look = computed(() => {
         case 'red':
             return {
                 icon: confirmState.icon ?? IconTrash,
-                ring: 'bg-[#fdecec] text-danger-fg',
+                ring: 'bg-danger-bg text-danger-fg',
             };
         case 'yellow':
             return {
                 icon: confirmState.icon ?? IconAlert,
-                ring: 'bg-[#fef3c7] text-[#92400e]',
+                ring: 'bg-amber-bg text-amber-fg',
             };
         default:
             return {
@@ -73,11 +73,11 @@ const rows = computed(() => [
     >
         <DialogPortal>
             <DialogOverlay
-                class="fixed inset-0 z-[60] bg-[rgba(16,41,31,0.5)] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+                class="fixed inset-0 z-[60] bg-scrim data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
             />
             <DialogContent
                 role="alertdialog"
-                class="fixed top-[min(160px,10vh)] left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-[440px] -translate-x-1/2 flex-col gap-3.5 rounded-[14px] bg-white p-5 text-left shadow-[0_24px_64px_rgba(16,41,31,0.32)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+                class="fixed top-[min(160px,10vh)] left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-[440px] -translate-x-1/2 flex-col gap-3.5 rounded-[14px] bg-card p-5 text-left shadow-[0_24px_64px_rgba(16,41,31,0.32)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
             >
                 <div class="flex items-start gap-3.5">
                     <span

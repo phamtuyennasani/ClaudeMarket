@@ -405,7 +405,7 @@ const LEVELS = [
                             aria-labelledby="cost-switch"
                             :aria-checked="form.cost"
                             class="relative h-[26px] w-11 flex-none rounded-full transition-colors"
-                            :class="form.cost ? 'bg-brand' : 'bg-[#b8c5be]'"
+                            :class="form.cost ? 'bg-brand' : 'bg-toggle-off'"
                             @click="form.cost = !form.cost"
                         >
                             <span

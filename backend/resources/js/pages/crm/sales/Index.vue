@@ -486,7 +486,7 @@ function openSale(id: number) {
                                 {{ qty(line.quantity) }}
                                 <div
                                     v-if="line.returned_quantity > 0"
-                                    class="text-xs text-[#b45309]"
+                                    class="text-xs text-amber-strong"
                                 >
                                     trả {{ qty(line.returned_quantity) }}
                                 </div>

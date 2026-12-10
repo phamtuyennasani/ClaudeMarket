@@ -82,7 +82,7 @@ function pick(day: string) {
 
 function dayClass(day: string): string {
     if (blocked(day)) {
-        return 'cursor-default text-[#a9b4ae]';
+        return 'cursor-default text-ink-5';
     }
 
     if (day === props.modelValue) {
@@ -116,7 +116,7 @@ function dayClass(day: string): string {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[calc(100%+6px)] left-0 z-40 rounded-xl border border-border bg-white px-4 pt-3.5 pb-3 font-normal text-ink shadow-[0_16px_40px_rgba(16,41,31,0.18)]"
+            class="crm-pop absolute top-[calc(100%+6px)] left-0 z-40 rounded-xl border border-border bg-card px-4 pt-3.5 pb-3 font-normal text-ink shadow-[0_16px_40px_rgba(16,41,31,0.18)]"
         >
             <div class="relative mb-2 text-center">
                 <button

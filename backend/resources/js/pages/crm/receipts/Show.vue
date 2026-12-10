@@ -1087,8 +1087,8 @@ function historyLine(row: ActivityRow): string {
                             ? 'bg-brand text-white'
                             : step.current
                               ? status === 'short'
-                                  ? 'border-2 border-[#c2410c] bg-white font-medium text-[#c2410c]'
-                                  : 'border-2 border-brand bg-white font-medium text-brand-strong'
+                                  ? 'border-2 border-warn-strong bg-card font-medium text-warn-strong'
+                                  : 'border-2 border-brand bg-card font-medium text-brand-strong'
                               : 'bg-idle-bg font-normal text-ink-3'
                     "
                 >
@@ -1203,9 +1203,9 @@ function historyLine(row: ActivityRow): string {
                         v-for="(line, row) in receipt.lines"
                         :key="line.id"
                         :data-row="row"
-                        class="focus-within:!bg-[#f1f8f4]"
+                        class="focus-within:!bg-brand-tint"
                         :class="{
-                            '!bg-[#fff7ed]':
+                            '!bg-warn-row':
                                 status === 'short' && (line.short_qty ?? 0) > 0,
                         }"
                         :title="
@@ -1849,7 +1849,7 @@ function historyLine(row: ActivityRow): string {
                     :class="
                         item.ok
                             ? 'bg-brand-soft text-brand-strong'
-                            : 'bg-[#fef3c7] text-[#92400e]'
+                            : 'bg-amber-bg text-amber-fg'
                     "
                 >
                     <component

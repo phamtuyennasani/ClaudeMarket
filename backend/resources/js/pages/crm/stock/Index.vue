@@ -259,11 +259,11 @@ function perUnit(value: number | null | undefined, lot: LotRow): string {
 /** Màu nhãn của từng loại biến động, theo bộ mẫu. */
 const MOVE_LOOK: Record<string, string> = {
     receive: 'bg-brand-soft text-brand-strong',
-    sale: 'bg-[#e7effe] text-[#1d4ed8]',
-    sale_edit: 'bg-[#e7effe] text-[#1d4ed8]',
-    sale_return: 'bg-[#ddf4f1] text-[#0f766e]',
+    sale: 'bg-info-bg text-info-fg',
+    sale_edit: 'bg-info-bg text-info-fg',
+    sale_return: 'bg-teal-bg text-teal-fg',
     shrinkage: 'bg-idle-bg text-idle-fg',
-    adjustment: 'bg-[#efeafd] text-[#5b34b8]',
+    adjustment: 'bg-violet-bg text-violet-fg',
 };
 </script>
 

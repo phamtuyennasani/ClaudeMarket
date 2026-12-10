@@ -41,7 +41,7 @@ function toggle() {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[300px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-white text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[300px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
             role="menu"
         >
             <div
@@ -65,7 +65,7 @@ function toggle() {
                     class="flex items-center gap-3 rounded-[10px] px-3 py-[9px] text-ink"
                     :class="
                         index === cursor
-                            ? 'bg-[#e9f0ec] shadow-[inset_3px_0_0_#0D8558]'
+                            ? 'bg-pick shadow-[inset_3px_0_0_var(--color-brand)]'
                             : ''
                     "
                     @mouseenter="cursor = index"

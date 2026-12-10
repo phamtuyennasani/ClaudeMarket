@@ -165,11 +165,15 @@ const axis = computed(() => {
                     viewBox="0 0 1000 240"
                     preserveAspectRatio="none"
                 >
-                    <path :d="curPath.area" fill="#0D8558" fill-opacity=".08" />
+                    <path
+                        :d="curPath.area"
+                        class="fill-chart-green"
+                        fill-opacity=".08"
+                    />
                     <path
                         :d="prevPath.d"
                         fill="none"
-                        stroke="#8B9892"
+                        class="stroke-chart-gray"
                         stroke-width="1.5"
                         stroke-dasharray="5 5"
                         vector-effect="non-scaling-stroke"
@@ -178,7 +182,7 @@ const axis = computed(() => {
                     <path
                         :d="curPath.d"
                         fill="none"
-                        stroke="#0D8558"
+                        class="stroke-chart-green"
                         stroke-width="2"
                         vector-effect="non-scaling-stroke"
                         stroke-linejoin="round"
@@ -187,11 +191,11 @@ const axis = computed(() => {
                 </svg>
                 <template v-if="mark">
                     <div
-                        class="absolute inset-y-0 w-px bg-[#8b9892]"
+                        class="absolute inset-y-0 w-px bg-chart-gray"
                         :style="{ left: mark.left }"
                     />
                     <div
-                        class="absolute -mt-[7px] -ml-[7px] size-[14px] rounded-full border-2 border-white bg-brand"
+                        class="absolute -mt-[7px] -ml-[7px] size-[14px] rounded-full border-2 border-card bg-chart-green"
                         :style="{ left: mark.left, top: mark.top }"
                     />
                 </template>
@@ -205,7 +209,7 @@ const axis = computed(() => {
                 </div>
                 <div
                     v-if="mark"
-                    class="pointer-events-none absolute z-[5] min-w-[168px] rounded-[10px] border border-border bg-white px-3 py-2.5 text-xs whitespace-nowrap shadow-[0_8px_24px_rgba(16,41,31,0.14)]"
+                    class="pointer-events-none absolute z-[5] min-w-[168px] rounded-[10px] border border-border bg-card px-3 py-2.5 text-xs whitespace-nowrap shadow-[0_8px_24px_rgba(16,41,31,0.14)]"
                     :style="{
                         left: mark.left,
                         top: mark.tipTop,
@@ -216,7 +220,7 @@ const axis = computed(() => {
                         {{ titles[mark.index] ?? labels[mark.index] }}
                     </div>
                     <div class="flex items-center gap-2">
-                        <span class="h-0 w-3 border-t-2 border-brand" />
+                        <span class="h-0 w-3 border-t-2 border-chart-green" />
                         <span class="text-sm font-semibold text-ink">
                             {{ format(current[mark.index]) }}
                         </span>
@@ -227,7 +231,7 @@ const axis = computed(() => {
                         class="mt-[3px] flex items-center gap-2"
                     >
                         <span
-                            class="h-0 w-3 border-t-2 border-dashed border-[#8b9892]"
+                            class="h-0 w-3 border-t-2 border-dashed border-chart-gray"
                         />
                         <span class="font-semibold text-ink">
                             {{ format(previous[mark.index]) }}
