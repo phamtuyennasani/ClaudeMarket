@@ -263,6 +263,12 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Hộp chọn lô: bấm vào ô số lượng để gõ số lẻ (bán 2,5 kg); quy cách khác có thêm ô hệ số thực tế
   (một bịch thực tế bao nhiêu kg).
 - Sửa đơn (B03) có thêm nút "Thêm dòng"; chi tiết đơn (B02) có thêm khối các lần trả hàng.
+- Sửa đơn (B03) hỏi máy chủ tính thử sau mỗi lần đổi (`POST /sales/{id}/quote`, chờ 300 ms sau lần gõ cuối):
+  khối tổng lấy số cấn nợ, tiền trả lại và "Nợ của khách sau khi sửa" của máy chủ; lỗi nghiệp vụ (hết hàng,
+  đưa thêm quá số, nợ bị âm) hiện ngay dưới ô, chưa cần bấm lưu. Mất mạng thì khối tổng tính trên máy như cũ.
+- Sửa thông tin khách (E05) có thêm nút "Ngừng khách này" (hỏi lại trước khi gửi; khách còn nợ thì nút tắt
+  kèm câu giải thích) và "Mở lại khách này" với khách đã ngừng. Tab "Tất cả" của màn Khách sỉ hiện cả khách
+  đã ngừng ở cuối, ghi "Đã ngừng", để còn tìm và mở lại; màn Chọn khách lúc bán không có khách đã ngừng.
 - Sổ nợ có nút sửa thông tin khách.
 - Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
 - Đầu màn đếm chốt ca (F02) có thêm các số tiền: Tổng doanh thu (số nộp về đầu mối), Tiền đơn mới (khách trả
@@ -408,4 +414,5 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
 ## Chưa làm
 - Chưa nhận thông báo đẩy (FCM): chưa gọi `PUT /me/push-installations/{uuid}`. Mở một thông báo từ ngoài app
   dùng được đường dẫn `/thong-bao?id=`.
-- Chưa có chỗ ngừng khách (`PATCH /customers/{id}` với `is_active: false`) vì Figma không có màn này.
+- Token chưa gắn với vân tay ở tầng Keystore, Keychain; hàng chờ gửi và bản chụp lúc mất mạng chưa mã hóa
+  trên máy (xem "Vân tay và khuôn mặt" và "Bán và thu nợ khi mất mạng").

@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 09/12/2026, thêm đầu mối xác nhận ca (mục 2.11). Trước đó: sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -8,19 +8,20 @@
 
 | Phần | Tình trạng |
 |---|---|
-| API cho app sạp (44 đường dẫn `/api/v1`) | Xong, có test |
+| API cho app sạp (49 đường dẫn `/api/v1`) | Xong, có test |
 | CRM, tầng dữ liệu, dịch vụ và quy tắc nghiệp vụ | Xong, có test (mục 2.2 đến 2.5) |
 | CRM, đăng nhập và khung web | Xong, có test (mục 2.6) |
 | CRM, controller và đường dẫn web (74 đường dẫn `crm.*`) | Xong, có test (mục 2.7) |
 | CRM, giao diện Vue (29 trang, hộp thoại, ngăn kéo, 23 hộp xác nhận) | Xong, đã mở từng trang trên trình duyệt và so với bộ mẫu (mục 2.8) |
-| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Còn giả lập vân tay, chưa có thông báo đẩy |
+| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Vân tay và khuôn mặt dùng `local_auth` thật, bán và thu nợ được khi mất mạng. Chưa có thông báo đẩy |
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: **284 trên 284 đạt** (5.051 phép kiểm).
+- `php artisan test`: **326 trên 326 đạt** (5.915 phép kiểm), chạy ngày 11/12/2026.
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
+- App sạp: `flutter analyze` sạch, `flutter test` **787 bài đạt** (11/12/2026).
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
 Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
@@ -30,7 +31,7 @@ Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
 ### 2.1 API app sạp (làm từ trước)
 
 - Đăng nhập bằng số điện thoại, bán hàng, sửa đơn, trả hàng, nhận hàng, giá báo, tồn, khách sỉ và công nợ, ca và chốt ca, báo cáo, thông báo.
-- Tài liệu bàn giao cho Flutter: `backend/docs/api-app-sap.md`. Đã có các thay đổi ở mục 2.10; **chưa cập nhật** các thay đổi ở mục 2.3.
+- Tài liệu bàn giao cho Flutter: `backend/docs/api-app-sap.md`. Đã có các thay đổi ở mục 2.3, 2.10 và 2.19.
 
 ### 2.2 Tầng dữ liệu cho CRM
 
@@ -133,7 +134,7 @@ Lý do bị từ chối chỉ nói ra khi mật khẩu đã đúng, để ngư�
 
 Đã xóa của bộ khởi tạo: trang `Welcome`, `Dashboard`, `auth/Register`, `ForgotPassword`, `ResetPassword`, `VerifyEmail`, `TwoFactorChallenge`, `ConfirmPassword`, `settings/*`; các thành phần 2FA, passkey, xóa tài khoản, đổi giao diện; `Settings\ProfileController`, `Settings\SecurityController`, bốn form request, `Actions/Fortify`, `app/Concerns`, `routes/settings.php`; test tương ứng.
 
-Còn giữ lại, chưa dùng: hai migration của 2FA và passkey, các trait `TwoFactorAuthenticatable`, `PasskeyAuthenticatable` trên `User`, và các gói `@laravel/passkeys`, `vue-input-otp` trong `package.json`. Gỡ hẳn thì phải sửa migration và `composer.json`, để lúc dọn cuối ở mục 3.5.
+Phần 2FA và passkey còn giữ lại của bộ khởi tạo (hai migration, hai trait trên `User`, hai gói npm) đã gỡ ngày 11/12/2026, xem mục 2.19.
 
 Test mới (34 test): `tests/Feature/Auth/AuthenticationTest` (14), `tests/Feature/Crm/CrmMiddlewareTest` (11), `tests/Feature/Crm/SharedPropsTest` (9), dùng chung `CrmWebTestCase`. Test controller ở mục 3.3 nên kế thừa `CrmWebTestCase` và gọi `signIn($user)`.
 
@@ -219,7 +220,7 @@ Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
 
 `docs/api-app-sap.md` đã thêm hai mã lỗi trên. Cùng ngày có hai chỉnh giao diện: ô chọn sạp dùng chung `Combobox` có ô tìm (bảng chọn đặt theo màn hình để không bị hộp thoại cắt), và thanh bên rộng 280px thay cho 240px của bộ mẫu theo yêu cầu.
 
-Tester báo mà chưa sửa: thông báo khi Admin sửa giá báo lần hai (cần chọn cách hiểu), lịch sử sửa đơn trên CRM chưa có người sửa và giá trị trước sau (Nhật ký cũng không hiện vì `sale.updated` chỉ ghi vào `properties`), chủ đầu mối quên mật khẩu chưa có cách tự đặt lại.
+Ba điểm tester báo thêm (thông báo khi Admin sửa giá báo lần hai, lịch sử sửa đơn trên CRM, chủ đầu mối quên mật khẩu) đã sửa ngày 11/12/2026, xem mục 2.19.
 
 ### 2.10 Sửa API app sạp theo góp ý của tester (09/12/2026)
 
@@ -244,7 +245,7 @@ Cách ghi sổ khi giảm đơn có ghi nợ, cần nhớ khi đọc `SaleServic
 - Còn hai trường hợp bị từ chối với `DEBT_WOULD_BE_NEGATIVE`, đều do khách đã trả nợ của đơn bằng một lần thu nợ riêng: phần phải trả lại lớn hơn số tiền đã trả cho chính đơn đó, hoặc sổ nợ bị âm ở một thời điểm trước đó (khách trả hết rồi mua nợ tiếp). Sạp sửa hoặc đảo lần thu nợ, hoặc ghi khách trả hàng.
 - Đơn đã sửa về hết nợ thì lần giảm sau, và lần trả hàng sau, coi là đơn trả đủ: trả lại tiền, không cấn nợ khác.
 
-Chưa làm: tính thử trước khi lưu cho màn sửa đơn (hiện chỉ có `POST /sales/quote` cho đơn mới và tính thử trả hàng). CRM vẫn không bắt sản phẩm phải có quy cách hệ số 1, vì app đã luôn bán được theo đơn vị gốc.
+Tính thử trước khi lưu cho màn sửa đơn có từ 11/12/2026 (`POST /sales/{id}/quote`, mục 2.19). CRM vẫn không bắt sản phẩm phải có quy cách hệ số 1, vì app đã luôn bán được theo đơn vị gốc.
 
 ### 2.11 Đầu mối xác nhận ca (09/12/2026)
 
@@ -415,6 +416,36 @@ Còn để ngỏ:
 - Đơn đầu tiên sau khi rớt mạng không có `offline_at`: app chỉ biết mất mạng khi lệnh đó không tới máy chủ (chờ tối đa 10 giây), đơn vẫn nằm lại trên máy và gửi bù bình thường.
 - Câu trên dải báo mất mạng và hộp "Đã lưu đơn trên máy" khác bản Figma A07 (Figma vẽ "chưa lưu được đơn"), cần cập nhật Figma.
 
+### 2.19 Vá bảo mật, gom đường dẫn API, các mục còn dở (10 và 11/12/2026)
+
+**Vá sau đợt rà bảo mật và rà luồng mất mạng** (commit `6df56af`, chi tiết từng điểm ở thông điệp commit):
+
+| Phần | Đã làm |
+|---|---|
+| Máy chủ | Giá vốn kiểm quyền trước khi so giá. Phiên ghi nhớ của app hết hạn sau 30 ngày không dùng, mỗi lần dùng thì lùi hạn (`MARKET_REMEMBER_DAYS`, `EnsureStallStaff`); migration `2026_12_11_100000_expire_remembered_app_tokens` gán hạn cho token cũ. Mật khẩu mới ít nhất 8 ký tự, có cả chữ và số (`Password::defaults()`). Giới hạn đăng nhập theo số điện thoại trên mọi địa chỉ mạng, 20 lần sai trong 15 phút (`App\Support\LoginThrottle`), chung cho CRM và app. Đổi mật khẩu CRM thì các phiên khác bị đăng xuất. Nhật ký ẩn dòng về tài khoản đầu mối, cài đặt, số điện thoại với người không phải chủ. Ảnh sản phẩm quá 50 triệu điểm ảnh bị từ chối trước khi giải nén. Trang Sạp và báo cáo doanh thu không đưa công nợ khách cho người thiếu quyền; thông báo đầu mối lọc theo quyền chức năng. Laravel lên 13.46.0 |
+| App sạp | Bản release Android ký bằng khóa trong `android/key.properties`, thiếu khóa thì dừng; tắt sao lưu dữ liệu app. Bản release chỉ nhận `API_BASE_URL` https. Lúc app khóa bằng vân tay thì token không nằm trong bộ nhớ, chỉ lấy khỏi kho bảo mật sau khi máy xác nhận. Token chỉ gửi kèm ảnh nằm trên đúng máy chủ API. Hàng chờ kiểm đường dẫn trước khi gửi; phiên kết thúc thì xóa bản chụp trên máy, giữ hàng chờ |
+| Mất mạng | Một bản ghi hỏng không làm mất các giao dịch khác của hàng chờ. Sửa lại đơn "cần xem lại" thay bản cũ trong một lần ghi. Máy chủ trả lời sai dạng thì chưa coi là đã gửi; giao dịch làm máy chủ lỗi mãi thì sang "cần xem lại". Giao dịch chưa gửi của tài khoản khác trên cùng máy có nhóm riêng ở Chờ gửi |
+
+**Gom đường dẫn API của app** (commit `5ad9372`): mọi đường dẫn `/api/v1` nằm ở `app_sap/lib/api/api_paths.dart` (lớp `ApiPaths`, `api_client.dart` xuất kèm). Nơi gọi không viết chuỗi đường dẫn.
+
+**Các mục còn dở, làm ngày 11/12/2026:**
+
+| Mục | Đã làm | Có test |
+|---|---|---|
+| Thông báo khi Admin sửa giá báo lần hai | Cách hiểu đã chọn: sạp đã từng tự nhập giá báo cho dòng nào thì mọi lần đầu mối sửa giá báo của dòng đó sạp đều được báo, kể cả khi lần sửa gần nhất là của đầu mối. `ReceiptAdminService` đọc các dòng `receipt.bao_prices_saved` của Nhật ký để biết dòng nào sạp đã nhập | Có |
+| Lịch sử sửa đơn trên CRM | `sale.updated` ghi mã đơn, cột Trước và Sau ("Tổng ..., đã trả ..., nợ ...") nên hiện ở trang Nhật ký. Chi tiết đơn ở trang Đơn bán trả thêm `edits`: mỗi lần sửa có người sửa, giờ, ba số tiền trước và sau, số dòng thêm, bỏ, tiền đưa thêm, trả lại, cấn nợ; dòng thời gian của đơn hiện từng lần. `sale.created` và `sale.returned` cũng ghi mã đơn | Có |
+| Chủ đầu mối quên mật khẩu | Lệnh `php artisan market:reset-owner-password {phone?} {--generate}` chạy trên máy chủ: chỉ nhận tài khoản chủ đầu mối, hỏi mật khẩu mới hai lần (hoặc `--generate` tạo ngẫu nhiên, in một lần), thu hồi phiên và token như đặt lại ở CRM, gỡ khóa đăng nhập của số đó, ghi Nhật ký `auth.password_reset`. Hệ thống không có email hay SMS nên không làm trang quên mật khẩu | Có |
+| Tính thử trước khi lưu ở màn sửa đơn | `POST /sales/{id}/quote`: `SaleService::quoteUpdate` chạy đúng `update()` trong một giao dịch rồi luôn hủy, nên số và lỗi giống hệt lúc lưu, không ghi gì. App (B03) gọi sau mỗi lần đổi, chờ 300 ms: khối tổng dùng số cấn nợ, tiền trả lại, nợ sau khi sửa của máy chủ; lỗi 422, 409 hiện ngay dưới ô | Có |
+| Ngừng khách trên app | Hộp Sửa thông tin khách có "Ngừng khách này" (hỏi lại; còn nợ thì nút tắt kèm lý do) và "Mở lại khách này". Tab "Tất cả" gửi `include_inactive=1`, khách đã ngừng nằm cuối và ghi "Đã ngừng"; màn Chọn khách lúc bán không đổi. Máy chủ không phải sửa | Có |
+| Gỡ 2FA và passkey của bộ khởi tạo | Bỏ hai trait và các cột `two_factor_*` khỏi `User`, `UserFactory`; bỏ khối `passkeys` ở `config/fortify.php`; xóa hai migration cũ, thư mục `components/ui/input-otp`, hai gói `@laravel/passkeys`, `vue-input-otp`. Migration mới `2026_12_11_110000_drop_two_factor_and_passkeys` xóa bảng `passkeys` và ba cột `two_factor_*` nếu còn. **Máy đã có dữ liệu cần chạy `php artisan migrate`** | Bộ test chạy trên lược đồ mới |
+| Tài liệu API | `docs/api-app-sap.md`: thêm `POST /sales/{id}/quote`, `include_inactive`, mở lại khách, quy tắc khóa giá báo theo giá vốn, `RECEIPT_BAO_PRICE_CLOSED`, phiếu nháp trả `RECEIPT_NOT_FOUND`. Các phần `revision`, `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED` đã có từ trước | |
+
+PHPStan lần này báo một lỗi ở `EnsureStallStaff` (phép `instanceof` trên kiểu Sanctum ghi sẵn), có từ đợt vá bảo mật vì đợt đó chưa chạy PHPStan; đã sửa bằng hàm `storedToken()`.
+
+Kiểm tra: `php artisan test` 326 bài đạt, Pint và PHPStan sạch, `npm run types:check` và `npx vp lint resources/js` sạch; `flutter analyze` sạch, `flutter test` 787 bài đạt.
+
+Còn để ngỏ sau đợt này, xem mục 3.6.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -470,8 +501,17 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] `npm run types:check`, `npm run build`.
 - [x] Mở từng trang trên trình duyệt, so với bộ mẫu (mục 2.8).
 - [x] Chạy migration trên MySQL. Kiểm ngày 09/12 bằng `php artisan migrate:status`: cả 12 migration đã chạy trên MySQL 8.4, cơ sở dữ liệu `claude_market`, và CRM ở `localhost:8000` đang chạy trên đó. Bộ test vẫn chạy trên SQLite trong bộ nhớ.
-- [ ] Cập nhật `backend/docs/api-app-sap.md` (phần của mục 2.10 đã có): `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới.
-- [ ] Gỡ phần 2FA và passkey còn giữ lại của bộ khởi tạo (mục 2.6).
+- [x] Cập nhật `backend/docs/api-app-sap.md` (phần của mục 2.10 đã có): `revision` khi nhận hàng, các mã lỗi `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `SHIFT_NOT_DUE`, `SHRINK_NOTE_REQUIRED`, phiếu nháp trả `RECEIPT_NOT_FOUND`, và quy tắc khóa giá báo mới (11/12/2026, mục 2.19).
+- [x] Gỡ phần 2FA và passkey còn giữ lại của bộ khởi tạo (11/12/2026, mục 2.19).
+
+### 3.6 Việc còn lại
+
+- [ ] Thông báo đẩy qua Firebase (FCM). Máy chủ mới lưu token của máy (`PUT`, `DELETE /me/push-installations/{uuid}`), `MarketNotification::via()` chỉ có `database`; app chưa có gói Firebase và chưa gọi lệnh đăng ký máy.
+- [ ] Mất mạng cho các thao tác còn lại: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca. Cần chọn thao tác nào đáng làm và cách xử lý khi máy chủ từ chối lúc gửi bù, trước khi viết mã.
+- [ ] Gắn token của app với vân tay ở tầng Keystore (Android) và Keychain (iOS). Hiện là khóa ở tầng app. Phải thử trên máy thật.
+- [ ] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (đang lưu bằng `shared_preferences`).
+- [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.
+- [ ] `offline_at` mới chỉ lưu, CRM và app chưa hiện "bán lúc mất mạng".
 
 ## 4. Quyết định đã chọn trong lúc làm
 
@@ -490,7 +530,7 @@ Ghi lại để phần làm tiếp giữ đúng hướng. Mục nào chưa hợp
 - **Hạn giá báo:** hết ngày thứ hai sau ngày nhận hàng. Lệnh nhắc gửi cho sạp trong ngày tới hạn, lệnh báo quá hạn gửi cho đầu mối sau khi ngày đó kết thúc. Dòng không về hàng thì không cần giá.
 - **Test trang web không cần dựng giao diện:** `tests/TestCase.php` gọi `withoutVite()`, nên `php artisan test` chạy được khi chưa có `npm run build`.
 - **Trang chủ CRM là `/`** (route `crm.dashboard`). Đăng nhập xong về đây, đăng xuất về `/login`.
-- **Không có trang quên mật khẩu:** nhân viên quên thì chủ đầu mối đặt lại ở trang Nhân viên đầu mối. Chủ đầu mối quên thì hiện chưa có cách tự đặt lại trên web, phải đặt lại trong cơ sở dữ liệu.
+- **Không có trang quên mật khẩu:** nhân viên quên thì chủ đầu mối đặt lại ở trang Nhân viên đầu mối. Chủ đầu mối quên thì người quản trị máy chủ chạy `php artisan market:reset-owner-password` (mục 2.19); trên web không có cách tự đặt lại.
 - **Giới hạn đăng nhập đếm mọi lần thử**, cả lần đúng, theo số điện thoại đã chuẩn hóa cộng địa chỉ mạng: 5 lần một phút.
 - **Câu báo sau thao tác:** controller trả `back()->with('success', '...')` hoặc `->with('error', '...')`; giao diện hiện thành thông báo ngắn.
 - **Trang không có quyền:** yêu cầu mở trang (GET) nhận trang `crm/Forbidden` với mã 403; yêu cầu ghi hoặc JSON nhận 403 kèm câu báo.
@@ -550,7 +590,7 @@ php artisan db:seed --class=DemoProductImagesSeeder
 php artisan db:seed --class=DemoMoreReceiptsSeeder
 ```
 
-Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc TIEN_DO_CRM.md và làm tiếp từ mục 3.5".
+Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc TIEN_DO_CRM.md và làm tiếp từ mục 3.6".
 
 ## 6. Lưu ý
 

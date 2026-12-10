@@ -368,6 +368,13 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->setPrices($receipt, ['Bắp cải' => ['bao' => 9500]]);
         $this->assertSame(1, $this->notified($this->staff, 'receipt.bao_price_changed'));
 
+        // Đầu mối sửa lần hai giá báo mà sạp đã từng nhập: sạp vẫn được báo, dù người đặt giá gần nhất là đầu mối.
+        $this->setPrices($receipt, ['Bắp cải' => ['bao' => 9800]]);
+        $this->assertSame(2, $this->notified($this->staff, 'receipt.bao_price_changed'));
+        // Dòng chỉ có đầu mối nhập giá báo thì sửa bao nhiêu lần cũng không báo.
+        $this->setPrices($receipt, ['Cà tím' => ['bao' => 310000]]);
+        $this->assertSame(2, $this->notified($this->staff, 'receipt.bao_price_changed'));
+
         // Đổi giá bán mặc định thay sạp thì luôn báo cho sạp.
         $this->setPrices($receipt, ['Bắp cải' => ['sale' => 13000]]);
         $this->assertSame(13000, $this->lotOf($receipt, 'Bắp cải')->default_sale_price);

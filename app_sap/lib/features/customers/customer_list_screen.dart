@@ -469,7 +469,9 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
                               ),
                             ),
                             Text(
-                              c.phoneLabel ?? 'Chưa có số điện thoại',
+                              c.isActive
+                                  ? c.phoneLabel ?? 'Chưa có số điện thoại'
+                                  : ['Đã ngừng', ?c.phoneLabel].join(', '),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppText.s(
@@ -590,6 +592,7 @@ class _PhoneRow extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _caption {
+    if (!customer.isActive) return 'Đã ngừng';
     final paid = customer.lastCollectedAt;
     if (paid == null) return 'Chưa thu lần nào';
     return 'Thu gần nhất ${isToday(paid, today) ? 'hôm nay' : dayMonth(paid)}';

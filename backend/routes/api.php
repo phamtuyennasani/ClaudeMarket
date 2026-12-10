@@ -50,6 +50,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('sales', [SaleController::class, 'index'])->name('sales.index');
         Route::get('sales/{sale}', [SaleController::class, 'show'])->whereNumber('sale')->name('sales.show');
         Route::put('sales/{sale}', [SaleController::class, 'update'])->whereNumber('sale')->name('sales.update');
+        Route::post('sales/{sale}/quote', [SaleController::class, 'quoteUpdate'])->whereNumber('sale')->name('sales.update.quote');
         Route::post('sales/{sale}/returns/quote', [SaleController::class, 'quoteReturn'])->whereNumber('sale')->name('sales.returns.quote');
         Route::post('sales/{sale}/returns', [SaleController::class, 'storeReturn'])->whereNumber('sale')->name('sales.returns.store');
 

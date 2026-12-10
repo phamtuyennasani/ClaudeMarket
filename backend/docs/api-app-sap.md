@@ -115,6 +115,7 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANG
 | `GET /sales` | Đơn trong khoảng đang xem (mặc định ca đang mở), mới nhất trước, kèm `shift`, `period`, `filtered`, `summary`. |
 | `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`. |
 | `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
+| `POST /sales/{id}/quote` | Tính thử một lần sửa đơn, không lưu. Cùng nội dung với `PUT /sales/{id}`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`. |
 
@@ -188,6 +189,19 @@ Ví dụ đơn 1.515.000đ, khách trả 1.000.000đ, ghi nợ 515.000đ, sửa 
 
 `DEBT_WOULD_BE_NEGATIVE` khi sửa giảm: khách đã trả nợ của đơn bằng một lần thu nợ riêng, và phần phải trả lại lớn hơn số tiền đã trả cho chính đơn này, hoặc sổ nợ sẽ bị âm ở một thời điểm trước đó. Sạp sửa hoặc đảo lần thu nợ đó trước, hoặc ghi khách trả hàng.
 
+Tính thử trước khi lưu (`POST /sales/{id}/quote`): gửi đúng nội dung sẽ gửi cho `PUT /sales/{id}`. Máy chủ chạy đúng phép sửa rồi hủy, không ghi đơn, tồn, nợ hay nhật ký, nên số trả về và lỗi báo ra giống hệt lúc lưu thật (hết hàng `LOT_INSUFFICIENT`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `SALE_SHIFT_CLOSED`...). Trả 200:
+
+```json
+{
+  "total_before": 1515000, "total_amount": 340000, "paid_amount": 340000, "debt_amount": 0,
+  "payment_status": "paid", "payment_status_label": "Trả đủ",
+  "cash_refund_amount": 0, "debt_offset_amount": 1175000, "change_amount": 0,
+  "debt_change": -1175000, "debt_before": 18915000, "debt_after": 17740000
+}
+```
+
+`debt_before` và `debt_after` là nợ của khách sỉ trước và sau lần sửa, khách lẻ thì `null`. App gọi lệnh này mỗi khi người bán đổi số lượng, giá, thêm bớt dòng hoặc đổi `extra_cash`, để khối tổng hiện đúng số cấn nợ và tiền trả lại trước khi bấm lưu.
+
 Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả khi đơn thuộc ca đã chốt.
 
 - Đơn trả một phần hoặc ghi nợ: trừ vào nợ hiện tại của khách trước (`debt_offset_amount`), phần còn lại trả tiền mặt (`cash_refund_amount`).
@@ -212,7 +226,9 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 - Hàng không về thì gửi `received_qty` bằng 0. Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu.
 - Cập nhật xong tồn tăng ngay và sạp không sửa lại được. Có dòng thiếu thì phiếu ở trạng thái `short`, chờ đầu mối xác nhận.
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
-- Dòng đầu mối đã chốt thì 409 `BAO_PRICE_LOCKED`.
+- Giá báo nhập được khi phiếu đã nhận (`short` hoặc `received`). Phiếu chưa nhận hoặc đã hoàn tất: 409 `RECEIPT_BAO_PRICE_CLOSED` (`meta.status`).
+- Khóa giá báo theo từng dòng: sạp nhập và sửa giá báo được cho tới khi đầu mối nhập giá vốn cho dòng đó. Dòng đã có cả giá vốn và giá báo thì `bao_price_locked` là `true`, sạp gửi lên trả 409 `BAO_PRICE_LOCKED` (`meta.line_id`) và chỉ đầu mối sửa được. Dòng đã có giá vốn mà chưa có giá báo thì sạp vẫn nhập được lần đầu.
+- Phiếu nháp (đầu mối chưa gửi) với sạp coi như chưa có: không nằm trong danh sách, mọi lệnh trên phiếu trả 404 `RECEIPT_NOT_FOUND`.
 - `revision` tăng mỗi lần đầu mối sửa phiếu. Gửi `revision` của phiếu app đang hiện; đầu mối đã sửa sau đó thì 409 `RECEIPT_CHANGED` (`meta.revision` là số mới): tải lại phiếu, xem các dòng đã đổi rồi gửi lại. Không gửi `revision` thì máy chủ không kiểm.
 - Phiếu đầu mối đã hủy: xem phiếu, màn giá báo và tải tệp trả 410 `RECEIPT_CANCELLED`; `POST receive` trả 409 cùng mã.
 - Phiếu đã hoàn tất hoặc đã hủy thì không thêm, không xóa ảnh và video: 409 `RECEIPT_CLOSED`.
@@ -238,10 +254,10 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 
 | Lệnh | Việc |
 |---|---|
-| `GET /customers?filter=owing\|all&q=` | Khách của sạp và `summary` (số khách đang nợ, tổng nợ). `q` tìm theo tên không dấu hoặc số điện thoại. Mỗi khách có thêm `last_debt_sale` và `last_collection`. |
+| `GET /customers?filter=owing\|all&q=` | Khách đang hoạt động của sạp và `summary` (số khách đang nợ, tổng nợ). `q` tìm theo tên không dấu hoặc số điện thoại. Mỗi khách có thêm `last_debt_sale` và `last_collection`. Thêm `include_inactive=1` thì lấy cả khách đã ngừng (`is_active: false`), xếp sau khách đang hoạt động; app gửi ở tab "Tất cả" của màn Khách sỉ, không gửi ở màn Chọn khách lúc bán. `summary.all_count` vẫn chỉ đếm khách đang hoạt động. |
 | `POST /customers` | `name`, `phone?`, `note?`. Khách mới có nợ bằng 0. |
 | `GET /customers/{id}` | Sổ nợ: số dư, số liệu trong ca đang mở, các dòng sổ mới nhất trước. |
-| `PATCH /customers/{id}` | Sửa `name`, `phone`, `note`, hoặc ngừng bằng `is_active: false`. Còn nợ thì không ngừng được. |
+| `PATCH /customers/{id}` | Chỉ ô nào gửi lên mới được ghi: `name`, `phone`, `note`, `is_active`. Ngừng khách bằng `is_active: false`, mở lại bằng `true`. Còn nợ thì không ngừng được: 409 `CUSTOMER_HAS_DEBT` (`meta.debt_balance`). Khách đã ngừng không chọn được khi bán (`CUSTOMER_INACTIVE`), sổ nợ và đơn cũ vẫn xem được. |
 | `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`, `payment_method?` (`cash` mặc định, `transfer`), `offline_at?` (như ở `POST /sales`). Không thu quá nợ hiện tại. Lần thu trả về có `offline_at`. |
 | `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở; gửi `payment_method` thì đổi cả hình thức, không gửi thì giữ. |
 | `POST /collections/{id}/reverse` | Đảo thu nợ: `reason` bắt buộc. Bút toán đảo ghi vào ca đang mở. |

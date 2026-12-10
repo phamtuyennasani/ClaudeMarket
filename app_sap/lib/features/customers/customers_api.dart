@@ -490,6 +490,8 @@ ApiClient get _api => ApiClient.instance;
 const customerWait = Duration(seconds: 8);
 
 /// `GET /customers?filter=owing|all&q=`. [query] tìm tên không dấu hoặc số điện thoại.
+/// Tab "Tất cả" xin cả khách đã ngừng (`include_inactive=1`, máy chủ xếp sau khách đang
+/// hoạt động) để còn mở lại được; màn Chọn khách lúc bán thì không.
 Future<CustomerList> fetchCustomers({
   required bool owingOnly,
   String query = '',
@@ -500,6 +502,7 @@ Future<CustomerList> fetchCustomers({
     ApiPaths.customers,
     query: {
       'filter': owingOnly ? 'owing' : 'all',
+      if (!owingOnly) 'include_inactive': 1,
       'q': q,
       if (page > 1) 'page': page,
     },
@@ -543,6 +546,16 @@ Future<WholesaleCustomer> updateCustomer(
   final res = await _api.patch(
     ApiPaths.customer(customerId),
     body: _customerBody(name: name, phone: phone, note: note),
+  );
+  return WholesaleCustomer.fromJson(res.obj('data'));
+}
+
+/// `PATCH /customers/{id}` chỉ gửi `is_active`: ngừng khách (`false`) hoặc mở lại (`true`).
+/// Lỗi: `CUSTOMER_HAS_DEBT` (409, `meta.debt_balance`) khi khách còn nợ.
+Future<WholesaleCustomer> setCustomerActive(int customerId, bool active) async {
+  final res = await _api.patch(
+    ApiPaths.customer(customerId),
+    body: {'is_active': active},
   );
   return WholesaleCustomer.fromJson(res.obj('data'));
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Sale;
 use App\Models\StockMovement;
 
@@ -46,6 +47,54 @@ class SaleEditReturnTest extends MarketTestCase
 
         $this->assertSame(50000, $this->remaining('Su su'));
         $this->assertDatabaseHas('debt_entries', ['sale_id' => $this->sale['id'], 'type' => 'sale', 'amount' => 705000, 'balance_after' => 19105000]);
+    }
+
+    public function test_quoting_an_edit_returns_the_same_numbers_as_saving_and_writes_nothing(): void
+    {
+        $logs = fn (): int => ActivityLog::query()->count();
+        $logsBefore = $logs();
+        $body = ['lines' => $this->lines(['Cà tím' => 1])];
+
+        // Giảm còn một thùng Cà tím: giảm 1.175.000đ, khách còn nợ nên cả phần giảm cấn vào nợ.
+        $this->postJson('/api/v1/sales/'.$this->sale['id'].'/quote', $body)->assertOk()
+            ->assertExactJson([
+                'total_before' => 1515000,
+                'total_amount' => 340000,
+                'paid_amount' => 340000,
+                'debt_amount' => 0,
+                'payment_status' => 'paid',
+                'payment_status_label' => 'Trả đủ',
+                'cash_refund_amount' => 0,
+                'debt_offset_amount' => 1175000,
+                'change_amount' => 0,
+                'debt_change' => -1175000,
+                'debt_before' => 18915000,
+                'debt_after' => 17740000,
+            ]);
+
+        // Không ghi gì: đơn, nợ, tồn, sổ nợ và nhật ký giữ nguyên.
+        $sale = Sale::query()->findOrFail($this->sale['id']);
+        $this->assertSame([1515000, 1000000, 515000], [$sale->total_amount, $sale->paid_amount, $sale->debt_amount]);
+        $this->assertNull($sale->edited_at);
+        $this->assertSame(3, $sale->lines()->count());
+        $this->assertSame(18915000, $this->customer->refresh()->debt_balance);
+        $this->assertSame(40000, $this->remaining('Cà tím'));
+        $this->assertDatabaseMissing('debt_collections', ['sale_id' => $this->sale['id']]);
+        $this->assertSame($logsBefore, $logs());
+
+        // Lỗi nghiệp vụ báo ngay ở lúc tính thử, giống lúc lưu: đơn tăng lên 1.705.000đ, khách đã trả
+        // 1.000.000đ nên chỉ còn thiếu 705.000đ, đưa thêm 800.000đ là quá.
+        $this->postJson('/api/v1/sales/'.$this->sale['id'].'/quote', [
+            'lines' => $this->lines(['Cà tím' => 2, 'Su su' => 7, 'Bắp cải' => 30]),
+            'extra_cash' => 800000,
+        ])->assertStatus(422)->assertJsonPath('code', 'EXTRA_CASH_TOO_MUCH');
+        $this->postJson('/api/v1/sales/999999/quote', $body)->assertNotFound()->assertJsonPath('code', 'SALE_NOT_FOUND');
+
+        // Lưu thật ra đúng các số đã tính thử.
+        $this->putJson('/api/v1/sales/'.$this->sale['id'], $body)->assertOk()
+            ->assertJsonPath('data.total_amount', 340000)
+            ->assertJsonPath('debt_offset_amount', 1175000)
+            ->assertJsonPath('debt_after', 17740000);
     }
 
     public function test_extra_cash_covers_the_increase_instead_of_debt(): void

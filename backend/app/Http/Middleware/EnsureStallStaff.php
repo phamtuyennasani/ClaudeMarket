@@ -44,9 +44,9 @@ class EnsureStallStaff
      */
     private function extendRememberedSession(User $user): void
     {
-        $token = $user->currentAccessToken();
+        $token = self::storedToken($user->currentAccessToken());
 
-        if (! $token instanceof PersonalAccessToken || ! in_array(AuthController::REMEMBER, $token->abilities ?? [], true)) {
+        if ($token === null || ! in_array(AuthController::REMEMBER, $token->abilities ?? [], true)) {
             return;
         }
 
@@ -55,5 +55,15 @@ class EnsureStallStaff
         if ($token->expires_at === null || $token->expires_at->lt($target->subDay())) {
             $token->forceFill(['expires_at' => $target])->save();
         }
+    }
+
+    /**
+     * Token lưu trong cơ sở dữ liệu của lệnh đang chạy. Sanctum ghi kiểu trả về của
+     * `currentAccessToken()` là `PersonalAccessToken`, nhưng lệnh xác thực bằng phiên web thì
+     * nhận `TransientToken`, không có hạn để lùi: khi đó trả `null`.
+     */
+    private static function storedToken(?object $token): ?PersonalAccessToken
+    {
+        return $token instanceof PersonalAccessToken ? $token : null;
     }
 }

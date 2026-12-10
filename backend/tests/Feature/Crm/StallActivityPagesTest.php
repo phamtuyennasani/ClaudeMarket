@@ -4,9 +4,12 @@ namespace Tests\Feature\Crm;
 
 use App\Enums\ShiftStatus;
 use App\Models\Sale;
+use App\Models\SaleLine;
 use App\Models\Shift;
 use App\Services\ReturnService;
+use App\Services\SaleService;
 use App\Services\ShiftService;
+use App\Support\Qty;
 use Inertia\Testing\AssertableInertia;
 
 /**
@@ -52,9 +55,38 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('sale.lines.0.product_name', 'Cà tím')
             ->where('sale.lines.0.amount', 680000)
             ->where('sale.returns', [])
+            ->where('sale.edits', [])
             ->where('sale.shift_status', 'open')
             ->missing('sale.can_edit')
             ->missing('sale.can_return'));
+    }
+
+    public function test_sale_detail_and_activity_log_show_who_edited_an_order_and_the_amounts(): void
+    {
+        // Đơn mẫu: 1.515.000đ, khách đưa 1.000.000đ, ghi nợ 515.000đ. Sạp sửa Cà tím từ 2 xuống 1 thùng.
+        $sale = $this->sell();
+        $lines = $sale->lines()->orderBy('sort_order')->get();
+        app(SaleService::class)->update($this->stall, $this->staff, $sale->id, ['lines' => $lines
+            ->map(fn (SaleLine $line, int $i): array => ['id' => $line->id, 'quantity' => $i === 0 ? 1 : Qty::num($line->quantity)])
+            ->all()]);
+
+        $this->signIn($this->admin)->get('/sales?sale='.$sale->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('sale.edits', 1)
+            ->where('sale.edits.0.user_name', 'Trần Thị Mai')
+            ->where('sale.edits.0.before', ['total_amount' => 1515000, 'paid_amount' => 1000000, 'debt_amount' => 515000])
+            ->where('sale.edits.0.after', ['total_amount' => 1175000, 'paid_amount' => 1000000, 'debt_amount' => 175000])
+            ->where('sale.edits.0.debt_offset', 340000)
+            ->where('sale.edits.0.lines_removed', 0)
+            ->has('sale.edits.0.at'));
+
+        // Nhật ký hiện mã đơn và số tiền trước, sau; tìm theo mã đơn ra được dòng sửa.
+        $this->get('/activity?group=sale&q='.$sale->code)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('logs.data.0.action', 'sale.updated')
+            ->where('logs.data.0.target', $sale->code)
+            ->where('logs.data.0.user.name', 'Trần Thị Mai')
+            ->where('logs.data.0.before', 'Tổng 1.515.000đ, đã trả 1.000.000đ, nợ 515.000đ')
+            ->where('logs.data.0.after', 'Tổng 1.175.000đ, đã trả 1.000.000đ, nợ 175.000đ')
+            ->where('logs.data.1.action', 'sale.created'));
     }
 
     public function test_sales_filter_by_payment_method(): void

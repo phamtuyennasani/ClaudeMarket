@@ -545,6 +545,36 @@ class SaleEditResult {
   final int? debtAfter;
 }
 
+/// Kết quả tính thử `POST /sales/{id}/quote`: tiền và nợ sẽ ra sao nếu lưu lần sửa này.
+class SaleEditQuote {
+  const SaleEditQuote({
+    required this.total,
+    required this.cashRefund,
+    required this.debtOffset,
+    required this.debtChange,
+    required this.debtAfter,
+  });
+
+  factory SaleEditQuote.fromJson(Json j) => SaleEditQuote(
+    total: j.integer('total_amount'),
+    cashRefund: j.integerOrNull('cash_refund_amount') ?? 0,
+    debtOffset: j.integerOrNull('debt_offset_amount') ?? 0,
+    debtChange: j.integerOrNull('debt_change') ?? 0,
+    debtAfter: j.integerOrNull('debt_after'),
+  );
+
+  /// Tổng đơn sau khi sửa theo máy chủ.
+  final int total;
+  final int cashRefund;
+  final int debtOffset;
+
+  /// Nợ của khách thay đổi bao nhiêu, âm là giảm.
+  final int debtChange;
+
+  /// Nợ của khách sau khi sửa; `null` với khách lẻ.
+  final int? debtAfter;
+}
+
 /// Kết quả tính thử `POST /sales/{id}/returns/quote`.
 class ReturnQuote {
   const ReturnQuote({
@@ -745,6 +775,18 @@ Future<SaleEditResult> updateSale(
   );
   return SaleEditResult.fromJson(res);
 }
+
+/// `POST /sales/{id}/quote`: tính thử lần sửa đơn, gửi đúng nội dung của [updateSale], không lưu.
+Future<SaleEditQuote> quoteSaleEdit(
+  int id, {
+  required List<Json> lines,
+  int extraCash = 0,
+}) async => SaleEditQuote.fromJson(
+  await _api.post(
+    ApiPaths.saleEditQuote(id),
+    body: {'lines': lines, if (extraCash > 0) 'extra_cash': extraCash},
+  ),
+);
 
 /// `POST /sales/{id}/returns/quote`: tính thử tiền trả lại và phần trừ nợ.
 Future<ReturnQuote> quoteReturn(int id, List<Json> lines) async =>

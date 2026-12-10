@@ -191,8 +191,14 @@ void main() {
       await tester.tap(find.text('Tất cả, 8'));
       await _settle(tester);
 
-      expect(FakeApi.calls, contains('GET /customers?filter=all'));
+      expect(
+        FakeApi.calls,
+        contains('GET /customers?filter=all&include_inactive=1'),
+      );
       expect(find.text('Chị Hạnh'), findsOneWidget);
+      // Khách đã ngừng nằm cuối tab Tất cả để còn mở lại được.
+      expect(find.text('Quán chè Bà Tám'), findsOneWidget);
+      expect(find.text('Đã ngừng'), findsOneWidget);
       await unmountApp(tester);
     });
 
@@ -426,7 +432,7 @@ void main() {
       expect(find.text('Chị Hạnh'), findsNothing);
       await _settle(tester);
       expect(_count('GET /customers?filter=owing'), 2);
-      expect(_count('GET /customers?filter=all'), 1);
+      expect(_count('GET /customers?filter=all&include_inactive=1'), 1);
       await unmountApp(tester);
     });
 
@@ -468,7 +474,10 @@ void main() {
       expect(find.text('Đã thêm khách Quán bún Cô Ba'), findsOneWidget);
       expect(_path(router), '/khach');
       expect(FakeApi.container.read(customerShowAllProvider), isTrue);
-      expect(FakeApi.calls, contains('GET /customers?filter=all'));
+      expect(
+        FakeApi.calls,
+        contains('GET /customers?filter=all&include_inactive=1'),
+      );
       expect(FakeApi.calls, contains('GET /me'));
       await unmountApp(tester);
     });
@@ -541,6 +550,108 @@ void main() {
         find.text('Đã lưu thông tin khách Quán cơm Út Mười'),
         findsOneWidget,
       );
+      await unmountApp(tester);
+    });
+
+    testWidgets('khách còn nợ: nút ngừng tắt, có câu nói rõ vì sao', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.byTooltip('Sửa thông tin khách'));
+      await _settle(tester);
+      expect(
+        find.text('Khách còn nợ 4.060.000đ, thu hết nợ rồi mới ngừng được.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Ngừng khách này'), warnIfMissed: false);
+      await _settle(tester);
+
+      expect(find.text('Ngừng khách'), findsNothing);
+      expect(FakeApi.bodies['PATCH /customers/1'], isNull);
+      await unmountApp(tester);
+    });
+
+    testWidgets('ngừng khách hết nợ: hỏi lại rồi gửi is_active false', (
+      tester,
+    ) async {
+      var active = true;
+      FakeApi.overrides['GET /customers/1'] = (_) {
+        final body = FakeApi.fixture('GET/customers/1');
+        (body['data'] as Map<String, dynamic>)
+          ..['debt_balance'] = 0
+          ..['is_active'] = active;
+        return _json(body, 200);
+      };
+      FakeApi.overrides['PATCH /customers/1'] = (req) {
+        active = (jsonDecode(req.body) as Map<String, dynamic>)['is_active'];
+        final body = FakeApi.fixture('PATCH/customers/1');
+        (body['data'] as Map<String, dynamic>)
+          ..['debt_balance'] = 0
+          ..['is_active'] = active;
+        return _json(body, 200);
+      };
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Sửa khách'));
+      await _settle(tester);
+      await tester.tap(find.text('Ngừng khách này'));
+      await _settle(tester);
+      // Chưa gửi gì cho tới khi bấm xác nhận.
+      expect(find.text('Ngừng khách Quán cơm Út Mười?'), findsOneWidget);
+      expect(FakeApi.bodies['PATCH /customers/1'], isNull);
+      await tester.tap(find.text('Ngừng khách'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['PATCH /customers/1'], {'is_active': false});
+      expect(find.text('Đã ngừng khách Quán cơm Út Mười'), findsOneWidget);
+      expect(find.text('Sửa thông tin khách'), findsNothing);
+      expect(find.textContaining('đã ngừng'), findsOneWidget);
+
+      // Sổ nợ của khách đã ngừng: mở lại không hỏi, gửi is_active true.
+      // Chờ thông báo nhanh tắt, nó đang che nút Sửa khách.
+      await tester.pump(const Duration(seconds: 4));
+      await _settle(tester);
+      await tester.tap(find.text('Sửa khách'));
+      await _settle(tester);
+      await tester.tap(find.text('Mở lại khách này'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['PATCH /customers/1'], {'is_active': true});
+      expect(find.text('Đã mở lại khách Quán cơm Út Mười'), findsOneWidget);
+      await unmountApp(tester);
+    });
+
+    testWidgets('máy chủ báo khách còn nợ: hiện câu của máy chủ, giữ hộp', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /customers/1'] = (_) {
+        final body = FakeApi.fixture('GET/customers/1');
+        (body['data'] as Map<String, dynamic>)['debt_balance'] = 0;
+        return _json(body, 200);
+      };
+      FakeApi.overrides['PATCH /customers/1'] = (_) => _json({
+        'message': 'Khách còn nợ nên chưa ngừng được.',
+        'code': 'CUSTOMER_HAS_DEBT',
+        'meta': {'debt_balance': 515000},
+      }, 409);
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Sửa khách'));
+      await _settle(tester);
+      await tester.tap(find.text('Ngừng khách này'));
+      await _settle(tester);
+      await tester.tap(find.text('Ngừng khách'));
+      await _settle(tester);
+
+      expect(find.text('Khách còn nợ nên chưa ngừng được.'), findsOneWidget);
+      expect(find.text('Sửa thông tin khách'), findsOneWidget);
       await unmountApp(tester);
     });
   });

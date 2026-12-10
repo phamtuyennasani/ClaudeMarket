@@ -156,7 +156,7 @@ class SaleService
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
                 'offline_at' => MarketTime::iso($offlineAt),
-            ]);
+            ], $sale->code);
 
             return $sale;
         });
@@ -366,10 +366,14 @@ class SaleService
                 $this->debts->recordCollection($customer, $surplus, $shift, $user, $sale, 'Cấn nợ cũ khi sửa giảm đơn '.$sale->code);
             }
 
+            $after = ['total_amount' => $newTotal, 'paid_amount' => $paid, 'debt_amount' => $newDebt];
+
+            // Mã đơn và số tiền trước, sau ghi thành chữ để Nhật ký của CRM hiện được ngay; số liệu đủ
+            // nằm ở properties cho dòng thời gian của đơn (N02).
             Activity::log($stall->id, $user, 'sale.updated', $sale, [
                 'code' => $sale->code,
                 'before' => $before,
-                'after' => ['total_amount' => $newTotal, 'paid_amount' => $paid, 'debt_amount' => $newDebt],
+                'after' => $after,
                 'lines_added' => count($added),
                 'lines_removed' => $removed,
                 'extra_cash' => $extra,
@@ -377,7 +381,7 @@ class SaleService
                 'debt_offset' => $offset,
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
-            ]);
+            ], $sale->code, self::amountsText($before), self::amountsText($after));
 
             return [
                 'sale' => $sale,
@@ -387,6 +391,59 @@ class SaleService
                 'debt_change' => $customer === null ? 0 : $customer->debt_balance - (int) $debtBefore,
             ];
         });
+    }
+
+    /**
+     * Tính thử một lần sửa đơn: tiền và nợ sẽ ra sao nếu lưu, không ghi gì.
+     *
+     * Chạy đúng {@see self::update()} trong một giao dịch rồi hủy giao dịch đó, nên kết quả và các lỗi
+     * (lô không đủ hàng, khách lẻ chưa trả đủ, tiền đưa thêm quá nhiều...) giống hệt lúc lưu thật.
+     * Tồn kho, sổ nợ, nhật ký ghi trong lúc tính đều bị hủy theo.
+     *
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}  $data
+     * @return array{total_before: int, total_amount: int, paid_amount: int, debt_amount: int, payment_status: PaymentStatus, cash_refund: int, change: int, debt_offset: int, debt_change: int, debt_before: int|null, debt_after: int|null}
+     */
+    public function quoteUpdate(Stall $stall, User $user, int $saleId, array $data): array
+    {
+        $totalBefore = (int) Sale::query()->where('stall_id', $stall->id)->whereKey($saleId)->value('total_amount');
+
+        DB::beginTransaction();
+
+        try {
+            $result = $this->update($stall, $user, $saleId, $data);
+            $sale = $result['sale'];
+            $debtAfter = $sale->customer_id === null
+                ? null
+                : (int) Customer::query()->whereKey($sale->customer_id)->value('debt_balance');
+
+            return [
+                'total_before' => $totalBefore,
+                'total_amount' => $sale->total_amount,
+                'paid_amount' => $sale->paid_amount,
+                'debt_amount' => $sale->debt_amount,
+                'payment_status' => $sale->payment_status,
+                'cash_refund' => $result['cash_refund'],
+                'change' => $result['change'],
+                'debt_offset' => $result['debt_offset'],
+                'debt_change' => $result['debt_change'],
+                'debt_before' => $debtAfter === null ? null : $debtAfter - $result['debt_change'],
+                'debt_after' => $debtAfter,
+            ];
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    /**
+     * Ba số tiền của đơn viết thành một câu cho cột Trước, Sau của Nhật ký.
+     *
+     * @param  array{total_amount: int, paid_amount: int, debt_amount: int}  $amounts
+     */
+    private static function amountsText(array $amounts): string
+    {
+        $money = fn (int $value): string => number_format($value, 0, ',', '.').'đ';
+
+        return 'Tổng '.$money($amounts['total_amount']).', đã trả '.$money($amounts['paid_amount']).', nợ '.$money($amounts['debt_amount']);
     }
 
     /**

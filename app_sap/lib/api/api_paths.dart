@@ -51,6 +51,9 @@ abstract final class ApiPaths {
   /// `GET`: chi tiết đơn. `PUT`: sửa đơn.
   static String sale(int id) => '/sales/$id';
 
+  /// `POST`: tính thử một lần sửa đơn, không lưu.
+  static String saleEditQuote(int id) => '/sales/$id/quote';
+
   /// `POST`: tính thử một lần khách trả hàng.
   static String saleReturnQuote(int id) => '/sales/$id/returns/quote';
 

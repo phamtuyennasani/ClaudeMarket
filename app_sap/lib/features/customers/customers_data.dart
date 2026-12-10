@@ -231,6 +231,16 @@ class CustomerActions {
     return saved;
   }
 
+  /// `PATCH /customers/{id}` với `is_active`: ngừng khách hoặc mở lại. Lỗi: `CUSTOMER_HAS_DEBT`.
+  Future<WholesaleCustomer> setCustomerActive(
+    int customerId,
+    bool active,
+  ) async {
+    final saved = await api.setCustomerActive(customerId, active);
+    _afterWrite();
+    return saved;
+  }
+
   /// Thu nợ qua hàng chờ gửi ([SyncNotifier.submit]): có mạng thì `POST
   /// /customers/{id}/collections` ngay, mất mạng thì ghi trên máy và trả nợ tính trên máy
   /// ([CollectionResult.pending]). Lỗi: `COLLECTION_EXCEEDS_DEBT`.

@@ -658,6 +658,62 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets(
+    'B03: máy chủ tính thử lần sửa, khối tổng dùng số của máy chủ và báo lỗi sớm',
+    (tester) async {
+      FakeApi.overrides['POST /sales/9/quote'] = (_) => _json({
+        'total_before': 2296000,
+        'total_amount': 2212000,
+        'paid_amount': 2000000,
+        'debt_amount': 212000,
+        'cash_refund_amount': 24000,
+        'debt_offset_amount': 60000,
+        'change_amount': 0,
+        'debt_change': -60000,
+        'debt_before': 2296000,
+        'debt_after': 2236000,
+      });
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+      expect(FakeApi.calls, isNot(contains('POST /sales/9/quote')));
+
+      // Su su từ 6 xuống 4: giảm 184.000đ. Chờ hết thời gian hoãn rồi app mới hỏi máy chủ.
+      await tester.enterText(find.byType(TextField).at(2), '4');
+      await _settle(tester);
+      expect(FakeApi.bodies['POST /sales/9/quote'], {
+        'lines': [
+          {'id': 17, 'quantity': 120, 'unit_price': 11300},
+          {'id': 18, 'quantity': 4, 'unit_price': 92000},
+          {'id': 19, 'quantity': 2, 'unit_price': 152000},
+          {'id': 20, 'quantity': 14, 'unit_price': 6000},
+        ],
+      });
+      // Số của máy chủ, không phải số app tự ước tính (trừ nợ cả 184.000đ).
+      expect(find.text('Trừ vào nợ'), findsOneWidget);
+      expect(find.text('60.000đ'), findsOneWidget);
+      expect(find.text('Trả lại khách'), findsOneWidget);
+      expect(find.text('24.000đ'), findsOneWidget);
+      expect(find.text('Nợ của khách sau khi sửa'), findsOneWidget);
+      expect(find.text('2.236.000đ'), findsOneWidget);
+
+      // Máy chủ từ chối lần sửa: báo ngay, chưa cần bấm Lưu.
+      FakeApi.overrides['POST /sales/9/quote'] = (_) => _json({
+        'message': 'Khách đã trả nợ của đơn này bằng một lần thu nợ riêng.',
+        'code': 'DEBT_WOULD_BE_NEGATIVE',
+      }, 422);
+      await tester.enterText(find.byType(TextField).at(2), '3');
+      await _settle(tester);
+      expect(
+        find.text('Khách đã trả nợ của đơn này bằng một lần thu nợ riêng.'),
+        findsOneWidget,
+      );
+      expect(find.text('Nợ của khách sau khi sửa'), findsNothing);
+      expect(FakeApi.calls, isNot(contains('PUT /sales/9')));
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('B03 khách lẻ: đơn tăng thì gửi extra_cash bằng phần tăng', (
     tester,
   ) async {

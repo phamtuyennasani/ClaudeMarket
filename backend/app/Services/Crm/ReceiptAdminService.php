@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Enums\ReceiptStatus;
 use App\Exceptions\DomainException;
+use App\Models\ActivityLog;
 use App\Models\Lot;
 use App\Models\Product;
 use App\Models\Receipt;
@@ -364,6 +365,8 @@ class ReceiptAdminService
 
             $lots = Lot::query()->where('receipt_id', $receipt->id)->lockForUpdate()->with(['product', 'line'])->get()->keyBy('receipt_line_id');
             $stallSetters = User::query()->whereIn('id', $lots->pluck('bao_price_set_by')->filter())->get()->keyBy('id');
+            // Các lô mà sạp đã từng tự nhập giá báo; chỉ tra khi có dòng đổi giá báo.
+            $pricedByStall = null;
             $paid = [];
 
             foreach ($lines as $row) {
@@ -392,7 +395,13 @@ class ReceiptAdminService
                 if (array_key_exists('bao_price', $row) && self::price($row['bao_price']) !== null) {
                     $price = (int) $row['bao_price'];
                     if ($price !== $lot->bao_price) {
-                        $byStall = $lot->bao_price !== null && ($stallSetters->get($lot->bao_price_set_by)?->isStallStaff() ?? false);
+                        // "Giá báo mà sạp đã nhập" (plan 6.4): sạp đã từng tự nhập giá báo cho dòng này.
+                        // Đầu mối sửa lần đầu hay các lần sau đều báo cho sạp, vì con số sạp đang thấy
+                        // và lợi nhuận của sạp đổi theo mỗi lần sửa. Dòng chỉ có đầu mối nhập thì không báo.
+                        $byStall = $lot->bao_price !== null && (
+                            ($stallSetters->get($lot->bao_price_set_by)?->isStallStaff() ?? false)
+                            || in_array($lot->id, $pricedByStall ??= self::lotsPricedByStall($receipt), true)
+                        );
                         $this->history($receipt, $actor, $lot->bao_price === null ? 'receipt.bao_price_entered' : 'receipt.bao_price_changed', 'bao',
                             ($lot->bao_price === null ? 'Nhập giá báo ' : 'Sửa giá báo ').$name.($byStall ? ', đã báo cho sạp' : ''),
                             self::money($lot->bao_price), self::money($price), $name);
@@ -476,6 +485,26 @@ class ReceiptAdminService
 
             return $receipt;
         });
+    }
+
+    /**
+     * Mã các lô của phiếu mà sạp đã từng tự nhập giá báo, đọc từ nhật ký `receipt.bao_prices_saved`
+     * (ReceiptService ghi mỗi lần sạp lưu giá báo, kèm từng lô đã đổi).
+     *
+     * @return array<int, int>
+     */
+    private static function lotsPricedByStall(Receipt $receipt): array
+    {
+        return ActivityLog::query()
+            ->where('action', 'receipt.bao_prices_saved')
+            ->where('subject_type', $receipt->getTable())
+            ->where('subject_id', $receipt->id)
+            ->get()
+            ->flatMap(fn (ActivityLog $log): array => array_column((array) ($log->properties['changes'] ?? []), 'lot_id'))
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function lock(User $actor, Receipt $receipt): Receipt

@@ -47,6 +47,7 @@ final class CrmPresent
     private const ACTIVITY_LABELS = [
         'auth.login' => 'Đăng nhập',
         'auth.password_changed' => 'Đổi mật khẩu',
+        'auth.password_reset' => 'Đặt lại mật khẩu chủ đầu mối',
         'auth.profile_updated' => 'Sửa thông tin tài khoản',
         'customer.created' => 'Thêm khách sỉ',
         'customer.updated' => 'Sửa khách sỉ',

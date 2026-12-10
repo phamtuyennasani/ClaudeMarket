@@ -135,10 +135,38 @@ class SaleController extends ApiController
         ], 201);
     }
 
-    public function update(Request $request, int $sale): JsonResponse
+    /**
+     * Tính thử màn Sửa đơn: nhận đúng nội dung của `PUT /sales/{id}`, trả tiền và nợ sau khi sửa, không lưu.
+     * Lỗi nghiệp vụ trả về giống lúc lưu, để app báo trước khi người bán bấm Lưu.
+     */
+    public function quoteUpdate(Request $request, int $sale): JsonResponse
     {
-        // Dòng có `id` là dòng đang có của đơn. Dòng không có `id` là dòng thêm mới,
-        // chọn lô và cách bán như lúc tạo đơn.
+        $quote = $this->sales->quoteUpdate($this->stall($request), $this->user($request), $sale, $this->validatedUpdate($request));
+
+        return response()->json([
+            'total_before' => $quote['total_before'],
+            'total_amount' => $quote['total_amount'],
+            'paid_amount' => $quote['paid_amount'],
+            'debt_amount' => $quote['debt_amount'],
+            'payment_status' => $quote['payment_status']->value,
+            'payment_status_label' => $quote['payment_status']->label(),
+            'cash_refund_amount' => $quote['cash_refund'],
+            'debt_offset_amount' => $quote['debt_offset'],
+            'change_amount' => $quote['change'],
+            'debt_change' => $quote['debt_change'],
+            'debt_before' => $quote['debt_before'],
+            'debt_after' => $quote['debt_after'],
+        ]);
+    }
+
+    /**
+     * Nội dung của lệnh sửa đơn. Dòng có `id` là dòng đang có của đơn. Dòng không có `id` là dòng thêm mới,
+     * chọn lô và cách bán như lúc tạo đơn.
+     *
+     * @return array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}
+     */
+    private function validatedUpdate(Request $request): array
+    {
         /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:100'],
@@ -151,6 +179,13 @@ class SaleController extends ApiController
             'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:1', 'max:1000000000'],
             'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
         ]);
+
+        return $data;
+    }
+
+    public function update(Request $request, int $sale): JsonResponse
+    {
+        $data = $this->validatedUpdate($request);
 
         $result = $this->sales->update($this->stall($request), $this->user($request), $sale, $data);
         $fresh = $this->find($request, $result['sale']->id);

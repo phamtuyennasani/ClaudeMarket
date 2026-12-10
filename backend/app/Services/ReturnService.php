@@ -112,7 +112,7 @@ class ReturnService
                 'total_amount' => $result['total_amount'],
                 'debt_offset_amount' => $result['debt_offset_amount'],
                 'cash_refund_amount' => $result['cash_refund_amount'],
-            ]);
+            ], $sale->code);
 
             return $return;
         });

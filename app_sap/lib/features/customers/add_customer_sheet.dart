@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
+import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/riverpod.dart';
 import '../../data/session.dart';
@@ -17,6 +18,7 @@ import 'customers_data.dart';
 
 /// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
 /// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
+/// Hộp sửa còn có nút ngừng khách, hoặc mở lại khách đã ngừng (`is_active`).
 /// Trả về khách vừa lưu, hoặc null nếu hủy.
 Future<WholesaleCustomer?> showAddCustomer(
   BuildContext context, {
@@ -79,6 +81,12 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
   /// Mã chống ghi hai lần: tạo khi bấm thêm, giữ tới khi thành công.
   String? _idempotencyKey;
 
+  /// Đang gửi lệnh ngừng hoặc mở lại khách.
+  bool _toggling = false;
+
+  /// Máy chủ từ chối ngừng hoặc mở lại (khách còn nợ, mất mạng).
+  String? _activeError;
+
   @override
   void dispose() {
     _name.dispose();
@@ -87,8 +95,66 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     super.dispose();
   }
 
+  /// Ngừng khách (hỏi lại trước) hoặc mở lại khách đã ngừng: `PATCH /customers/{id}` chỉ với
+  /// `is_active`, các ô đang sửa dở không gửi kèm. Xong thì đóng hộp, trả khách vừa lưu.
+  Future<void> _setActive(WholesaleCustomer c, bool active) async {
+    if (_toggling || widget.saving.value) return;
+    if (!active) {
+      final ok = await showConfirm(
+        context,
+        title: 'Ngừng khách ${c.name}?',
+        message:
+            'Khách sẽ không còn trong danh sách chọn khi bán. Sổ nợ và các đơn cũ '
+            'vẫn giữ nguyên. Cần bán lại thì tìm khách ở tab Tất cả rồi mở lại.',
+        confirmLabel: 'Ngừng khách',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    setState(() {
+      _toggling = true;
+      _activeError = null;
+    });
+    try {
+      final saved = await ref
+          .read(customerActionsProvider)
+          .setCustomerActive(c.id, active);
+      if (!mounted) return;
+      Navigator.of(context).pop(saved);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _toggling = false;
+        _activeError = errorText(e);
+      });
+    }
+  }
+
+  /// Nút ngừng hoặc mở lại khách ở cuối hộp sửa. Khách còn nợ thì chưa ngừng được.
+  Widget _activeBlock(WholesaleCustomer c) {
+    final owes = c.isActive && c.debt > 0;
+    final hint = owes
+        ? 'Khách còn nợ ${money(c.debt)}, thu hết nợ rồi mới ngừng được.'
+        : c.isActive
+        ? 'Khách ngừng thì không còn chọn được khi bán. Sổ nợ và đơn cũ vẫn giữ.'
+        : 'Khách đang ngừng nên không chọn được khi bán.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppButton(
+          label: c.isActive ? 'Ngừng khách này' : 'Mở lại khách này',
+          variant: c.isActive ? ButtonVariant.danger : ButtonVariant.secondary,
+          expand: true,
+          loading: _toggling,
+          onPressed: owes ? null : () => _setActive(c, !c.isActive),
+        ),
+        FieldHint(_activeError ?? hint, error: _activeError != null),
+      ],
+    );
+  }
+
   Future<void> submit() async {
-    if (widget.saving.value) return;
+    if (widget.saving.value || _toggling) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
       setState(() {
@@ -213,6 +279,10 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
           ? 'Khách mới bắt đầu với nợ bằng 0. Khách đã có giao dịch thì chỉ ngừng, không xóa.'
           : 'Sửa tên, điện thoại hoặc ghi chú. Nợ và sổ nợ của khách giữ nguyên.',
     );
+    final edit = widget.edit;
+    final activeBlock = [
+      if (edit != null) ...[const SizedBox(height: 14), _activeBlock(edit)],
+    ];
 
     if (tablet) {
       return Column(
@@ -231,6 +301,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
           noteField,
           const SizedBox(height: 14),
           callout,
+          ...activeBlock,
         ],
       );
     }
@@ -244,6 +315,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
         noteField,
         const SizedBox(height: 12),
         callout,
+        ...activeBlock,
       ],
     );
   }

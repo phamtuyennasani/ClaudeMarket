@@ -134,6 +134,15 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   /// Lý do không sửa được do máy chủ báo (ca đã chốt, đơn đã có trả hàng).
   String? _lockedReason;
 
+  /// Chờ người bán ngừng gõ chừng này rồi mới hỏi máy chủ tính thử.
+  static const _quoteDelay = Duration(milliseconds: 300);
+
+  /// Kết quả tính thử của máy chủ cho các số đang nhập; `null` khi chưa có (đang gõ, mất mạng):
+  /// lúc đó khối tổng dùng số app tự ước tính.
+  SaleEditQuote? _quote;
+  Timer? _quoteTimer;
+  int _quoteTicket = 0;
+
   @override
   void initState() {
     super.initState();
@@ -175,11 +184,53 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   @override
   void dispose() {
+    _quoteTimer?.cancel();
     for (final r in _rows) {
       r.dispose();
     }
     _extraCtrl.dispose();
     super.dispose();
+  }
+
+  /// Các số vừa đổi: bỏ kết quả tính thử cũ, hẹn tính lại khi lần sửa đã hợp lệ.
+  /// Gọi trong `setState`.
+  void _quoteLater() {
+    _quoteTimer?.cancel();
+    _quoteTicket++;
+    _quote = null;
+    if (_sale == null || !_canSave) return;
+    _quoteTimer = Timer(_quoteDelay, _runQuote);
+  }
+
+  /// `POST /sales/{id}/quote`: máy chủ tính trừ nợ bao nhiêu, trả lại khách bao nhiêu.
+  /// Máy chủ từ chối lần sửa (422, 409) thì báo ngay, không đợi tới lúc bấm Lưu.
+  /// Lỗi khác (mất mạng, máy chủ lỗi) thì bỏ qua: khối tổng giữ số ước tính, lúc lưu máy chủ tính lại.
+  Future<void> _runQuote() async {
+    final sale = _sale;
+    if (sale == null || !mounted || _saving || !_canSave) return;
+    final ticket = ++_quoteTicket;
+    try {
+      final q = await quoteSaleEdit(
+        sale.id,
+        lines: [for (final r in _visible) r.toJson()],
+        extraCash: _extraCash,
+      );
+      if (!mounted || ticket != _quoteTicket) return;
+      setState(() => _quote = q);
+    } on ApiException catch (e) {
+      if (!mounted || ticket != _quoteTicket) return;
+      if (e.status != 422 && !e.isConflict) return;
+      setState(() {
+        switch (e.code) {
+          case 'EXTRA_CASH_TOO_MUCH':
+            _extraError = e.message;
+          case 'LOT_INSUFFICIENT' when e.meta['lot_id'] is num:
+            _lotErrors[(e.meta['lot_id'] as num).toInt()] = e.message;
+          default:
+            _formError = e.message;
+        }
+      });
+    }
   }
 
   List<_EditRow> get _visible => _rows.where((r) => !r.removed).toList();
@@ -212,6 +263,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     _formError = null;
     _extraError = null;
     _lotErrors.clear();
+    _quoteLater();
   });
 
   void _remove(_EditRow r) {
@@ -219,6 +271,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       r.removed = true;
       _formError = null;
       _lotErrors.clear();
+      _quoteLater();
     });
     showToast(context, 'Đã bỏ dòng ${r.name}. Bấm "Bỏ thay đổi" để lấy lại.');
   }
@@ -230,6 +283,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       _rows.add(_EditRow.added(line));
       _formError = null;
       _lotErrors.clear();
+      _quoteLater();
     });
   }
 
@@ -240,6 +294,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     _key ??= ApiClient.newIdempotencyKey();
     // Lấy trước khi chờ máy chủ: lưu xong vẫn báo được cho kho đơn dù màn đã đóng.
     final orders = ref.read(ordersProvider.notifier);
+    // Đang lưu thật: bỏ lần tính thử đang chờ, để lỗi của nó không chen vào kết quả lưu.
+    _quoteTimer?.cancel();
+    _quoteTicket++;
     setState(() {
       _saving = true;
       _formError = null;
@@ -319,10 +376,27 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   }
 
   /// Dòng thứ ba trở đi của khối tổng: phần tăng ghi nợ / thu thêm, hoặc phần giảm trừ nợ / trả lại.
-  /// Tính như máy chủ: đơn có ghi nợ thì phần giảm cấn vào tổng nợ hiện tại của khách trước.
+  /// Có kết quả tính thử của máy chủ ([_quote]) thì dùng số đó và thêm dòng nợ của khách sau khi
+  /// sửa; chưa có thì app ước tính như máy chủ: đơn có ghi nợ thì phần giảm cấn vào tổng nợ hiện
+  /// tại của khách trước.
   List<(String, int)> get _deltaLines {
+    final q = _quote;
+    final debtAfter = q?.debtAfter;
+    return [
+      ..._deltaParts(q),
+      if (debtAfter != null) ('Nợ của khách sau khi sửa', debtAfter),
+    ];
+  }
+
+  List<(String, int)> _deltaParts(SaleEditQuote? q) {
     final d = _delta;
     final sale = _sale!;
+    if (d < 0 && q != null) {
+      return [
+        if (q.debtOffset > 0 || q.cashRefund == 0) ('Trừ vào nợ', q.debtOffset),
+        if (q.cashRefund > 0) ('Trả lại khách', q.cashRefund),
+      ];
+    }
     if (d > 0) {
       if (_retail) return [('Khách đưa thêm', d)];
       final extra = math.min(_extraPaid, d);

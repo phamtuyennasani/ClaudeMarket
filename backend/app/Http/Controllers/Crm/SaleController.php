@@ -6,12 +6,14 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
+use App\Models\ActivityLog;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnLine;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
+use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
 use Illuminate\Http\Request;
@@ -159,6 +161,47 @@ class SaleController extends CrmController
             'stall' => CrmPresent::stallRef($sale->stall),
             'work_date' => $sale->shift->work_date->format('Y-m-d'),
             'shift_status' => $sale->shift->status->value,
+            'edits' => self::edits($sale),
         ];
+    }
+
+    /**
+     * Các lần sạp sửa đơn, cũ trước: ai sửa, lúc nào, số tiền của đơn trước và sau.
+     * Lấy từ nhật ký `sale.updated` mà SaleService ghi mỗi lần sửa.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function edits(Sale $sale): array
+    {
+        $logs = ActivityLog::query()
+            ->where('action', 'sale.updated')
+            ->where('subject_type', $sale->getTable())
+            ->where('subject_id', $sale->id)
+            ->orderBy('id')
+            ->get();
+        $editors = User::query()->whereIn('id', $logs->pluck('user_id')->filter()->unique())->pluck('name', 'id');
+
+        $amounts = fn (mixed $value): ?array => is_array($value) ? [
+            'total_amount' => (int) ($value['total_amount'] ?? 0),
+            'paid_amount' => (int) ($value['paid_amount'] ?? 0),
+            'debt_amount' => (int) ($value['debt_amount'] ?? 0),
+        ] : null;
+
+        return $logs->map(function (ActivityLog $log) use ($editors, $amounts): array {
+            $p = $log->properties ?? [];
+
+            return [
+                'id' => $log->id,
+                'at' => MarketTime::iso($log->created_at),
+                'user_name' => $log->user_id === null ? null : $editors->get($log->user_id),
+                'before' => $amounts($p['before'] ?? null),
+                'after' => $amounts($p['after'] ?? null),
+                'lines_added' => (int) ($p['lines_added'] ?? 0),
+                'lines_removed' => (int) ($p['lines_removed'] ?? 0),
+                'extra_cash' => (int) ($p['extra_cash'] ?? 0),
+                'cash_refund' => (int) ($p['cash_refund'] ?? 0),
+                'debt_offset' => (int) ($p['debt_offset'] ?? 0),
+            ];
+        })->all();
     }
 }

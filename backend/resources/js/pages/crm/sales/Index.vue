@@ -101,6 +101,27 @@ type SaleDetail = SaleRow & {
         cash_refund_amount: number;
         note: string | null;
     }[];
+    edits: SaleEdit[];
+};
+
+type SaleAmounts = {
+    total_amount: number;
+    paid_amount: number;
+    debt_amount: number;
+};
+
+/** Một lần sạp sửa đơn: ai sửa, lúc nào, số tiền của đơn trước và sau. */
+type SaleEdit = {
+    id: number;
+    at: string;
+    user_name: string | null;
+    before: SaleAmounts | null;
+    after: SaleAmounts | null;
+    lines_added: number;
+    lines_removed: number;
+    extra_cash: number;
+    cash_refund: number;
+    debt_offset: number;
 };
 
 const props = defineProps<{
@@ -190,7 +211,36 @@ const timeline = computed(() => {
         },
     ];
 
-    if (sale.edited_at) {
+    for (const edit of sale.edits) {
+        const { before, after } = edit;
+        const parts = [
+            edit.lines_added > 0 ? `thêm ${edit.lines_added} dòng` : null,
+            edit.lines_removed > 0 ? `bỏ ${edit.lines_removed} dòng` : null,
+            before && after && before.debt_amount !== after.debt_amount
+                ? `nợ của đơn ${money(before.debt_amount)} thành ${money(after.debt_amount)}`
+                : null,
+            edit.extra_cash > 0 ? `thu thêm ${money(edit.extra_cash)}` : null,
+            edit.cash_refund > 0
+                ? `trả lại tiền ${money(edit.cash_refund)}`
+                : null,
+            edit.debt_offset > 0 ? `cấn nợ ${money(edit.debt_offset)}` : null,
+        ].filter(Boolean);
+
+        events.push({
+            when: edit.at,
+            text:
+                before && after
+                    ? before.total_amount === after.total_amount
+                        ? `Sửa đơn, tổng vẫn ${money(after.total_amount)}`
+                        : `Sửa đơn, tổng ${money(before.total_amount)} thành ${money(after.total_amount)}`
+                    : 'Sửa đơn',
+            sub: parts.join(', ') || undefined,
+            at: `${stamp(edit.at)}${edit.user_name ? `, ${edit.user_name}` : ''}`,
+        });
+    }
+
+    // Đơn sửa trước khi có nhật ký chi tiết: vẫn báo là đã sửa.
+    if (sale.edited_at && sale.edits.length === 0) {
         events.push({
             when: sale.edited_at,
             text: 'Sạp sửa đơn trong ca',

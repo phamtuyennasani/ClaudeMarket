@@ -176,7 +176,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   Future<void> _editCustomer(WholesaleCustomer c) async {
     final saved = await showAddCustomer(context, edit: c);
     if (saved == null || !mounted) return;
-    showToast(context, 'Đã lưu thông tin khách ${saved.name}');
+    showToast(
+      context,
+      saved.isActive == c.isActive
+          ? 'Đã lưu thông tin khách ${saved.name}'
+          : saved.isActive
+          ? 'Đã mở lại khách ${saved.name}'
+          : 'Đã ngừng khách ${saved.name}',
+    );
   }
 
   /// Dòng gắn với đơn (đơn ghi nợ, trả hàng, tiền dư) thì mở chi tiết đơn.
