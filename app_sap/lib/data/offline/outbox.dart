@@ -8,8 +8,8 @@ import '../../api/api_client.dart';
 import '../session.dart';
 import 'local_store.dart';
 
-/// Loại giao dịch trong hàng chờ gửi.
-enum OutboxKind { sale, collection }
+/// Loại giao dịch trong hàng chờ gửi: đơn bán, lần thu nợ, khách sỉ thêm lúc mất mạng.
+enum OutboxKind { sale, collection, customer }
 
 /// Lỗi khi mất mạng mà máy không ghi được giao dịch xuống bộ nhớ: giao dịch chưa lưu ở đâu cả.
 /// Không phải lỗi của máy chủ; [ApiException.status] 400 chỉ để màn hiện câu báo như lỗi khác.
@@ -44,6 +44,7 @@ class OutboxOp {
     required this.info,
     this.lotMilli = const {},
     this.debtDelta = const {},
+    this.waitsCustomer,
     this.userName,
     this.status = OutboxStatus.pending,
     this.attempts = 0,
@@ -68,6 +69,7 @@ class OutboxOp {
     info: j.obj('info'),
     lotMilli: _intMap(j['lot_milli']),
     debtDelta: _intMap(j['debt_delta']),
+    waitsCustomer: j.integerOrNull('waits_customer'),
     status: OutboxStatus.values.byName(j.str('status')),
     attempts: j.integerOrNull('attempts') ?? 0,
     serverErrors: j.integerOrNull('server_errors') ?? 0,
@@ -95,7 +97,7 @@ class OutboxOp {
   /// Giờ máy lúc người bán bấm lưu.
   final DateTime createdAt;
 
-  /// `/sales` hoặc `/customers/{id}/collections`.
+  /// `/sales`, `/customers/{id}/collections` hoặc `/customers`.
   final String path;
   final Json body;
 
@@ -107,6 +109,11 @@ class OutboxOp {
 
   /// Nợ của khách đổi bao nhiêu (đồng, dương là nợ thêm), để tính nợ trên máy.
   final Map<int, int> debtDelta;
+
+  /// Mã tạm (số âm) của khách thêm lúc mất mạng mà giao dịch này bán cho hoặc thu nợ. Khách đó
+  /// phải lên máy chủ trước: tới lúc đó giao dịch này đứng chờ, chưa gửi. Khách lưu xong thì
+  /// mã thật được thay vào ([resolvedCustomer]) và trường này về `null`.
+  final int? waitsCustomer;
 
   final OutboxStatus status;
 
@@ -131,14 +138,27 @@ class OutboxOp {
   final String? serverCode;
 
   bool get isSale => kind == OutboxKind.sale;
+  bool get isCollection => kind == OutboxKind.collection;
+  bool get isCustomer => kind == OutboxKind.customer;
   bool get isOpen => status != OutboxStatus.sent;
+
+  /// Chắc chắn chưa tới máy chủ: chưa gửi lần nào. Đã thử gửi mà mất phản hồi thì không biết
+  /// máy chủ nhận chưa, nên không được sửa hay bỏ (sửa xong gửi lại sẽ thành hai giao dịch).
+  bool get neverSent => status == OutboxStatus.pending && attempts == 0;
+
+  /// Mã tạm của khách mà giao dịch thêm khách này tạo ra.
+  int? get tempCustomerId => isCustomer ? info.integerOrNull('temp_id') : null;
 
   /// [path] đúng là lệnh của loại giao dịch này. Hàng chờ đọc lại từ bộ nhớ máy, mà bộ nhớ đó
   /// không được bảo vệ như kho bảo mật: bản ghi bị sửa không được biến thành một lệnh khác
   /// (đổi mật khẩu, đăng xuất máy khác...) gửi đi bằng token của người đang đăng nhập.
   bool get pathValid => switch (kind) {
     OutboxKind.sale => path == ApiPaths.sales,
-    OutboxKind.collection => ApiPaths.customerCollectionsPattern.hasMatch(path),
+    OutboxKind.collection => switch (waitsCustomer) {
+      final temp? => path == ApiPaths.customerCollections(temp),
+      null => ApiPaths.customerCollectionsPattern.hasMatch(path),
+    },
+    OutboxKind.customer => path == ApiPaths.customers,
   };
 
   /// Lưu lúc đã biết mất mạng: [body] có `offline_at`.
@@ -147,6 +167,91 @@ class OutboxOp {
   /// Số tiền chính: tổng đơn hoặc số tiền thu.
   int get amount => info.integerOrNull('amount') ?? 0;
   String get customerName => info.strOrNull('customer_name') ?? 'Khách lẻ';
+
+  /// Bản của giao dịch này sau khi khách mã tạm [temp] có mã thật [real] trên máy chủ: đơn bán
+  /// đổi `customer_id`, lần thu đổi đường dẫn, nợ trên máy tính cho khách thật.
+  OutboxOp resolvedCustomer(int temp, int real) {
+    if (waitsCustomer != temp) return this;
+    final customer = info.objOrNull('customer');
+    return _rebuilt(
+      path: isCollection ? ApiPaths.customerCollections(real) : path,
+      body: isSale ? {...body, 'customer_id': real} : body,
+      info: {
+        ...info,
+        if (customer != null) 'customer': {...customer, 'id': real},
+      },
+      debtDelta: {
+        for (final e in debtDelta.entries)
+          (e.key == temp ? real : e.key): e.value,
+      },
+      waitsCustomer: null,
+    );
+  }
+
+  /// Bản của giao dịch này sau khi khách nó đang chờ được sửa tên, số điện thoại trên máy
+  /// ([customer] là khách sau khi sửa): chỉ đổi phần để hiện, nội dung gửi giữ nguyên.
+  OutboxOp renamedCustomer(Json customer) => _rebuilt(
+    path: path,
+    body: body,
+    info: {
+      ...info,
+      'customer_name': customer['name'],
+      'customer': {
+        ...?info.objOrNull('customer'),
+        'name': customer['name'],
+        'initials': customer['initials'],
+        'phone': customer['phone'],
+      },
+    },
+    debtDelta: debtDelta,
+    waitsCustomer: waitsCustomer,
+  );
+
+  /// Bản mới của một lần thu chưa tới máy chủ với số tiền [amount]: mã mới ([id]), giữ chỗ và
+  /// giờ lưu cũ. Dùng khi người bán sửa lần thu chờ gửi, hoặc thu lại bằng số nợ hiện tại.
+  OutboxOp withCollectionAmount(String id, int amount) => OutboxOp(
+    id: id,
+    kind: kind,
+    userId: userId,
+    userName: userName,
+    stallId: stallId,
+    createdAt: createdAt,
+    path: path,
+    body: {...body, 'amount': amount},
+    info: {...info, 'amount': amount},
+    debtDelta: {for (final k in debtDelta.keys) k: -amount},
+    waitsCustomer: waitsCustomer,
+  );
+
+  OutboxOp _rebuilt({
+    required String path,
+    required Json body,
+    required Json info,
+    required Map<int, int> debtDelta,
+    required int? waitsCustomer,
+  }) => OutboxOp(
+    id: id,
+    kind: kind,
+    userId: userId,
+    userName: userName,
+    stallId: stallId,
+    createdAt: createdAt,
+    path: path,
+    body: body,
+    info: info,
+    lotMilli: lotMilli,
+    debtDelta: debtDelta,
+    waitsCustomer: waitsCustomer,
+    status: status,
+    attempts: attempts,
+    serverErrors: serverErrors,
+    errorCode: errorCode,
+    errorMessage: errorMessage,
+    errorMeta: errorMeta,
+    sentAt: sentAt,
+    serverRef: serverRef,
+    serverCode: serverCode,
+  );
 
   OutboxOp copyWith({
     OutboxStatus? status,
@@ -170,6 +275,7 @@ class OutboxOp {
     info: info,
     lotMilli: lotMilli,
     debtDelta: debtDelta,
+    waitsCustomer: waitsCustomer,
     status: status ?? this.status,
     attempts: attempts ?? this.attempts,
     serverErrors: serverErrors ?? this.serverErrors,
@@ -193,6 +299,7 @@ class OutboxOp {
     'info': info,
     'lot_milli': {for (final e in lotMilli.entries) '${e.key}': e.value},
     'debt_delta': {for (final e in debtDelta.entries) '${e.key}': e.value},
+    'waits_customer': waitsCustomer,
     'status': status.name,
     'attempts': attempts,
     'server_errors': serverErrors,
@@ -237,6 +344,10 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
 
   /// Bản lưu hỏng cả khối, chưa chép sang [corruptKeyPrefix].
   String? _corrupt;
+
+  /// Mã tạm của khách thêm lúc mất mạng đã có mã thật trên máy chủ, giữ tới khi tắt app: màn
+  /// còn cầm mã tạm (đơn đang tạo, sổ nợ đang mở) hỏi ở [resolvedCustomerId].
+  final _resolved = <int, int>{};
 
   /// Lần đọc gần nhất máy báo lỗi: chưa biết trên máy đang có gì nên chưa được ghi đè.
   bool _unread = false;
@@ -303,6 +414,11 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     }
     _all = ops;
     _unreadable = unreadable;
+    for (final o in ops) {
+      final temp = o.tempCustomerId;
+      final real = o.serverRef;
+      if (temp != null && real != null) _resolved[temp] = real;
+    }
   }
 
   /// Đọc lại bản lưu mà lúc mở app máy chưa đọc được, ghép các giao dịch mới thêm vào sau.
@@ -357,11 +473,43 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     ];
   }
 
-  /// Giao dịch chờ gửi đầu tiên của tài khoản đang dùng.
-  OutboxOp? nextPending() =>
-      state.where((o) => o.status == OutboxStatus.pending).firstOrNull;
+  /// Giao dịch chờ gửi đầu tiên của tài khoản đang dùng mà gửi được ngay. Bỏ qua giao dịch
+  /// còn chờ khách của nó lên máy chủ ([OutboxOp.waitsCustomer]) và các giao dịch [held] người
+  /// bán đang sửa hoặc đang bỏ (gửi bản cũ đi thì lưu bản sửa xong máy chủ có cả hai).
+  OutboxOp? nextSendable({Set<String> held = const {}}) => state
+      .where(
+        (o) =>
+            o.status == OutboxStatus.pending &&
+            o.waitsCustomer == null &&
+            !held.contains(o.id),
+      )
+      .firstOrNull;
 
   OutboxOp? byId(String id) => _all.where((o) => o.id == id).firstOrNull;
+
+  /// Mã khách trên máy chủ của [id]. Mã thật (số dương) trả lại chính nó; mã tạm của khách
+  /// thêm lúc mất mạng trả mã thật khi khách đã lưu xong, `null` khi khách còn chờ gửi.
+  int? resolvedCustomerId(int id) => id >= 0 ? id : _resolved[id];
+
+  /// Giao dịch thêm khách mã tạm [temp] còn nằm trên máy (chờ gửi hoặc cần xem lại).
+  OutboxOp? customerOp(int temp) =>
+      _all.where((o) => o.isOpen && o.tempCustomerId == temp).firstOrNull;
+
+  /// Các giao dịch đang chờ khách mã tạm [temp] lên máy chủ.
+  List<OutboxOp> waitingFor(int temp) => [
+    for (final o in _all)
+      if (o.waitsCustomer == temp) o,
+  ];
+
+  /// Mã tạm cho một khách thêm lúc mất mạng: số âm, không trùng mã nào đang có trên máy.
+  int newTempCustomerId() {
+    var id = -DateTime.now().millisecondsSinceEpoch;
+    while (_resolved.containsKey(id) ||
+        _all.any((o) => o.tempCustomerId == id)) {
+      id--;
+    }
+    return id;
+  }
 
   /// Ghi không được xuống máy (bộ nhớ đầy, trình duyệt chặn) thì bỏ [op] khỏi hàng chờ và ném
   /// lại lỗi: không để giao dịch chỉ nằm trong bộ nhớ, người bán bấm lưu lại sẽ thành hai đơn.
@@ -419,20 +567,49 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     ),
   );
 
-  /// Máy chủ đã nhận. [data] là `data` của kết quả (đơn hoặc lần thu); `null` khi chỉ biết
-  /// một lần gửi trước đã lưu được (`IDEMPOTENCY_KEY_REUSED`).
-  Future<void> markSent(String id, Json? data) => _update(
-    id,
-    (o) => o.copyWith(
-      status: OutboxStatus.sent,
-      sentAt: DateTime.now(),
-      errorCode: () => null,
-      errorMessage: () => null,
-      errorMeta: const {},
-      serverRef: data?.integerOrNull('id'),
-      serverCode: data?.strOrNull('code'),
-    ),
-  );
+  /// Máy chủ đã nhận. [data] là `data` của kết quả (đơn, lần thu hoặc khách); `null` khi chỉ
+  /// biết một lần gửi trước đã lưu được (`IDEMPOTENCY_KEY_REUSED`).
+  ///
+  /// Giao dịch thêm khách: các giao dịch đang chờ khách đó nhận mã thật trong cùng lần ghi này,
+  /// nên tắt app ngay sau đó chúng vẫn gửi đúng khách.
+  Future<void> markSent(String id, Json? data) async {
+    await _ready;
+    final real = data?.integerOrNull('id');
+    final temp = byId(id)?.tempCustomerId;
+    _all = [
+      for (final o in _all)
+        if (o.id == id)
+          o.copyWith(
+            status: OutboxStatus.sent,
+            sentAt: DateTime.now(),
+            errorCode: () => null,
+            errorMessage: () => null,
+            errorMeta: const {},
+            serverRef: real,
+            serverCode: data?.strOrNull('code'),
+          )
+        else if (temp != null && real != null)
+          o.resolvedCustomer(temp, real)
+        else
+          o,
+    ];
+    if (temp != null && real != null) _resolved[temp] = real;
+    await _save();
+  }
+
+  /// Khách thêm lúc mất mạng hóa ra đã có trên máy chủ (trùng số điện thoại): bỏ giao dịch
+  /// thêm khách [id], các giao dịch đang chờ nó chuyển sang khách đã có [real].
+  Future<void> adoptCustomer(String id, int real) async {
+    await _ready;
+    final temp = byId(id)?.tempCustomerId;
+    if (temp == null) return;
+    _all = [
+      for (final o in _all)
+        if (o.id != id) o.resolvedCustomer(temp, real),
+    ];
+    _resolved[temp] = real;
+    await _save();
+  }
 
   /// Gửi lại giao dịch máy chủ đã từ chối, giữ nguyên nội dung.
   Future<void> requeue(String id) => _update(
@@ -447,15 +624,32 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
   );
 
   /// Thay giao dịch [id] bằng [next] (nội dung mới, mã mới), ở đúng chỗ của nó trong hàng.
+  /// [next] là giao dịch thêm khách (người bán sửa khách chưa gửi) thì các đơn, lần thu đang
+  /// chờ khách đó hiện theo tên mới.
   Future<void> replace(String id, OutboxOp next) async {
     await _ready;
-    _all = [for (final o in _all) o.id == id ? next : o];
+    final temp = next.tempCustomerId;
+    final customer = next.info.objOrNull('customer');
+    _all = [
+      for (final o in _all)
+        if (o.id == id)
+          next
+        else if (temp != null && customer != null && o.waitsCustomer == temp)
+          o.renamedCustomer(customer)
+        else
+          o,
+    ];
     await _save();
   }
 
-  /// Bỏ khỏi máy: người bán mở lại đơn để sửa, hoặc bỏ hẳn giao dịch.
+  /// Bỏ khỏi máy: người bán mở lại đơn để sửa, hoặc bỏ hẳn giao dịch. Giao dịch thêm khách
+  /// còn đơn, lần thu đang chờ nó thì không bỏ được ([StateError]): bỏ các giao dịch kia trước.
   Future<void> remove(String id) async {
     await _ready;
+    final temp = byId(id)?.tempCustomerId;
+    if (temp != null && waitingFor(temp).isNotEmpty) {
+      throw StateError('Còn giao dịch của khách này trên máy');
+    }
     _all = [
       for (final o in _all)
         if (o.id != id) o,

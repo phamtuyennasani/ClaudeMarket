@@ -349,23 +349,25 @@ kho bảo mật của máy (`lib/data/session.dart`, `lib/data/biometrics.dart`)
 
 ## Bán và thu nợ khi mất mạng
 
-Mất mạng vẫn bán hàng và thu nợ được: giao dịch ghi xuống máy, có mạng app tự gửi. API ở mục "Bán và thu nợ
+Mất mạng vẫn bán hàng, thu nợ và thêm khách sỉ được: giao dịch ghi xuống máy, có mạng app tự gửi. API ở mục "Bán và thu nợ
 khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline/`.
 
 - **Trạng thái mạng** (`network.dart`): theo kết quả gọi API, không theo wifi của máy. Lệnh nào không tới máy
   chủ (hết giờ chờ, không kết nối) thì chuyển sang mất mạng, có phản hồi bất kỳ là có mạng. Đang mất mạng thì
   cứ 15 giây gọi `GET /me/badges` một lần để biết khi nào có lại.
 - **Bản chụp** (`snapshot.dart`): `GET /offline/snapshot` (sản phẩm, lô, cách bán, khách và nợ), tải mỗi khi
-  danh mục Bán hàng tải được (màn đầu tiên sau đăng nhập; cách nhau ít nhất 2 phút) và ngay sau khi gửi xong
-  giao dịch chờ, giữ trên máy theo sạp. Phiên kết thúc (đăng xuất hẳn, phiên hết hạn) thì bản chụp bị xóa
+  danh mục Bán hàng tải được (màn đầu tiên sau đăng nhập; cách nhau ít nhất 2 phút), ngay sau khi gửi xong
+  giao dịch chờ, cứ 5 phút một lần khi app đang mở và có mạng, và khi app quay lại từ nền
+  (`app/offline_refresh.dart`, gọi từ `main.dart`; lần làm mới này tải luôn đơn của ca đang mở), giữ trên
+  máy theo sạp. Phiên kết thúc (đăng xuất hẳn, phiên hết hạn) thì bản chụp bị xóa
   khỏi máy; "Khóa app" giữ lại trên máy để mở bằng vân tay lúc mất mạng vẫn bán được. Hàng chờ thì không xóa.
   `offlineViewProvider` trừ các giao dịch trên máy chưa có trong bản chụp (tồn từng lô, nợ từng khách), nên
   bán liền mấy đơn lúc mất mạng thì số còn trên thẻ vẫn đúng.
 - **Hàng chờ** (`outbox.dart`): mỗi đơn, lần thu là một `OutboxOp` có mã riêng, gửi lên ở `Idempotency-Key`;
   nội dung giữ nguyên tới khi gửi xong. Trước khi gửi, app kiểm đường dẫn đúng với loại giao dịch
-  (`OutboxOp.pathValid`: `/sales` hoặc `/customers/{id}/collections`); bản ghi trỏ sang lệnh khác thì không gửi,
+  (`OutboxOp.pathValid`: `/sales`, `/customers/{id}/collections` hoặc `/customers`); bản ghi trỏ sang lệnh khác thì không gửi,
   chuyển sang "cần xem lại". Lưu bằng `shared_preferences` (`local_store.dart`, localStorage trên
-  web), giữ của mọi tài khoản nhưng chỉ hiện của người đang đăng nhập. Đã gửi thì giữ thêm 24 giờ cho mục
+  web), đã mã hóa (xem "Mã hóa trên máy" bên dưới), giữ của mọi tài khoản nhưng chỉ hiện của người đang đăng nhập. Đã gửi thì giữ thêm 24 giờ cho mục
   "Đã gửi hôm nay". Máy không ghi được xuống bộ nhớ thì không giữ giao dịch trong bộ nhớ (bấm lưu lại sẽ thành
   hai đơn): mất mạng thì báo `DEVICE_STORAGE_FAILED`, có mạng thì gửi thẳng như trước.
   Bản lưu đọc từng phần tử: phần tử không đọc được (thiếu trường, loại lạ sau khi hạ phiên bản app) được giữ
@@ -384,11 +386,32 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
   từ bản chụp; Thanh toán tính trên máy (`localQuote`, cùng quy tắc với `POST /sales/quote`). Mọi đơn gửi kèm
   `expected_change`; đơn lưu lúc mất mạng gửi thêm `offline_at`. Hộp "Đã lưu đơn trên máy" thay cho "Đã lưu đơn"
   (chưa có mã đơn), số "đơn thứ N của ca" đếm cả đơn chờ gửi.
-- **Thu nợ** (`features/customers/customers_data.dart`): mất mạng thì danh sách khách, sổ nợ (chỉ số dư, chưa
-  có các dòng sổ) lấy từ bản chụp; lần thu ghi xuống máy, nợ trên máy giảm ngay.
+- **Thu nợ** (`features/customers/customers_data.dart`): mất mạng thì danh sách khách và nợ lấy từ bản chụp;
+  lần thu ghi xuống máy, nợ trên máy giảm ngay.
+- **Thêm khách lúc mất mạng** (`CustomerActions.createCustomer`): mất mạng, hoặc gọi `POST /customers` mà mất
+  phản hồi, thì khách thành một giao dịch `OutboxKind.customer` với mã tạm (số âm, `WholesaleCustomer.isLocal`).
+  Mã `Idempotency-Key` và nội dung giống hệt lần gọi thẳng, nên lần trước đã tới máy chủ thì gửi bù vẫn chỉ có
+  một khách. Trước khi ghi, app kiểm tên, số điện thoại như máy chủ và báo trùng số với khách trong bản chụp
+  (`CUSTOMER_PHONE_TAKEN`). Khách mã tạm có trong danh sách khách, màn Chọn khách và sổ nợ (chỉ khách và nợ trên
+  máy) cả lúc có mạng, tới khi gửi xong. Đơn, lần thu của khách đó mang `waitsCustomer`: đứng chờ, không gửi
+  trước khách; khách lưu xong thì mã thật được thay vào các giao dịch đó trong cùng một lần ghi
+  (`OutboxNotifier.markSent`), cả đơn đang tạo (`OrderDraftNotifier.remapCustomer`). Máy chủ báo trùng số điện
+  thoại thì thẻ khách ở "Cần xem lại" có "Dùng khách đã có" (`adoptCustomer`: bỏ khách mới, đơn và lần thu đang
+  chờ ghi cho khách `meta.customer_id`) và "Sửa khách". Khách còn đơn, lần thu chờ thì không bỏ được.
+- **Sửa, bỏ giao dịch chưa gửi**: giao dịch chờ gửi mà chưa gửi lần nào (`OutboxOp.neverSent`) chắc chắn chưa
+  tới máy chủ nên có "Sửa đơn" (mở vào đơn đang tạo như "Mở lại đơn"), "Sửa số tiền" (lần thu), "Sửa khách" và
+  "Bỏ". Đã thử gửi mà mất phản hồi thì không: máy chủ có thể đã nhận, sửa xong gửi lại sẽ thành hai giao dịch.
+  Trong lúc sửa, bỏ, app giữ giao dịch đó lại không gửi (`SyncNotifier.hold`, `release`); đang gửi thì báo
+  không sửa được nữa. Bản sửa là giao dịch mới (mã mới) thay đúng chỗ bản cũ.
+- **Xem lại lúc mất mạng** (`offline_cache.dart`): trang đầu đơn của ca đang mở, chi tiết các đơn đã mở và trang
+  đầu sổ nợ các khách đã xem được giữ trên máy (đã mã hóa, theo tài khoản, tối đa 40 bản). Mất mạng thì màn Đơn
+  hàng (bộ lọc mặc định), chi tiết đơn và sổ nợ hiện bản đó kèm giờ tải; sửa đơn, trả hàng, sửa và đảo lần thu
+  tắt. Sổ nợ lấy nợ tính trên máy (đã gồm giao dịch chờ gửi) và báo số giao dịch chưa có trong các dòng sổ.
+  Màn Đơn hàng nhắc số đơn đang chờ gửi (chưa có ở danh sách của máy chủ) kèm nút mở Chờ gửi.
 - **Màn Chờ gửi** (`/cho-gui`, `features/sync/`): mở từ dải báo đầu trang. Các nhóm: Cần xem lại (đơn: "Mở lại
-  đơn" đưa vào đơn đang tạo để sửa; lần thu quá nợ: "Thu {nợ hiện tại}"; "Gửi lại"; "Bỏ"), Chờ gửi
-  ("Gửi ngay"), Đã gửi hôm nay, Của tài khoản khác (chỉ xem).
+  đơn" đưa vào đơn đang tạo để sửa; lần thu quá nợ: "Thu {nợ hiện tại}"; khách trùng số: "Dùng khách đã có";
+  "Gửi lại"; "Bỏ"), Chờ gửi ("Gửi ngay"; giao dịch chưa gửi lần nào có "Sửa" và "Bỏ"; đơn, lần thu của khách
+  chưa lưu xong ghi "Chờ khách"), Đã gửi hôm nay, Của tài khoản khác (chỉ xem).
 - **Mở lại đơn**: bản cũ vẫn nằm ở "Cần xem lại" tới khi bản sửa lưu xong (`OrderDraft.replaces`,
   `SyncNotifier.submit(replaces:)`), nên tắt app hay đổi tài khoản giữa chừng không mất đơn. Lưu bản sửa thì
   bản cũ bị thay trong cùng một lần ghi; gửi thẳng mà máy chủ từ chối thì bản cũ trở lại. Trong lúc đang sửa,
@@ -399,12 +422,28 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
   hỏi lại trước.
 - **Dải báo** (`widgets/offline_banner.dart`, trong `AppPage`): đỏ khi mất mạng, cam khi có giao dịch cần xem
   lại hoặc còn giao dịch của tài khoản khác, xanh khi đang gửi hoặc chờ gửi.
+- **Mã hóa trên máy** (`encrypted_store.dart`): hàng chờ và bản chụp xuống bộ nhớ máy đã mã hóa bằng
+  AES-256-GCM (gói `cryptography`, chạy bằng Dart, không thêm plugin). Khóa 32 byte tạo ngẫu nhiên ở lần ghi
+  đầu, cất trong kho bảo mật của máy cùng chỗ với token (`offline_data_key`); là khóa của máy nên đăng xuất
+  không xóa, hàng chờ của người vừa đăng xuất vẫn đọc được khi họ đăng nhập lại. Bản lưu có dạng `enc1:` +
+  base64; tên khóa lưu được xác thực kèm nên không tráo bản mã giữa hàng chờ và bản chụp được.
+  - Bản lưu chưa mã hóa của app đời trước: đọc như cũ rồi mã hóa lại ngay trong lần đọc đó.
+  - Kho bảo mật lỗi lúc đọc khóa: coi như máy chưa đọc được bản lưu, lần ghi sau đọc lại trước, không ghi đè.
+  - Máy mất khóa hoặc bản lưu bị sửa: không giải được, hàng chờ coi là bản lưu hỏng cả khối và chép nguyên
+    văn sang `offline.outbox.corrupt.<giờ>` (giao dịch trong đó không lấy lại được); bản chụp thì tải lại.
+  - Kho bảo mật không cất được khóa mới: lần ghi báo lỗi như máy không ghi được (`DEVICE_STORAGE_FAILED` khi
+    mất mạng), app không ghi bản chưa mã hóa.
+  - Bản web: kho bảo mật của trình duyệt giữ khóa ngay cạnh dữ liệu trong localStorage, nên mã hóa ở web
+    không che được gì với người mở được trình duyệt đó. Web chỉ dùng để xem thử.
+  - Bài thử `test/core/encrypted_store_test.dart`. Các bài thử khác vẫn dùng `MemoryLocalStore` không mã hóa
+    để đọc thẳng bản lưu.
 - **Chặn**: còn giao dịch chưa gửi thì không cho chốt ca (hộp mời mở Chờ gửi); hộp hỏi đăng xuất (cả khi đang
   bật vân tay) nhắc số giao dịch còn trên máy.
-- **Chưa làm được khi mất mạng**: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca.
+- **Chưa làm được khi mất mạng**: sửa đơn đã gửi, trả hàng, sửa hoặc đảo lần thu đã gửi, nhận hàng, chốt ca.
   Đơn lưu lúc mất mạng vào ca đang mở lúc máy chủ nhận, mang giờ lúc nhận (`offline_at` giữ giờ bấm lưu).
   Đơn đầu tiên sau khi rớt mạng (app chưa biết là mất mạng) không có `offline_at`.
-- Bài thử: `test/features/offline_test.dart`. `FakeApi.offline = true` cho mọi lệnh lỗi như mất mạng;
+- Bài thử: `test/features/offline_test.dart`, `test/features/offline_more_test.dart` (thêm khách, sửa và bỏ
+  giao dịch chưa gửi, xem lại lúc mất mạng, làm mới định kỳ). `FakeApi.offline = true` cho mọi lệnh lỗi như mất mạng;
   `MemoryLocalStore.failWrites` giả máy không ghi được, `failReads` giả máy chưa đọc được. Bài thử màn hình
   nạp Arial của máy (macOS hoặc Windows) thay cho Inter; thiếu Arial thì chữ rộng hơn và báo tràn giả.
 - Bản web build sau khi thêm plugin (như `shared_preferences`) có thể dùng lại tệp đăng ký plugin cũ trong
@@ -414,5 +453,4 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
 ## Chưa làm
 - Chưa nhận thông báo đẩy (FCM): chưa gọi `PUT /me/push-installations/{uuid}`. Mở một thông báo từ ngoài app
   dùng được đường dẫn `/thong-bao?id=`.
-- Token chưa gắn với vân tay ở tầng Keystore, Keychain; hàng chờ gửi và bản chụp lúc mất mạng chưa mã hóa
-  trên máy (xem "Vân tay và khuôn mặt" và "Bán và thu nợ khi mất mạng").
+- Token chưa gắn với vân tay ở tầng Keystore, Keychain (xem "Vân tay và khuôn mặt").

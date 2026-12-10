@@ -37,6 +37,10 @@ class DraftCustomer {
 
   bool get isRetail => id == null;
 
+  /// Khách thêm lúc mất mạng, chưa lên máy chủ: [id] là mã tạm (số âm). Đơn của khách này
+  /// xếp hàng sau lệnh thêm khách.
+  bool get isLocal => (id ?? 0) < 0;
+
   static const retail = DraftCustomer(name: 'Khách lẻ');
 
   /// Lưu trên máy cùng đơn chờ gửi, để mở lại đơn.
@@ -263,6 +267,22 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
     lines: state.lines,
     replaces: state.replaces,
   );
+
+  /// Khách của đơn đang tạo được thêm lúc mất mạng (mã tạm [temp]) vừa có mã thật [real]
+  /// trên máy chủ: đơn lưu sau đó gửi thẳng cho khách thật.
+  void remapCustomer(int temp, int real) {
+    final c = state.customer;
+    if (c.id != temp) return;
+    setCustomer(
+      DraftCustomer(
+        id: real,
+        name: c.name,
+        initials: c.initials,
+        phone: c.phone,
+        debt: c.debt,
+      ),
+    );
+  }
 
   /// Thêm dòng; trùng lô, cách bán và giá với một dòng có sẵn thì cộng dồn số lượng.
   void addLine(DraftLine line) {

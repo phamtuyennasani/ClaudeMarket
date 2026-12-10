@@ -224,7 +224,8 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce?.cancel();
     if (!ref.mounted || state.lineCount == 0 || state.saved) return;
     final seq = ++_quoteSeq;
-    if (!ref.read(networkProvider)) {
+    // Khách thêm lúc mất mạng chưa có trên máy chủ: có mạng cũng tính trên máy.
+    if (!ref.read(networkProvider) || state.customer.isLocal) {
       _quoteLocal();
       return;
     }

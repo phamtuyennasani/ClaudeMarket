@@ -6,6 +6,7 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/period.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
@@ -310,6 +311,51 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
           );
 
     final Widget body;
+    // Mất mạng: danh sách là bản giữ trên máy. Đơn lưu trên máy chưa gửi thì chưa có trong
+    // danh sách của máy chủ: nhắc để người bán biết tìm ở đâu.
+    final cachedAt = demo == DemoState.normal ? page?.cachedAt : null;
+    final pendingSales = demo == DemoState.normal
+        ? ref.watch(
+            outboxProvider.select(
+              (ops) => ops.where((o) => o.isSale && o.isOpen).length,
+            ),
+          )
+        : 0;
+    final note = cachedAt == null && pendingSales == 0
+        ? null
+        : Padding(
+            padding: tablet
+                ? const EdgeInsets.fromLTRB(20, 16, 20, 0)
+                : const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Callout(
+              '',
+              tone: cachedAt == null ? CalloutTone.info : CalloutTone.warn,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    [
+                      if (cachedAt != null)
+                        'Mất mạng: đây là danh sách lúc ${time(cachedAt)} ${dayMonth(cachedAt)} giữ trên máy.',
+                      if (pendingSales > 0)
+                        '$pendingSales đơn lưu trên máy chưa gửi nên chưa có ở đây.',
+                    ].join(' '),
+                  ),
+                  if (pendingSales > 0) ...[
+                    const SizedBox(height: 8),
+                    AppButton(
+                      label: 'Xem đơn chờ gửi',
+                      variant: ButtonVariant.secondary,
+                      height: 36,
+                      fontSize: 14,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      onPressed: () => context.push('/cho-gui'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
     if (failed != null) {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -378,6 +424,15 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
       );
     }
 
+    final shown = note == null
+        ? body
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              note,
+              Expanded(child: body),
+            ],
+          );
     return AppPage(
       tab: NavTab.orders,
       title: 'Đơn hàng',
@@ -424,7 +479,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         const SizedBox(width: 10),
         const StaffChip(),
       ],
-      body: body,
+      body: shown,
     );
   }
 

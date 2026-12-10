@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'api/api_config.dart';
+import 'app/offline_refresh.dart';
 import 'app/router.dart';
 import 'core/layout.dart';
 import 'core/riverpod.dart';
@@ -101,6 +103,12 @@ class AppSap extends ConsumerStatefulWidget {
 class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
 
+  /// Làm mới định kỳ các bản giữ trên máy cho lúc mất mạng ([refreshOfflineCopies]).
+  late final Timer _offlineRefresh;
+
+  ProviderContainer get _container =>
+      ProviderScope.containerOf(context, listen: false);
+
   /// Theme của MaterialApp, dựng lại khi bảng màu đổi.
   late ThemeData _theme = buildAppTheme();
 
@@ -111,13 +119,19 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
     ref.read(syncProvider);
     // Quay lại app: tải lại ca đang mở và các con số trên thanh điều hướng, gửi các giao dịch
     // còn chờ (máy có thể vừa có mạng lại trong lúc app nằm nền).
+    // Bản chụp hàng, khách và đơn của ca cũng làm mới, để lỡ mất mạng thì số trên máy mới.
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (ref.read(sessionProvider).loggedIn) {
           ref.read(sessionProvider.notifier).refreshMeQuietly();
           ref.read(syncProvider.notifier).kick();
+          unawaited(refreshOfflineCopies(_container));
         }
       },
+    );
+    _offlineRefresh = Timer.periodic(
+      offlineRefreshEvery,
+      (_) => unawaited(refreshOfflineCopies(_container)),
     );
     WidgetsBinding.instance.addObserver(this);
   }
@@ -130,6 +144,7 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
+    _offlineRefresh.cancel();
     super.dispose();
   }
 

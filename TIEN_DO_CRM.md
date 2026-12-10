@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -13,7 +13,7 @@
 | CRM, đăng nhập và khung web | Xong, có test (mục 2.6) |
 | CRM, controller và đường dẫn web (74 đường dẫn `crm.*`) | Xong, có test (mục 2.7) |
 | CRM, giao diện Vue (29 trang, hộp thoại, ngăn kéo, 23 hộp xác nhận) | Xong, đã mở từng trang trên trình duyệt và so với bộ mẫu (mục 2.8) |
-| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Vân tay và khuôn mặt dùng `local_auth` thật, bán và thu nợ được khi mất mạng. Chưa có thông báo đẩy |
+| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Vân tay và khuôn mặt dùng `local_auth` thật, bán, thu nợ và thêm khách được khi mất mạng. Chưa có thông báo đẩy |
 
 Kết quả kiểm tra lúc dừng:
 
@@ -21,7 +21,7 @@ Kết quả kiểm tra lúc dừng:
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
-- App sạp: `flutter analyze` sạch, `flutter test` **787 bài đạt** (11/12/2026).
+- App sạp: `flutter analyze` sạch, `flutter test` **819 bài đạt** (11/12/2026).
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
 Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
@@ -446,6 +446,51 @@ Kiểm tra: `php artisan test` 326 bài đạt, Pint và PHPStan sạch, `npm ru
 
 Còn để ngỏ sau đợt này, xem mục 3.6.
 
+### 2.20 Mã hóa dữ liệu app lưu trên máy (11/12/2026)
+
+Hàng chờ gửi và bản chụp lúc mất mạng (đơn bán, tên khách, công nợ) trước đây nằm dạng thường trong bộ nhớ riêng của app. Giờ xuống máy đã mã hóa. Chỉ sửa app, máy chủ không đổi.
+
+| Phần | Đã làm |
+|---|---|
+| `lib/data/offline/encrypted_store.dart` | `EncryptedLocalStore` bọc `PrefsLocalStore`: AES-256-GCM (gói `cryptography` 2.9, chạy bằng Dart, không thêm plugin). Bản lưu dạng `enc1:` + base64; tên khóa lưu được xác thực kèm. Khóa 32 byte tạo ở lần ghi đầu, cất trong kho bảo mật của máy (`offline_data_key`, cùng chỗ với token), cất xong đọc lại rồi mới dùng. Là khóa của máy, đăng xuất không xóa |
+| Bản lưu của app đời trước | Đọc như cũ và mã hóa lại ngay trong lần đọc đó. Đọc và ghi cùng một khóa lưu chạy lần lượt, nên bản cũ không đè lên lần ghi mới hơn |
+| Khi không đọc được | Kho bảo mật lỗi lúc đọc khóa: coi như máy chưa đọc được, không ghi đè. Mất khóa hoặc bản lưu bị sửa: hàng chờ chép nguyên văn sang `offline.outbox.corrupt.<giờ>` rồi chạy tiếp, bản chụp tải lại. Kho bảo mật không cất được khóa: lần ghi báo lỗi, không ghi bản chưa mã hóa |
+| Test | `test/core/encrypted_store_test.dart` (17 bài): ghi, đọc, hai lần ghi đầu cùng lúc, bản đời trước, bản mã bị sửa, tráo khóa lưu, mất khóa, kho bảo mật lỗi, và hàng chờ chạy trên kho mã hóa |
+
+Đã chạy thử bản web với máy chủ xem thử: bản chụp chưa mã hóa có sẵn trong trình duyệt được mã hóa lại khi mở app; tắt máy chủ, bán 1 thùng cà tím, hàng chờ xuống máy ở dạng `enc1:`; tải lại trang, đơn vẫn nằm ở Chờ gửi; bật máy chủ, app tự gửi và nhận mã đơn.
+
+Giới hạn:
+
+- Bản web giữ khóa ngay cạnh dữ liệu trong localStorage nên không che được gì; web chỉ để xem thử.
+- Chưa thử trên máy Android, iOS thật. Mã hóa chạy bằng Dart trên luồng giao diện: bản chụp 500 KB mất khoảng 90 ms trên máy tính, bản chụp mẫu chỉ 21 KB. Danh mục lớn mà thấy khựng thì chuyển sang `cryptography_flutter` (mã hóa của hệ điều hành).
+- Mất khóa (xóa dữ liệu kho bảo mật mà còn bộ nhớ app) thì giao dịch chưa gửi trong hàng chờ không lấy lại được.
+
+Kiểm tra: `flutter analyze` sạch, `flutter test` 804 bài đạt.
+
+### 2.21 App sạp làm thêm được khi mất mạng (11/12/2026)
+
+Nhóm 1 của đề xuất "mất mạng cho các thao tác còn lại": những việc sạp cần ngay trong lúc bán mà xử lý được khi máy chủ từ chối lúc gửi bù. Chỉ sửa app, máy chủ không đổi (dùng `POST /customers` có `Idempotency-Key` sẵn có).
+
+| Phần | Đã làm |
+|---|---|
+| Thêm khách lúc mất mạng | Khách thành giao dịch loại `customer` trong hàng chờ, mã tạm là số âm. Cùng mã `Idempotency-Key` và cùng nội dung với lần gọi thẳng, nên gọi thẳng mà mất phản hồi rồi gửi bù vẫn chỉ ra một khách. Kiểm tên, số điện thoại tại máy, trùng số với khách trong bản chụp thì báo ngay. Khách mã tạm có ở danh sách khách, màn Chọn khách, sổ nợ (khách và nợ trên máy) cả khi đã có mạng mà chưa gửi xong |
+| Đơn, lần thu của khách mã tạm | Mang `waits_customer`, đứng chờ tới khi khách lưu xong; lúc đó mã thật thay vào trong cùng một lần ghi, đơn đang tạo cũng đổi theo. Máy chủ báo trùng số (`CUSTOMER_PHONE_TAKEN`): thẻ "Cần xem lại" có "Dùng khách đã có" (đơn, lần thu chờ chuyển sang khách `meta.customer_id`) và "Sửa khách". Khách còn giao dịch chờ thì không bỏ được |
+| Sửa, bỏ giao dịch chưa gửi | Chỉ giao dịch chưa gửi lần nào (chắc chắn chưa tới máy chủ): "Sửa đơn", "Sửa số tiền", "Sửa khách", "Bỏ" ở màn Chờ gửi. Trong lúc sửa, bỏ, bộ gửi giữ giao dịch lại; đang gửi thì báo không sửa được. Đã thử gửi mà mất phản hồi thì không cho sửa, bỏ |
+| Xem lại lúc mất mạng | Bản giữ trên máy (`offline_cache.dart`, mã hóa, theo tài khoản, tối đa 40 bản): trang đầu đơn của ca, chi tiết đơn đã mở, trang đầu sổ nợ đã xem. Màn Đơn hàng, chi tiết đơn, sổ nợ hiện bản đó kèm giờ tải; nút sửa đơn, trả hàng, sửa và đảo lần thu tắt. Màn Đơn hàng nhắc số đơn chờ gửi kèm nút mở Chờ gửi |
+| Làm mới bản chụp | Cứ 5 phút khi app mở và có mạng, và khi app quay lại từ nền: tải lại bản chụp (vẫn cách nhau ít nhất 2 phút) và đơn của ca |
+| Sửa thêm | Hai lần gọi gửi bù liền nhau (có mạng lại cùng lúc app quay lại) có thể chạy hai vòng gửi song song; giờ chỉ một vòng |
+| Test | `test/features/offline_more_test.dart` (15 bài) |
+
+Đã chạy thử bản web với máy chủ xem thử: mở sổ nợ và danh sách đơn lúc có mạng, tắt máy chủ; sổ nợ và danh sách đơn hiện bản giữ kèm giờ, không còn nút sửa, đảo lần thu. Thêm khách "Quán chè Bà Tư", bán ghi nợ 1 thùng cà tím cho khách đó; màn Chờ gửi có thẻ "Thêm khách" và đơn "Chờ khách". Bật máy chủ, app tự gửi khách trước rồi tới đơn (`DB-A1-081226-008`), sổ nợ của khách mới có đúng đơn đó, nợ 340.000đ.
+
+Giới hạn:
+
+- Bản giữ để xem là số lúc tải; mất mạng lâu thì danh sách đơn không có đơn máy khác vừa bán. Bộ lọc khác mặc định, trang sau của danh sách và sổ nợ chưa từng mở thì vẫn báo mất mạng.
+- Bản giữ không bị xóa khi đăng xuất (người đăng nhập sau không đọc được và lần ghi đầu của họ xóa hết); dữ liệu đã mã hóa như hàng chờ.
+- Nhóm 2 (nhận hàng, trả hàng đơn đã trả đủ, đếm trước khi chốt ca) và nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca) chưa làm.
+
+Kiểm tra: `flutter analyze` sạch, `flutter test` 819 bài đạt.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -507,9 +552,10 @@ Thứ tự dưới đây là thứ tự nên làm.
 ### 3.6 Việc còn lại
 
 - [ ] Thông báo đẩy qua Firebase (FCM). Máy chủ mới lưu token của máy (`PUT`, `DELETE /me/push-installations/{uuid}`), `MarketNotification::via()` chỉ có `database`; app chưa có gói Firebase và chưa gọi lệnh đăng ký máy.
-- [ ] Mất mạng cho các thao tác còn lại: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca. Cần chọn thao tác nào đáng làm và cách xử lý khi máy chủ từ chối lúc gửi bù, trước khi viết mã.
+- [x] Mất mạng, nhóm 1: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (11/12/2026, mục 2.21).
+- [ ] Mất mạng, nhóm 2: nhận hàng, trả hàng của đơn đã trả đủ, đếm hàng trước khi chốt ca. Nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca) giữ cần mạng.
 - [ ] Gắn token của app với vân tay ở tầng Keystore (Android) và Keychain (iOS). Hiện là khóa ở tầng app. Phải thử trên máy thật.
-- [ ] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (đang lưu bằng `shared_preferences`).
+- [x] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (11/12/2026, mục 2.20).
 - [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.
 - [ ] `offline_at` mới chỉ lưu, CRM và app chưa hiện "bán lúc mất mạng".
 

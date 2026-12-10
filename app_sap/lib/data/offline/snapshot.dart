@@ -154,6 +154,19 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
   final reopened = ref.watch(orderDraftProvider.select((d) => d.replaces));
   final lots = <int, int>{};
   final debts = <int, int>{};
+  // Khách thêm lúc mất mạng: còn chờ gửi thì hiện với mã tạm; vừa gửi xong mà bản chụp chưa
+  // kịp tải lại thì hiện với mã thật, kẻo khách biến mất khỏi danh sách trong lúc đó.
+  final added = <Json>[];
+  for (final o in ops) {
+    final c = o.isCustomer ? o.info.objOrNull('customer') : null;
+    if (c == null) continue;
+    if (o.isOpen) {
+      added.add(c);
+    } else if (o.serverRef != null &&
+        (o.sentAt?.isAfter(snap.fetchedAt) ?? false)) {
+      added.add({...c, 'id': o.serverRef});
+    }
+  }
   for (final o in [
     ...ops,
     for (final o in others)
@@ -172,8 +185,26 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
       debts[e.key] = (debts[e.key] ?? 0) + e.value;
     }
   }
-  return OfflineView(snap, soldMilli: lots, debtDelta: debts);
+  return OfflineView(snap, soldMilli: lots, debtDelta: debts, added: added);
 });
+
+/// Khách sỉ thêm lúc mất mạng còn nằm trên máy (mã tạm, số âm), mỗi khách như một dòng
+/// `GET /customers`, nợ theo các đơn và lần thu đang chờ họ. Lúc có mạng máy chủ chưa biết
+/// các khách này, nên danh sách khách và màn Chọn khách ghép thêm từ đây.
+List<Json> pendingCustomers(Iterable<OutboxOp> ops) {
+  final debts = <int, int>{};
+  for (final o in ops) {
+    final temp = o.waitsCustomer;
+    if (temp == null) continue;
+    debts[temp] = (debts[temp] ?? 0) + (o.debtDelta[temp] ?? 0);
+  }
+  return [
+    for (final o in ops)
+      if (o.isCustomer && o.isOpen)
+        if (o.info.objOrNull('customer') case final c?)
+          {...c, 'debt_balance': debts[o.tempCustomerId] ?? 0},
+  ];
+}
 
 /// Số liệu dùng khi mất mạng, cùng dạng JSON với API để các màn đọc bằng `fromJson` sẵn có.
 class OfflineView {
@@ -181,6 +212,7 @@ class OfflineView {
     this.snapshot, {
     required this.soldMilli,
     required this.debtDelta,
+    this.added = const [],
   });
 
   final OfflineSnapshot snapshot;
@@ -190,6 +222,9 @@ class OfflineView {
 
   /// Nợ đổi theo khách, chưa có trong bản chụp.
   final Map<int, int> debtDelta;
+
+  /// Khách thêm trên máy mà bản chụp chưa có (nợ 0, cộng [debtDelta] như khách khác).
+  final List<Json> added;
 
   late final List<Json> _products = [
     for (final p in snapshot.products) ?_project(p),
@@ -216,7 +251,11 @@ class OfflineView {
 
   /// Khách sỉ đang hoạt động như `GET /customers?filter=all`, nợ đã tính các giao dịch trên máy.
   late final List<Json> customers = [
-    for (final c in snapshot.customers)
+    for (final c in [
+      ...snapshot.customers,
+      for (final a in added)
+        if (!snapshot.customers.any((c) => c['id'] == a['id'])) a,
+    ])
       if (debtDelta[c['id']] case final d? when d != 0)
         {...c, 'debt_balance': (c['debt_balance'] as num).toInt() + d}
       else

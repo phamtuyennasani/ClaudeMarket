@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'encrypted_store.dart';
+
 /// Nơi giữ dữ liệu để app làm việc khi mất mạng: hàng chờ gửi ([outboxProvider]) và bản chụp
 /// sản phẩm, lô, khách ([offlineSnapshotProvider]). Mỗi khóa một chuỗi JSON.
 ///
-/// Không phải kho bảo mật: chỉ có số liệu bán hàng của sạp, không có token hay mật khẩu.
+/// Không có token hay mật khẩu, nhưng có đơn bán, tên khách và công nợ của sạp, nên app bọc
+/// kho này trong [EncryptedLocalStore]: dữ liệu xuống máy đã mã hóa, khóa nằm ở kho bảo mật.
 /// Bản chụp bị xóa khi phiên kết thúc (đăng xuất, phiên hết hạn); hàng chờ gửi thì giữ.
 abstract class LocalStore {
   Future<String?> read(String key);
@@ -55,5 +58,9 @@ class MemoryLocalStore implements LocalStore {
 /// Khóa của bản chụp sản phẩm, lô, khách ([offlineSnapshotProvider]) trong [LocalStore].
 const offlineSnapshotKey = 'offline.snapshot.v1';
 
-/// Kho trên máy của app; bài thử thay bằng [MemoryLocalStore].
-final localStoreProvider = Provider<LocalStore>((ref) => PrefsLocalStore());
+/// Kho trên máy của app: bộ nhớ riêng của app, mã hóa bằng khóa ở kho bảo mật của máy.
+/// Bài thử thay bằng [MemoryLocalStore] (không mã hóa, để bài thử đọc thẳng được bản lưu).
+final localStoreProvider = Provider<LocalStore>(
+  (ref) =>
+      EncryptedLocalStore(PrefsLocalStore(), ref.watch(dataKeyStoreProvider)),
+);

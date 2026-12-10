@@ -7,6 +7,7 @@ import '../../api/api_client.dart';
 import '../../core/riverpod.dart';
 import '../session.dart';
 import 'network.dart';
+import '../order_draft.dart';
 import 'outbox.dart';
 import 'snapshot.dart';
 
@@ -81,6 +82,12 @@ class SyncNotifier extends Notifier<SyncStatus> {
   int _backoff = 0;
   bool _draining = false;
 
+  /// Giao dịch đang trên đường tới máy chủ (gửi thẳng hoặc gửi bù).
+  String? _inFlight;
+
+  /// Giao dịch người bán đang sửa hoặc đang bỏ ở màn Chờ gửi: không gửi ([hold]).
+  final _held = <String>{};
+
   ApiClient get _api => ApiClient.instance;
   OutboxNotifier get _outbox => ref.read(outboxProvider.notifier);
 
@@ -98,6 +105,10 @@ class SyncNotifier extends Notifier<SyncStatus> {
         _backoff = 0;
         kick();
       }
+    });
+    // Người bán thôi sửa đơn chờ gửi (bỏ hết dòng, lưu xong): đơn đó lại gửi được.
+    ref.listen(orderDraftProvider.select((d) => d.replaces), (before, now) {
+      if (before != null && now == null) kick();
     });
     unawaited(Future.microtask(kick));
     return const SyncStatus();
@@ -125,11 +136,19 @@ class SyncNotifier extends Notifier<SyncStatus> {
     final outbox = _outbox;
     await outbox.ready;
     final offline = !ref.read(networkProvider);
-    final direct = !offline && !_draining && outbox.nextPending() == null;
-    final op = build(offline);
-    // Chỉ thay bản đang "cần xem lại" của chính người này; bản đã gửi lại thì để yên.
+    final op = _withCustomer(outbox, build(offline));
+    // Giao dịch của khách còn chờ lên máy chủ thì xếp hàng sau khách đó, không gửi thẳng.
+    final direct =
+        !offline &&
+        !_draining &&
+        op.waitsCustomer == null &&
+        _next(outbox) == null;
+    // Chỉ thay bản của chính người này mà chắc chắn máy chủ chưa có: bản "cần xem lại" (máy
+    // chủ đã từ chối) hoặc bản chưa gửi lần nào. Bản đã gửi lại, đã thử gửi thì để yên.
     final old = switch (replaces == null ? null : outbox.byId(replaces)) {
-      final o? when o.status == OutboxStatus.failed && o.userId == op.userId =>
+      final o?
+          when (o.status == OutboxStatus.failed || o.neverSent) &&
+              o.userId == op.userId =>
         o,
       _ => null,
     };
@@ -146,6 +165,7 @@ class SyncNotifier extends Notifier<SyncStatus> {
     }
     // Vòng gửi bù không chạy trong lúc gửi thẳng, để không gửi cùng giao dịch hai lần.
     _draining = true;
+    _inFlight = op.id;
     try {
       final res = await _api.post(
         op.path,
@@ -194,11 +214,56 @@ class SyncNotifier extends Notifier<SyncStatus> {
       return SubmitQueued(op);
     } finally {
       _draining = false;
+      _inFlight = null;
       // Có giao dịch xếp hàng trong lúc gửi thẳng: gửi tiếp.
-      if (ref.mounted && _retry == null && outbox.nextPending() != null) {
+      if (ref.mounted && _retry == null && _next(outbox) != null) {
         kick();
       }
     }
+  }
+
+  /// Giao dịch kế tiếp gửi được: không tính đơn đang mở lại ở đơn đang tạo và các giao dịch
+  /// đang giữ lại để sửa, bỏ ([hold]).
+  OutboxOp? _next(OutboxNotifier outbox) => outbox.nextSendable(
+    held: {..._held, ?ref.read(orderDraftProvider).replaces},
+  );
+
+  /// Giao dịch [id] chắc chắn chưa tới máy chủ nên còn sửa, bỏ được: máy chủ đã từ chối ("cần
+  /// xem lại"), hoặc chưa gửi lần nào ([OutboxOp.neverSent]) và không đang trên đường gửi.
+  bool editable(String id) {
+    final op = _outbox.byId(id);
+    if (op == null || _inFlight == id) return false;
+    return op.status == OutboxStatus.failed || op.neverSent;
+  }
+
+  /// Giữ giao dịch [id] lại, không gửi, trong lúc người bán sửa hoặc bỏ nó. Trả `false` khi
+  /// giao dịch không còn sửa được ([editable]): đang gửi, đã gửi, hoặc đã thử gửi.
+  /// Xong việc phải gọi [release].
+  bool hold(String id) {
+    if (!editable(id)) return false;
+    _held.add(id);
+    return true;
+  }
+
+  /// Thôi giữ giao dịch [id]: còn trong hàng chờ thì gửi tiếp.
+  void release(String id) {
+    if (_held.remove(id)) kick();
+  }
+
+  /// Giao dịch của một khách mang mã tạm (thêm lúc mất mạng): khách đã lưu xong thì thay mã
+  /// thật vào ngay; khách còn chờ gửi thì giữ nguyên để xếp hàng sau; khách không còn trên máy
+  /// (đã bỏ) thì báo lỗi để người bán chọn lại khách.
+  OutboxOp _withCustomer(OutboxNotifier outbox, OutboxOp op) {
+    final temp = op.waitsCustomer;
+    if (temp == null) return op;
+    final real = outbox.resolvedCustomerId(temp);
+    if (real != null) return op.resolvedCustomer(temp, real);
+    if (outbox.customerOp(temp) != null) return op;
+    throw ApiException(
+      status: 409,
+      code: 'CUSTOMER_GONE',
+      message: 'Khách này không còn trên máy. Chọn lại khách rồi lưu.',
+    );
   }
 
   /// Gửi các giao dịch đang chờ ngay (có mạng lại, app quay lại, nút "Gửi ngay").
@@ -232,14 +297,23 @@ class SyncNotifier extends Notifier<SyncStatus> {
     if (!ref.read(networkProvider)) return;
     final outbox = _outbox;
     await outbox.ready;
+    // Hai lần gọi liền nhau (có mạng lại, app quay lại) cùng chờ đọc hàng chờ: chỉ một vòng gửi.
+    if (_draining || !ref.mounted) return;
     _draining = true;
     var sent = 0;
     try {
       while (ref.mounted) {
-        final op = outbox.nextPending();
+        final op = _next(outbox);
         if (op == null) break;
         state = SyncStatus(sendingId: op.id);
-        final step = await _send(outbox, op);
+        // Đánh dấu tới khi kết quả đã ghi xuống máy: trong lúc đó không cho sửa, bỏ ([hold]).
+        _inFlight = op.id;
+        final _Step step;
+        try {
+          step = await _send(outbox, op);
+        } finally {
+          _inFlight = null;
+        }
         if (step == _Step.sent) {
           sent++;
           _backoff = 0;
@@ -285,7 +359,11 @@ class SyncNotifier extends Notifier<SyncStatus> {
       data = res.objOrNull('data');
     } on ApiException catch (e) {
       if (e.isUnauthorized) return _Step.stop;
-      if (e.code != 'IDEMPOTENCY_KEY_REUSED') return _refused(outbox, op, e);
+      // Thêm khách thì phải có mã khách của máy chủ mới gửi tiếp được các giao dịch chờ nó,
+      // nên không coi "mã đã dùng" là xong.
+      if (e.code != 'IDEMPOTENCY_KEY_REUSED' || op.isCustomer) {
+        return _refused(outbox, op, e);
+      }
       // Mã này chỉ của giao dịch này: một lần gửi trước (mất phản hồi) đã lưu được.
     } on Object {
       // Không đọc được câu trả lời của máy chủ: coi như máy chủ trả lời sai dạng.
@@ -296,6 +374,12 @@ class SyncNotifier extends Notifier<SyncStatus> {
     } on Object {
       // Máy không ghi được "đã gửi": trên bộ nhớ đã đúng. Mở app lại thì giao dịch gửi lại
       // và máy chủ trả đúng kết quả cũ, không ghi hai lần.
+    }
+    // Khách thêm lúc mất mạng vừa có mã thật: đơn đang tạo còn cầm mã tạm thì đổi theo.
+    final temp = op.tempCustomerId;
+    final real = data?.integerOrNull('id');
+    if (temp != null && real != null && ref.mounted) {
+      ref.read(orderDraftProvider.notifier).remapCustomer(temp, real);
     }
     return _Step.sent;
   }
@@ -361,8 +445,8 @@ class SyncNotifier extends Notifier<SyncStatus> {
   /// Máy chủ có trả lời nhưng báo lỗi (5xx) hoặc trả lời sai dạng ([_badResponse]).
   static bool _serverError(ApiException e) => e.status >= 500;
 
-  /// Máy chủ đã ghi giao dịch: kết quả của `POST /sales` và `POST /customers/{id}/collections`
-  /// luôn có `data.id`. Trả 2xx mà không có (trang bảo trì của hosting, cổng đăng nhập wifi
+  /// Máy chủ đã ghi giao dịch: kết quả của `POST /sales`, `POST /customers/{id}/collections`
+  /// và `POST /customers` luôn có `data.id`. Trả 2xx mà không có (trang bảo trì của hosting, cổng đăng nhập wifi
   /// trả 200 kèm HTML) thì chưa chắc giao dịch đã tới máy chủ: không được coi là đã gửi.
   static bool _recorded(Json res) {
     final data = res['data'];

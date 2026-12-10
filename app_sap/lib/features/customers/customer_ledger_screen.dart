@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/paged.dart';
 import '../../core/theme.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -267,7 +268,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         IconSquareButton(
           icon: AppIcons.edit,
           tooltip: 'Sửa thông tin khách',
-          onPressed: c == null ? null : () => _editCustomer(c),
+          // Khách thêm lúc mất mạng chưa có trên máy chủ: sửa ở màn Chờ gửi.
+          onPressed: c == null || c.isLocal ? null : () => _editCustomer(c),
         ),
       ],
       tabletActions: [
@@ -282,7 +284,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           label: 'Sửa khách',
           icon: AppIcons.edit,
           height: 44,
-          onPressed: c == null ? null : () => _editCustomer(c),
+          onPressed: c == null || c.isLocal ? null : () => _editCustomer(c),
         ),
         const SizedBox(width: 10),
         CompactButton(
@@ -322,7 +324,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     final footer = LoadMoreFooter.paged(state: ledger, onRetry: _loadMore);
     final c = data.customer;
     final phone = c.phoneLabel;
-    final who = ['Khách sỉ', ?phone, if (!c.isActive) 'đã ngừng'].join(', ');
+    final who = [
+      'Khách sỉ',
+      ?phone,
+      if (c.isLocal) 'chờ gửi',
+      if (!c.isActive) 'đã ngừng',
+    ].join(', ');
     return _shell(
       context,
       title: c.name,
@@ -346,6 +353,17 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   Widget? _action(CustomerLedger data, LedgerEntry e, {required bool tablet}) {
     final col = e.collection;
     if (e.kind != LedgerKind.collection || col == null) return null;
+    // Mất mạng: sổ là bản giữ trên máy, sửa và đảo lần thu cần máy chủ nên không có nút.
+    if (data.offline) {
+      return col.isReversed
+          ? Text(
+              'Đã đảo',
+              style: tablet
+                  ? AppText.s(15, c: AppColors.textSecondary, lh: 22)
+                  : AppText.s(13, c: AppColors.textSecondary, lh: 19),
+            )
+          : null;
+    }
     if (col.canEdit) {
       return CompactButton(
         label: 'Sửa',
@@ -379,7 +397,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   /// "Sau đơn lúc 13:42" / "Sau lần thu ngày 07/12" theo dòng sổ mới nhất.
   String? _balanceNote(CustomerLedger data) {
     final last = data.entries.firstOrNull;
-    if (last == null) return null;
+    // Mất mạng: nợ ở trên đã tính các giao dịch trên máy, không còn là nợ sau dòng sổ cuối.
+    if (last == null || data.offline) return null;
     final what = switch (last.kind) {
       LedgerKind.sale => 'đơn',
       LedgerKind.collection => 'lần thu',
@@ -434,6 +453,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        _CachedNote(data),
         StatStrip(cells: _shiftCells(data, tablet: false)),
         const SizedBox(height: 12),
         Container(
@@ -521,6 +541,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             ],
           ),
           const SizedBox(height: 14),
+          _CachedNote(data),
           if (data.entries.isEmpty)
             Container(
               padding: const EdgeInsets.all(28),
@@ -657,6 +678,34 @@ class _PhoneEntry extends StatelessWidget {
   }
 }
 
+/// Mất mạng mà máy có giữ bản sổ của khách: báo các dòng sổ là của lúc nào, và nợ hiện tại
+/// đã tính bao nhiêu giao dịch chờ gửi chưa có trong các dòng đó.
+class _CachedNote extends ConsumerWidget {
+  const _CachedNote(this.data);
+  final CustomerLedger data;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final at = data.cachedAt;
+    if (!data.offline || at == null) return const SizedBox.shrink();
+    final id = data.customer.id;
+    final waiting = ref.watch(
+      outboxProvider.select(
+        (ops) =>
+            ops.where((o) => o.isOpen && o.debtDelta.containsKey(id)).length,
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Callout(
+        'Mất mạng: các dòng sổ và số liệu ca là bản lúc ${time(at)} ${dayMonth(at)}.'
+        '${waiting > 0 ? ' Nợ hiện tại đã tính $waiting giao dịch chờ gửi trên máy, chưa có trong các dòng này.' : ''}',
+        tone: CalloutTone.warn,
+      ),
+    );
+  }
+}
+
 // ------------------------------------------------------------- khung đang tải
 
 class _PhoneLoading extends StatelessWidget {
@@ -783,7 +832,10 @@ class _TabletLoading extends StatelessWidget {
   }
 }
 
-/// Câu ở chỗ các dòng sổ khi sổ trống. Mất mạng thì sổ chỉ có nợ trên máy, chưa có dòng nào.
-String _emptyText(CustomerLedger data) => data.offline
+/// Câu ở chỗ các dòng sổ khi sổ trống. Mất mạng mà máy chưa giữ bản sổ nào của khách thì sổ
+/// chỉ có nợ trên máy, chưa có dòng nào.
+String _emptyText(CustomerLedger data) => data.customer.isLocal
+    ? 'Khách này thêm lúc mất mạng, chưa gửi lên máy chủ nên chưa có dòng sổ. Nợ ở trên là nợ tính trên máy; bán nợ và thu nợ vẫn ghi được, có mạng app gửi khách trước rồi tới các giao dịch.'
+    : data.offline && data.cachedAt == null
     ? 'Mất mạng nên chưa xem được các dòng sổ. Nợ ở trên là nợ tính trên máy; thu nợ vẫn ghi được, có mạng app tự gửi.'
     : 'Chưa có giao dịch nào với khách này.';

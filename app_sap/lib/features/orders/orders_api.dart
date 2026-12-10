@@ -461,6 +461,7 @@ class SalesPage {
     required this.total,
     required this.page,
     required this.lastPage,
+    this.cachedAt,
   });
 
   factory SalesPage.fromJson(Json j) {
@@ -497,7 +498,23 @@ class SalesPage {
   final int page;
   final int lastPage;
 
+  /// Mất mạng: trang này là bản giữ trên máy, tải lúc [cachedAt]; `null` là số của máy chủ.
+  final DateTime? cachedAt;
+
   bool get hasMore => page < lastPage;
+
+  /// Bản giữ trên máy của trang này, tải lúc [at]: không tải thêm trang sau được.
+  SalesPage cachedCopy(DateTime at) => SalesPage(
+    period: period,
+    shiftDate: shiftDate,
+    filtered: filtered,
+    summary: summary,
+    sales: sales,
+    total: total,
+    page: page,
+    lastPage: page,
+    cachedAt: at,
+  );
 
   /// Gộp trang sau vào: giữ số liệu của trang đầu, bỏ đơn trùng.
   SalesPage append(SalesPage next) {
@@ -747,10 +764,17 @@ Future<SalesPage> fetchSales(
   int page = 1,
   int perPage = 50,
 }) async => SalesPage.fromJson(
-  await _api.get(
-    ApiPaths.sales,
-    query: {...query.query, 'per_page': perPage, if (page > 1) 'page': page},
-  ),
+  await fetchSalesJson(query, page: page, perPage: perPage),
+);
+
+/// Kết quả nguyên văn của `GET /sales`, để giữ một bản trên máy xem lúc mất mạng.
+Future<Json> fetchSalesJson(
+  SalesQuery query, {
+  int page = 1,
+  int perPage = 50,
+}) => _api.get(
+  ApiPaths.sales,
+  query: {...query.query, 'per_page': perPage, if (page > 1) 'page': page},
 );
 
 /// Số đơn khớp [query] (nút "Xem 6 đơn" của ngăn lọc).
@@ -758,8 +782,11 @@ Future<int> countSales(SalesQuery query) async =>
     (await fetchSales(query, perPage: 1)).total;
 
 /// `GET /sales/{id}`: chi tiết đơn, có dòng hàng, các lần trả, `can_edit`, `can_return`.
-Future<Sale> fetchSale(int id) async =>
-    Sale.fromJson((await _api.get(ApiPaths.sale(id))).obj('data'));
+Future<Sale> fetchSale(int id) async => Sale.fromJson(await fetchSaleJson(id));
+
+/// `data` nguyên văn của `GET /sales/{id}`, để giữ một bản trên máy xem lúc mất mạng.
+Future<Json> fetchSaleJson(int id) async =>
+    (await _api.get(ApiPaths.sale(id))).obj('data');
 
 /// `PUT /sales/{id}`: sửa đơn. [lines] gồm dòng đang có (`id`) và dòng thêm mới.
 Future<SaleEditResult> updateSale(

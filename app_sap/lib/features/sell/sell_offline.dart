@@ -99,6 +99,8 @@ OutboxOp saleOp({
     debtDelta: {
       if (customer.id != null && debtChange != 0) customer.id!: debtChange,
     },
+    // Khách thêm lúc mất mạng: đơn xếp hàng sau lệnh thêm khách.
+    waitsCustomer: customer.isLocal ? customer.id : null,
   );
 }
 

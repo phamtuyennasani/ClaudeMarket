@@ -6,6 +6,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/riverpod.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -19,22 +20,34 @@ import 'customers_data.dart';
 /// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
 /// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
 /// Hộp sửa còn có nút ngừng khách, hoặc mở lại khách đã ngừng (`is_active`).
+///
+/// Mất mạng thì khách mới được ghi trên máy với mã tạm ([WholesaleCustomer.isLocal]), có mạng
+/// app tự gửi. [pending] là giao dịch thêm khách còn trên máy mà chưa tới máy chủ: hộp mở sẵn
+/// tên, điện thoại, ghi chú của khách đó để sửa trước khi gửi (màn Chờ gửi).
 /// Trả về khách vừa lưu, hoặc null nếu hủy.
 Future<WholesaleCustomer?> showAddCustomer(
   BuildContext context, {
   WholesaleCustomer? edit,
+  OutboxOp? pending,
 }) {
+  assert(edit == null || pending == null);
   final key = GlobalKey<_AddCustomerBodyState>();
   final saving = ValueNotifier(false);
   final tablet = isTablet(context);
+  final adding = edit == null && pending == null;
   return showAppModal<WholesaleCustomer>(
     context,
-    title: edit == null ? 'Thêm khách sỉ' : 'Sửa thông tin khách',
-    subtitle: edit == null
+    title: adding ? 'Thêm khách sỉ' : 'Sửa thông tin khách',
+    subtitle: adding
         ? 'Khách của ${context.providers.read(sessionProvider).stallName}, được mua nợ'
-        : edit.name,
+        : edit?.name ?? pending!.customerName,
     tabletWidth: 600,
-    builder: (_) => _AddCustomerBody(key: key, edit: edit, saving: saving),
+    builder: (_) => _AddCustomerBody(
+      key: key,
+      edit: edit,
+      pending: pending,
+      saving: saving,
+    ),
     footer: (ctx) => ValueListenableBuilder<bool>(
       valueListenable: saving,
       builder: (ctx, busy, _) => ModalFooter(
@@ -45,7 +58,7 @@ Future<WholesaleCustomer?> showAddCustomer(
             onPressed: busy ? null : () => Navigator.of(ctx).pop(),
           ),
           AppButton(
-            label: edit == null ? 'Thêm khách' : 'Lưu thay đổi',
+            label: adding ? 'Thêm khách' : 'Lưu thay đổi',
             icon: tablet ? AppIcons.check : null,
             loading: busy,
             onPressed: () => key.currentState?.submit(),
@@ -57,8 +70,16 @@ Future<WholesaleCustomer?> showAddCustomer(
 }
 
 class _AddCustomerBody extends ConsumerStatefulWidget {
-  const _AddCustomerBody({super.key, required this.saving, this.edit});
+  const _AddCustomerBody({
+    super.key,
+    required this.saving,
+    this.edit,
+    this.pending,
+  });
   final WholesaleCustomer? edit;
+
+  /// Giao dịch thêm khách chưa tới máy chủ đang được sửa.
+  final OutboxOp? pending;
   final ValueNotifier<bool> saving;
 
   @override
@@ -66,11 +87,16 @@ class _AddCustomerBody extends ConsumerStatefulWidget {
 }
 
 class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
-  late final _name = TextEditingController(text: widget.edit?.name ?? '');
-  late final _phone = TextEditingController(
-    text: widget.edit?.phoneLabel ?? '',
-  );
-  late final _note = TextEditingController(text: widget.edit?.note ?? '');
+  /// Khách đang sửa: khách của máy chủ, hoặc khách của giao dịch thêm khách chưa gửi.
+  late final WholesaleCustomer? _initial =
+      widget.edit ??
+      switch (widget.pending?.info.objOrNull('customer')) {
+        final j? => WholesaleCustomer.fromJson(j),
+        null => null,
+      };
+  late final _name = TextEditingController(text: _initial?.name ?? '');
+  late final _phone = TextEditingController(text: _initial?.phoneLabel ?? '');
+  late final _note = TextEditingController(text: _initial?.note ?? '');
   String? _nameError;
   String? _phoneError;
   String? _noteError;
@@ -170,7 +196,15 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     final actions = ref.read(customerActionsProvider);
     try {
       final edit = widget.edit;
-      final saved = edit == null
+      final pending = widget.pending;
+      final saved = pending != null
+          ? await actions.updatePendingCustomer(
+              pending,
+              name: name,
+              phone: _phone.text,
+              note: _note.text,
+            )
+          : edit == null
           ? await actions.createCustomer(
               name: name,
               phone: _phone.text,
@@ -275,7 +309,9 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
       ],
     );
     final callout = Callout(
-      widget.edit == null
+      widget.pending != null
+          ? 'Khách này thêm lúc mất mạng, chưa gửi lên máy chủ. Sửa xong app gửi bản mới; các đơn, lần thu đang chờ vẫn theo khách này.'
+          : widget.edit == null
           ? 'Khách mới bắt đầu với nợ bằng 0. Khách đã có giao dịch thì chỉ ngừng, không xóa.'
           : 'Sửa tên, điện thoại hoặc ghi chú. Nợ và sổ nợ của khách giữ nguyên.',
     );

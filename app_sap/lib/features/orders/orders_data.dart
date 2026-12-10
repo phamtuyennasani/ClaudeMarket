@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/offline_cache.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart';
 import '../../data/period.dart';
@@ -104,6 +106,7 @@ class OrdersState {
     this.highlightId,
     this.details = const {},
     this.detailErrors = const {},
+    this.detailsCachedAt = const {},
   });
 
   /// Bộ lọc đang dùng; mặc định là mọi đơn của ca đang mở.
@@ -134,11 +137,17 @@ class OrdersState {
   /// Lỗi của lần tải chi tiết gần nhất, theo id đơn.
   final Map<int, Object> detailErrors;
 
+  /// Mất mạng: chi tiết của các đơn này là bản giữ trên máy, tải lúc đó.
+  final Map<int, DateTime> detailsCachedAt;
+
   /// Chi tiết đã tải của đơn [id].
   Sale? detail(int id) => details[id];
 
   /// Lỗi của lần tải chi tiết gần nhất (khi chưa có bản nào).
   Object? detailError(int id) => detailErrors[id];
+
+  /// Giờ tải của chi tiết đơn [id] khi đang hiện bản giữ trên máy (mất mạng).
+  DateTime? detailCachedAt(int id) => detailsCachedAt[id];
 
   /// Còn trang sau để tự tải khi cuộn tới gần cuối.
   bool get canLoadMore =>
@@ -157,6 +166,7 @@ class OrdersState {
     Object? highlightId = _keep,
     Map<int, Sale>? details,
     Map<int, Object>? detailErrors,
+    Map<int, DateTime>? detailsCachedAt,
   }) => OrdersState(
     query: query ?? this.query,
     page: identical(page, _keep) ? this.page : page as SalesPage?,
@@ -172,6 +182,7 @@ class OrdersState {
         : highlightId as int?,
     details: details ?? this.details,
     detailErrors: detailErrors ?? this.detailErrors,
+    detailsCachedAt: detailsCachedAt ?? this.detailsCachedAt,
   );
 }
 
@@ -179,6 +190,10 @@ class OrdersState {
 ///
 /// Màn danh sách, ngăn chi tiết, màn sửa đơn và hộp trả hàng cùng đọc ở đây, nên sửa đơn
 /// hay trả hàng xong thì mọi chỗ đang hiện đơn đó đổi theo. Đổi tài khoản thì làm lại từ đầu.
+///
+/// Mất mạng: danh sách mặc định (đơn của ca đang mở, trang đầu) và chi tiết các đơn đã mở
+/// lấy từ bản giữ trên máy ([OfflineCache]), có ghi giờ tải ([SalesPage.cachedAt],
+/// [OrdersState.detailCachedAt]). Bộ lọc khác thì vẫn báo mất mạng.
 final ordersProvider = NotifierProvider<OrdersNotifier, OrdersState>(
   OrdersNotifier.new,
 );
@@ -205,15 +220,57 @@ class OrdersNotifier extends Notifier<OrdersState> {
     return load();
   }
 
+  OfflineCache get _cache => ref.read(offlineCacheProvider);
+
+  /// Tải trước đơn của ca đang mở và giữ trên máy, để mất mạng vẫn xem được (gọi định kỳ khi
+  /// có mạng). Không đổi danh sách đang hiện, lỗi thì bỏ qua.
+  Future<void> prefetchShift() async {
+    final cache = _cache;
+    try {
+      final json = await fetchSalesJson(const SalesQuery());
+      SalesPage.fromJson(json);
+      await cache.put(OfflineCache.shiftSales, json);
+    } on Object {
+      // Lần sau tải lại.
+    }
+  }
+
+  /// Danh sách mặc định lấy từ bản giữ trên máy. `false` khi không phải bộ lọc mặc định hoặc
+  /// máy chưa giữ bản nào.
+  Future<bool> _fromCache(int ticket, SalesQuery asked) async {
+    if (asked != const SalesQuery()) return false;
+    final saved = await _cache.get(OfflineCache.shiftSales);
+    if (saved == null || !ref.mounted || ticket != _ticket) return false;
+    final SalesPage page;
+    try {
+      page = SalesPage.fromJson(saved.value).cachedCopy(saved.at);
+    } on Object {
+      return false;
+    }
+    state = state._copy(
+      page: page,
+      pageQuery: asked,
+      error: null,
+      loading: false,
+    );
+    return true;
+  }
+
   /// Tải lại trang đầu theo bộ lọc đang dùng. Lỗi giữ ở [OrdersState.error]; danh sách cũ
   /// vẫn hiện nếu bộ lọc không đổi.
   Future<void> load() async {
     final ticket = ++_ticket;
     final asked = state.query;
     state = state._copy(loading: true, loadingMore: false, moreError: null);
+    if (!ref.read(networkProvider) && await _fromCache(ticket, asked)) return;
+    if (!ref.mounted || ticket != _ticket) return;
     try {
-      final res = await fetchSales(asked);
+      final json = await fetchSalesJson(asked);
+      final res = SalesPage.fromJson(json);
       if (!ref.mounted || ticket != _ticket) return;
+      if (asked == const SalesQuery()) {
+        unawaited(_cache.put(OfflineCache.shiftSales, json));
+      }
       final named = _nameCustomerFrom(asked, res);
       state = state._copy(
         query: named,
@@ -223,6 +280,10 @@ class OrdersNotifier extends Notifier<OrdersState> {
         loading: false,
       );
     } on Exception catch (e) {
+      if (!ref.mounted || ticket != _ticket) return;
+      if (e is ApiException && e.isNetwork && await _fromCache(ticket, asked)) {
+        return;
+      }
       if (!ref.mounted || ticket != _ticket) return;
       state = state._copy(
         error: e,
@@ -285,13 +346,35 @@ class OrdersNotifier extends Notifier<OrdersState> {
     if (state.detailErrors.containsKey(id)) {
       state = state._copy(detailErrors: {...state.detailErrors}..remove(id));
     }
+    final cache = _cache;
     try {
-      final sale = await fetchSale(id);
+      final json = await fetchSaleJson(id);
+      final sale = Sale.fromJson(json);
       if (!ref.mounted || account != _account) return null;
-      state = state._copy(details: {...state.details, id: sale});
+      state = state._copy(
+        details: {...state.details, id: sale},
+        detailsCachedAt: {...state.detailsCachedAt}..remove(id),
+      );
+      unawaited(cache.put(OfflineCache.sale(id), json));
       return sale;
     } on Exception catch (e) {
       if (!ref.mounted || account != _account) return null;
+      if (e is ApiException && e.isNetwork) {
+        final saved = await cache.get(OfflineCache.sale(id));
+        if (!ref.mounted || account != _account) return null;
+        if (saved != null) {
+          try {
+            final sale = Sale.fromJson(saved.value);
+            state = state._copy(
+              details: {...state.details, id: sale},
+              detailsCachedAt: {...state.detailsCachedAt, id: saved.at},
+            );
+            return sale;
+          } on Object {
+            // Bản giữ không đọc được: báo lỗi mạng như trước.
+          }
+        }
+      }
       state = state._copy(detailErrors: {...state.detailErrors, id: e});
       return null;
     }

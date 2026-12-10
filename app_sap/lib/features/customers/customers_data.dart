@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/paged.dart';
 import '../../core/riverpod.dart';
 import '../../data/offline/network.dart';
+import '../../data/offline/offline_cache.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/offline/snapshot.dart';
 import '../../data/offline/sync.dart';
 import '../../data/payment_method.dart';
@@ -80,20 +84,20 @@ void _reloadAfterWrite(Ref ref, Future<Object?> Function() load) {
 Future<T> _orOffline<T>(
   Ref ref,
   Future<T> Function() fetch,
-  T? Function(OfflineView view) offline,
+  FutureOr<T?> Function(OfflineView view) offline,
 ) async {
-  T? local() => switch (ref.read(offlineViewProvider)) {
-    final view? => offline(view),
+  Future<T?> local() async => switch (ref.read(offlineViewProvider)) {
+    final view? => await offline(view),
     null => null,
   };
   if (!ref.read(networkProvider)) {
-    if (local() case final v?) return v;
+    if (await local() case final v?) return v;
   }
   try {
     return await fetch();
   } on ApiException catch (e) {
-    if (e.isNetwork) {
-      if (local() case final v?) return v;
+    if (e.isNetwork && ref.mounted) {
+      if (await local() case final v?) return v;
     }
     rethrow;
   }
@@ -125,15 +129,39 @@ class CustomerListNotifier extends Notifier<Paged<CustomerList>>
   }
 
   @override
-  Future<CustomerList> fetchPage(int page) => _orOffline(
-    ref,
-    () => fetchCustomers(
+  Future<CustomerList> fetchPage(int page) => _orOffline(ref, () async {
+    final list = await fetchCustomers(
       owingOnly: !query.showAll,
       query: query.query,
       page: page,
-    ),
-    _offline,
-  );
+    );
+    return page == 1 && ref.mounted ? _withPending(list) : list;
+  }, _offline);
+
+  /// Có mạng mà trên máy còn khách thêm lúc mất mạng chưa gửi được (đang chờ, hoặc máy chủ
+  /// không nhận): máy chủ chưa biết các khách đó, ghép họ lên đầu trang đầu để vẫn mở được sổ
+  /// và thu nợ.
+  CustomerList _withPending(CustomerList list) {
+    final all = [
+      for (final j in pendingCustomers(ref.read(outboxProvider)))
+        WholesaleCustomer.fromJson(j),
+    ];
+    if (all.isEmpty) return list;
+    final q = query.query.trim();
+    return CustomerList(
+      customers: [
+        for (final c in all)
+          if ((query.showAll || c.debt > 0) && c.matches(q)) c,
+        ...list.customers,
+      ],
+      owingCount: list.owingCount + all.where((c) => c.debt > 0).length,
+      allCount: list.allCount + all.length,
+      totalDebt: list.totalDebt + all.fold(0, (sum, c) => sum + c.debt),
+      query: list.query,
+      page: list.page,
+      lastPage: list.lastPage,
+    );
+  }
 
   /// Danh sách theo bản chụp trên máy: lọc, tìm và xếp như máy chủ.
   CustomerList _offline(OfflineView view) {
@@ -177,16 +205,58 @@ class CustomerLedgerNotifier extends Notifier<Paged<CustomerLedger>>
   }
 
   @override
-  Future<CustomerLedger> fetchPage(int page) => _orOffline(
-    ref,
-    () => fetchLedger(customerId, page: page),
-    (view) => switch (view.customers
-        .where((c) => c['id'] == customerId)
-        .firstOrNull) {
-      final j? => CustomerLedger.offline(WholesaleCustomer.fromJson(j)),
-      null => null,
-    },
-  );
+  Future<CustomerLedger> fetchPage(int page) async {
+    final cache = ref.read(offlineCacheProvider);
+    final outbox = ref.read(outboxProvider.notifier);
+    await outbox.ready;
+    if (!ref.mounted) throw StateError('Sổ nợ đã đóng');
+    // Khách thêm lúc mất mạng: đường dẫn còn cầm mã tạm. Đã lên máy chủ thì đọc sổ theo mã
+    // thật; còn chờ gửi thì chỉ có khách và nợ tính trên máy, không hỏi máy chủ.
+    final id = outbox.resolvedCustomerId(customerId);
+    if (id == null) {
+      final j = pendingCustomers(
+        ref.read(outboxProvider),
+      ).where((c) => c['id'] == customerId).firstOrNull;
+      if (j == null) {
+        throw ApiException(status: 404, message: 'Không tìm thấy khách này.');
+      }
+      return CustomerLedger.offline(WholesaleCustomer.fromJson(j));
+    }
+    return _orOffline(ref, () async {
+      final res = await fetchLedgerJson(id, page: page);
+      final ledger = CustomerLedger.fromJson(res);
+      // Giữ trang đầu trên máy để mất mạng vẫn xem lại được sổ.
+      if (page == 1) unawaited(cache.put(OfflineCache.ledger(id), res));
+      return ledger;
+    }, (view) => _offline(view, id, cache));
+  }
+
+  /// Mất mạng: khách và nợ theo bản chụp (đã tính các giao dịch chờ gửi), các dòng sổ theo
+  /// bản giữ từ lần xem gần nhất lúc còn mạng. Khách đã ngừng không có trong bản chụp thì lấy
+  /// theo bản giữ.
+  static Future<CustomerLedger?> _offline(
+    OfflineView view,
+    int id,
+    OfflineCache cache,
+  ) async {
+    final j = view.customers.where((c) => c['id'] == id).firstOrNull;
+    final saved = await cache.get(OfflineCache.ledger(id));
+    CustomerLedger? kept;
+    if (saved != null) {
+      try {
+        kept = CustomerLedger.fromJson(saved.value);
+      } on Object {
+        // Bản giữ không còn đọc được: coi như chưa có.
+      }
+    }
+    final customer = j == null ? kept?.customer : WholesaleCustomer.fromJson(j);
+    if (customer == null) return null;
+    return CustomerLedger.offline(
+      customer,
+      cached: kept,
+      cachedAt: kept == null ? null : saved?.at,
+    );
+  }
 }
 
 /// Lệnh ghi của nhóm khách sỉ. Mỗi lệnh ghi xong thì các màn khách sỉ tải lại
@@ -197,21 +267,131 @@ class CustomerActions {
   CustomerActions(this._ref);
   final Ref _ref;
 
-  /// `POST /customers`. Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`.
+  /// Thêm khách sỉ. Có mạng: `POST /customers`. Mất mạng (hoặc gọi mà mất phản hồi): ghi
+  /// khách vào hàng chờ gửi với mã tạm (số âm, [WholesaleCustomer.isLocal]) và trả khách đó;
+  /// bán nợ, thu nợ cho khách này xếp hàng sau lệnh thêm khách. Lần gửi bù dùng lại
+  /// [idempotencyKey] và đúng nội dung, nên máy chủ chỉ có một khách.
+  ///
+  /// Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note` (mất mạng thì kiểm
+  /// tại máy theo bản chụp); máy chưa có bản chụp thì báo lỗi mạng như trước.
   Future<WholesaleCustomer> createCustomer({
     required String name,
     String? phone,
     String? note,
     required String idempotencyKey,
   }) async {
-    final saved = await api.createCustomer(
+    ApiException? lost;
+    if (_ref.read(networkProvider)) {
+      try {
+        final saved = await api.createCustomer(
+          name: name,
+          phone: phone,
+          note: note,
+          idempotencyKey: idempotencyKey,
+        );
+        _afterWrite();
+        return saved;
+      } on ApiException catch (e) {
+        if (!e.isNetwork || !_ref.mounted) rethrow;
+        lost = e;
+      }
+    }
+    final view = _ref.read(offlineViewProvider);
+    if (view == null) {
+      throw lost ??
+          ApiException(
+            status: 0,
+            code: 'NETWORK',
+            message: ApiClient.networkMessage,
+          );
+    }
+    final who = _ref.read(sessionProvider);
+    final outbox = _ref.read(outboxProvider.notifier);
+    final sync = _ref.read(syncProvider.notifier);
+    final revision = _ref.read(customersRevisionProvider.notifier);
+    checkCustomerInput(name: name, phone: phone, note: note);
+    await outbox.ready;
+    // Bấm lại cùng một lần thêm (lần trước đã ghi xuống máy): trả đúng khách đó.
+    var op = outbox.byId(idempotencyKey);
+    if (op == null) {
+      checkPhoneFree(view.customers, phone);
+      op = customerOp(
+        id: idempotencyKey,
+        tempId: outbox.newTempCustomerId(),
+        name: name,
+        phone: phone,
+        note: note,
+        userId: who.userId ?? 0,
+        userName: who.staffName,
+        stallId: who.stallId,
+        tried: lost != null,
+      );
+      try {
+        await outbox.add(op);
+      } on Object {
+        throw deviceStorageFailed();
+      }
+    }
+    if (_ref.mounted) {
+      sync.kick();
+      revision.bump();
+    }
+    final customer = op.info.obj('customer');
+    return WholesaleCustomer.fromJson({
+      ...customer,
+      'id': op.serverRef ?? customer['id'],
+    });
+  }
+
+  /// Sửa tên, điện thoại, ghi chú của một khách thêm lúc mất mạng mà chắc chắn chưa tới máy
+  /// chủ ([op]: chưa gửi lần nào, hoặc máy chủ đã từ chối). Giao dịch thêm khách được thay
+  /// bằng bản mới (mã mới), khách giữ mã tạm nên các đơn, lần thu đang chờ vẫn theo đúng khách.
+  Future<WholesaleCustomer> updatePendingCustomer(
+    OutboxOp op, {
+    required String name,
+    String? phone,
+    String? note,
+  }) async {
+    final temp = op.tempCustomerId;
+    final outbox = _ref.read(outboxProvider.notifier);
+    final sync = _ref.read(syncProvider.notifier);
+    final revision = _ref.read(customersRevisionProvider.notifier);
+    checkCustomerInput(name: name, phone: phone, note: note);
+    checkPhoneFree(
+      _ref.read(offlineViewProvider)?.customers ??
+          pendingCustomers(_ref.read(outboxProvider)),
+      phone,
+      except: temp,
+    );
+    if (temp == null || !sync.hold(op.id)) {
+      throw ApiException(
+        status: 409,
+        code: 'OP_BUSY',
+        message:
+            'Khách này đang được gửi lên máy chủ nên không sửa ở đây được nữa. '
+            'Chờ gửi xong rồi sửa ở sổ nợ của khách.',
+      );
+    }
+    final next = customerOp(
+      id: newOutboxId(),
+      tempId: temp,
       name: name,
       phone: phone,
       note: note,
-      idempotencyKey: idempotencyKey,
+      userId: op.userId,
+      userName: op.userName,
+      stallId: op.stallId,
+      now: op.createdAt,
     );
-    _afterWrite();
-    return saved;
+    try {
+      await outbox.replace(op.id, next);
+    } on Object {
+      throw deviceStorageFailed();
+    } finally {
+      sync.release(op.id);
+    }
+    if (_ref.mounted) revision.bump();
+    return WholesaleCustomer.fromJson(next.info.obj('customer'));
   }
 
   /// `PATCH /customers/{id}`: sửa tên, điện thoại, ghi chú.

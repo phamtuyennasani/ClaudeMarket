@@ -230,9 +230,19 @@ class SellCustomersNotifier extends Notifier<Paged<CustomerPage>>
       if (_offline() case final p?) return p;
     }
     try {
-      return await fetchSellCustomers(q: query, page: page);
+      final res = await fetchSellCustomers(q: query, page: page);
+      if (page > 1 || !ref.mounted) return res;
+      // Khách thêm lúc mất mạng còn chờ gửi: máy chủ chưa biết, ghép lên đầu để vẫn chọn được.
+      final pending = _matching(pendingCustomers(ref.read(outboxProvider)));
+      return pending.isEmpty
+          ? res
+          : CustomerPage(
+              customers: [...pending, ...res.customers],
+              page: res.page,
+              lastPage: res.lastPage,
+            );
     } on ApiException catch (e) {
-      if (e.isNetwork) {
+      if (e.isNetwork && ref.mounted) {
         if (_offline() case final p?) return p;
       }
       rethrow;
@@ -243,17 +253,26 @@ class SellCustomersNotifier extends Notifier<Paged<CustomerPage>>
   CustomerPage? _offline() {
     final view = ref.read(offlineViewProvider);
     if (view == null) return null;
+    return CustomerPage(
+      customers: _matching(view.customers),
+      page: 1,
+      lastPage: 1,
+    );
+  }
+
+  /// Các khách trong [rows] (dòng như `GET /customers`) khớp từ tìm: tên không dấu hoặc số
+  /// điện thoại.
+  List<DraftCustomer> _matching(List<Json> rows) {
     final q = foldVietnamese(query.trim());
     final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
-    final list = [
-      for (final j in view.customers)
+    return [
+      for (final j in rows)
         if (q.isEmpty ||
             foldVietnamese(j['name'] as String).contains(q) ||
             (digits.isNotEmpty &&
                 ((j['phone'] as String?) ?? '').contains(digits)))
           DraftCustomer.fromJson(j),
     ];
-    return CustomerPage(customers: list, page: 1, lastPage: 1);
   }
 }
 

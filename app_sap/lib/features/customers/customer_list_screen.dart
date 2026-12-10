@@ -151,7 +151,12 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
     if (added == null || !mounted) return;
     _clearSearch();
     showAll.set(true);
-    showToast(context, 'Đã thêm khách ${added.name}');
+    showToast(
+      context,
+      added.isLocal
+          ? 'Mất mạng: đã ghi khách ${added.name} trên máy, có mạng app tự gửi. Bán nợ cho khách này vẫn được.'
+          : 'Đã thêm khách ${added.name}',
+    );
   }
 
   void _open(WholesaleCustomer c) => context.go('/khach/${c.id}');
@@ -469,7 +474,9 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
                               ),
                             ),
                             Text(
-                              c.isActive
+                              c.isLocal
+                                  ? ['Chờ gửi', ?c.phoneLabel].join(', ')
+                                  : c.isActive
                                   ? c.phoneLabel ?? 'Chưa có số điện thoại'
                                   : ['Đã ngừng', ?c.phoneLabel].join(', '),
                               maxLines: 1,
@@ -592,6 +599,7 @@ class _PhoneRow extends StatelessWidget {
   final VoidCallback onTap;
 
   String get _caption {
+    if (customer.isLocal) return 'Thêm lúc mất mạng, chờ gửi';
     if (!customer.isActive) return 'Đã ngừng';
     final paid = customer.lastCollectedAt;
     if (paid == null) return 'Chưa thu lần nào';

@@ -50,6 +50,7 @@ Future<OrderSheetAction?> showOrderSheet(
         return OrderDetailBody(
           sale: detail,
           tablet: true,
+          cachedAt: orders.detailCachedAt(sale.id),
           onCustomer: () =>
               Navigator.of(context).pop(OrderSheetAction.customer),
         );
@@ -59,6 +60,10 @@ Future<OrderSheetAction?> showOrderSheet(
       builder: (context, ref, _) {
         final detail = ref.watch(
           ordersProvider.select((o) => o.detail(sale.id)),
+        );
+        // Bản giữ trên máy lúc mất mạng: sửa, trả hàng cần máy chủ.
+        final cached = ref.watch(
+          ordersProvider.select((o) => o.detailCachedAt(sale.id) != null),
         );
         // B07: đơn của ca đã chốt chỉ xem, chân ngăn chỉ có nút "Đóng".
         if ((detail ?? sale).readOnly) {
@@ -80,7 +85,7 @@ Future<OrderSheetAction?> showOrderSheet(
               label: 'Khách trả hàng',
               icon: AppIcons.undo,
               variant: ButtonVariant.secondary,
-              onPressed: detail != null && detail.returnable
+              onPressed: detail != null && detail.returnable && !cached
                   ? () =>
                         Navigator.of(context).pop(OrderSheetAction.returnGoods)
                   : null,
@@ -88,7 +93,7 @@ Future<OrderSheetAction?> showOrderSheet(
             AppButton(
               label: 'Sửa đơn',
               icon: AppIcons.edit,
-              onPressed: detail != null && detail.canEdit
+              onPressed: detail != null && detail.canEdit && !cached
                   ? () => Navigator.of(context).pop(OrderSheetAction.edit)
                   : null,
             ),
@@ -141,6 +146,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     }
     final orders = ref.watch(ordersProvider);
     final sale = orders.detail(id);
+    final cachedAt = orders.detailCachedAt(id);
     if (sale == null) {
       return AppPage(
         tab: NavTab.orders,
@@ -168,13 +174,13 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 AppButton(
                   label: 'Khách trả hàng',
                   variant: ButtonVariant.secondary,
-                  onPressed: sale.returnable
+                  onPressed: sale.returnable && cachedAt == null
                       ? () => context.push('/don/${sale.id}/tra-hang')
                       : null,
                 ),
                 AppButton(
                   label: 'Sửa đơn',
-                  onPressed: sale.canEdit
+                  onPressed: sale.canEdit && cachedAt == null
                       ? () => context.push('/don/${sale.id}/sua')
                       : null,
                 ),
@@ -188,6 +194,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           child: OrderDetailBody(
             sale: sale,
             tablet: false,
+            cachedAt: cachedAt,
             onCustomer: () {
               final c = sale.customer;
               if (c != null) context.push('/khach/${c.id}');
@@ -206,10 +213,14 @@ class OrderDetailBody extends StatelessWidget {
     required this.sale,
     required this.tablet,
     this.onCustomer,
+    this.cachedAt,
   });
 
   final Sale sale;
   final bool tablet;
+
+  /// Mất mạng: [sale] là bản giữ trên máy, tải lúc này.
+  final DateTime? cachedAt;
 
   /// Bấm tên khách sỉ: sang sổ nợ của khách.
   final VoidCallback? onCustomer;
@@ -219,9 +230,17 @@ class OrderDetailBody extends StatelessWidget {
     final gap = SizedBox(height: tablet ? 14 : 12);
     final onTap = sale.isRetail ? null : onCustomer;
     final readOnly = sale.readOnly;
+    final at = cachedAt;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (at != null) ...[
+          Callout(
+            'Mất mạng: đây là bản lúc ${time(at)} ${dayMonth(at)} giữ trên máy. Sửa đơn, ghi trả hàng cần có mạng.',
+            tone: CalloutTone.warn,
+          ),
+          gap,
+        ],
         // B07 điện thoại: ghi chú "chỉ xem" ở đầu; tablet ở cuối như B02.
         if (readOnly && !tablet) ...[Callout(readOnlyNote(sale)), gap],
         tablet

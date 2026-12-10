@@ -6,6 +6,7 @@ import '../../core/paged.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/payment_method.dart';
 import '../../data/session.dart';
+import '../../widgets/display.dart' show InitialsAvatar;
 
 // Khách sỉ và công nợ (E01 đến E05): mô hình và lệnh gọi `/customers`, `/collections`.
 // Xem `backend/docs/api-app-sap.md`, phần "Khách sỉ và công nợ".
@@ -83,6 +84,10 @@ class WholesaleCustomer {
 
   /// "0908 555 214".
   String? get phoneLabel => phone == null ? null : formatPhone(phone!);
+
+  /// Khách thêm lúc mất mạng, chưa lên máy chủ: [id] là mã tạm (số âm). Bán nợ và thu nợ
+  /// vẫn ghi được (xếp hàng sau lệnh thêm khách); sửa, ngừng khách thì chờ có mã thật.
+  bool get isLocal => id < 0;
 
   /// Cùng khách với nợ [value] (lần thu ghi trên máy lúc mất mạng).
   WholesaleCustomer withDebt(int value) => WholesaleCustomer(
@@ -385,21 +390,35 @@ class CustomerLedger implements PagedData<CustomerLedger> {
     this.page = 1,
     this.lastPage = 1,
     this.offline = false,
+    this.cachedAt,
   });
 
-  /// Mất mạng: khách và nợ theo bản chụp trên máy, chưa có dòng sổ.
-  factory CustomerLedger.offline(WholesaleCustomer customer) => CustomerLedger(
-    customer: customer,
-    shift: const ShiftDebtStats(
-      shiftId: null,
-      newDebt: 0,
-      debtOrdersCount: 0,
-      collected: 0,
-      collectionsCount: 0,
-    ),
-    entries: const [],
-    offline: true,
-  );
+  /// Mất mạng: khách và nợ theo bản chụp trên máy. [entries] và [shift] là bản sổ giữ từ
+  /// lần xem gần nhất lúc còn mạng ([cachedAt]); chưa xem lần nào thì chưa có dòng sổ.
+  factory CustomerLedger.offline(
+    WholesaleCustomer customer, {
+    CustomerLedger? cached,
+    DateTime? cachedAt,
+  }) => cached != null
+      ? CustomerLedger(
+          customer: customer,
+          shift: cached.shift,
+          entries: cached.entries,
+          offline: true,
+          cachedAt: cachedAt,
+        )
+      : CustomerLedger(
+          customer: customer,
+          shift: const ShiftDebtStats(
+            shiftId: null,
+            newDebt: 0,
+            debtOrdersCount: 0,
+            collected: 0,
+            collectionsCount: 0,
+          ),
+          entries: const [],
+          offline: true,
+        );
 
   factory CustomerLedger.fromJson(Json j) {
     final meta = j.objOrNull('meta');
@@ -430,8 +449,12 @@ class CustomerLedger implements PagedData<CustomerLedger> {
   final int page;
   final int lastPage;
 
-  /// Mất mạng: chỉ có khách và nợ trên máy, chưa xem được dòng sổ.
+  /// Mất mạng: khách và nợ tính trên máy; các dòng sổ là bản giữ từ lúc [cachedAt], hoặc
+  /// chưa có dòng nào.
   final bool offline;
+
+  /// Giờ máy lúc tải bản sổ đang hiện khi [offline]; `null` khi chưa có bản nào trên máy.
+  final DateTime? cachedAt;
 
   @override
   bool get hasMore => page < lastPage;
@@ -512,14 +535,15 @@ Future<CustomerList> fetchCustomers({
 }
 
 /// `GET /customers/{id}`: số dư, số liệu ca đang mở, các dòng sổ.
-Future<CustomerLedger> fetchLedger(int customerId, {int page = 1}) async {
-  final res = await _api.get(
-    ApiPaths.customer(customerId),
-    query: {if (page > 1) 'page': page},
-    wait: customerWait,
-  );
-  return CustomerLedger.fromJson(res);
-}
+Future<CustomerLedger> fetchLedger(int customerId, {int page = 1}) async =>
+    CustomerLedger.fromJson(await fetchLedgerJson(customerId, page: page));
+
+/// Kết quả nguyên văn của `GET /customers/{id}`, để giữ một bản trên máy xem lúc mất mạng.
+Future<Json> fetchLedgerJson(int customerId, {int page = 1}) => _api.get(
+  ApiPaths.customer(customerId),
+  query: {if (page > 1) 'page': page},
+  wait: customerWait,
+);
 
 /// `POST /customers`. Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`.
 Future<WholesaleCustomer> createCustomer({
@@ -532,6 +556,7 @@ Future<WholesaleCustomer> createCustomer({
     ApiPaths.customers,
     body: _customerBody(name: name, phone: phone, note: note),
     idempotencyKey: idempotencyKey,
+    wait: customerWait,
   );
   return WholesaleCustomer.fromJson(res.obj('data'));
 }
@@ -601,6 +626,94 @@ OutboxOp collectionOp({
       'debt_before': customer.debt,
     },
     debtDelta: {customer.id: -amount},
+    // Khách thêm lúc mất mạng: lần thu xếp hàng sau lệnh thêm khách.
+    waitsCustomer: customer.isLocal ? customer.id : null,
+  );
+}
+
+/// Thêm khách sỉ lúc mất mạng thành một giao dịch của hàng chờ gửi (`POST /customers`).
+///
+/// [id] là mã `Idempotency-Key` của lần bấm thêm; [tempId] là mã tạm (số âm) của khách trên
+/// máy tới khi máy chủ cấp mã thật. Nội dung gửi giống hệt lúc có mạng ([createCustomer]), nên
+/// lần gọi thẳng trước đó đã tới máy chủ mà mất phản hồi thì gửi lại vẫn chỉ có một khách.
+/// Lỗi khi gửi: `CUSTOMER_PHONE_TAKEN` (`meta.customer_id` là khách đã có số đó).
+OutboxOp customerOp({
+  required String id,
+  required int tempId,
+  required String name,
+  String? phone,
+  String? note,
+  required int userId,
+  String? userName,
+  required int? stallId,
+  bool tried = false,
+  DateTime? now,
+}) {
+  final body = _customerBody(name: name, phone: phone, note: note);
+  return OutboxOp(
+    id: id,
+    kind: OutboxKind.customer,
+    userId: userId,
+    userName: userName,
+    stallId: stallId,
+    createdAt: now ?? DateTime.now(),
+    path: ApiPaths.customers,
+    body: body,
+    // Đã gọi thẳng một lần mà mất phản hồi: có thể máy chủ đã nhận, không cho sửa hay bỏ.
+    attempts: tried ? 1 : 0,
+    info: {
+      'temp_id': tempId,
+      'customer_name': body['name'],
+      'customer': {
+        'id': tempId,
+        'name': body['name'],
+        'initials': InitialsAvatar.initialsOf(body['name']! as String),
+        'phone': body['phone'],
+        'note': body['note'],
+        'debt_balance': 0,
+        'last_collected_at': null,
+        'is_active': true,
+      },
+    },
+  );
+}
+
+/// Số điện thoại [phone] đã có ở một khách trong [customers] (các dòng như `GET /customers`,
+/// không tính khách mã [except]) thì ném `CUSTOMER_PHONE_TAKEN` như máy chủ. So theo chữ số.
+void checkPhoneFree(Iterable<Json> customers, String? phone, {int? except}) {
+  String digits(Object? v) => '${v ?? ''}'.replaceAll(RegExp(r'[^0-9]'), '');
+  final wanted = digits(phone);
+  if (wanted.isEmpty) return;
+  for (final c in customers) {
+    if (c['id'] == except || digits(c['phone']) != wanted) continue;
+    throw ApiException(
+      status: 422,
+      code: 'CUSTOMER_PHONE_TAKEN',
+      message: 'Số điện thoại này đã có ở khách ${c['name']}.',
+      meta: {'customer_id': c['id']},
+    );
+  }
+}
+
+/// Kiểm tại máy như máy chủ trước khi ghi khách vào hàng chờ, để lỗi gõ sai hiện ngay chứ
+/// không đợi tới lúc có mạng. Ném [ApiException] cùng dạng với máy chủ.
+void checkCustomerInput({required String name, String? phone, String? note}) {
+  final body = _customerBody(name: name, phone: phone, note: note);
+  final n = (body['name']! as String).replaceAll(RegExp(r'\s+'), ' ');
+  final p = body['phone'] as String?;
+  final errors = <String, List<String>>{
+    if (n.length < 2) 'name': ['Tên khách phải có ít nhất 2 ký tự.'],
+    if (n.length > 120) 'name': ['Tên khách không dài quá 120 ký tự.'],
+    if (p != null && !RegExp(r'^[0-9+().-]{8,30}$').hasMatch(p))
+      'phone': ['Số điện thoại chưa đúng định dạng.'],
+    if ((body['note'] as String? ?? '').length > 500)
+      'note': ['Ghi chú không dài quá 500 ký tự.'],
+  };
+  if (errors.isEmpty) return;
+  throw ApiException(
+    status: 422,
+    message: errors.values.first.first,
+    errors: errors,
   );
 }
 

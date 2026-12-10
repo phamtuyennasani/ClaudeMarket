@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   calendar_date_picker2: ^3.0.0
+  cryptography: ^2.9.0
   flutter:
     sdk: flutter
   flutter_localizations:
