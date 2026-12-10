@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\OfflineController;
 use App\Http\Controllers\Api\V1\PeriodController;
 use App\Http\Controllers\Api\V1\PushInstallationController;
 use App\Http\Controllers\Api\V1\ReceiptController;
@@ -41,6 +42,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('products/{product}/image', [SellController::class, 'productImage'])->whereNumber('product')->name('products.image');
         Route::post('sales/quote', [SaleController::class, 'quote'])->name('sales.quote');
         Route::post('sales', [SaleController::class, 'store'])->name('sales.store');
+
+        // Bản chụp sản phẩm, lô, khách sỉ để app bán và thu nợ khi mất mạng
+        Route::get('offline/snapshot', [OfflineController::class, 'snapshot'])->name('offline.snapshot');
 
         // Đơn và trả hàng
         Route::get('sales', [SaleController::class, 'index'])->name('sales.index');

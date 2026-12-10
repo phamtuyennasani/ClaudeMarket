@@ -1,0 +1,442 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:app_sap/api/api_client.dart';
+
+import 'package:app_sap/data/offline/network.dart';
+import 'package:app_sap/data/offline/outbox.dart';
+import 'package:app_sap/data/offline/snapshot.dart';
+import 'package:app_sap/data/order_draft.dart';
+import 'package:app_sap/data/payment_method.dart';
+import 'package:app_sap/features/sell/sell_offline.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+
+import '../support/test_app.dart';
+
+/// Bán hàng và thu nợ khi mất mạng: bản chụp trên máy, hàng chờ gửi, gửi bù khi có mạng,
+/// giao dịch máy chủ không nhận. Xem phần "Bán và thu nợ khi mất mạng" ở `README.md`.
+
+const _jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
+
+http.Response _json(Object body, int status) =>
+    http.Response(jsonEncode(body), status, headers: _jsonHeaders);
+
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+String _path(GoRouter router) =>
+    router.routerDelegate.currentConfiguration.uri.path;
+
+/// Bản chụp của Sạp A1 (`test/fixtures/GET/offline/snapshot.json`), tải lúc 13:00.
+OfflineSnapshot _snapshot() {
+  final j = FakeApi.fixture('GET/offline/snapshot');
+  return OfflineSnapshot(
+    stallId: j['stall_id'] as int,
+    fetchedAt: DateTime(2026, 12, 8, 13),
+    products: (j['products'] as List).cast(),
+    customers: (j['customers'] as List).cast(),
+  );
+}
+
+/// Máy đã có bản chụp và đang mất mạng: mọi lệnh đều không tới máy chủ.
+void _goOffline() {
+  final c = FakeApi.container;
+  c.read(offlineSnapshotProvider.notifier).debugSet(_snapshot());
+  FakeApi.offline = true;
+  c.read(networkProvider.notifier).debugSet(false);
+}
+
+/// Có mạng lại.
+void _goOnline() {
+  FakeApi.offline = false;
+  FakeApi.container.read(networkProvider.notifier).debugSet(true);
+}
+
+List<OutboxOp> get _ops => FakeApi.container.read(outboxProvider);
+
+/// Hai thùng cà tím của lô 1 (lô nhận 05/12, thùng 20 kg).
+DraftLine _eggplant({num quantity = 2}) => DraftLine(
+  productId: 1,
+  productName: 'Cà tím',
+  lotId: 1,
+  lotReceivedAt: DateTime(2026, 12, 5, 21, 15),
+  packagingId: 1,
+  byBaseUnit: false,
+  factorEditable: false,
+  defaultFactor: 20,
+  factor: 20,
+  optionLabel: 'Thùng 20 kg',
+  unitName: 'thùng',
+  baseUnit: 'kg',
+  quantity: quantity,
+  unitPrice: 340000,
+);
+
+const _utMuoi = DraftCustomer(
+  id: 1,
+  name: 'Quán cơm Út Mười',
+  initials: 'ÚM',
+  phone: '0908555214',
+  debt: 4060000,
+);
+
+void main() {
+  setUpAppTests();
+
+  group('tính trên máy', () {
+    test('khách lẻ: trả đủ, dư thì trả lại', () {
+      final q = localQuote(total: 680000, given: 700000);
+      expect(q.paymentStatus, 'paid');
+      expect(q.changeAmount, 20000);
+      expect(q.debtAmount, 0);
+      expect(q.debtAfter, isNull);
+    });
+
+    test('khách sỉ: trả cho đơn trước, dư trừ nợ cũ, còn dư mới trả lại', () {
+      final q = localQuote(total: 1515000, given: 2000000, debt: 300000);
+      expect(q.paidAmount, 1515000);
+      expect(q.debtPaymentAmount, 300000);
+      expect(q.changeAmount, 185000);
+      expect(q.debtAfter, 0);
+
+      final partial = localQuote(total: 1515000, given: 500000, debt: 300000);
+      expect(partial.paymentStatus, 'partial');
+      expect(partial.paymentStatusLabel, 'Trả một phần');
+      expect(partial.debtAmount, 1015000);
+      expect(partial.debtAfter, 1315000);
+
+      final debt = localQuote(total: 1515000, given: 0, debt: 0);
+      expect(debt.paymentStatus, 'debt');
+      expect(debt.paymentStatusLabel, 'Ghi nợ');
+    });
+  });
+
+  group('bản chụp trừ các giao dịch trên máy', () {
+    OfflineView view({
+      Map<int, int> lots = const {},
+      Map<int, int> debts = const {},
+    }) => OfflineView(_snapshot(), soldMilli: lots, debtDelta: debts);
+
+    test('bán bớt một lô: số còn, số tối đa của từng cách bán', () {
+      final v = view(lots: {1: toBaseMilli(2, 20)});
+      final eggplant = v.products.firstWhere((p) => p['id'] == 1);
+      expect(eggplant['remaining_qty'], 400);
+      expect(eggplant['remaining_units'], 20);
+      expect(eggplant['lots_count'], 2);
+
+      final lot = (v.productLots(1)!['lots'] as List).cast<Json>().first;
+      expect(lot['remaining_qty'], 40);
+      final options = {
+        for (final o in (lot['sale_options'] as List).cast<Json>())
+          o['label']: o['max_quantity'],
+      };
+      expect(options['Thùng 20 kg'], 2);
+      expect(options['Bịch 10 kg'], 4);
+    });
+
+    test('bán hết một lô: lô biến mất, lô còn lại không còn là "cũ nhất"', () {
+      final v = view(lots: {1: 80000});
+      final lots = (v.productLots(1)!['lots'] as List).cast<Json>();
+      expect(lots, hasLength(1));
+      expect(lots.single['id'], isNot(1));
+      expect(lots.single['is_oldest'], isFalse);
+      expect(v.products.firstWhere((p) => p['id'] == 1)['lots_count'], 1);
+    });
+
+    test('nợ khách theo đơn ghi nợ và lần thu trên máy', () {
+      final v = view(debts: {1: 500000 - 1000000});
+      expect(v.customerDebt(1), 3560000);
+      // Khách không có giao dịch trên máy giữ nguyên số của bản chụp.
+      expect(v.customerDebt(2), _snapshot().customers[1]['debt_balance']);
+    });
+
+    test('giao dịch đã gửi trước lúc chụp thì bản chụp đã tính rồi', () {
+      final c = FakeApi.container;
+      c.read(offlineSnapshotProvider.notifier).debugSet(_snapshot());
+      OutboxOp sentAt(DateTime at) => OutboxOp(
+        id: newOutboxId(),
+        kind: OutboxKind.collection,
+        userId: 2,
+        stallId: 1,
+        createdAt: at,
+        path: '/customers/1/collections',
+        body: const {'amount': 100000},
+        info: const {},
+        debtDelta: const {1: -100000},
+        status: OutboxStatus.sent,
+        sentAt: at,
+      );
+      final outbox = c.read(outboxProvider.notifier);
+      return outbox
+          .add(sentAt(DateTime(2026, 12, 8, 12)))
+          .then((_) => outbox.add(sentAt(DateTime(2026, 12, 8, 14))))
+          .then((_) {
+            // 12:00 đã có trong bản chụp lúc 13:00; 14:00 thì chưa.
+            expect(c.read(offlineViewProvider)!.customerDebt(1), 3960000);
+          });
+    });
+  });
+
+  testWidgets(
+    'mất mạng: bán từ bản chụp, đơn nằm trên máy, có mạng lại tự gửi kèm giờ máy',
+    (tester) async {
+      _goOffline();
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/ban-hang');
+      await _settle(tester);
+
+      // Danh mục và hộp chọn lô lấy từ bản chụp, không gọi máy chủ.
+      expect(
+        find.text(
+          'Mất kết nối mạng. Vẫn bán và thu nợ được, có mạng app tự gửi.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Còn 22 thùng, 2 lô'), findsOneWidget);
+      expect(find.text('Sạp A1, đơn thứ 7 của ca'), findsOneWidget);
+      await tester.tap(find.text('Cà tím').first);
+      await _settle(tester);
+      expect(find.text('Lô nhận 05/12'), findsWidgets);
+      expect(FakeApi.calls.where((c) => c.startsWith('GET /sell')), isEmpty);
+      await tester.tap(find.text('Thêm vào đơn'));
+      await _settle(tester);
+      expect(FakeApi.container.read(orderDraftProvider).lineCount, 1);
+
+      // Thanh toán tính trên máy rồi lưu vào hàng chờ, không gửi gì.
+      unawaited(router.push('/ban-hang/thanh-toan'));
+      await _settle(tester);
+      expect(find.text('Kết quả'), findsOneWidget);
+      expect(find.text('Trả đủ'), findsOneWidget);
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+
+      expect(FakeApi.calls.where((c) => c.startsWith('POST')), isEmpty);
+      expect(_path(router), '/ban-hang/da-luu');
+      expect(find.text('Đã lưu đơn trên máy'), findsOneWidget);
+      final op = _ops.single;
+      expect(op.status, OutboxStatus.pending);
+      expect(op.body['offline_at'], isA<String>());
+      expect(op.body['expected_change'], 0);
+      expect(op.body['lines'], [
+        {'lot_id': 1, 'packaging_id': 1, 'quantity': 1, 'unit_price': 340000},
+      ]);
+      expect(op.lotMilli, {1: 20000});
+
+      // Đơn mới: số còn đã trừ đơn chờ gửi, số đơn của ca đếm cả đơn trên máy.
+      await tester.tap(find.text('Đơn mới'));
+      await _settle(tester);
+      expect(find.text('Còn 21 thùng, 2 lô'), findsOneWidget);
+      expect(find.text('Sạp A1, đơn thứ 8 của ca'), findsOneWidget);
+      expect(
+        find.text(
+          'Mất kết nối mạng. 1 giao dịch đang lưu trên máy, có mạng app tự gửi.',
+        ),
+        findsOneWidget,
+      );
+
+      // Có mạng lại: gửi bù đúng mã của giao dịch, kèm giờ máy; xong thì chụp lại.
+      String? key;
+      FakeApi.overrides['POST /sales'] = (req) {
+        key = req.headers['Idempotency-Key'];
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(FakeApi.fixture('POST/sales'))),
+          201,
+          headers: _jsonHeaders,
+        );
+      };
+      _goOnline();
+      await _settle(tester);
+      expect(key, op.id);
+      expect(
+        (FakeApi.bodies['POST /sales']! as Map)['offline_at'],
+        op.body['offline_at'],
+      );
+      expect(_ops.single.status, OutboxStatus.sent);
+      expect(_ops.single.serverCode, 'DB-A1-081226-007');
+      expect(FakeApi.calls, contains('GET /offline/snapshot'));
+      expect(find.textContaining('Mất kết nối mạng'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'máy không ghi được hàng chờ: mất mạng thì báo chưa lưu, có mạng vẫn gửi thẳng',
+    (tester) async {
+      _goOffline();
+      FakeApi.localStore.failWrites = true;
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/ban-hang');
+      await _settle(tester);
+      FakeApi.container.read(orderDraftProvider.notifier).restore(
+        DraftCustomer.retail,
+        [_eggplant(quantity: 1)],
+      );
+      unawaited(router.push('/ban-hang/thanh-toan'));
+      await _settle(tester);
+
+      // Mất mạng: không giữ đơn trong bộ nhớ (bấm lưu lại sẽ thành hai đơn), đơn đang tạo còn.
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(
+        find.textContaining('Máy không lưu được giao dịch để gửi sau'),
+        findsOneWidget,
+      );
+      expect(_ops, isEmpty);
+      expect(FakeApi.container.read(orderDraftProvider).lineCount, 1);
+
+      // Có mạng: gửi thẳng như trước khi có hàng chờ.
+      _goOnline();
+      await _settle(tester);
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(FakeApi.calls.where((c) => c == 'POST /sales'), hasLength(1));
+      expect(_ops, isEmpty);
+      expect(_path(router), '/ban-hang/da-luu');
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('máy chủ không nhận đơn gửi bù: Cần xem lại, mở lại đơn để sửa', (
+    tester,
+  ) async {
+    _goOffline();
+    FakeApi.container.read(orderDraftProvider.notifier)
+      ..setCustomer(_utMuoi)
+      ..addLine(_eggplant());
+    setScreenSize(tester, phoneSize);
+    final router = await pumpApp(tester, '/ban-hang/thanh-toan');
+    await _settle(tester);
+    await tester.tap(find.text('Lưu đơn'));
+    await _settle(tester);
+    // Trả đủ: nợ của khách không đổi.
+    expect(_ops.single.debtDelta, isEmpty);
+
+    // Trong lúc mất mạng máy khác đã bán gần hết lô cà tím.
+    FakeApi.overrides['POST /sales'] = (_) => _json({
+      'message': 'Cà tím, lô nhận 05/12 chỉ còn 20 kg.',
+      'code': 'LOT_INSUFFICIENT',
+      'meta': {'lot_id': 1, 'remaining_qty': 20},
+    }, 409);
+    _goOnline();
+    await _settle(tester);
+    expect(_ops.single.status, OutboxStatus.failed);
+    expect(_ops.single.errorCode, 'LOT_INSUFFICIENT');
+
+    await tester.tap(find.text('Đơn mới'));
+    await _settle(tester);
+    expect(_path(router), '/ban-hang');
+    expect(
+      find.text('1 giao dịch lúc mất mạng chưa gửi được, cần xem lại.'),
+      findsOneWidget,
+    );
+    // Màn Chờ gửi mở chồng lên (push).
+    await tester.tap(find.text('Xem'));
+    await _settle(tester);
+    expect(find.text('Cần xem lại (1)'), findsOneWidget);
+    expect(find.text('Cà tím, lô nhận 05/12 chỉ còn 20 kg.'), findsOneWidget);
+
+    await tester.tap(find.text('Mở lại đơn'));
+    await _settle(tester);
+    final restored = FakeApi.container.read(orderDraftProvider);
+    expect(restored.customer.id, 1);
+    expect(restored.lines.single.lotId, 1);
+    expect(restored.lines.single.quantity, 2);
+    expect(_ops, isEmpty);
+    expect(_path(router), '/ban-hang/don-dang-tao');
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'mất mạng: thu nợ ghi trên máy, sổ nợ hiện nợ tính trên máy, gửi bù khi có mạng',
+    (tester) async {
+      _goOffline();
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/khach/1/thu-no');
+      await _settle(tester);
+
+      final fields = find.byType(TextField);
+      await tester.enterText(
+        fields.at(fields.evaluate().length - 1),
+        '1000000',
+      );
+      await tester.tap(find.text('Lưu lần thu'));
+      await _settle(tester);
+
+      expect(
+        find.text(
+          'Mất mạng: đã ghi lần thu trên máy, có mạng app tự gửi. Nợ còn 3.060.000đ',
+        ),
+        findsOneWidget,
+      );
+      final op = _ops.single;
+      expect(op.path, '/customers/1/collections');
+      expect(op.body['amount'], 1000000);
+      expect(op.body['offline_at'], isA<String>());
+      expect(
+        FakeApi.container.read(offlineViewProvider)!.customerDebt(1),
+        3060000,
+      );
+      expect(_path(router), '/khach/1');
+      expect(find.textContaining('chưa xem được các dòng sổ'), findsOneWidget);
+
+      String? key;
+      FakeApi.overrides['POST /customers/1/collections'] = (req) {
+        key = req.headers['Idempotency-Key'];
+        return _json(FakeApi.fixture('POST/customers/1/collections'), 201);
+      };
+      _goOnline();
+      await _settle(tester);
+      expect(key, op.id);
+      expect(_ops.single.status, OutboxStatus.sent);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('còn giao dịch chưa gửi thì không cho chốt ca', (tester) async {
+    // Một đơn lúc mất mạng máy chủ không nhận, chưa xử lý. Chốt ca cần mạng (bảng đếm).
+    await FakeApi.container
+        .read(outboxProvider.notifier)
+        .add(
+          saleOp(
+            draft: OrderDraft(lines: [_eggplant()]),
+            given: 680000,
+            method: SalePaymentMethod.cash,
+            quote: localQuote(total: 680000, given: 680000),
+            userId: 2,
+            stallId: 1,
+            offline: true,
+          ),
+        );
+    final id = _ops.single.id;
+    await FakeApi.container
+        .read(outboxProvider.notifier)
+        .markFailed(
+          id,
+          ApiException(
+            status: 409,
+            code: 'LOT_INSUFFICIENT',
+            message: 'Cà tím, lô nhận 05/12 chỉ còn 20 kg.',
+          ),
+        );
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca/chot');
+    await _settle(tester);
+
+    await tester.tap(find.text('Chốt ca').last);
+    await _settle(tester);
+    expect(find.text('Còn 1 giao dịch chưa gửi'), findsOneWidget);
+    expect(FakeApi.calls, isNot(contains('POST /shifts/current/close')));
+
+    // Màn Chờ gửi mở chồng lên (push): đường dẫn gốc vẫn là /ca/chot.
+    await tester.tap(find.text('Xem chờ gửi'));
+    await _settle(tester);
+    expect(find.text('Cần xem lại (1)'), findsOneWidget);
+    await unmountApp(tester);
+  });
+}

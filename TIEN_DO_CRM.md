@@ -384,6 +384,37 @@ Kiểm tra: `flutter analyze` sạch, `dart format` không đổi gì thêm, `fl
 
 Còn để ngỏ: chữ phụ trên nền nút xanh (`onPrimaryMuted` trên `#0D8558`) chỉ đạt 3,84:1, có từ trước và như nhau ở hai giao diện.
 
+### 2.18 Bán và thu nợ khi mất mạng ở app sạp (10/12/2026)
+
+Yêu cầu: app Flutter mất kết nối mạng vẫn bán hàng và thu nợ được, có mạng thì đồng bộ. Cách làm: giao dịch ghi xuống máy trước (hàng chờ), gửi lên bằng chính `Idempotency-Key` đã có nên gửi lại bao nhiêu lần cũng chỉ ghi một lần; máy chủ vẫn kiểm tra mọi thứ lúc nhận như khi có mạng. Chi tiết cho người làm app ở mục "Bán và thu nợ khi mất mạng" của `app_sap/README.md`, API ở mục cùng tên của `backend/docs/api-app-sap.md`.
+
+| Phần | Đã làm |
+|---|---|
+| Migration `2026_12_11_090000_add_offline_at_to_sales_and_debt_collections` | Cột `offline_at` (có thể trống) ở `sales` và `debt_collections`: giờ máy lúc bấm lưu khi mất mạng. **Đã chạy trên MySQL `claude_market` của máy phát triển** |
+| `GET /offline/snapshot` (`OfflineController`) | Sản phẩm còn hàng (như `GET /sell/products`, thêm `packagings` và `lots` đúng như `GET /sell/products/{id}`), khách đang hoạt động và nợ, `server_time`. `SellController::lotEntries` tách ra để hai lệnh dùng chung |
+| `POST /sales` | Nhận `offline_at` (`MarketTime::fromClient`: đổi về múi giờ của app, giờ tương lai lấy giờ máy chủ) và `expected_change`: tiền trả lại máy chủ tính ra khác số app đang hiện (nợ khách vừa đổi ở máy khác) thì không lưu, 409 `CHANGE_AMOUNT_DIFFERS`. Lần thu nợ sinh từ tiền dư của đơn cũng mang `offline_at` |
+| `POST /customers/{id}/collections` | Nhận `offline_at`. Đơn và lần thu trả về có `offline_at` |
+| Test máy chủ | `tests/Feature/Api/OfflineSyncTest.php` (6 bài): bản chụp khớp `/sell/products/{id}`, bỏ sản phẩm ngừng và sạp khác; `offline_at` theo UTC và +07:00, giờ tương lai; cùng mã gửi hai lần chỉ ghi một đơn; `CHANGE_AMOUNT_DIFFERS`; lô đã bị máy khác bán; lần thu kèm `offline_at` và thu quá nợ |
+| App: `lib/data/offline/` | `network.dart` (mạng theo kết quả gọi API, mất mạng thì 15 giây thử một lần), `snapshot.dart` (bản chụp trên máy và bản đã trừ giao dịch chờ), `outbox.dart` (hàng chờ lưu bằng `shared_preferences`), `sync.dart` (lưu rồi gửi thẳng hoặc xếp hàng; gửi bù theo thứ tự, thử lại 5 đến 60 giây; máy chủ từ chối thì "Cần xem lại"), `local_store.dart` |
+| App: Bán hàng | Danh mục, hộp chọn lô, chọn khách lấy từ bản chụp khi mất mạng; Thanh toán tính trên máy (`sell_offline.dart`); hộp "Đã lưu đơn trên máy"; số "đơn thứ N" đếm cả đơn chờ gửi |
+| App: Khách nợ | Danh sách và số dư từ bản chụp; thu nợ ghi xuống máy, nợ trên máy giảm ngay |
+| App: màn Chờ gửi (`/cho-gui`) | Cần xem lại (Mở lại đơn, Thu đúng số nợ hiện tại, Gửi lại, Bỏ), Chờ gửi (Gửi ngay), Đã gửi hôm nay |
+| App: dải báo, chặn | `SyncBanner` dưới đầu trang mọi màn (`AppPage`); không cho chốt ca khi còn giao dịch chưa gửi; hộp đăng xuất nhắc số giao dịch còn trên máy |
+| Test app | `test/features/offline_test.dart` (11 bài); sửa hai bài mất mạng cũ ở `sell_test.dart`, `customers_test.dart` theo cách mới; các bài lưu đơn gửi thêm `expected_change` |
+
+Đã xem bản web release (cổng 5310, máy chủ cổng 8000 của máy phát triển), tablet, giao diện tối: chặn lệnh tới API ngay trong trình duyệt để giả mất mạng, bán 1 thùng cà tím cho khách lẻ, khách đưa 400.000đ. Dải đỏ hiện, hộp chọn lô lấy từ bản chụp, Thanh toán tính trả lại 60.000đ trên máy, hộp "Đã lưu đơn trên máy", thẻ cà tím trừ còn 50 thùng, màn Chờ gửi có đơn. Bỏ chặn: trong 15 giây app tự gửi đúng một lần với mã của đơn, nhận mã `DB-A1-101226-002`, đơn sang "Đã gửi hôm nay". **Đơn này nằm trong cơ sở dữ liệu máy phát triển** (`offline_at` 15:21:59, máy chủ nhận 15:22:31).
+
+Lúc xem trên web gặp lỗi: bản build dùng lại tệp đăng ký plugin cũ nên `shared_preferences` không chạy, đơn vào hàng chờ trong bộ nhớ nhưng màn báo "Có lỗi xảy ra", bấm lưu lại sẽ thành hai đơn. Đã sửa cả hai phía: build lại sạch; và hàng chờ ghi không được xuống máy thì bỏ giao dịch khỏi bộ nhớ, mất mạng thì báo rõ đơn chưa lưu (`DEVICE_STORAGE_FAILED`), có mạng thì gửi thẳng như trước (bài thử mới).
+
+Kiểm tra: `php artisan test` 317 bài đạt, Pint, PHPStan sạch; `flutter analyze` sạch, `flutter test` đạt hết.
+
+Còn để ngỏ:
+
+- Mất mạng chưa làm được: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca. Sổ nợ lúc mất mạng chỉ có số dư, không có các dòng sổ.
+- Đơn lưu lúc mất mạng mang giờ và vào ca đang mở lúc máy chủ nhận; `offline_at` mới chỉ lưu, CRM và app chưa hiện ("bán lúc mất mạng, 15:21").
+- Đơn đầu tiên sau khi rớt mạng không có `offline_at`: app chỉ biết mất mạng khi lệnh đó không tới máy chủ (chờ tối đa 10 giây), đơn vẫn nằm lại trên máy và gửi bù bình thường.
+- Câu trên dải báo mất mạng và hộp "Đã lưu đơn trên máy" khác bản Figma A07 (Figma vẽ "chưa lưu được đơn"), cần cập nhật Figma.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

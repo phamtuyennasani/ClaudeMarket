@@ -9,6 +9,7 @@ import '../data/session.dart';
 import 'app_icon.dart';
 import 'buttons.dart';
 import 'display.dart';
+import 'offline_banner.dart';
 
 /// Các mục điều hướng. Điện thoại có 5 mục dưới đáy, tablet có thanh bên trái.
 enum NavTab {
@@ -78,6 +79,7 @@ class AppPage extends ConsumerWidget {
     this.showPhoneNav,
     this._background,
     this.tabletShowsBack = false,
+    this.showSyncBanner = true,
   });
 
   final NavTab tab;
@@ -102,6 +104,9 @@ class AppPage extends ConsumerWidget {
 
   /// Hiện nút quay lại cả trên đầu trang tablet.
   final bool tabletShowsBack;
+
+  /// Dải báo mất mạng, giao dịch chờ gửi dưới đầu trang ([SyncBanner]). Màn Chờ gửi tắt đi.
+  final bool showSyncBanner;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,6 +133,7 @@ class AppPage extends ConsumerWidget {
               ),
             ),
           ),
+          if (showSyncBanner) const SyncBanner(),
           Expanded(child: body),
           ?phoneBottom,
           if (showNav) PhoneBottomNav(current: tab.phoneTab),
@@ -165,6 +171,7 @@ class AppPage extends ConsumerWidget {
                     ),
                   ),
                 ),
+                if (showSyncBanner) const SyncBanner(),
                 Expanded(child: body),
               ],
             ),

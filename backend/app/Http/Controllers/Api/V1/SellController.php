@@ -79,13 +79,25 @@ class SellController extends ApiController
                 'unit_name' => $p->unit_name,
                 'base_qty' => Qty::num($p->base_qty),
             ])->all(),
-            // Lô xếp cũ trước: lô đầu tiên là lô nên bán trước.
-            'lots' => $lots->values()->map(fn (Lot $lot, int $index): array => [
-                ...Present::lot($lot),
-                'is_oldest' => $index === 0 && $lots->count() > 1,
-                'sale_options' => self::saleOptions($lot, $packagings),
-            ])->all(),
+            'lots' => self::lotEntries($lots, $packagings),
         ]);
+    }
+
+    /**
+     * Các lô còn hàng của một sản phẩm như hộp Chọn lô cần: thông tin lô, lô nên bán trước
+     * và các cách bán. Dùng cho `GET /sell/products/{id}` và bản chụp `GET /offline/snapshot`.
+     *
+     * @param  Collection<int, Lot>  $lots  Lô xếp cũ trước: lô đầu tiên là lô nên bán trước.
+     * @param  Collection<int, ProductPackaging>  $packagings  Quy cách đang dùng của sản phẩm.
+     * @return array<int, array<string, mixed>>
+     */
+    public static function lotEntries(Collection $lots, Collection $packagings): array
+    {
+        return $lots->values()->map(fn (Lot $lot, int $index): array => [
+            ...Present::lot($lot),
+            'is_oldest' => $index === 0 && $lots->count() > 1,
+            'sale_options' => self::saleOptions($lot, $packagings),
+        ])->all();
     }
 
     /** Ảnh sản phẩm cho app. Danh mục dùng chung nên nhân viên sạp nào cũng xem được. */

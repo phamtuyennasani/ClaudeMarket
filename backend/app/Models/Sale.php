@@ -30,6 +30,7 @@ class Sale extends Model
             'change_amount' => 'integer',
             'returned_amount' => 'integer',
             'edited_at' => 'datetime',
+            'offline_at' => 'datetime',
         ];
     }
 

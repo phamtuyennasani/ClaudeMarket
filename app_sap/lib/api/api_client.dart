@@ -62,19 +62,38 @@ class ApiClient {
   /// để đưa người dùng về màn Đăng nhập.
   void Function()? onUnauthorized;
 
+  /// Gọi sau mỗi lệnh: `true` khi máy chủ trả lời (kể cả trả lỗi), `false` khi không gọi được
+  /// máy chủ. Trạng thái mạng của app ([networkProvider]) gắn vào đây.
+  void Function(bool reachable)? onReachability;
+
   static const timeout = Duration(seconds: 20);
   static const uploadTimeout = Duration(minutes: 5);
 
   static const networkMessage =
       'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
 
-  Future<Json> get(String path, {Map<String, Object?>? query}) =>
-      _send('GET', path, query: query);
+  /// [wait]: thời gian chờ riêng (mặc định [timeout]). Màn bán hàng chờ ngắn hơn để mất mạng
+  /// thì chuyển sang dữ liệu trên máy sớm.
+  Future<Json> get(
+    String path, {
+    Map<String, Object?>? query,
+    Duration? wait,
+  }) => _send('GET', path, query: query, wait: wait);
 
   /// [idempotencyKey]: tạo bằng [newIdempotencyKey] mỗi lần người dùng bấm lưu,
   /// gửi lại đúng mã đó khi mất phản hồi để máy chủ không ghi hai lần.
-  Future<Json> post(String path, {Object? body, String? idempotencyKey}) =>
-      _send('POST', path, body: body, idempotencyKey: idempotencyKey);
+  Future<Json> post(
+    String path, {
+    Object? body,
+    String? idempotencyKey,
+    Duration? wait,
+  }) => _send(
+    'POST',
+    path,
+    body: body,
+    idempotencyKey: idempotencyKey,
+    wait: wait,
+  );
 
   Future<Json> put(String path, {Object? body, String? idempotencyKey}) =>
       _send('PUT', path, body: body, idempotencyKey: idempotencyKey);
@@ -138,6 +157,7 @@ class ApiClient {
     Map<String, Object?>? query,
     Object? body,
     String? idempotencyKey,
+    Duration? wait,
   }) {
     final request = http.Request(method, _uri(path, query))
       ..headers.addAll(
@@ -145,7 +165,7 @@ class ApiClient {
       );
     if (body != null) request.body = jsonEncode(body);
     return _run(() async {
-      final streamed = await _client.send(request).timeout(timeout);
+      final streamed = await _client.send(request).timeout(wait ?? timeout);
       return http.Response.fromStream(streamed);
     });
   }
@@ -155,17 +175,21 @@ class ApiClient {
     try {
       res = await call();
     } on TimeoutException {
+      onReachability?.call(false);
       throw ApiException(status: 0, code: 'TIMEOUT', message: networkMessage);
     } on http.ClientException {
+      onReachability?.call(false);
       throw ApiException(status: 0, code: 'NETWORK', message: networkMessage);
     } on Exception catch (e) {
       // SocketException, HandshakeException... (dart:io không có trên web).
       if (e.runtimeType.toString().contains('Socket') ||
           e.runtimeType.toString().contains('Handshake')) {
+        onReachability?.call(false);
         throw ApiException(status: 0, code: 'NETWORK', message: networkMessage);
       }
       rethrow;
     }
+    onReachability?.call(true);
 
     final Json data = _decode(res);
     if (res.statusCode >= 200 && res.statusCode < 300) return data;

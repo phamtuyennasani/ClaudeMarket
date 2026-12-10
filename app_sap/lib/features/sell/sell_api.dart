@@ -274,6 +274,7 @@ class SavedSale {
     required this.justSaved,
     this.debtPaymentFromServer,
     this.method = SalePaymentMethod.cash,
+    this.pendingId,
   });
 
   /// Một đơn trong `data` của `POST /sales` ([justSaved], kèm `debt_after`)
@@ -332,6 +333,11 @@ class SavedSale {
 
   bool get isRetail => customerId == null;
 
+  /// Đơn lưu lúc mất mạng, đang nằm trong hàng chờ gửi (mã giao dịch trên máy): chưa có
+  /// [id] và [code] của máy chủ.
+  final String? pendingId;
+  bool get isPending => pendingId != null;
+
   /// `debt_payment_amount` của chi tiết đơn (máy chủ cũ không có).
   final int? debtPaymentFromServer;
 
@@ -384,42 +390,31 @@ class CustomerPage implements PagedData<CustomerPage> {
   }
 }
 
+/// Chờ máy chủ ở các màn bán hàng: mất mạng thì sớm chuyển sang bản chụp trên máy.
+const sellWait = Duration(seconds: 8);
+
 /// `GET /sell/products`: sản phẩm còn hàng tại sạp.
 Future<List<SellProduct>> fetchSellProducts({String? q}) async {
-  final res = await _api.get('/sell/products', query: {'q': q});
+  final res = await _api.get('/sell/products', query: {'q': q}, wait: sellWait);
   return res.listOf('data', SellProduct.fromJson);
 }
 
 /// `GET /sell/products/{id}`: các lô còn hàng (cũ trước) và cách bán của từng lô.
 Future<ProductLots> fetchProductLots(int productId) async =>
-    ProductLots.fromJson(await _api.get('/sell/products/$productId'));
+    ProductLots.fromJson(
+      await _api.get('/sell/products/$productId', wait: sellWait),
+    );
 
 /// `POST /sales/quote`: tính thử, không lưu.
 Future<SaleQuote> quoteSale(Json body) async =>
     SaleQuote.fromJson(await _api.post('/sales/quote', body: body));
-
-/// `POST /sales`: lưu đơn. Mất mạng thì gửi lại đúng [idempotencyKey].
-Future<SavedSale> createSale(
-  Json body, {
-  required String idempotencyKey,
-}) async {
-  final res = await _api.post(
-    '/sales',
-    body: body,
-    idempotencyKey: idempotencyKey,
-  );
-  return SavedSale.fromJson(
-    res.obj('data'),
-    justSaved: true,
-    debtAfter: res.integerOrNull('debt_after'),
-  );
-}
 
 /// `GET /customers?filter=all&q=&page=`: khách đang hoạt động của sạp, mỗi lần một trang.
 Future<CustomerPage> fetchSellCustomers({String? q, int page = 1}) async {
   final res = await _api.get(
     '/customers',
     query: {'filter': 'all', 'q': q, if (page > 1) 'page': page},
+    wait: sellWait,
   );
   return CustomerPage.fromJson(res);
 }

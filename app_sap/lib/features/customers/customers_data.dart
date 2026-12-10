@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../api/api_client.dart';
 import '../../core/paged.dart';
 import '../../core/riverpod.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/snapshot.dart';
+import '../../data/offline/sync.dart';
 import '../../data/payment_method.dart';
 import '../../data/session.dart';
 import 'customers_api.dart';
@@ -56,15 +60,43 @@ class CustomerReloadError extends Notifier<Object?> {
   }
 }
 
-/// Gọi trong `build` của provider giữ danh sách: sau mỗi lệnh ghi thì tải lại trang đầu, giữ
-/// dữ liệu đang hiện. Lỗi thì báo qua [customerReloadErrorProvider].
+/// Gọi trong `build` của provider giữ danh sách: sau mỗi lệnh ghi, và sau khi gửi bù xong các
+/// giao dịch lúc mất mạng, thì tải lại trang đầu, giữ dữ liệu đang hiện. Lỗi thì báo qua
+/// [customerReloadErrorProvider].
 void _reloadAfterWrite(Ref ref, Future<Object?> Function() load) {
-  ref.listen(customersRevisionProvider, (_, _) async {
+  Future<void> reload() async {
     final error = await load();
     if (error != null && ref.mounted) {
       ref.read(customerReloadErrorProvider.notifier).report(error);
     }
-  });
+  }
+
+  ref.listen(customersRevisionProvider, (_, _) => reload());
+  ref.listen(syncRevisionProvider, (_, _) => reload());
+}
+
+/// Mất mạng thì dùng [offline] (bản chụp trên máy) thay cho [fetch]; không có bản chụp thì
+/// báo lỗi mạng như trước.
+Future<T> _orOffline<T>(
+  Ref ref,
+  Future<T> Function() fetch,
+  T? Function(OfflineView view) offline,
+) async {
+  T? local() => switch (ref.read(offlineViewProvider)) {
+    final view? => offline(view),
+    null => null,
+  };
+  if (!ref.read(networkProvider)) {
+    if (local() case final v?) return v;
+  }
+  try {
+    return await fetch();
+  } on ApiException catch (e) {
+    if (e.isNetwork) {
+      if (local() case final v?) return v;
+    }
+    rethrow;
+  }
 }
 
 /// Một danh sách khách của `GET /customers`: bộ lọc "Đang nợ | Tất cả" ([showAll]) và từ tìm
@@ -93,8 +125,37 @@ class CustomerListNotifier extends Notifier<Paged<CustomerList>>
   }
 
   @override
-  Future<CustomerList> fetchPage(int page) =>
-      fetchCustomers(owingOnly: !query.showAll, query: query.query, page: page);
+  Future<CustomerList> fetchPage(int page) => _orOffline(
+    ref,
+    () => fetchCustomers(
+      owingOnly: !query.showAll,
+      query: query.query,
+      page: page,
+    ),
+    _offline,
+  );
+
+  /// Danh sách theo bản chụp trên máy: lọc, tìm và xếp như máy chủ.
+  CustomerList _offline(OfflineView view) {
+    final all = [for (final j in view.customers) WholesaleCustomer.fromJson(j)];
+    final q = query.query.trim();
+    final list =
+        [
+          for (final c in all)
+            if ((query.showAll || c.debt > 0) && c.matches(q)) c,
+        ]..sort((a, b) {
+          final byDebt = b.debt.compareTo(a.debt);
+          return byDebt != 0 ? byDebt : a.name.compareTo(b.name);
+        });
+    return CustomerList(
+      customers: list,
+      owingCount: all.where((c) => c.debt > 0).length,
+      allCount: all.length,
+      totalDebt: all.fold(0, (sum, c) => sum + c.debt),
+      query: q,
+      offline: true,
+    );
+  }
 }
 
 /// Sổ nợ một khách (`GET /customers/{id}`) theo id khách, các dòng sổ tải theo trang.
@@ -116,8 +177,16 @@ class CustomerLedgerNotifier extends Notifier<Paged<CustomerLedger>>
   }
 
   @override
-  Future<CustomerLedger> fetchPage(int page) =>
-      fetchLedger(customerId, page: page);
+  Future<CustomerLedger> fetchPage(int page) => _orOffline(
+    ref,
+    () => fetchLedger(customerId, page: page),
+    (view) => switch (view.customers
+        .where((c) => c['id'] == customerId)
+        .firstOrNull) {
+      final j? => CustomerLedger.offline(WholesaleCustomer.fromJson(j)),
+      null => null,
+    },
+  );
 }
 
 /// Lệnh ghi của nhóm khách sỉ. Mỗi lệnh ghi xong thì các màn khách sỉ tải lại
@@ -162,21 +231,38 @@ class CustomerActions {
     return saved;
   }
 
-  /// `POST /customers/{id}/collections`. Lỗi: `COLLECTION_EXCEEDS_DEBT`.
+  /// Thu nợ qua hàng chờ gửi ([SyncNotifier.submit]): có mạng thì `POST
+  /// /customers/{id}/collections` ngay, mất mạng thì ghi trên máy và trả nợ tính trên máy
+  /// ([CollectionResult.pending]). Lỗi: `COLLECTION_EXCEEDS_DEBT`.
   Future<CollectionResult> collectDebt(
-    int customerId,
+    WholesaleCustomer customer,
     int amount, {
-    required String idempotencyKey,
     SalePaymentMethod method = SalePaymentMethod.cash,
   }) async {
-    final result = await api.collectDebt(
-      customerId,
-      amount,
-      idempotencyKey: idempotencyKey,
-      method: method,
-    );
-    _afterWrite();
-    return result;
+    final who = _ref.read(sessionProvider);
+    final result = await _ref
+        .read(syncProvider.notifier)
+        .submit(
+          (offline) => collectionOp(
+            customer: customer,
+            amount: amount,
+            method: method,
+            userId: who.userId ?? 0,
+            stallId: who.stallId,
+            offline: offline,
+          ),
+        );
+    switch (result) {
+      case SubmitSent(:final response):
+        _afterWrite();
+        return CollectionResult.fromJson(response);
+      case SubmitQueued():
+        if (_ref.mounted) _ref.read(customersRevisionProvider.notifier).bump();
+        return CollectionResult(
+          collection: null,
+          customer: customer.withDebt(customer.debt - amount),
+        );
+    }
   }
 
   /// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở.

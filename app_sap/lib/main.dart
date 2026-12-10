@@ -12,6 +12,8 @@ import 'core/layout.dart';
 import 'core/riverpod.dart';
 import 'core/theme.dart';
 import 'data/appearance.dart';
+import 'data/offline/network.dart';
+import 'data/offline/sync.dart';
 import 'data/session.dart';
 
 Future<void> main() async {
@@ -32,6 +34,8 @@ Future<void> main() async {
         .read(appearanceProvider)
         .paletteFor(PlatformDispatcher.instance.platformBrightness),
   );
+  // Trạng thái mạng nghe mọi lệnh API từ lệnh đầu tiên: mở app lúc mất mạng thì dải báo hiện ngay.
+  container.read(networkProvider);
   await container
       .read(sessionProvider.notifier)
       .restore()
@@ -62,11 +66,15 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    // Quay lại app: tải lại ca đang mở và các con số trên thanh điều hướng.
+    // Bộ gửi bù chạy suốt đời app: mở app là gửi các giao dịch còn chờ từ lần trước.
+    ref.read(syncProvider);
+    // Quay lại app: tải lại ca đang mở và các con số trên thanh điều hướng, gửi các giao dịch
+    // còn chờ (máy có thể vừa có mạng lại trong lúc app nằm nền).
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (ref.read(sessionProvider).loggedIn) {
           ref.read(sessionProvider.notifier).refreshMeQuietly();
+          ref.read(syncProvider.notifier).kick();
         }
       },
     );

@@ -16,6 +16,7 @@ use App\Models\SaleLine;
 use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
+use App\Support\MarketTime;
 use App\Support\Qty;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -73,7 +74,7 @@ class SaleService
     /**
      * Lưu đơn bán: trừ tồn đúng lô đã chọn, ghi nợ nếu khách sỉ chưa trả đủ.
      *
-     * @param  array{customer_id?: int|null, cash_given: int, payment_method?: string|null, lines: array<int, array<string, mixed>>}  $data
+     * @param  array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, lines: array<int, array<string, mixed>>}  $data
      */
     public function create(Stall $stall, User $user, array $data): Sale
     {
@@ -92,6 +93,8 @@ class SaleService
             $method = self::method($data);
             $pay = PaymentCalculator::checkout($total, (int) $data['cash_given'], $debtBefore);
             self::assertNoTransferChange($method, $pay, (int) $data['cash_given']);
+            self::assertExpectedChange($data, $pay, $debtBefore);
+            $offlineAt = MarketTime::fromClient($data['offline_at'] ?? null);
 
             $shift->order_seq++;
             $shift->save();
@@ -110,6 +113,7 @@ class SaleService
                 'change_amount' => $pay['change'],
                 'payment_status' => $pay['status'],
                 'payment_method' => $method,
+                'offline_at' => $offlineAt,
             ]);
 
             foreach ($lines as $index => $line) {
@@ -139,7 +143,7 @@ class SaleService
             }
 
             if ($customer !== null && $pay['debt_payment'] > 0) {
-                $this->debts->recordCollection($customer, $pay['debt_payment'], $shift, $user, $sale, 'Tiền dư khi thanh toán '.$sale->code);
+                $this->debts->recordCollection($customer, $pay['debt_payment'], $shift, $user, $sale, 'Tiền dư khi thanh toán '.$sale->code, offlineAt: $offlineAt);
             }
 
             Activity::log($stall->id, $user, 'sale.created', $sale, [
@@ -151,6 +155,7 @@ class SaleService
                 'payment_method' => $method->value,
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
+                'offline_at' => MarketTime::iso($offlineAt),
             ]);
 
             return $sale;
@@ -565,6 +570,37 @@ class SaleService
     private static function method(array $data): PaymentMethod
     {
         return PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? PaymentMethod::Cash;
+    }
+
+    /**
+     * Tiền trả lại khách là số sạp đã đưa cho khách theo màn Thanh toán (`expected_change`).
+     * Nợ của khách đã đổi ở máy khác (thu nợ, sửa đơn), nhất là khi đơn được gửi bù sau lúc mất
+     * mạng, thì tiền dư trừ vào nợ cũ khác đi và tiền trả lại tính lại không còn khớp: không lưu,
+     * để sạp mở lại đơn xem rồi lưu bằng số đúng.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array{paid: int, debt: int, debt_payment: int, change: int, status: PaymentStatus}  $pay
+     */
+    private static function assertExpectedChange(array $data, array $pay, ?int $debtBefore): void
+    {
+        if (! isset($data['expected_change']) || (int) $data['expected_change'] === $pay['change']) {
+            return;
+        }
+
+        throw DomainException::conflict(
+            sprintf(
+                'Nợ của khách vừa đổi ở máy khác nên tiền trả lại không còn đúng. Tính lại thì trả lại khách %sđ, máy đã tính %sđ.',
+                number_format($pay['change'], 0, ',', '.'),
+                number_format((int) $data['expected_change'], 0, ',', '.'),
+            ),
+            'CHANGE_AMOUNT_DIFFERS',
+            [
+                'change_amount' => $pay['change'],
+                'expected_change' => (int) $data['expected_change'],
+                'debt_payment_amount' => $pay['debt_payment'],
+                'debt_before' => $debtBefore,
+            ],
+        );
     }
 
     /**

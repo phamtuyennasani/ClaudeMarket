@@ -155,9 +155,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     if (result == null || !mounted) return;
     showToast(
       context,
-      edit == null
-          ? 'Đã thu nợ, nợ còn ${money(result.customer.debt)}'
-          : 'Đã sửa lần thu, nợ còn ${money(result.customer.debt)}',
+      result.toast(done: edit == null ? 'Đã thu nợ' : 'Đã sửa lần thu'),
     );
   }
 
@@ -442,7 +440,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               ? Padding(
                   padding: const EdgeInsets.all(20),
                   child: Text(
-                    'Chưa có giao dịch nào với khách này.',
+                    _emptyText(data),
                     textAlign: TextAlign.center,
                     style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
                   ),
@@ -525,7 +523,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 border: Border.all(color: AppColors.border),
               ),
               child: Text(
-                'Chưa có giao dịch nào với khách này.',
+                _emptyText(data),
                 textAlign: TextAlign.center,
                 style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
               ),
@@ -777,3 +775,8 @@ class _TabletLoading extends StatelessWidget {
     );
   }
 }
+
+/// Câu ở chỗ các dòng sổ khi sổ trống. Mất mạng thì sổ chỉ có nợ trên máy, chưa có dòng nào.
+String _emptyText(CustomerLedger data) => data.offline
+    ? 'Mất mạng nên chưa xem được các dòng sổ. Nợ ở trên là nợ tính trên máy; thu nợ vẫn ghi được, có mạng app tự gửi.'
+    : 'Chưa có giao dịch nào với khách này.';

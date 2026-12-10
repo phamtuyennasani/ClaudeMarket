@@ -1,18 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/outbox.dart';
+import '../../data/offline/snapshot.dart';
+import '../../data/offline/sync.dart';
 import '../../data/order_draft.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart';
 import 'sell_api.dart';
-
-/// Màu nền dải "Mất kết nối mạng" (Figma A07: #8F1D14). Chưa có trong AppColors.
-const kOfflineBannerBg = Color(0xFF8F1D14);
-
-/// Viền nút "Thử lại" trên dải mất mạng: trắng 60%.
-const kOfflineButtonBorder = Color(0x99FFFFFF);
 
 /// Chế độ xem mẫu riêng của nhóm Bán hàng (ngoài [DemoState] chung).
 const kDemoEmptyStock = 'empty-stock';
@@ -94,7 +95,12 @@ List<int> roundSuggestions(int total, {required bool retail}) {
 /// Danh mục còn hàng của sạp (`GET /sell/products`), giữ bởi [SellCatalogNotifier].
 @immutable
 class SellCatalog {
-  const SellCatalog({this.products, this.error, this.loading = false});
+  const SellCatalog({
+    this.products,
+    this.error,
+    this.loading = false,
+    this.offline = false,
+  });
 
   /// `null` khi chưa tải lần nào (hiện khung xương).
   final List<SellProduct>? products;
@@ -102,6 +108,9 @@ class SellCatalog {
   /// Lỗi của lần tải gần nhất khi chưa có [products].
   final Object? error;
   final bool loading;
+
+  /// [products] lấy từ bản chụp trên máy (mất mạng), đã trừ các đơn chờ gửi.
+  final bool offline;
 }
 
 /// Danh mục còn hàng của sạp. Giữ lại giữa các lần mở màn Bán hàng để không phải hiện khung
@@ -124,11 +133,27 @@ class SellCatalogNotifier extends Notifier<SellCatalog> {
     ref.watch(accountProvider);
     _seq++;
     _stallId = null;
+    // Đang hiện bản chụp: đơn chờ gửi mới, bản chụp vừa đọc xong thì vẽ lại số còn. Nghe hai
+    // nguồn (chỉ đổi khi có thao tác), không nghe [offlineViewProvider]: nó tính lại lười, có
+    // khi ngay lúc màn đang dựng, mà lúc đó không được đổi state.
+    void redraw() {
+      if (!state.offline) return;
+      final view = ref.read(offlineViewProvider);
+      if (view != null) _showOffline(view);
+    }
+
+    ref.listen(outboxProvider, (_, _) => redraw());
+    ref.listen(offlineSnapshotProvider, (_, _) => redraw());
+    // Gửi bù xong: lấy lại số của máy chủ.
+    ref.listen(syncRevisionProvider, (_, _) {
+      if (state.products != null) unawaited(load());
+    });
     return const SellCatalog();
   }
 
-  /// Tải lại danh mục. Lỗi khi chưa có danh mục thì giữ ở [SellCatalog.error] (màn hiện
-  /// "Không tải được"); đã có danh mục cũ thì giữ danh mục cũ và trả lỗi về để báo.
+  /// Tải lại danh mục. Mất mạng thì lấy bản chụp trên máy (đã trừ các đơn chờ gửi). Lỗi khi
+  /// chưa có danh mục thì giữ ở [SellCatalog.error] (màn hiện "Không tải được"); đã có danh
+  /// mục cũ thì giữ danh mục cũ và trả lỗi về để báo.
   Future<Object?> load() async {
     var products = state.products;
     final stallId = ref.read(sessionProvider).stallId;
@@ -137,19 +162,43 @@ class SellCatalogNotifier extends Notifier<SellCatalog> {
       products = null;
     }
     final seq = ++_seq;
-    state = SellCatalog(products: products, loading: true);
+    state = SellCatalog(
+      products: products,
+      loading: true,
+      offline: state.offline,
+    );
+    if (!ref.read(networkProvider) && _useSnapshot()) return null;
     try {
       final list = await fetchSellProducts();
       if (ref.mounted && seq == _seq) state = SellCatalog(products: list);
+      // Có mạng: chụp lại cho lần mất mạng sau (tối đa vài phút một lần).
+      if (ref.mounted) {
+        unawaited(ref.read(offlineSnapshotProvider.notifier).refresh());
+      }
       return null;
     } on Object catch (e) {
-      if (ref.mounted && seq == _seq) {
-        state = products == null
-            ? SellCatalog(error: e)
-            : SellCatalog(products: products);
-      }
+      if (!ref.mounted || seq != _seq) return e;
+      if (e is ApiException && e.isNetwork && _useSnapshot()) return null;
+      state = products == null
+          ? SellCatalog(error: e)
+          : SellCatalog(products: products, offline: state.offline);
       return e;
     }
+  }
+
+  bool _useSnapshot() {
+    final view = ref.read(offlineViewProvider);
+    if (view == null) return false;
+    _showOffline(view);
+    return true;
+  }
+
+  void _showOffline(OfflineView view) {
+    _seq++;
+    state = SellCatalog(
+      products: [for (final p in view.products) SellProduct.fromJson(p)],
+      offline: true,
+    );
   }
 }
 
@@ -171,8 +220,36 @@ class SellCustomersNotifier extends Notifier<Paged<CustomerPage>>
   Paged<CustomerPage> build() => firstLoad();
 
   @override
-  Future<CustomerPage> fetchPage(int page) =>
-      fetchSellCustomers(q: query, page: page);
+  Future<CustomerPage> fetchPage(int page) async {
+    if (!ref.read(networkProvider)) {
+      if (_offline() case final p?) return p;
+    }
+    try {
+      return await fetchSellCustomers(q: query, page: page);
+    } on ApiException catch (e) {
+      if (e.isNetwork) {
+        if (_offline() case final p?) return p;
+      }
+      rethrow;
+    }
+  }
+
+  /// Mất mạng: khách sỉ theo bản chụp trên máy, nợ đã tính các giao dịch chờ gửi.
+  CustomerPage? _offline() {
+    final view = ref.read(offlineViewProvider);
+    if (view == null) return null;
+    final q = foldVietnamese(query.trim());
+    final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
+    final list = [
+      for (final j in view.customers)
+        if (q.isEmpty ||
+            foldVietnamese(j['name'] as String).contains(q) ||
+            (digits.isNotEmpty &&
+                ((j['phone'] as String?) ?? '').contains(digits)))
+          DraftCustomer.fromJson(j),
+    ];
+    return CustomerPage(customers: list, page: 1, lastPage: 1);
+  }
 }
 
 /// Đơn vừa lưu ở máy này, để `/ban-hang/da-luu` hiện đúng đơn đó (một lần, xem [take]).

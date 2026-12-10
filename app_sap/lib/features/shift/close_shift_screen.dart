@@ -1,4 +1,6 @@
 import '../../widgets/product_photo.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,7 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -16,6 +19,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/offline_banner.dart' show kPendingPath;
 import '../auth/widgets/icon_dialog.dart';
 import 'shift_api.dart';
 import 'shift_data.dart';
@@ -122,6 +126,21 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
 
   Future<void> _onClose({bool fromRoute = false}) async {
     FocusScope.of(context).unfocus();
+    // Đơn, lần thu lưu trên máy lúc mất mạng chưa vào ca trên máy chủ: chốt lúc này thì tiền
+    // và tồn của ca thiếu chúng, rồi chúng rơi sang ca sau. Gửi xong mới cho chốt.
+    final waiting = ref.read(outboxCountsProvider);
+    final open = waiting.pending + waiting.failed;
+    if (open > 0) {
+      final view = await showConfirm(
+        context,
+        title: 'Còn $open giao dịch chưa gửi',
+        message:
+            'Máy này còn đơn bán hoặc lần thu nợ lưu lúc mất mạng chưa gửi lên máy chủ. Chốt ca bây giờ thì tiền và tồn của ca thiếu chúng. Gửi xong (hoặc xử lý các giao dịch cần xem lại) rồi hãy chốt ca.',
+        confirmLabel: 'Xem chờ gửi',
+      );
+      if (view && mounted) unawaited(context.push(kPendingPath));
+      return;
+    }
     final model = ref.read(_provider);
     final problem = model.firstProblem();
     if (problem != null) {

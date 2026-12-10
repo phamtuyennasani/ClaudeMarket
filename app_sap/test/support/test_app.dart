@@ -92,8 +92,10 @@ Future<GoRouter> pumpApp(
 }
 
 /// Gỡ app và chờ hết các hẹn giờ (thanh thông báo, hiệu ứng) để bài thử kết thúc sạch.
+/// Bỏ cả các hẹn giờ của chế độ mất mạng (hỏi thử mạng, gửi lại giao dịch chờ).
 Future<void> unmountApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
+  FakeApi.quiet();
   await tester.pump(const Duration(seconds: 3));
 }
 

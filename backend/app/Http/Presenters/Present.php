@@ -278,6 +278,8 @@ final class Present
             'shift_id' => $sale->shift_id,
             'created_at' => MarketTime::iso($sale->created_at),
             'edited_at' => MarketTime::iso($sale->edited_at),
+            // Giờ máy tạo đơn lúc mất mạng (đơn gửi bù); null là gửi ngay lúc bán.
+            'offline_at' => MarketTime::iso($sale->offline_at),
             'seller' => $sale->seller === null ? null : ['id' => $sale->seller->id, 'name' => $sale->seller->name],
             'customer' => $sale->customer === null ? null : self::customer($sale->customer),
             'customer_label' => $sale->customer === null ? 'Khách lẻ' : $sale->customer->name,
@@ -346,6 +348,7 @@ final class Present
             'note' => $collection->note,
             'collected_by' => $collection->relationLoaded('collector') ? $collection->collector?->name : null,
             'created_at' => MarketTime::iso($collection->created_at),
+            'offline_at' => MarketTime::iso($collection->offline_at),
             'is_reversed' => $collection->isReversed(),
             'reversed_at' => MarketTime::iso($collection->reversed_at),
             'reversal_reason' => $collection->reversal_reason,

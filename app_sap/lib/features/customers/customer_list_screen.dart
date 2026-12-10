@@ -159,10 +159,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
   Future<void> _collect(WholesaleCustomer c) async {
     final result = await showCollectDebt(context, c);
     if (result != null && mounted) {
-      showToast(
-        context,
-        'Đã thu nợ ${c.name}, nợ còn ${money(result.customer.debt)}',
-      );
+      showToast(context, result.toast(done: 'Đã thu nợ ${c.name}'));
     }
   }
 

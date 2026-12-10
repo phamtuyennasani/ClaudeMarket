@@ -12,6 +12,7 @@ use App\Models\DebtEntry;
 use App\Services\CustomerService;
 use App\Services\DebtService;
 use App\Services\ShiftService;
+use App\Support\MarketTime;
 use App\Support\VietText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -131,6 +132,8 @@ class CustomerController extends ApiController
             'note' => ['nullable', 'string', 'max:500'],
             // Không gửi thì là tiền mặt, như app cũ.
             'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
+            // Lần thu app ghi lúc mất mạng rồi gửi bù: giờ máy ghi lần thu.
+            'offline_at' => ['nullable', 'date'],
         ]);
 
         $collection = $this->debts->collect(
@@ -140,6 +143,7 @@ class CustomerController extends ApiController
             (int) $data['amount'],
             $data['note'] ?? null,
             PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? PaymentMethod::Cash,
+            MarketTime::fromClient($data['offline_at'] ?? null),
         );
 
         return $this->collectionResponse($request, $collection, 201);

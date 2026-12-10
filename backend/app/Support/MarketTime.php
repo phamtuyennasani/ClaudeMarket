@@ -33,6 +33,22 @@ final class MarketTime
         return $time === null ? null : self::local($time)->toIso8601String();
     }
 
+    /**
+     * Giờ app gửi lên (ISO 8601; thiếu múi giờ thì hiểu là giờ nghiệp vụ). Đồng hồ máy chạy
+     * nhanh thì lấy giờ máy chủ, để không có giao dịch nào mang giờ tương lai.
+     */
+    public static function fromClient(?string $value): ?CarbonImmutable
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        // Đổi về múi giờ của app: Eloquent ghi giờ đồng hồ của đối tượng, không tự đổi múi.
+        $at = CarbonImmutable::parse($value, self::tz())->setTimezone((string) config('app.timezone'));
+
+        return $at->isFuture() ? CarbonImmutable::now() : $at;
+    }
+
     /** Số ngày lịch đã trôi qua kể từ một thời điểm, tính theo giờ nghiệp vụ. */
     public static function ageDays(DateTimeInterface $time): int
     {

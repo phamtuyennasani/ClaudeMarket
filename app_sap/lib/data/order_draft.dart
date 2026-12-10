@@ -38,6 +38,18 @@ class DraftCustomer {
   bool get isRetail => id == null;
 
   static const retail = DraftCustomer(name: 'Khách lẻ');
+
+  /// Lưu trên máy cùng đơn chờ gửi, để mở lại đơn.
+  Json toStorage() => {
+    'id': id,
+    'name': name,
+    'initials': initials,
+    'phone': phone,
+    'debt_balance': debt,
+  };
+
+  factory DraftCustomer.fromStorage(Json j) =>
+      j['id'] == null ? DraftCustomer.retail : DraftCustomer.fromJson(j);
 }
 
 /// Một dòng của đơn đang tạo: lô, cách bán, số lượng và giá.
@@ -124,6 +136,43 @@ class DraftLine {
     'unit_price': unitPrice,
   };
 
+  /// Lưu trên máy cùng đơn chờ gửi, để hiện ở màn Chờ gửi và mở lại đơn.
+  Json toStorage() => {
+    'product_id': productId,
+    'product_name': productName,
+    'image_url': imageUrl,
+    'lot_id': lotId,
+    'lot_received_at': lotReceivedAt.toIso8601String(),
+    'packaging_id': packagingId,
+    'by_base_unit': byBaseUnit,
+    'factor_editable': factorEditable,
+    'default_factor': defaultFactor,
+    'factor': factor,
+    'option_label': optionLabel,
+    'unit_name': unitName,
+    'base_unit': baseUnit,
+    'quantity': quantity,
+    'unit_price': unitPrice,
+  };
+
+  factory DraftLine.fromStorage(Json j) => DraftLine(
+    productId: j.integer('product_id'),
+    productName: j.str('product_name'),
+    imageUrl: j.strOrNull('image_url'),
+    lotId: j.integer('lot_id'),
+    lotReceivedAt: DateTime.parse(j.str('lot_received_at')),
+    packagingId: j.integerOrNull('packaging_id'),
+    byBaseUnit: j.flag('by_base_unit'),
+    factorEditable: j.flag('factor_editable'),
+    defaultFactor: j.number('default_factor'),
+    factor: j.number('factor'),
+    optionLabel: j.str('option_label'),
+    unitName: j.str('unit_name'),
+    baseUnit: j.str('base_unit'),
+    quantity: j['quantity'] as num,
+    unitPrice: j.integer('unit_price'),
+  );
+
   DraftLine copyWith({num? quantity, int? unitPrice}) => DraftLine(
     productId: productId,
     productName: productName,
@@ -194,14 +243,9 @@ final orderDraftProvider = NotifierProvider<OrderDraftNotifier, OrderDraft>(
 );
 
 class OrderDraftNotifier extends Notifier<OrderDraft> {
-  /// Mã `Idempotency-Key` của lần lưu đang dở. Tạo khi bấm "Lưu đơn" lần đầu,
-  /// giữ tới khi lưu xong để mất mạng thì gửi lại đúng mã đó.
-  String? _saveKey;
-
   @override
   OrderDraft build() {
     ref.watch(accountProvider);
-    _saveKey = null;
     return const OrderDraft();
   }
 
@@ -229,14 +273,10 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
       state = state._withLines([...state.lines]..removeAt(index));
 
   /// Sau khi lưu đơn: làm trống để bán đơn tiếp theo.
-  void clear() {
-    _saveKey = null;
-    state = const OrderDraft();
-  }
+  void clear() => state = const OrderDraft();
 
-  /// Mã cho header `Idempotency-Key` của lần lưu này.
-  String get saveKey => _saveKey ??= ApiClient.newIdempotencyKey();
-
-  /// Bỏ mã đang giữ (máy chủ báo mã đã dùng cho một lệnh khác).
-  void dropSaveKey() => _saveKey = null;
+  /// Mở lại một đơn máy chủ không nhận lúc gửi bù (lô đã hết, nợ đã đổi): đơn đang tạo thành
+  /// đơn đó để sửa rồi lưu lại. Lần lưu này là lệnh mới, mã mới.
+  void restore(DraftCustomer customer, List<DraftLine> lines) =>
+      state = OrderDraft(customer: customer, lines: List.unmodifiable(lines));
 }

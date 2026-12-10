@@ -21,6 +21,7 @@ class DebtCollection extends Model
             'amount' => 'integer',
             'payment_method' => PaymentMethod::class,
             'reversed_at' => 'datetime',
+            'offline_at' => 'datetime',
         ];
     }
 

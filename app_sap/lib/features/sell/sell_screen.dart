@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/order_draft.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
@@ -14,6 +15,7 @@ import '../../widgets/inputs.dart';
 import '../../app/router_helpers.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/offline_banner.dart' show kPendingPath;
 import 'sell_api.dart';
 import 'sell_data.dart';
 import 'widgets/customer_picker.dart';
@@ -144,7 +146,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
     final action = await showSavedOrder(context, sale);
     if (!mounted || currentPath(context) != openedAt) return;
     if (action == SavedAction.viewOrder) {
-      context.go('/don/${sale.id}');
+      context.go(sale.isPending ? kPendingPath : '/don/${sale.id}');
     } else {
       context.go('/ban-hang');
     }
@@ -187,9 +189,18 @@ class _SellScreenState extends ConsumerState<SellScreen> {
     final nextOrderNo = ref.watch(
       sessionProvider.select((s) => s.shift?.nextOrderNo),
     );
+    // Đơn lưu trên máy lúc mất mạng chưa có số của máy chủ: đếm thêm để số đơn không đứng yên.
+    final waiting = ref.watch(
+      outboxProvider.select(
+        (ops) => ops.where((o) => o.isSale && o.isOpen).length,
+      ),
+    );
     _subtitle = widget.demo == DemoState.loading
         ? stallName
-        : sellSubtitle(stallName: stallName, nextOrderNo: nextOrderNo);
+        : sellSubtitle(
+            stallName: stallName,
+            nextOrderNo: nextOrderNo == null ? null : nextOrderNo + waiting,
+          );
     _unread = ref.watch(sessionProvider.select((s) => s.unreadNotifications));
     return Adaptive(phone: _phone, tablet: _tablet);
   }
@@ -218,7 +229,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
           if (_offline)
             OfflineBanner(
               message:
-                  'Mất kết nối mạng. Chưa lưu được đơn cho tới khi có mạng lại.',
+                  'Mất kết nối mạng. Vẫn bán được: đơn lưu trên máy, có mạng app tự gửi.',
               onRetry: _retry,
             ),
           Padding(
@@ -254,7 +265,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
           if (_offline)
             OfflineBanner(
               message:
-                  'Mất kết nối mạng. Chưa lưu được đơn và các thao tác khác cho tới khi có mạng lại.',
+                  'Mất kết nối mạng. Vẫn bán và thu nợ được: đơn, lần thu lưu trên máy, có mạng app tự gửi.',
               onRetry: _retry,
             ),
           Expanded(

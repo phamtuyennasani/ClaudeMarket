@@ -14,17 +14,21 @@ enum SavedAction { viewOrder, newOrder }
 
 /// A06 Đã lưu đơn: ngăn dưới trên điện thoại, hộp giữa 520 trên tablet.
 /// Số liệu là đơn máy chủ trả về (`POST /sales`, hoặc đơn mới nhất của ca khi mở thẳng).
+/// Đơn lưu lúc mất mạng ([SavedSale.isPending]) thì là số tính trên máy, chưa có mã đơn;
+/// "Xem đơn" mở màn Chờ gửi.
 Future<SavedAction?> showSavedOrder(BuildContext context, SavedSale sale) {
   return showAppModal<SavedAction>(
     context,
-    title: 'Đã lưu đơn',
-    subtitle: '${sale.code}, lúc ${time(sale.createdAt)}',
+    title: sale.isPending ? 'Đã lưu đơn trên máy' : 'Đã lưu đơn',
+    subtitle: sale.isPending
+        ? 'Chờ gửi, lúc ${time(sale.createdAt)}'
+        : '${sale.code}, lúc ${time(sale.createdAt)}',
     tabletWidth: 520,
     builder: (context) => _SavedBody(sale: sale),
     footer: (context) => ModalFooter(
       actions: [
         AppButton(
-          label: 'Xem đơn',
+          label: sale.isPending ? 'Xem chờ gửi' : 'Xem đơn',
           variant: ButtonVariant.secondary,
           onPressed: () => Navigator.of(context).pop(SavedAction.viewOrder),
         ),
@@ -97,9 +101,16 @@ class _SavedBody extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        const Callout(
-          'Đơn đã lưu thì không hủy. Bán nhầm thì sửa đơn trong ca, hoặc ghi khách trả hàng.',
-        ),
+        if (sale.isPending)
+          const Callout(
+            'Mất mạng nên đơn đang lưu trên máy này, chưa có mã đơn. Có mạng app tự gửi lên máy chủ; máy chủ không nhận (lô đã hết, nợ đã đổi) thì đơn nằm ở mục Chờ gửi để sửa.',
+            tone: CalloutTone.warn,
+            icon: AppIcons.wifiOff,
+          )
+        else
+          const Callout(
+            'Đơn đã lưu thì không hủy. Bán nhầm thì sửa đơn trong ca, hoặc ghi khách trả hàng.',
+          ),
       ],
     );
   }

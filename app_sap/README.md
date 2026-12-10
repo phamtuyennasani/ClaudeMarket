@@ -303,6 +303,50 @@ kho bảo mật của máy (`lib/data/session.dart`, `lib/data/biometrics.dart`)
 - Thử trên máy ảo iOS: menu Features > Face ID > Enrolled, rồi Matching Face hoặc Non-matching Face khi hộp hiện.
   Máy ảo Android: đặt mã khóa máy, thêm vân tay trong Cài đặt, chạm cảm biến bằng `adb -e emu finger touch 1`.
 
+## Bán và thu nợ khi mất mạng
+
+Mất mạng vẫn bán hàng và thu nợ được: giao dịch ghi xuống máy, có mạng app tự gửi. API ở mục "Bán và thu nợ
+khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline/`.
+
+- **Trạng thái mạng** (`network.dart`): theo kết quả gọi API, không theo wifi của máy. Lệnh nào không tới máy
+  chủ (hết giờ chờ, không kết nối) thì chuyển sang mất mạng, có phản hồi bất kỳ là có mạng. Đang mất mạng thì
+  cứ 15 giây gọi `GET /me/badges` một lần để biết khi nào có lại.
+- **Bản chụp** (`snapshot.dart`): `GET /offline/snapshot` (sản phẩm, lô, cách bán, khách và nợ), tải mỗi khi
+  danh mục Bán hàng tải được (màn đầu tiên sau đăng nhập; cách nhau ít nhất 2 phút) và ngay sau khi gửi xong
+  giao dịch chờ, giữ trên máy theo sạp.
+  `offlineViewProvider` trừ các giao dịch trên máy chưa có trong bản chụp (tồn từng lô, nợ từng khách), nên
+  bán liền mấy đơn lúc mất mạng thì số còn trên thẻ vẫn đúng.
+- **Hàng chờ** (`outbox.dart`): mỗi đơn, lần thu là một `OutboxOp` có mã riêng, gửi lên ở `Idempotency-Key`;
+  nội dung giữ nguyên tới khi gửi xong. Lưu bằng `shared_preferences` (`local_store.dart`, localStorage trên
+  web), giữ của mọi tài khoản nhưng chỉ hiện của người đang đăng nhập. Đã gửi thì giữ thêm 24 giờ cho mục
+  "Đã gửi hôm nay". Máy không ghi được xuống bộ nhớ thì không giữ giao dịch trong bộ nhớ (bấm lưu lại sẽ thành
+  hai đơn): mất mạng thì báo `DEVICE_STORAGE_FAILED`, có mạng thì gửi thẳng như trước.
+- **Gửi** (`sync.dart`): `SyncNotifier.submit` ghi xuống máy trước rồi gửi thẳng nếu có mạng và không có gì
+  chờ trước (chờ 10 giây). Không tới máy chủ thì giao dịch nằm lại, màn báo đã lưu trên máy. Vòng gửi bù chạy
+  khi có mạng lại, khi app quay lại từ nền, khi đăng nhập lại và theo lịch 5, 10, 20, 40, 60 giây; gửi từng cái
+  theo thứ tự lưu. Máy chủ từ chối thì giao dịch sang "Cần xem lại", các cái sau vẫn gửi tiếp.
+- **Bán hàng** (`features/sell/sell_offline.dart`): mất mạng thì danh mục, hộp chọn lô, danh sách khách lấy
+  từ bản chụp; Thanh toán tính trên máy (`localQuote`, cùng quy tắc với `POST /sales/quote`). Mọi đơn gửi kèm
+  `expected_change`; đơn lưu lúc mất mạng gửi thêm `offline_at`. Hộp "Đã lưu đơn trên máy" thay cho "Đã lưu đơn"
+  (chưa có mã đơn), số "đơn thứ N của ca" đếm cả đơn chờ gửi.
+- **Thu nợ** (`features/customers/customers_data.dart`): mất mạng thì danh sách khách, sổ nợ (chỉ số dư, chưa
+  có các dòng sổ) lấy từ bản chụp; lần thu ghi xuống máy, nợ trên máy giảm ngay.
+- **Màn Chờ gửi** (`/cho-gui`, `features/sync/`): mở từ dải báo đầu trang. Ba nhóm: Cần xem lại (đơn: "Mở lại
+  đơn" đưa vào đơn đang tạo để sửa, bỏ bản cũ; lần thu quá nợ: "Thu {nợ hiện tại}"; "Gửi lại"; "Bỏ"), Chờ gửi
+  ("Gửi ngay"), Đã gửi hôm nay.
+- **Dải báo** (`widgets/offline_banner.dart`, trong `AppPage`): đỏ khi mất mạng, cam khi có giao dịch cần xem
+  lại, xanh khi đang gửi hoặc chờ gửi.
+- **Chặn**: còn giao dịch chưa gửi thì không cho chốt ca (hộp mời mở Chờ gửi); hộp hỏi đăng xuất nhắc số giao
+  dịch còn trên máy.
+- **Chưa làm được khi mất mạng**: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca.
+  Đơn lưu lúc mất mạng vào ca đang mở lúc máy chủ nhận, mang giờ lúc nhận (`offline_at` giữ giờ bấm lưu).
+  Đơn đầu tiên sau khi rớt mạng (app chưa biết là mất mạng) không có `offline_at`.
+- Bài thử: `test/features/offline_test.dart`. `FakeApi.offline = true` cho mọi lệnh lỗi như mất mạng;
+  `MemoryLocalStore.failWrites` giả máy không ghi được.
+- Bản web build sau khi thêm plugin (như `shared_preferences`) có thể dùng lại tệp đăng ký plugin cũ trong
+  `.dart_tool/flutter_build/<mã>/web_plugin_registrant.dart` (gặp khi build kèm `--no-pub`), plugin không chạy:
+  mọi lần ghi xuống máy đều lỗi. Gặp thì xóa thư mục đó rồi build lại không kèm `--no-pub`.
+
 ## Chưa làm
 - Chưa nhận thông báo đẩy (FCM): chưa gọi `PUT /me/push-installations/{uuid}`. Mở một thông báo từ ngoài app
   dùng được đường dẫn `/thong-bao?id=`.

@@ -11,6 +11,7 @@ import '../features/receive/routes.dart';
 import '../features/sell/routes.dart';
 import '../features/shift/routes.dart';
 import '../features/stock/routes.dart';
+import '../features/sync/routes.dart';
 import 'gallery_screen.dart';
 import 'router_helpers.dart';
 
@@ -53,6 +54,7 @@ GoRouter createAppRouter(
       ...customerRoutes,
       ...shiftRoutes,
       ...moreRoutes,
+      ...syncRoutes,
     ],
   );
 }

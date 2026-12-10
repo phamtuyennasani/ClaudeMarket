@@ -6,7 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
 import '../../../core/layout.dart';
+import '../../../api/api_client.dart';
 import '../../../core/theme.dart';
+import '../../../data/offline/network.dart';
+import '../../../data/offline/snapshot.dart';
 import '../../../data/order_draft.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
@@ -167,17 +170,39 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     return const LotPickerState._loading();
   }
 
+  /// Tải lô từ máy chủ. Mất mạng thì lấy lô trong bản chụp trên máy, số còn đã trừ các đơn
+  /// chờ gửi.
   Future<void> load() async {
     if (!ref.mounted) return;
     state = const LotPickerState._loading();
+    if (!ref.read(networkProvider) && _useSnapshot()) return;
     try {
       final result = await fetchProductLots(opening.productId);
       if (!ref.mounted) return;
       state = _initial(result);
     } on Object catch (e) {
       if (!ref.mounted) return;
+      if (e is ApiException && e.isNetwork && _useSnapshot()) return;
       state = LotPickerState._(null, e, null, null, 0, 1, 0);
     }
+  }
+
+  bool _useSnapshot() {
+    final view = ref.read(offlineViewProvider);
+    if (view == null) return false;
+    final json = view.productLots(opening.productId);
+    state = _initial(
+      json == null
+          // Có trong bản chụp mà không còn: các đơn trên máy đã bán hết.
+          ? ProductLots(
+              productId: opening.productId,
+              productName: '',
+              baseUnit: '',
+              lots: const [],
+            )
+          : ProductLots.fromJson(json),
+    );
+    return true;
   }
 
   /// Lựa chọn lúc mở: dòng đang có trong đơn của sản phẩm này, không thì lô cũ nhất.

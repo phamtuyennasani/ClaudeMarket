@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/payment_method.dart';
 import '../../data/session.dart';
 
@@ -83,6 +84,20 @@ class WholesaleCustomer {
   /// "0908 555 214".
   String? get phoneLabel => phone == null ? null : formatPhone(phone!);
 
+  /// Cùng khách với nợ [value] (lần thu ghi trên máy lúc mất mạng).
+  WholesaleCustomer withDebt(int value) => WholesaleCustomer(
+    id: id,
+    name: name,
+    initials: initials,
+    debt: value,
+    phone: phone,
+    note: note,
+    lastCollectedAt: lastCollectedAt,
+    lastDebtSale: lastDebtSale,
+    lastCollection: lastCollection,
+    isActive: isActive,
+  );
+
   /// Tìm tại chỗ như máy chủ: tên không dấu, hoặc số điện thoại khi gõ toàn chữ số.
   bool matches(String query) {
     final q = foldVietnamese(query.trim());
@@ -107,6 +122,7 @@ class CustomerList implements PagedData<CustomerList> {
     required this.query,
     this.page = 1,
     this.lastPage = 1,
+    this.offline = false,
   });
 
   factory CustomerList.fromJson(Json j, {required String query}) {
@@ -136,6 +152,9 @@ class CustomerList implements PagedData<CustomerList> {
   final int page;
   final int lastPage;
 
+  /// Lấy từ bản chụp trên máy (mất mạng), nợ đã tính các giao dịch chờ gửi.
+  final bool offline;
+
   @override
   bool get hasMore => page < lastPage;
 
@@ -152,6 +171,7 @@ class CustomerList implements PagedData<CustomerList> {
     query: query,
     page: next.page,
     lastPage: next.lastPage,
+    offline: next.offline,
   );
 }
 
@@ -364,7 +384,22 @@ class CustomerLedger implements PagedData<CustomerLedger> {
     required this.entries,
     this.page = 1,
     this.lastPage = 1,
+    this.offline = false,
   });
+
+  /// Mất mạng: khách và nợ theo bản chụp trên máy, chưa có dòng sổ.
+  factory CustomerLedger.offline(WholesaleCustomer customer) => CustomerLedger(
+    customer: customer,
+    shift: const ShiftDebtStats(
+      shiftId: null,
+      newDebt: 0,
+      debtOrdersCount: 0,
+      collected: 0,
+      collectionsCount: 0,
+    ),
+    entries: const [],
+    offline: true,
+  );
 
   factory CustomerLedger.fromJson(Json j) {
     final meta = j.objOrNull('meta');
@@ -394,6 +429,9 @@ class CustomerLedger implements PagedData<CustomerLedger> {
   @override
   final int page;
   final int lastPage;
+
+  /// Mất mạng: chỉ có khách và nợ trên máy, chưa xem được dòng sổ.
+  final bool offline;
 
   @override
   bool get hasMore => page < lastPage;
@@ -432,11 +470,24 @@ class CollectionResult {
     customer: WholesaleCustomer.fromJson(j.obj('customer')),
   );
 
-  final DebtCollection collection;
+  /// Lần thu máy chủ đã ghi; `null` khi lần thu đang nằm trên máy chờ gửi (mất mạng).
+  final DebtCollection? collection;
+
+  /// Khách sau lần thu (chờ gửi thì là nợ tính trên máy).
   final WholesaleCustomer customer;
+
+  bool get pending => collection == null;
+
+  /// Câu báo sau khi lưu: "Đã thu nợ, nợ còn 15.400.000đ".
+  String toast({String done = 'Đã thu nợ'}) => pending
+      ? 'Mất mạng: đã ghi lần thu trên máy, có mạng app tự gửi. Nợ còn ${money(customer.debt)}'
+      : '$done, nợ còn ${money(customer.debt)}';
 }
 
 ApiClient get _api => ApiClient.instance;
+
+/// Chờ máy chủ ở các màn khách sỉ: mất mạng thì sớm chuyển sang bản chụp trên máy.
+const customerWait = Duration(seconds: 8);
 
 /// `GET /customers?filter=owing|all&q=`. [query] tìm tên không dấu hoặc số điện thoại.
 Future<CustomerList> fetchCustomers({
@@ -452,6 +503,7 @@ Future<CustomerList> fetchCustomers({
       'q': q,
       if (page > 1) 'page': page,
     },
+    wait: customerWait,
   );
   return CustomerList.fromJson(res, query: q);
 }
@@ -461,6 +513,7 @@ Future<CustomerLedger> fetchLedger(int customerId, {int page = 1}) async {
   final res = await _api.get(
     '/customers/$customerId',
     query: {if (page > 1) 'page': page},
+    wait: customerWait,
   );
   return CustomerLedger.fromJson(res);
 }
@@ -494,19 +547,46 @@ Future<WholesaleCustomer> updateCustomer(
   return WholesaleCustomer.fromJson(res.obj('data'));
 }
 
-/// `POST /customers/{id}/collections`. Lỗi: `COLLECTION_EXCEEDS_DEBT` (`meta.debt_balance`).
-Future<CollectionResult> collectDebt(
-  int customerId,
-  int amount, {
-  required String idempotencyKey,
-  SalePaymentMethod method = SalePaymentMethod.cash,
-}) async {
-  final res = await _api.post(
-    '/customers/$customerId/collections',
-    body: {'amount': amount, 'payment_method': method.name},
-    idempotencyKey: idempotencyKey,
+/// Lần thu nợ thành một giao dịch của hàng chờ gửi (`POST /customers/{id}/collections`).
+/// [offline]: app đang mất mạng, gửi kèm giờ máy (`offline_at`).
+/// Lỗi khi gửi: `COLLECTION_EXCEEDS_DEBT` (`meta.debt_balance`).
+OutboxOp collectionOp({
+  required WholesaleCustomer customer,
+  required int amount,
+  required SalePaymentMethod method,
+  required int userId,
+  required int? stallId,
+  required bool offline,
+  DateTime? now,
+}) {
+  final at = now ?? DateTime.now();
+  return OutboxOp(
+    id: newOutboxId(),
+    kind: OutboxKind.collection,
+    userId: userId,
+    stallId: stallId,
+    createdAt: at,
+    path: '/customers/${customer.id}/collections',
+    body: {
+      'amount': amount,
+      'payment_method': method.name,
+      if (offline) 'offline_at': apiTime(at),
+    },
+    info: {
+      'customer': {
+        'id': customer.id,
+        'name': customer.name,
+        'initials': customer.initials,
+        'phone': customer.phone,
+        'debt_balance': customer.debt,
+      },
+      'customer_name': customer.name,
+      'amount': amount,
+      'method': method.name,
+      'debt_before': customer.debt,
+    },
+    debtDelta: {customer.id: -amount},
   );
-  return CollectionResult.fromJson(res);
 }
 
 /// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở.

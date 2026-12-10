@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/data/order_draft.dart';
 import 'package:app_sap/features/sell/routes.dart';
 import 'package:app_sap/features/sell/widgets/order_panel.dart';
@@ -527,6 +528,8 @@ void main() {
       'cash_given': 700000,
       'payment_method': 'cash',
       'lines': [_eggplantLine],
+      // Tiền trả lại khách màn đang hiện: nợ của khách vừa đổi thì máy chủ không lưu.
+      'expected_change': 20000,
     });
     expect(keys, hasLength(1));
     expect(keys.single, isNotEmpty);
@@ -629,6 +632,7 @@ void main() {
         'cash_given': 680000,
         'payment_method': 'transfer',
         'lines': [_eggplantLine],
+        'expected_change': 0,
       });
       // Hộp "Đã lưu đơn" ghi "Khách chuyển".
       expect(find.text('Khách chuyển'), findsOneWidget);
@@ -637,12 +641,15 @@ void main() {
     },
   );
 
-  testWidgets('mất mạng khi lưu: bấm lưu lại gửi đúng mã cũ', (tester) async {
+  testWidgets('mất mạng khi lưu: đơn nằm trên máy, có mạng lại tự gửi đúng mã cũ', (
+    tester,
+  ) async {
     _addEggplant();
     final keys = <String?>[];
+    var offline = true;
     FakeApi.overrides['POST /sales'] = (req) {
       keys.add(req.headers['Idempotency-Key']);
-      if (keys.length == 1) throw http.ClientException('offline');
+      if (offline) throw http.ClientException('offline');
       return _fixtureResponse('POST/sales', 201);
     };
     setScreenSize(tester, tabletSize);
@@ -655,18 +662,27 @@ void main() {
 
     await tester.tap(find.text('Lưu đơn'));
     await _settle(tester);
-    expect(
-      find.textContaining('Mất kết nối mạng, đơn chưa lưu'),
-      findsOneWidget,
-    );
-    expect(_draft.isEmpty, isFalse);
-
-    await tester.tap(find.text('Lưu lại'));
-    await _settle(tester);
-    expect(keys, hasLength(2));
-    expect(keys[1], keys[0]);
+    // Không bắt bấm lại: đơn đã ghi trên máy, đơn đang tạo làm trống để bán tiếp.
     expect(_path(router), '/ban-hang/da-luu');
+    expect(find.text('Đã lưu đơn trên máy'), findsOneWidget);
+    expect(find.textContaining('Chờ gửi, lúc'), findsOneWidget);
     expect(_draft.isEmpty, isTrue);
+    final op = FakeApi.container.read(outboxProvider).single;
+    expect(op.status, OutboxStatus.pending);
+    // Màn Bán hàng tải được danh mục là có mạng lại: app thử gửi bù luôn, vẫn mã đó.
+    expect(keys.toSet(), {op.id});
+
+    // Có mạng lại: lần thử sau gửi đúng mã cũ, máy chủ không ghi hai lần.
+    offline = false;
+    // Máy dò lại mạng mỗi 15 giây; gọi được thì gửi bù ngay.
+    final tries = keys.length;
+    await tester.pump(const Duration(seconds: 16));
+    await _settle(tester);
+    expect(keys.length, greaterThan(tries));
+    expect(keys.toSet(), {op.id});
+    final sent = FakeApi.container.read(outboxProvider).single;
+    expect(sent.status, OutboxStatus.sent);
+    expect(sent.serverCode, 'DB-A1-081226-007');
     await unmountApp(tester);
   });
 

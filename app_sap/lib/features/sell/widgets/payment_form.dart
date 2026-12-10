@@ -9,6 +9,9 @@ import '../../../core/format.dart';
 import '../../../core/layout.dart';
 import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../data/offline/network.dart';
+import '../../../data/offline/snapshot.dart';
+import '../../../data/offline/sync.dart';
 import '../../../data/order_draft.dart';
 import '../../../data/payment_method.dart';
 import '../../../data/session.dart';
@@ -20,10 +23,12 @@ import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
+import '../sell_offline.dart';
 import 'lot_picker_sheet.dart';
 
+/// Câu trên dải mất mạng của khung mẫu A07 (`?demo=offline`).
 const kOfflineSaveMessage =
-    'Mất kết nối mạng. Chưa lưu được đơn cho tới khi có mạng lại.';
+    'Mất kết nối mạng. Đơn sẽ lưu trên máy, có mạng app tự gửi.';
 
 /// Một lần mở thanh toán (màn con hoặc hộp thoại). So theo đối tượng (không viết `==`):
 /// mỗi lần mở là một trạng thái mới của [paymentProvider], đóng thì trạng thái đó bị hủy.
@@ -52,6 +57,7 @@ class PaymentState {
     this.quote,
     this.quoteError,
     this.saveError,
+    this.localQuote = false,
   });
 
   final DraftCustomer customer;
@@ -75,6 +81,9 @@ class PaymentState {
 
   /// Lỗi của lần bấm "Lưu đơn" gần nhất.
   final Object? saveError;
+
+  /// [quote] tính trên máy (mất mạng), nợ cũ lấy từ bản chụp trên máy.
+  final bool localQuote;
 
   /// Đang lưu thật thì không cho rời màn.
   bool get locked => saving && !demoSaving;
@@ -113,6 +122,7 @@ class PaymentState {
     Object? quote = _keep,
     Object? quoteError = _keep,
     Object? saveError = _keep,
+    bool? localQuote,
   }) => PaymentState._(
     customer: customer ?? this.customer,
     total: total ?? this.total,
@@ -125,6 +135,7 @@ class PaymentState {
     quote: identical(quote, _keep) ? this.quote : quote as SaleQuote?,
     quoteError: identical(quoteError, _keep) ? this.quoteError : quoteError,
     saveError: identical(saveError, _keep) ? this.saveError : saveError,
+    localQuote: localQuote ?? this.localQuote,
   );
 }
 
@@ -133,8 +144,11 @@ final paymentProvider = NotifierProvider.autoDispose
     .family<PaymentNotifier, PaymentState, PaymentOpening>(PaymentNotifier.new);
 
 /// Kết quả (trả đủ, một phần, ghi nợ, nợ sau đơn, tiền thối) lấy từ `POST /sales/quote`,
-/// gọi lại sau khi người dùng ngừng gõ 300 ms. "Lưu đơn" gửi `POST /sales` kèm
-/// `Idempotency-Key` giữ ở [OrderDraftNotifier] tới khi lưu xong.
+/// gọi lại sau khi người dùng ngừng gõ 300 ms. Mất mạng thì tính trên máy ([localQuote]) với
+/// nợ cũ của khách theo bản chụp trên máy.
+///
+/// "Lưu đơn" ghi đơn vào hàng chờ gửi rồi gửi `POST /sales` ngay nếu có mạng
+/// ([SyncNotifier.submit]); mất mạng thì đơn nằm trên máy, có mạng lại app tự gửi.
 class PaymentNotifier extends Notifier<PaymentState> {
   PaymentNotifier(this.opening);
 
@@ -210,21 +224,55 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce?.cancel();
     if (!ref.mounted || state.lineCount == 0 || state.saved) return;
     final seq = ++_quoteSeq;
+    if (!ref.read(networkProvider)) {
+      _quoteLocal();
+      return;
+    }
     final body = ref
         .read(orderDraftProvider)
         .saleBody(cashGiven: state.given, method: state.method);
     try {
       final result = await quoteSale(body);
       if (!ref.mounted || seq != _quoteSeq) return;
-      state = state._copy(quote: result, quoteError: null);
+      state = state._copy(quote: result, quoteError: null, localQuote: false);
     } on Object catch (e) {
       if (!ref.mounted || seq != _quoteSeq) return;
+      if (e is ApiException && e.isNetwork) {
+        _quoteLocal();
+        return;
+      }
       state = state._copy(quoteError: e);
     }
   }
 
-  /// `POST /sales`. Thành công thì làm trống đơn đang tạo và tải lại `GET /me`.
-  /// Lô không đủ (409) thì tải lại danh mục để số còn trên thẻ đúng.
+  /// Nợ cũ của khách sỉ khi mất mạng: theo bản chụp trên máy (đã tính các đơn, lần thu chờ
+  /// gửi), chưa có bản chụp thì theo nợ lúc chọn khách.
+  int? _offlineDebt() {
+    final customer = state.customer;
+    if (customer.isRetail) return null;
+    return ref.read(offlineViewProvider)?.customerDebt(customer.id!) ??
+        customer.debt;
+  }
+
+  void _quoteLocal() {
+    state = state._copy(
+      quote: localQuote(
+        total: state.total,
+        given: state.given,
+        debt: _offlineDebt(),
+      ),
+      quoteError: null,
+      localQuote: true,
+    );
+  }
+
+  /// Lưu đơn qua hàng chờ gửi ([SyncNotifier.submit]). Máy chủ nhận ngay thì như trước:
+  /// làm trống đơn đang tạo và tải lại `GET /me`. Mất mạng thì đơn nằm trên máy (hộp "Đã lưu
+  /// đơn" báo chờ gửi), đơn đang tạo cũng làm trống để bán đơn tiếp.
+  ///
+  /// Gửi kèm tiền trả lại khách đang hiện (`expected_change`): nợ của khách vừa đổi ở máy khác
+  /// thì máy chủ không lưu (`CHANGE_AMOUNT_DIFFERS`) và màn tính lại. Lô không đủ (409) thì
+  /// tải lại danh mục để số còn trên thẻ đúng.
   Future<SavedSale?> save() async {
     if (!state.canSave) return null;
     _debounce?.cancel();
@@ -234,29 +282,60 @@ class PaymentNotifier extends Notifier<PaymentState> {
     final lastSale = ref.read(lastSavedSaleProvider.notifier);
     final session = ref.read(sessionProvider.notifier);
     final catalog = ref.read(sellCatalogProvider.notifier);
+    final sync = ref.read(syncProvider.notifier);
+    final order = ref.read(orderDraftProvider);
+    final who = ref.read(sessionProvider);
+    // Cách chia tiền đúng với số đang nhập (kết quả trên màn có thể chưa kịp tính lại).
+    final quote = localQuote(
+      total: state.total,
+      given: state.given,
+      debt: state.retail ? null : state.oldDebt,
+    );
+    final given = state.given;
+    final method = state.method;
     try {
-      final sale = await createSale(
-        ref
-            .read(orderDraftProvider)
-            .saleBody(cashGiven: state.given, method: state.method),
-        idempotencyKey: draft.saveKey,
+      final result = await sync.submit(
+        (offline) => saleOp(
+          draft: order,
+          given: given,
+          method: method,
+          quote: quote,
+          userId: who.userId ?? 0,
+          stallId: who.stallId,
+          offline: offline,
+        ),
       );
+      final SavedSale sale;
+      switch (result) {
+        case SubmitSent(:final response):
+          sale = SavedSale.fromJson(
+            response.obj('data'),
+            justSaved: true,
+            debtAfter: response.integerOrNull('debt_after'),
+          );
+          // Chip ca và "đơn thứ N" đổi theo đơn vừa lưu. Danh mục tự tải lại khi
+          // màn Bán hàng mở hộp "Đã lưu đơn".
+          session.refreshMeQuietly();
+        case SubmitQueued(:final op):
+          sale = savedFromOp(op);
+      }
       lastSale.set(sale);
       // Đánh dấu đã lưu trước khi làm trống đơn, để số trên màn không nhảy về 0.
       if (ref.mounted) state = state._copy(saved: true, saving: false);
       draft.clear();
-      // Chip ca và "đơn thứ N" đổi theo đơn vừa lưu. Danh mục tự tải lại khi
-      // màn Bán hàng mở hộp "Đã lưu đơn".
-      session.refreshMeQuietly();
       return sale;
     } on Object catch (e) {
       if (e is ApiException) {
-        // Mã đã dùng cho một nội dung khác: lần gửi trước đã lưu được ở máy chủ.
-        if (e.code == 'IDEMPOTENCY_KEY_REUSED') draft.dropSaveKey();
         // Chỉ là làm mới phụ: `load` tự giữ lỗi, không ném ra.
         if (e.code == 'LOT_INSUFFICIENT') unawaited(catalog.load());
       }
-      if (ref.mounted) state = state._copy(saving: false, saveError: e);
+      if (ref.mounted) {
+        state = state._copy(saving: false, saveError: e);
+        // Nợ của khách vừa đổi: tính lại để màn hiện số đúng trước khi lưu lại.
+        if (e is ApiException && e.code == 'CHANGE_AMOUNT_DIFFERS') {
+          unawaited(_quoteNow());
+        }
+      }
       return null;
     }
   }

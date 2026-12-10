@@ -12,6 +12,7 @@ use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
+use App\Support\MarketTime;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -121,11 +122,12 @@ class DebtService
     }
 
     /**
-     * Ghi một lần thu nợ bằng tiền mặt vào ca đang mở.
+     * Ghi một lần thu nợ vào ca đang mở. [$offlineAt] là giờ máy ghi lần thu lúc mất mạng
+     * (lần thu gửi bù); lần thu vẫn thuộc ca đang mở lúc máy chủ nhận.
      */
-    public function collect(Stall $stall, User $user, int $customerId, int $amount, ?string $note = null, PaymentMethod $method = PaymentMethod::Cash): DebtCollection
+    public function collect(Stall $stall, User $user, int $customerId, int $amount, ?string $note = null, PaymentMethod $method = PaymentMethod::Cash, ?CarbonInterface $offlineAt = null): DebtCollection
     {
-        return DB::transaction(function () use ($stall, $user, $customerId, $amount, $note, $method) {
+        return DB::transaction(function () use ($stall, $user, $customerId, $amount, $note, $method, $offlineAt) {
             $shift = $this->shifts->current($stall, lock: true);
             $customer = $this->lockCustomer($stall, $customerId);
 
@@ -137,13 +139,14 @@ class DebtService
                 );
             }
 
-            $collection = $this->recordCollection($customer, $amount, $shift, $user, null, $note, $method);
+            $collection = $this->recordCollection($customer, $amount, $shift, $user, null, $note, $method, $offlineAt);
 
             Activity::log($stall->id, $user, 'debt.collected', $collection, [
                 'customer_id' => $customer->id,
                 'amount' => $amount,
                 'payment_method' => $method->value,
                 'debt_after' => $customer->debt_balance,
+                'offline_at' => MarketTime::iso($offlineAt),
             ]);
 
             return $collection;
@@ -154,7 +157,7 @@ class DebtService
      * Dùng chung cho thu nợ riêng và phần tiền dư lúc thanh toán đơn. Tiền dư của đơn
      * theo hình thức trả của đơn đó.
      */
-    public function recordCollection(Customer $customer, int $amount, Shift $shift, User $user, ?Sale $sale = null, ?string $note = null, ?PaymentMethod $method = null): DebtCollection
+    public function recordCollection(Customer $customer, int $amount, Shift $shift, User $user, ?Sale $sale = null, ?string $note = null, ?PaymentMethod $method = null, ?CarbonInterface $offlineAt = null): DebtCollection
     {
         $collection = DebtCollection::create([
             'stall_id' => $customer->stall_id,
@@ -165,6 +168,7 @@ class DebtService
             'payment_method' => $method ?? ($sale === null ? PaymentMethod::Cash : $sale->payment_method),
             'collected_by' => $user->id,
             'note' => $note,
+            'offline_at' => $offlineAt,
         ]);
 
         $this->post($customer, DebtEntryType::Collection, -$amount, $shift, $user, [

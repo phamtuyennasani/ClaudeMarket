@@ -104,7 +104,8 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
   /// Nợ tối đa máy chủ báo lại khi nợ đã đổi ở máy khác (`COLLECTION_EXCEEDS_DEBT`).
   int? _serverMax;
 
-  /// Mã chống ghi hai lần: tạo khi bấm lưu, giữ tới khi thành công.
+  /// Mã chống ghi hai lần khi sửa lần thu: tạo khi bấm lưu, giữ tới khi thành công.
+  /// Thu mới thì mã nằm trong giao dịch của hàng chờ gửi.
   String? _idempotencyKey;
 
   /// Nợ tối đa được thu: khi sửa thì cộng lại số của lần thu đang sửa.
@@ -158,23 +159,17 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
       setState(() {});
       return;
     }
-    final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
     widget.saving.value = true;
     setState(() => _serverError = null);
     final actions = ref.read(customerActionsProvider);
     try {
       final edit = widget.edit;
       final result = edit == null
-          ? await actions.collectDebt(
-              widget.customer.id,
-              value,
-              idempotencyKey: key,
-              method: _method,
-            )
+          ? await actions.collectDebt(widget.customer, value, method: _method)
           : await actions.editCollection(
               edit.id,
               value,
-              idempotencyKey: key,
+              idempotencyKey: _idempotencyKey ??= ApiClient.newIdempotencyKey(),
               method: _method,
             );
       if (!mounted) return;

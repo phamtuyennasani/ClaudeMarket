@@ -2,6 +2,7 @@
 // dữ liệu từ API hiện lên màn, lệnh ghi gửi đúng nội dung, lỗi nghiệp vụ hiện đúng câu.
 import 'dart:convert';
 
+import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/features/customers/customers_data.dart';
 import 'package:app_sap/features/customers/routes.dart';
 import 'package:flutter/material.dart';
@@ -683,11 +684,14 @@ void main() {
       await unmountApp(tester);
     });
 
-    testWidgets('mất mạng rồi bấm lại: gửi lại đúng mã cũ', (tester) async {
+    testWidgets('mất mạng: lần thu ghi trên máy, có mạng lại tự gửi đúng mã cũ', (
+      tester,
+    ) async {
       final keys = <String?>[];
+      var offline = true;
       FakeApi.overrides['POST /customers/1/collections'] = (req) {
         keys.add(req.headers['Idempotency-Key']);
-        if (keys.length == 1) throw http.ClientException('offline');
+        if (offline) throw http.ClientException('offline');
         return _json(FakeApi.fixture('POST/customers/1/collections'), 201);
       };
       setScreenSize(tester, tabletSize);
@@ -697,13 +701,29 @@ void main() {
       await tester.enterText(_field(0), '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
-      expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+      // Không bắt bấm lại: lần thu nằm trên máy, nợ tính trên máy.
+      expect(
+        find.text(
+          'Mất mạng: đã ghi lần thu trên máy, có mạng app tự gửi. Nợ còn 3.060.000đ',
+        ),
+        findsOneWidget,
+      );
+      final op = FakeApi.container.read(outboxProvider).single;
+      expect(op.status, OutboxStatus.pending);
+      expect(keys.toSet(), {op.id});
 
-      await tester.tap(find.text('Lưu lần thu'));
+      // Có mạng lại: gửi đúng mã cũ, máy chủ không ghi hai lần.
+      offline = false;
+      // Máy dò lại mạng mỗi 15 giây; gọi được thì gửi bù ngay.
+      final tries = keys.length;
+      await tester.pump(const Duration(seconds: 16));
       await _settle(tester);
-      expect(keys, hasLength(2));
-      expect(keys[1], keys[0]);
-      expect(find.text('Đã thu nợ, nợ còn 3.060.000đ'), findsOneWidget);
+      expect(keys.length, greaterThan(tries));
+      expect(keys.toSet(), {op.id});
+      expect(
+        FakeApi.container.read(outboxProvider).single.status,
+        OutboxStatus.sent,
+      );
       await unmountApp(tester);
     });
 

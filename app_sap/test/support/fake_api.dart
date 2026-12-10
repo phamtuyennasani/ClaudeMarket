@@ -5,6 +5,9 @@ import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/api/token_store.dart';
 import 'package:app_sap/core/riverpod.dart';
 import 'package:app_sap/core/theme.dart';
+import 'package:app_sap/data/offline/local_store.dart';
+import 'package:app_sap/data/offline/network.dart';
+import 'package:app_sap/data/offline/sync.dart';
 import 'package:app_sap/data/session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -33,6 +36,9 @@ class FakeApi {
   /// Trả lời riêng cho một lệnh, ví dụ `overrides['POST /sales'] = (req) => ...`.
   static final overrides = <String, http.Response Function(http.Request)>{};
 
+  /// Mất mạng: mọi lệnh đều không tới máy chủ (vẫn ghi vào [calls]).
+  static bool offline = false;
+
   static ProviderContainer? _container;
 
   /// Kho provider của bài thử đang chạy. Mỗi bài một kho mới ([install]), nên không bài nào
@@ -54,6 +60,10 @@ class FakeApi {
   static MemoryTokenStore get tokenStore =>
       container.read(tokenStoreProvider) as MemoryTokenStore;
 
+  /// Bộ nhớ giả của máy: hàng chờ gửi và bản chụp lúc mất mạng.
+  static MemoryLocalStore get localStore =>
+      container.read(localStoreProvider) as MemoryLocalStore;
+
   /// Thay [ApiClient.instance] bằng bản đọc tệp mẫu, mở kho provider mới và đăng nhập sẵn
   /// bằng `test/fixtures/GET/me.json`. [signedIn] là false: máy vừa đăng xuất (màn Đăng nhập
   /// còn nhớ số điện thoại của lần trước).
@@ -63,6 +73,7 @@ class FakeApi {
     calls.clear();
     bodies.clear();
     overrides.clear();
+    offline = false;
     ApiClient.instance = ApiClient(
       client: MockClient(_handle),
       baseUrl: 'http://test/api/v1',
@@ -73,11 +84,22 @@ class FakeApi {
       overrides: [
         tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
         biometricsProvider.overrideWithValue(FakeBiometrics()),
+        localStoreProvider.overrideWithValue(MemoryLocalStore()),
       ],
     );
     ApiClient.instance.token = signedIn ? 'test-token' : null;
     session.signInForTest(fixture('GET/me'));
     if (!signedIn) session.signOutForTest();
+  }
+
+  /// Bỏ các hẹn giờ của chế độ mất mạng: hỏi thử mạng mỗi 15 giây, gửi lại giao dịch chờ.
+  static void quiet() {
+    final c = _container;
+    if (c == null) return;
+    if (c.read(syncProvider.exists)) c.read(syncProvider.notifier).debugStop();
+    if (c.read(networkProvider.exists)) {
+      c.read(networkProvider.notifier).debugStopProbe();
+    }
   }
 
   /// Đóng kho provider của bài thử vừa xong.
@@ -94,6 +116,7 @@ class FakeApi {
     final path = req.url.path.replaceFirst('/api/v1', '');
     final key = '${req.method} $path';
     calls.add(req.url.hasQuery ? '$key?${req.url.query}' : key);
+    if (offline) throw http.ClientException('Mất mạng (bài thử)');
     final type = req.headers['content-type'] ?? '';
     if (type.contains('multipart/form-data')) {
       bodies[key] = 'multipart';

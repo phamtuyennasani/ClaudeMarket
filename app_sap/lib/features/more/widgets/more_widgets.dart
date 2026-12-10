@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../data/offline/outbox.dart';
 import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
@@ -40,12 +41,15 @@ Future<void> confirmLogout(BuildContext context) async {
     }
     return;
   }
+  final waiting = providers.read(outboxCountsProvider);
+  final open = waiting.pending + waiting.failed;
   final ok = await showConfirm(
     context,
     title: 'Đăng xuất khỏi máy này?',
     message:
         'Lần sau mở app phải nhập lại số điện thoại và mật khẩu. '
-        'Đơn đã lưu và ca đang mở không bị ảnh hưởng.',
+        'Đơn đã lưu và ca đang mở không bị ảnh hưởng.'
+        '${open > 0 ? ' Máy còn $open giao dịch lưu lúc mất mạng chưa gửi: chúng vẫn nằm trên máy và chỉ gửi khi bạn đăng nhập lại trên máy này.' : ''}',
     confirmLabel: 'Đăng xuất',
     confirmIcon: AppIcons.logout,
     danger: true,

@@ -97,8 +97,10 @@ Nội dung `POST /sales`:
 - Chỉ nhận tiền mặt. Tiền khách đưa trả cho đơn này trước (`paid_amount`), phần thiếu thành `debt_amount`. Phần dư của khách sỉ trừ vào nợ cũ (sinh một lần thu nợ gắn với đơn, số tiền ở `debt_payment_amount`), còn dư nữa là `change_amount` trả lại khách. Tiền khách đưa = `paid_amount` + `debt_payment_amount` + `change_amount`.
 - `payment_status`: `paid` (Trả đủ), `partial` (Trả một phần), `debt` (Ghi nợ).
 - Mã đơn dạng `DB-A1-081226-015`: mã sạp, ngày của ca, số thứ tự trong ca.
+- `expected_change` (tùy chọn): tiền trả lại khách mà màn Thanh toán đang hiện. Máy chủ tính ra số khác (nợ của khách vừa đổi ở máy khác) thì không lưu, trả 409 `CHANGE_AMOUNT_DIFFERS` với `meta.change_amount` (số đúng), `meta.expected_change`, `meta.debt_payment_amount`, `meta.debt_before`. App gửi kèm mọi đơn, để người bán không trả lại khách số tiền máy chủ không ghi.
+- `offline_at` (tùy chọn): giờ máy lúc bấm lưu khi đang mất mạng (xem mục "Bán và thu nợ khi mất mạng"). Đơn trả về có `offline_at`, `null` khi lưu lúc có mạng.
 
-Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `LOT_NOT_FOUND`, `PACKAGING_INVALID`, `FACTOR_NOT_EDITABLE`, `FACTOR_INVALID`, `QUANTITY_INVALID`, `CUSTOMER_NOT_FOUND`, `CUSTOMER_INACTIVE`.
+Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANGE_AMOUNT_DIFFERS` (409), `LOT_NOT_FOUND`, `PACKAGING_INVALID`, `FACTOR_NOT_EDITABLE`, `FACTOR_INVALID`, `QUANTITY_INVALID`, `CUSTOMER_NOT_FOUND`, `CUSTOMER_INACTIVE`.
 
 ## Đơn và trả hàng (B01 đến B04)
 
@@ -234,7 +236,7 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 | `POST /customers` | `name`, `phone?`, `note?`. Khách mới có nợ bằng 0. |
 | `GET /customers/{id}` | Sổ nợ: số dư, số liệu trong ca đang mở, các dòng sổ mới nhất trước. |
 | `PATCH /customers/{id}` | Sửa `name`, `phone`, `note`, hoặc ngừng bằng `is_active: false`. Còn nợ thì không ngừng được. |
-| `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`, `payment_method?` (`cash` mặc định, `transfer`). Không thu quá nợ hiện tại. |
+| `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`, `payment_method?` (`cash` mặc định, `transfer`), `offline_at?` (như ở `POST /sales`). Không thu quá nợ hiện tại. Lần thu trả về có `offline_at`. |
 | `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở; gửi `payment_method` thì đổi cả hình thức, không gửi thì giữ. |
 | `POST /collections/{id}/reverse` | Đảo thu nợ: `reason` bắt buộc. Bút toán đảo ghi vào ca đang mở. |
 
@@ -248,6 +250,24 @@ Hai cột "Đơn ghi nợ gần nhất" và "Lần thu gần nhất" của bản
 Mỗi dòng sổ có `type`: `opening`, `sale` (Đơn ghi nợ), `collection` (Thu nợ), `collection_reversal` (Đảo thu nợ), `sale_return` (Trả hàng trừ nợ). Dòng thu nợ kèm `collection.can_edit` và `collection.can_reverse` để app hiện nút Sửa hoặc Đảo.
 
 Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REVERSED`, `COLLECTION_FROM_SALE`, `CUSTOMER_PHONE_TAKEN`, `CUSTOMER_HAS_DEBT`.
+
+## Bán và thu nợ khi mất mạng
+
+App vẫn bán và thu nợ khi mất mạng: ghi giao dịch xuống máy rồi gửi khi có mạng. Máy chủ chỉ
+thêm một lệnh đọc và hai trường tùy chọn, mọi kiểm tra vẫn chạy lúc nhận như khi có mạng.
+
+| Lệnh | Việc |
+|---|---|
+| `GET /offline/snapshot` | Bản chụp để bán khi mất mạng: `server_time`, `stall_id`, `products`, `customers`. Mỗi sản phẩm như một dòng `GET /sell/products`, thêm `packagings` (quy cách đang dùng: `id`, `label`, `unit_name`, `base_qty`) và `lots` đúng như `lots` của `GET /sell/products/{id}`. `customers` là khách đang hoạt động như `GET /customers?filter=all` (không phân trang), nợ nhiều trước. |
+
+Cách app dùng:
+
+- Tải bản chụp mỗi khi danh mục Bán hàng tải được (màn đầu tiên sau đăng nhập; cách nhau ít nhất 2 phút) và ngay sau khi gửi xong giao dịch chờ. Giữ bản chụp trên máy theo sạp.
+- Mất mạng: danh mục, hộp chọn lô, danh sách khách và nợ lấy từ bản chụp, trừ các giao dịch trên máy chưa có trong bản chụp (tồn từng lô, nợ từng khách). Màn Thanh toán tính trên máy theo cùng quy tắc với `POST /sales/quote`.
+- Mỗi đơn, lần thu tạo một mã `Idempotency-Key` lúc bấm lưu và giữ nguyên nội dung tới khi gửi xong. Gửi lại bao nhiêu lần máy chủ cũng chỉ ghi một lần (mục "Gửi lại khi mất phản hồi"). Lỗi `IDEMPOTENCY_KEY_REUSED` lúc gửi bù nghĩa là máy chủ đã nhận mã đó.
+- `offline_at`: giờ máy lúc bấm lưu, ISO 8601 có múi giờ (thiếu múi giờ thì hiểu là giờ Việt Nam), chỉ gửi khi app đang biết là mất mạng. Giờ tương lai (đồng hồ máy chạy nhanh) thì máy chủ lấy giờ của nó. Trường này chỉ để ghi nhận: đơn, lần thu vẫn mang giờ và vào ca đang mở lúc máy chủ nhận.
+- Gửi bù theo thứ tự lưu, từng cái một. Mất mạng, lỗi 5xx, `REQUEST_IN_PROGRESS`: dừng và thử lại sau. Lỗi nghiệp vụ (`LOT_INSUFFICIENT`, `CHANGE_AMOUNT_DIFFERS`, `COLLECTION_EXCEEDS_DEBT`, khách đã ngừng...): giữ trên máy cho người bán xem lại, gửi tiếp giao dịch sau. 401: dừng tới khi đúng người đó đăng nhập lại.
+- Ca đã chốt trước khi gửi bù thì giao dịch vào ca mở kế tiếp. App không cho chốt ca khi máy còn giao dịch chưa gửi.
 
 ## Ca và chốt ca (F01 đến F03)
 
