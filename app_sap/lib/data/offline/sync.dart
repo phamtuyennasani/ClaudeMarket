@@ -136,13 +136,10 @@ class SyncNotifier extends Notifier<SyncStatus> {
     final outbox = _outbox;
     await outbox.ready;
     final offline = !ref.read(networkProvider);
-    final op = _withCustomer(outbox, build(offline));
-    // Giao dịch của khách còn chờ lên máy chủ thì xếp hàng sau khách đó, không gửi thẳng.
-    final direct =
-        !offline &&
-        !_draining &&
-        op.waitsCustomer == null &&
-        _next(outbox) == null;
+    final op = _withDeps(outbox, build(offline));
+    // Giao dịch của khách, lô còn chờ lên máy chủ thì xếp hàng sau khách, phiếu đó, không gửi
+    // thẳng.
+    final direct = !offline && !_draining && !op.waits && _next(outbox) == null;
     // Chỉ thay bản của chính người này mà chắc chắn máy chủ chưa có: bản "cần xem lại" (máy
     // chủ đã từ chối) hoặc bản chưa gửi lần nào. Bản đã gửi lại, đã thử gửi thì để yên.
     final old = switch (replaces == null ? null : outbox.byId(replaces)) {
@@ -176,7 +173,11 @@ class SyncNotifier extends Notifier<SyncStatus> {
       if (!_recorded(res)) throw _badResponse();
       try {
         if (kept) {
-          await outbox.markSent(op.id, res.objOrNull('data'));
+          // Nhận lại phiếu thay cho lần nhận bị từ chối: các đơn đang bán lô của nó có mã thật.
+          final lots = await outbox.markSent(op.id, res.objOrNull('data'));
+          if (lots.isNotEmpty && ref.mounted) {
+            ref.read(orderDraftProvider.notifier).remapLots(lots);
+          }
         } else if (old != null) {
           // Bản mới không ghi được xuống máy nhưng máy chủ đã nhận: bỏ bản cũ.
           await outbox.remove(old.id);
@@ -250,20 +251,39 @@ class SyncNotifier extends Notifier<SyncStatus> {
     if (_held.remove(id)) kick();
   }
 
-  /// Giao dịch của một khách mang mã tạm (thêm lúc mất mạng): khách đã lưu xong thì thay mã
-  /// thật vào ngay; khách còn chờ gửi thì giữ nguyên để xếp hàng sau; khách không còn trên máy
-  /// (đã bỏ) thì báo lỗi để người bán chọn lại khách.
-  OutboxOp _withCustomer(OutboxNotifier outbox, OutboxOp op) {
-    final temp = op.waitsCustomer;
-    if (temp == null) return op;
-    final real = outbox.resolvedCustomerId(temp);
-    if (real != null) return op.resolvedCustomer(temp, real);
-    if (outbox.customerOp(temp) != null) return op;
-    throw ApiException(
-      status: 409,
-      code: 'CUSTOMER_GONE',
-      message: 'Khách này không còn trên máy. Chọn lại khách rồi lưu.',
-    );
+  /// Giao dịch của một khách hoặc một lô mang mã tạm (thêm, nhận lúc mất mạng): khách, lô đã
+  /// lưu xong thì thay mã thật vào ngay; còn chờ gửi thì giữ nguyên để xếp hàng sau; không còn
+  /// trên máy (đã bỏ) thì báo lỗi để người bán chọn lại khách, lô.
+  OutboxOp _withDeps(OutboxNotifier outbox, OutboxOp op) {
+    var next = op;
+    final temp = next.waitsCustomer;
+    if (temp != null) {
+      final real = outbox.resolvedCustomerId(temp);
+      if (real != null) {
+        next = next.resolvedCustomer(temp, real);
+      } else if (outbox.customerOp(temp) == null) {
+        throw ApiException(
+          status: 409,
+          code: 'CUSTOMER_GONE',
+          message: 'Khách này không còn trên máy. Chọn lại khách rồi lưu.',
+        );
+      }
+    }
+    final temps = next.tempLots;
+    if (temps.isEmpty) return next;
+    next = next.resolvedLots({
+      for (final t in temps) t: ?outbox.resolvedLotId(t),
+    });
+    if (next.tempLots.any((t) => outbox.receiptOpForLot(t) == null)) {
+      throw ApiException(
+        status: 409,
+        code: 'LOT_GONE',
+        message:
+            'Có dòng bán từ lô nhận lúc mất mạng mà lần nhận hàng đó không còn trên máy. '
+            'Bỏ dòng đó, chọn lô khác rồi lưu.',
+      );
+    }
+    return next;
   }
 
   /// Gửi các giao dịch đang chờ ngay (có mạng lại, app quay lại, nút "Gửi ngay").
@@ -359,9 +379,9 @@ class SyncNotifier extends Notifier<SyncStatus> {
       data = res.objOrNull('data');
     } on ApiException catch (e) {
       if (e.isUnauthorized) return _Step.stop;
-      // Thêm khách thì phải có mã khách của máy chủ mới gửi tiếp được các giao dịch chờ nó,
-      // nên không coi "mã đã dùng" là xong.
-      if (e.code != 'IDEMPOTENCY_KEY_REUSED' || op.isCustomer) {
+      // Thêm khách, nhận hàng thì phải có mã khách, mã lô của máy chủ mới gửi tiếp được các
+      // giao dịch chờ nó, nên không coi "mã đã dùng" là xong.
+      if (e.code != 'IDEMPOTENCY_KEY_REUSED' || op.isCustomer || op.isReceipt) {
         return _refused(outbox, op, e);
       }
       // Mã này chỉ của giao dịch này: một lần gửi trước (mất phản hồi) đã lưu được.
@@ -369,17 +389,21 @@ class SyncNotifier extends Notifier<SyncStatus> {
       // Không đọc được câu trả lời của máy chủ: coi như máy chủ trả lời sai dạng.
       return _refused(outbox, op, _badResponse());
     }
+    var lots = const <int, int>{};
     try {
-      await outbox.markSent(op.id, data);
+      lots = await outbox.markSent(op.id, data);
     } on Object {
       // Máy không ghi được "đã gửi": trên bộ nhớ đã đúng. Mở app lại thì giao dịch gửi lại
       // và máy chủ trả đúng kết quả cũ, không ghi hai lần.
     }
-    // Khách thêm lúc mất mạng vừa có mã thật: đơn đang tạo còn cầm mã tạm thì đổi theo.
+    // Khách thêm, lô nhận lúc mất mạng vừa có mã thật: đơn đang tạo còn cầm mã tạm thì đổi
+    // theo.
     final temp = op.tempCustomerId;
     final real = data?.integerOrNull('id');
-    if (temp != null && real != null && ref.mounted) {
-      ref.read(orderDraftProvider.notifier).remapCustomer(temp, real);
+    if (ref.mounted) {
+      final draft = ref.read(orderDraftProvider.notifier);
+      if (temp != null && real != null) draft.remapCustomer(temp, real);
+      if (lots.isNotEmpty) draft.remapLots(lots);
     }
     return _Step.sent;
   }
@@ -445,9 +469,10 @@ class SyncNotifier extends Notifier<SyncStatus> {
   /// Máy chủ có trả lời nhưng báo lỗi (5xx) hoặc trả lời sai dạng ([_badResponse]).
   static bool _serverError(ApiException e) => e.status >= 500;
 
-  /// Máy chủ đã ghi giao dịch: kết quả của `POST /sales`, `POST /customers/{id}/collections`
-  /// và `POST /customers` luôn có `data.id`. Trả 2xx mà không có (trang bảo trì của hosting, cổng đăng nhập wifi
-  /// trả 200 kèm HTML) thì chưa chắc giao dịch đã tới máy chủ: không được coi là đã gửi.
+  /// Máy chủ đã ghi giao dịch: kết quả của mọi lệnh trong hàng chờ (`POST /sales`, thu nợ, thêm
+  /// khách, nhận hàng, trả hàng) luôn có `data.id`. Trả 2xx mà không có (trang bảo trì của
+  /// hosting, cổng đăng nhập wifi trả 200 kèm HTML) thì chưa chắc giao dịch đã tới máy chủ:
+  /// không được coi là đã gửi.
   static bool _recorded(Json res) {
     final data = res['data'];
     return data is Json && data['id'] is num;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
@@ -66,10 +67,35 @@ class ShiftScreen extends ConsumerWidget {
       if (overview.isFirstLoad || history.isFirstLoad) {
         body = _Loading(tablet: tablet);
       } else if (current == null || previous == null) {
-        body = LoadErrorView(
-          error: (overview.error ?? history.error)!,
-          onRetry: load,
-        );
+        final error = (overview.error ?? history.error)!;
+        body = error is ApiException && error.isNetwork
+            // Mất mạng: số của ca cần máy chủ, nhưng vẫn đếm hàng trước được.
+            ? EmptyState(
+                icon: AppIcons.wifiOff,
+                title: 'Mất kết nối',
+                message:
+                    'Số liệu của ca cần có mạng. Vẫn đếm hàng trước để chốt ca được: '
+                    'app lưu số đếm trên máy, có mạng thì chốt.',
+                action: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    AppButton(
+                      label: 'Đếm hàng trước',
+                      icon: AppIcons.check,
+                      onPressed: () => _startClosing(context),
+                    ),
+                    AppButton(
+                      label: 'Thử lại',
+                      variant: ButtonVariant.secondary,
+                      icon: AppIcons.undo,
+                      onPressed: load,
+                    ),
+                  ],
+                ),
+              )
+            : LoadErrorView(error: error, onRetry: load);
       } else {
         final emptyHistory = demo == DemoState.empty;
         final loadMore = ref.read(shiftHistoryProvider.notifier).loadMore;

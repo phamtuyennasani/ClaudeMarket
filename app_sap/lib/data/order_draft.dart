@@ -177,11 +177,11 @@ class DraftLine {
     unitPrice: j.integer('unit_price'),
   );
 
-  DraftLine copyWith({num? quantity, int? unitPrice}) => DraftLine(
+  DraftLine copyWith({num? quantity, int? unitPrice, int? lotId}) => DraftLine(
     productId: productId,
     productName: productName,
     imageUrl: imageUrl,
-    lotId: lotId,
+    lotId: lotId ?? this.lotId,
     lotReceivedAt: lotReceivedAt,
     packagingId: packagingId,
     byBaseUnit: byBaseUnit,
@@ -282,6 +282,16 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
         debt: c.debt,
       ),
     );
+  }
+
+  /// Lô nhận lúc mất mạng của các dòng đang tạo vừa có mã thật trên máy chủ ([lots]: mã tạm
+  /// sang mã thật): đơn lưu sau đó gửi thẳng đúng lô.
+  void remapLots(Map<int, int> lots) {
+    if (!state.lines.any((l) => lots.containsKey(l.lotId))) return;
+    state = state._withLines([
+      for (final l in state.lines)
+        lots[l.lotId] == null ? l : l.copyWith(lotId: lots[l.lotId]),
+    ]);
   }
 
   /// Thêm dòng; trùng lô, cách bán và giá với một dòng có sẵn thì cộng dồn số lượng.

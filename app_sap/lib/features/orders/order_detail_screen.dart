@@ -14,6 +14,7 @@ import '../../widgets/display.dart';
 import '../../widgets/modals.dart';
 import 'orders_api.dart';
 import 'orders_data.dart';
+import 'return_offline.dart';
 import 'widgets/order_bits.dart';
 
 /// Nút ở chân ngăn chi tiết đơn trên tablet (và chỗ bấm tên khách sỉ).
@@ -61,7 +62,8 @@ Future<OrderSheetAction?> showOrderSheet(
         final detail = ref.watch(
           ordersProvider.select((o) => o.detail(sale.id)),
         );
-        // Bản giữ trên máy lúc mất mạng: sửa, trả hàng cần máy chủ.
+        // Bản giữ trên máy lúc mất mạng: sửa đơn cần máy chủ; trả hàng chỉ ghi được với
+        // đơn không ghi nợ ([returnableOffline]).
         final cached = ref.watch(
           ordersProvider.select((o) => o.detailCachedAt(sale.id) != null),
         );
@@ -85,7 +87,10 @@ Future<OrderSheetAction?> showOrderSheet(
               label: 'Khách trả hàng',
               icon: AppIcons.undo,
               variant: ButtonVariant.secondary,
-              onPressed: detail != null && detail.returnable && !cached
+              onPressed:
+                  detail != null &&
+                      detail.returnable &&
+                      (!cached || returnableOffline(detail))
                   ? () =>
                         Navigator.of(context).pop(OrderSheetAction.returnGoods)
                   : null,
@@ -174,7 +179,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
                 AppButton(
                   label: 'Khách trả hàng',
                   variant: ButtonVariant.secondary,
-                  onPressed: sale.returnable && cachedAt == null
+                  onPressed:
+                      sale.returnable &&
+                          (cachedAt == null || returnableOffline(sale))
                       ? () => context.push('/don/${sale.id}/tra-hang')
                       : null,
                 ),
@@ -236,7 +243,10 @@ class OrderDetailBody extends StatelessWidget {
       children: [
         if (at != null) ...[
           Callout(
-            'Mất mạng: đây là bản lúc ${time(at)} ${dayMonth(at)} giữ trên máy. Sửa đơn, ghi trả hàng cần có mạng.',
+            sale.returnable && returnableOffline(sale)
+                ? 'Mất mạng: đây là bản lúc ${time(at)} ${dayMonth(at)} giữ trên máy. Sửa đơn cần có mạng; '
+                      'khách trả hàng vẫn ghi được, có mạng app tự gửi.'
+                : 'Mất mạng: đây là bản lúc ${time(at)} ${dayMonth(at)} giữ trên máy. Sửa đơn, ghi trả hàng cần có mạng.',
             tone: CalloutTone.warn,
           ),
           gap,

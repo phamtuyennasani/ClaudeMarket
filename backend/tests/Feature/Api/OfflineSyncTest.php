@@ -2,14 +2,17 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\ReceiptStatus;
 use App\Models\Customer;
 use App\Models\DebtCollection;
+use App\Models\Lot;
 use App\Models\Sale;
+use App\Models\SaleReturn;
 use App\Models\Stall;
 
 /**
- * App bán hàng và thu nợ khi mất mạng: bản chụp để dùng lúc mất mạng, và các đơn, lần thu
- * gửi bù khi có mạng lại (giờ máy, gửi lại không trùng, nợ đã đổi thì không lưu).
+ * App bán hàng, thu nợ, nhận hàng và trả hàng khi mất mạng: bản chụp để dùng lúc mất mạng, và
+ * các giao dịch gửi bù khi có mạng lại (giờ máy, gửi lại không trùng, số đã đổi thì không lưu).
  */
 class OfflineSyncTest extends MarketTestCase
 {
@@ -40,6 +43,89 @@ class OfflineSyncTest extends MarketTestCase
         // Lô trong bản chụp giống hệt hộp Chọn lô khi có mạng.
         $online = $this->getJson('/api/v1/sell/products/'.$this->products['Cà tím']->id)->json('lots');
         $this->assertSame($online, $res->json('products.0.lots'));
+
+        $res->assertJsonPath('receipts', []);
+    }
+
+    public function test_the_snapshot_has_waiting_receipts_with_the_lots_they_will_make(): void
+    {
+        $receipt = $this->makeReceipt($this->stall, 'PN-081226-03', [
+            ['Su su', 'Bịch 10 kg', 8],
+            ['Bắp cải', 'Ký', 50],
+        ])->refresh();
+        $this->makeReceipt($this->stall, 'PN-071226-01', [['Cà tím', 'Thùng 20 kg', 3]])
+            ->forceFill(['status' => ReceiptStatus::Cancelled])->save();
+        $other = Stall::create(['code' => 'B2', 'name' => 'Sạp B2']);
+        $this->makeReceipt($other, 'PN-081226-09', [['Su su', 'Bịch 10 kg', 4]]);
+        $lines = $receipt->lines()->orderBy('sort_order')->pluck('id')->all();
+
+        $res = $this->getJson('/api/v1/offline/snapshot')->assertOk()
+            ->assertJsonCount(1, 'receipts')
+            ->assertJsonPath('receipts.0.id', $receipt->id)
+            ->assertJsonPath('receipts.0.code', 'PN-081226-03')
+            ->assertJsonPath('receipts.0.app_state', 'needs_receive')
+            ->assertJsonPath('receipts.0.revision', $receipt->revision)
+            ->assertJsonCount(2, 'receipts.0.lines')
+            ->assertJsonPath('receipts.0.lines.0.id', $lines[0])
+            ->assertJsonPath('receipts.0.lines.0.expected_qty', 8)
+            // Giá gợi ý lấy từ lô su su đang bán, cùng quy cách bịch.
+            ->assertJsonPath('receipts.0.lines.0.suggested_default_sale_price', 95000)
+            ->assertJsonPath('receipts.0.lines.0.product.name', 'Su su')
+            ->assertJsonCount(2, 'receipts.0.lines.0.product.packagings')
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.id', -$lines[0])
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.receipt_code', 'PN-081226-03')
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.remaining_qty', 80)
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.default_sale_price', 95000)
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.sale_options.0.max_quantity', 8)
+            ->assertJsonPath('receipts.0.lines.0.lot_preview.sale_options.0.suggested_price', 95000)
+            ->assertJsonPath('receipts.0.lines.1.lot_preview.id', -$lines[1]);
+
+        // Nhận đủ số trên phiếu với giá gợi ý: lô thật giống lô xem trước, chỉ khác mã lô.
+        $this->postJson('/api/v1/receipts/'.$receipt->id.'/receive', [
+            'lines' => [
+                ['line_id' => $lines[0], 'received_qty' => 8, 'default_sale_price' => 95000],
+                ['line_id' => $lines[1], 'received_qty' => 50, 'default_sale_price' => 12000],
+            ],
+            'revision' => $receipt->revision,
+        ])->assertOk();
+
+        $lot = Lot::query()->where('receipt_line_id', $lines[0])->sole();
+        $real = collect($this->getJson('/api/v1/sell/products/'.$this->products['Su su']->id)->json('lots'))
+            ->firstWhere('id', $lot->id);
+        $preview = $res->json('receipts.0.lines.0.lot_preview');
+        $this->assertSame([...$preview, 'id' => $lot->id], $real);
+
+        // Phiếu đã nhận thì không còn trong bản chụp.
+        $this->getJson('/api/v1/offline/snapshot')->assertOk()->assertJsonPath('receipts', []);
+    }
+
+    public function test_a_return_recorded_offline_is_refused_when_the_refund_differs(): void
+    {
+        $sale = $this->postJson('/api/v1/sales', [
+            'customer_id' => null,
+            'cash_given' => 285000,
+            'lines' => [['lot_id' => $this->lots['Su su']->id, 'quantity' => 3, 'unit_price' => 95000]],
+        ])->assertCreated()->json('data');
+        $url = '/api/v1/sales/'.$sale['id'].'/returns';
+        $line = $sale['lines'][0]['id'];
+
+        // Lúc mất mạng sạp trả lại khách 95.000 cho 1 bịch, máy chủ tính đúng số đó.
+        $this->postJson($url, [
+            'lines' => [['sale_line_id' => $line, 'quantity' => 1]],
+            'expected_refund' => 95000,
+        ])->assertCreated()->assertJsonPath('data.cash_refund_amount', 95000);
+
+        // Số tiền khác (máy khác đã sửa đơn): không lưu, hàng không nhập lại.
+        $this->postJson($url, [
+            'lines' => [['sale_line_id' => $line, 'quantity' => 1]],
+            'expected_refund' => 90000,
+        ])->assertStatus(409)
+            ->assertJsonPath('code', 'REFUND_AMOUNT_DIFFERS')
+            ->assertJsonPath('meta.cash_refund_amount', 95000)
+            ->assertJsonPath('meta.expected_refund', 90000);
+
+        $this->assertSame(1, SaleReturn::query()->count());
+        $this->assertSame(100000, $this->remaining('Su su'));
     }
 
     public function test_an_order_sent_after_the_network_came_back_keeps_the_device_time(): void

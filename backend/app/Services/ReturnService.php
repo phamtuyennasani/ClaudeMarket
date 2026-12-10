@@ -42,11 +42,15 @@ class ReturnService
     }
 
     /**
+     * $expectedRefund là tiền mặt sạp đã trả lại khách theo tính toán trên máy (trả hàng lúc mất
+     * mạng). Máy chủ tính ra số khác (máy khác vừa trả một phần đơn, nợ của khách đã đổi) thì
+     * không lưu, để sạp xem lại trước khi ghi.
+     *
      * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
      */
-    public function create(Stall $stall, User $user, int $saleId, array $lines, ?string $note = null): SaleReturn
+    public function create(Stall $stall, User $user, int $saleId, array $lines, ?string $note = null, ?int $expectedRefund = null): SaleReturn
     {
-        return DB::transaction(function () use ($stall, $user, $saleId, $lines, $note) {
+        return DB::transaction(function () use ($stall, $user, $saleId, $lines, $note, $expectedRefund) {
             $shift = $this->shifts->current($stall, lock: true);
 
             $sale = Sale::query()->where('stall_id', $stall->id)->whereKey($saleId)->lockForUpdate()->first();
@@ -58,6 +62,23 @@ class ReturnService
             $customer = $sale->customer_id === null ? null : $this->debts->lockCustomer($stall, $sale->customer_id);
             $saleLines = $sale->lines()->with('product')->lockForUpdate()->get();
             $result = $this->compute($sale, $saleLines, $lines, $customer?->debt_balance);
+
+            if ($expectedRefund !== null && $expectedRefund !== $result['cash_refund_amount']) {
+                throw DomainException::conflict(
+                    sprintf(
+                        'Máy chủ tính tiền trả lại khách là %sđ, khác %sđ đã trả lúc mất mạng. Xem lại đơn rồi ghi lại lần trả này.',
+                        number_format($result['cash_refund_amount'], 0, ',', '.'),
+                        number_format($expectedRefund, 0, ',', '.'),
+                    ),
+                    'REFUND_AMOUNT_DIFFERS',
+                    [
+                        'cash_refund_amount' => $result['cash_refund_amount'],
+                        'debt_offset_amount' => $result['debt_offset_amount'],
+                        'expected_refund' => $expectedRefund,
+                    ],
+                );
+            }
+
             $lots = $this->stock->lockLots($stall, array_map(fn (array $r): int => $r['line']->lot_id, $result['lines']));
 
             $return = SaleReturn::create([

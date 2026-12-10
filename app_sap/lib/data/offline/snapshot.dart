@@ -11,7 +11,8 @@ import 'local_store.dart';
 import 'outbox.dart';
 
 /// Bản chụp `GET /offline/snapshot` của sạp: sản phẩm còn hàng kèm lô và cách bán, khách sỉ
-/// kèm nợ. Mất mạng thì màn Bán hàng, Chọn lô, Chọn khách, Khách nợ lấy số từ đây.
+/// kèm nợ, phiếu chờ nhận kèm lô sẽ sinh ra. Mất mạng thì màn Bán hàng, Chọn lô, Chọn khách,
+/// Khách nợ, Nhận hàng lấy số từ đây.
 @immutable
 class OfflineSnapshot {
   const OfflineSnapshot({
@@ -19,6 +20,7 @@ class OfflineSnapshot {
     required this.fetchedAt,
     required this.products,
     required this.customers,
+    this.receipts = const [],
   });
 
   factory OfflineSnapshot.fromJson(Json j) => OfflineSnapshot(
@@ -26,6 +28,7 @@ class OfflineSnapshot {
     fetchedAt: DateTime.parse(j.str('fetched_at')),
     products: j.objList('products'),
     customers: j.objList('customers'),
+    receipts: j.objList('receipts'),
   );
 
   final int stallId;
@@ -40,11 +43,19 @@ class OfflineSnapshot {
   /// Khách sỉ đang hoạt động, như một dòng `GET /customers`.
   final List<Json> customers;
 
+  /// Phiếu chờ nhận như `GET /receipts/{id}`; mỗi dòng thêm `product` (sản phẩm kèm quy cách)
+  /// và `lot_preview` (lô sẽ sinh ra khi nhận đủ số trên phiếu, mã lô là số âm của mã dòng).
+  final List<Json> receipts;
+
+  /// Phiếu chờ nhận [id] trong bản chụp.
+  Json? receipt(int id) => receipts.where((r) => r['id'] == id).firstOrNull;
+
   Json toJson() => {
     'stall_id': stallId,
     'fetched_at': fetchedAt.toIso8601String(),
     'products': products,
     'customers': customers,
+    'receipts': receipts,
   };
 }
 
@@ -65,6 +76,9 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
   DateTime? _lastTry;
   Future<Object?>? _loading;
 
+  /// Phiếu (mã và bản sửa) đã tải lại bản chụp vì chúng ([refreshForReceipts]).
+  final _asked = <String>{};
+
   LocalStore get _store => ref.read(localStoreProvider);
 
   @override
@@ -76,6 +90,7 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
     final loggedIn = ref.watch(sessionProvider.select((s) => s.loggedIn));
     _lastTry = null;
     _loading = null;
+    _asked.clear();
     if (loggedIn) unawaited(_restore());
     return null;
   }
@@ -110,6 +125,21 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
     return future;
   }
 
+  /// Danh sách Nhận hàng (có mạng) có phiếu chờ nhận [waiting] mà bản chụp chưa có hoặc có
+  /// bản sửa cũ: tải lại ngay, không chờ [minInterval], để mất mạng sau đó vẫn mở và nhận được
+  /// phiếu đó. Mỗi phiếu theo một bản sửa chỉ làm một lần.
+  void refreshForReceipts(Iterable<({int id, int revision})> waiting) {
+    final snap = state;
+    final stale = {
+      for (final r in waiting)
+        if (snap?.receipt(r.id)?.integerOrNull('revision') != r.revision)
+          '${r.id}:${r.revision}',
+    };
+    if (stale.isEmpty || _asked.containsAll(stale)) return;
+    _asked.addAll(stale);
+    unawaited(refresh(force: true));
+  }
+
   Future<Object?> _fetch() async {
     final stallId = _stallId;
     if (stallId == null || !ref.read(sessionProvider).loggedIn) return null;
@@ -126,6 +156,7 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
         fetchedAt: startedAt,
         products: res.objList('products'),
         customers: res.objList('customers'),
+        receipts: res.objList('receipts'),
       );
       state = snap;
       await _store.write(storeKey, jsonEncode(snap.toJson()));
@@ -140,8 +171,9 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
   void debugSet(OfflineSnapshot? value) => state = value;
 }
 
-/// Bản chụp đã trừ các giao dịch trên máy chưa có trong đó: tồn lô sau các đơn chờ gửi, nợ
-/// khách sau các đơn và lần thu chờ gửi. `null` khi máy chưa tải bản chụp lần nào.
+/// Bản chụp đã tính các giao dịch trên máy chưa có trong đó: tồn lô sau các đơn, lần trả hàng
+/// chờ gửi, lô của các phiếu nhận lúc mất mạng, nợ khách sau các đơn và lần thu chờ gửi.
+/// `null` khi máy chưa tải bản chụp lần nào.
 final offlineViewProvider = Provider<OfflineView?>((ref) {
   final snap = ref.watch(offlineSnapshotProvider);
   if (snap == null) return null;
@@ -167,6 +199,10 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
       added.add({...c, 'id': o.serverRef});
     }
   }
+  // Lô của các phiếu nhận trên máy mà bản chụp chưa có: hàng đã về sạp nên bán được ngay. Lần
+  // nhận còn trên máy (kể cả máy chủ từ chối) dùng mã tạm; vừa gửi xong dùng mã lô thật.
+  final received = <Json>[];
+  final sentReceipts = <int>{};
   for (final o in [
     ...ops,
     for (final o in others)
@@ -178,6 +214,23 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
         o.status == OutboxStatus.sent &&
         !(o.sentAt?.isAfter(snap.fetchedAt) ?? false);
     if (counted) continue;
+    if (o.receiptId case final id?) {
+      if (!o.isOpen) sentReceipts.add(id);
+      final map = o.lotMap;
+      for (final l in o.info.objList('lines')) {
+        final lot = l.objOrNull('lot');
+        final product = l.objOrNull('product');
+        if (lot == null || product == null) continue;
+        final temp = -l.integer('line_id');
+        final lotId = o.isOpen ? temp : map[temp];
+        if (lotId != null) {
+          received.add({
+            'product': product,
+            'lot': {...lot, 'id': lotId},
+          });
+        }
+      }
+    }
     for (final e in o.lotMilli.entries) {
       lots[e.key] = (lots[e.key] ?? 0) + e.value;
     }
@@ -185,7 +238,14 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
       debts[e.key] = (debts[e.key] ?? 0) + e.value;
     }
   }
-  return OfflineView(snap, soldMilli: lots, debtDelta: debts, added: added);
+  return OfflineView(
+    snap,
+    soldMilli: lots,
+    debtDelta: debts,
+    added: added,
+    received: received,
+    sentReceipts: sentReceipts,
+  );
 });
 
 /// Khách sỉ thêm lúc mất mạng còn nằm trên máy (mã tạm, số âm), mỗi khách như một dòng
@@ -213,11 +273,14 @@ class OfflineView {
     required this.soldMilli,
     required this.debtDelta,
     this.added = const [],
+    this.received = const [],
+    this.sentReceipts = const {},
   });
 
   final OfflineSnapshot snapshot;
 
-  /// Lượng đơn vị gốc (phần nghìn) đã bán trên máy theo lô, chưa có trong bản chụp.
+  /// Lượng đơn vị gốc (phần nghìn) đã bán trên máy theo lô, chưa có trong bản chụp; số âm là
+  /// hàng khách trả nhập lại lô.
   final Map<int, int> soldMilli;
 
   /// Nợ đổi theo khách, chưa có trong bản chụp.
@@ -226,9 +289,46 @@ class OfflineView {
   /// Khách thêm trên máy mà bản chụp chưa có (nợ 0, cộng [debtDelta] như khách khác).
   final List<Json> added;
 
-  late final List<Json> _products = [
-    for (final p in snapshot.products) ?_project(p),
+  /// Lô của các phiếu nhận trên máy mà bản chụp chưa có: mỗi mục `{product, lot}`, `lot` cùng
+  /// dạng một lô của [OfflineSnapshot.products].
+  final List<Json> received;
+
+  /// Mã các phiếu đã gửi lần nhận lên máy chủ sau lúc chụp (bản chụp còn ghi là chờ nhận).
+  final Set<int> sentReceipts;
+
+  /// Phiếu chờ nhận theo bản chụp, trừ các phiếu đã gửi lần nhận sau lúc chụp. Phiếu nhận trên
+  /// máy còn chờ gửi vẫn có: danh sách Nhận hàng hiện nó là "Đã nhận, chờ gửi".
+  late final List<Json> receipts = [
+    for (final r in snapshot.receipts)
+      if (!sentReceipts.contains(r['id'])) r,
   ];
+
+  late final List<Json> _products = _merge();
+
+  /// Sản phẩm của bản chụp ghép thêm lô nhận trên máy ([received]), rồi trừ các đơn trên máy.
+  /// Sản phẩm chưa có trong bản chụp (đang hết hàng) lấy từ phần `product` của dòng phiếu.
+  List<Json> _merge() {
+    final extra = <int, List<Json>>{};
+    final blocks = <int, Json>{};
+    for (final r in received) {
+      final lot = r.obj('lot');
+      final id = lot.integer('product_id');
+      (extra[id] ??= []).add(lot);
+      blocks[id] ??= r.obj('product');
+    }
+    final out = <Json>[
+      for (final p in snapshot.products)
+        ?_project(p, extra.remove(p['id']) ?? const []),
+    ];
+    if (extra.isEmpty) return out;
+    for (final e in extra.entries) {
+      final block = blocks[e.key]!;
+      final p = _project({...block, 'lots': const <Json>[]}, e.value);
+      if (p != null) out.add(p);
+    }
+    out.sort((a, b) => (a['id'] as num).compareTo(b['id'] as num));
+    return out;
+  }
 
   /// Các dòng như `GET /sell/products`: sản phẩm còn hàng sau các đơn trên máy.
   List<Json> get products => _products;
@@ -268,9 +368,13 @@ class OfflineView {
       .map((c) => (c['debt_balance'] as num).toInt())
       .firstOrNull;
 
-  Json? _project(Json p) {
-    final lots = p.objList('lots');
-    if (!lots.any((l) => soldMilli.containsKey(l['id']))) return p;
+  /// Sản phẩm [p] sau khi thêm lô [extra] (nhận trên máy) và trừ các đơn trên máy; `null` khi
+  /// không còn lô nào còn hàng.
+  Json? _project(Json p, List<Json> extra) {
+    final lots = [...p.objList('lots'), ...extra];
+    if (extra.isEmpty && !lots.any((l) => soldMilli.containsKey(l['id']))) {
+      return p;
+    }
     final left = <Json>[];
     for (final l in lots) {
       final remaining = milli(l['remaining_qty']) - (soldMilli[l['id']] ?? 0);

@@ -487,9 +487,33 @@ Giới hạn:
 
 - Bản giữ để xem là số lúc tải; mất mạng lâu thì danh sách đơn không có đơn máy khác vừa bán. Bộ lọc khác mặc định, trang sau của danh sách và sổ nợ chưa từng mở thì vẫn báo mất mạng.
 - Bản giữ không bị xóa khi đăng xuất (người đăng nhập sau không đọc được và lần ghi đầu của họ xóa hết); dữ liệu đã mã hóa như hàng chờ.
-- Nhóm 2 (nhận hàng, trả hàng đơn đã trả đủ, đếm trước khi chốt ca) và nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca) chưa làm.
+- Nhóm 2 (nhận hàng, trả hàng đơn đã trả đủ, đếm trước khi chốt ca) làm ở mục 2.22; nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca) giữ cần mạng.
 
 Kiểm tra: `flutter analyze` sạch, `flutter test` 819 bài đạt.
+
+### 2.22 App sạp nhận hàng, trả hàng, đếm hàng khi mất mạng (11/12/2026)
+
+Nhóm 2 của đề xuất "mất mạng cho các thao tác còn lại". Nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca, giá báo) vẫn cần mạng.
+
+| Phần | Đã làm |
+|---|---|
+| Máy chủ | Bản chụp `GET /offline/snapshot` thêm `receipts`: phiếu chờ nhận của sạp như `GET /receipts/{id}` (kèm giá gợi ý), mỗi dòng có `product` và `lot_preview` (lô sẽ sinh ra khi nhận đủ, mã là số âm của mã dòng). `POST /sales/{id}/returns` nhận thêm `expected_refund`; tính ra tiền mặt trả lại khác thì không lưu, báo `REFUND_AMOUNT_DIFFERS` kèm số đúng. Phần giá gợi ý của `GET /receipts/{id}` tách thành `ReceiptController::withSuggestedPrices` để bản chụp dùng chung |
+| Nhận hàng lúc mất mạng | Danh sách và chi tiết phiếu chờ nhận lấy từ bản chụp (phiếu đã nhận trên máy còn chờ gửi hiện nhãn "Đã nhận, chờ gửi"); danh sách Nhận hàng lúc có mạng thấy phiếu chờ nhận mà bản chụp chưa có thì tải lại bản chụp ngay. Kiểm và xác nhận như lúc có mạng; lần nhận thành giao dịch loại `receipt` trong hàng chờ (kèm `revision`). Lô của dòng có hàng về mang mã tạm (số âm của mã dòng), có ngay ở màn Bán hàng với số nhận thật và giá bán đã đặt. Đơn bán lô mã tạm đứng chờ lần nhận; lần nhận lưu xong thì mã lô thật (từ kết quả nhận) thay vào trong cùng một lần ghi, đơn đang tạo cũng đổi theo. Phiếu đến sau lần chụp cuối thì không nhận được lúc mất mạng |
+| Khi máy chủ không nhận | Đầu mối sửa phiếu (`RECEIPT_CHANGED`): thẻ "Cần xem lại" có "Kiểm lại phiếu", kiểm lại thì lần nhận mới thay lần cũ, đơn chờ đi theo. Phiếu đã nhận ở máy khác (`RECEIPT_NOT_WAITING`): "Dùng lô đã nhận", đơn chờ chuyển sang lô thật của phiếu. Phiếu bị hủy (`RECEIPT_CANCELLED`): sửa từng đơn chờ sang lô khác (hoặc bỏ đơn) rồi bỏ lần nhận. Lần nhận còn đơn chờ thì không bỏ được; đơn bán lô của lần nhận không còn trên máy thì báo `LOT_GONE` |
+| Ảnh, video phiếu | Lúc mất mạng không chụp được (báo ngay). Phiếu đã nhận chờ giá báo vẫn thêm được ảnh, video khi có mạng |
+| Trả hàng lúc mất mạng | Chỉ với đơn không ghi nợ (khách lẻ, hoặc khách sỉ đã trả đủ), từ chi tiết đơn giữ trên máy. Tính tiền trả trên máy theo cùng quy tắc máy chủ, trừ phần đã trả trong các lần trả còn trên máy; hàng trả cộng lại vào lô cũ trên máy. Gửi kèm `expected_refund`; máy chủ tính khác thì thẻ "Cần xem lại" có "Ghi theo {số máy chủ tính}" |
+| Đếm trước khi chốt ca | Màn Chốt ca lúc mất mạng dựng bảng đếm từ bản chụp (cả lô nhận trên máy), số đếm lưu trên máy (mã hóa, theo tài khoản, sạp, ca) và giữ lại khi có mạng. Có mạng mà số trên sổ đã khác lúc đếm thì báo đếm lại dòng đó. Chốt ca vẫn cần mạng; màn Ca lúc mất mạng có nút "Đếm hàng trước" |
+| Test | Máy chủ: 2 bài trong `OfflineSyncTest`. App: `test/features/offline_group2_test.dart` (17 bài), sửa hai bài của `receive_test.dart` (mất mạng giữa chừng thì lần nhận vào hàng chờ; kéo xuống tải lại lỗi khi máy chưa có bản chụp) |
+
+Giới hạn:
+
+- Lô nhận trên máy chưa có trong báo cáo, sổ kho của CRM cho tới khi gửi; máy khác của cùng sạp chưa thấy lô đó.
+- Trả hàng của đơn có ghi nợ, trả hàng của đơn chưa từng mở lúc có mạng vẫn cần mạng.
+- Bảng đếm lúc mất mạng dùng số trên sổ theo bản chụp cộng giao dịch trên máy; đơn máy khác bán trong lúc đó chỉ hiện khi có mạng lại.
+
+Đã chạy thử bản web với máy chủ xem thử (sqlite tạm): tạo phiếu chờ nhận PN-111226-01 (su su 8 bịch, cà rốt 5 bịch), tắt máy chủ; nhận su su đủ, cà rốt 4 bịch giá 165.000đ; màn Bán hàng có ngay lô nhận 11/12 (còn 4 bịch, giá 165.000đ), bán khách lẻ 2 bịch từ lô đó, màn Chờ gửi hiện đơn "Chờ phiếu". Đếm trước khi chốt ca (su su lô 07/12 đếm 205 kg, ghi chú, chi bốc xếp 50.000đ), rời màn rồi vào lại vẫn còn; bấm Chốt ca báo cần mạng. Bật máy chủ, bấm "Thử tải lại": bảng đếm của máy chủ giữ số đã đếm và khoản chi; lần nhận gửi trước (phiếu thành thiếu hàng, lô 20 và 21), đơn `DB-A1-081226-009` gửi sau với lô thật 21. Tắt máy chủ, trả 1 bịch của đơn đó: app tính 165.000đ trả tiền mặt; bật lại, lần trả lưu đúng 165.000đ, lô 21 cộng lại 1 bịch. Phiếu thứ hai PN-111226-02: danh sách Nhận hàng tự tải lại bản chụp, mất mạng vẫn mở được phiếu, nhận xong phiếu hiện "Đã nhận, chờ gửi"; có mạng thì gửi lên đúng.
+
+Kiểm tra: `php artisan test` 328 bài đạt, `pint`, `phpstan` sạch; `flutter analyze` sạch, `flutter test` 836 bài đạt.
 
 ## 3. Chưa làm
 
@@ -553,7 +577,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 
 - [ ] Thông báo đẩy qua Firebase (FCM). Máy chủ mới lưu token của máy (`PUT`, `DELETE /me/push-installations/{uuid}`), `MarketNotification::via()` chỉ có `database`; app chưa có gói Firebase và chưa gọi lệnh đăng ký máy.
 - [x] Mất mạng, nhóm 1: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (11/12/2026, mục 2.21).
-- [ ] Mất mạng, nhóm 2: nhận hàng, trả hàng của đơn đã trả đủ, đếm hàng trước khi chốt ca. Nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca) giữ cần mạng.
+- [x] Mất mạng, nhóm 2: nhận hàng, trả hàng của đơn đã trả đủ, đếm hàng trước khi chốt ca (11/12/2026, mục 2.22). Nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca, giá báo) giữ cần mạng.
 - [ ] Gắn token của app với vân tay ở tầng Keystore (Android) và Keychain (iOS). Hiện là khóa ở tầng app. Phải thử trên máy thật.
 - [x] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (11/12/2026, mục 2.20).
 - [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.

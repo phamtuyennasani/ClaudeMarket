@@ -10,6 +10,7 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/network.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
@@ -35,6 +36,9 @@ import 'widgets/shift_parts.dart';
 ///   ở cuối danh sách.
 /// - Tablet: bảng lô (Sản phẩm và lô, Tồn trên sổ, Tồn đếm được, Hao hụt, Ghi chú hao hụt),
 ///   khối "Chi trong ca" dưới bảng.
+///
+/// Mất mạng thì bảng dựng trên máy từ bản chụp ([CountSheetModel.offlineAt]): đếm và ghi chi
+/// trước được, số lưu nháp trên máy; chốt ca cần có mạng.
 ///
 /// [openConfirm]: mở sẵn F03 sau khi tải xong bảng (đường dẫn `/ca/chot/xac-nhan`).
 /// Xem trạng thái phụ: `/ca/chot?demo=loading`, `/ca/chot/xac-nhan?demo=saving`.
@@ -126,6 +130,21 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
 
   Future<void> _onClose({bool fromRoute = false}) async {
     FocusScope.of(context).unfocus();
+    // Bảng dựng trên máy lúc mất mạng: chốt ca phải theo số trên sổ của máy chủ.
+    if (ref.read(_provider).offlineAt != null) {
+      final retry = await showConfirm(
+        context,
+        title: 'Chốt ca cần có mạng',
+        message:
+            'Số đếm và khoản chi đã lưu trên máy. Có mạng lại, app tải số trên sổ của máy chủ và giữ số đã đếm; '
+            'lô nào số trên sổ đã đổi thì đếm lại lô đó rồi chốt.',
+        confirmLabel: 'Thử tải lại',
+      );
+      if (!retry || !mounted) return;
+      await ref.read(networkProvider.notifier).check();
+      if (mounted) await _notifier.load();
+      return;
+    }
     // Đơn, lần thu lưu trên máy lúc mất mạng chưa vào ca trên máy chủ: chốt lúc này thì tiền
     // và tồn của ca thiếu chúng, rồi chúng rơi sang ca sau. Gửi xong mới cho chốt.
     final waiting = ref.read(outboxCountsProvider);
@@ -264,6 +283,13 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           },
         );
       }
+      // Tải lại bảng (có mạng lại, thử lại): ô đếm của lô phải đếm lại thì xóa số cũ.
+      ref.listen(_provider, (before, next) {
+        if (before?.sheet == next.sheet) return;
+        for (final l in next.lots.where((l) => l.needsRecount)) {
+          _countControllers[l.lotId]?.text = '';
+        }
+      });
       _model = ref.watch(_provider);
     }
     final workDate =
@@ -339,6 +365,15 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   /// nào thì bỏ khoản đó. Số tính lúc mở màn; đơn bán thêm trong lúc đếm thì máy chủ vẫn
   /// tính đủ lúc chốt.
   Widget _money(CountSheetModel m, {required bool tablet}) {
+    final at = m.offlineAt;
+    if (at != null) {
+      return Callout(
+        'Mất mạng: bảng đếm theo số trên máy lúc ${time(at)} ${dayMonth(at)}, đã trừ các đơn chờ gửi. '
+        'Đếm và ghi khoản chi trước được, app lưu trên máy. Chốt ca và tiền của ca cần có mạng.',
+        tone: CalloutTone.warn,
+        icon: AppIcons.wifiOff,
+      );
+    }
     final s = m.sheet!;
     final split = s.salesPaid != null;
     final spent = m.expensesTotal;

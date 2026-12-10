@@ -224,8 +224,10 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce?.cancel();
     if (!ref.mounted || state.lineCount == 0 || state.saved) return;
     final seq = ++_quoteSeq;
-    // Khách thêm lúc mất mạng chưa có trên máy chủ: có mạng cũng tính trên máy.
-    if (!ref.read(networkProvider) || state.customer.isLocal) {
+    // Khách thêm, lô nhận lúc mất mạng chưa có trên máy chủ: có mạng cũng tính trên máy.
+    if (!ref.read(networkProvider) ||
+        state.customer.isLocal ||
+        ref.read(orderDraftProvider).lines.any((l) => l.lotId < 0)) {
       _quoteLocal();
       return;
     }

@@ -85,6 +85,11 @@ class _MediaSheetBodyState extends ConsumerState<_MediaSheetBody> {
     try {
       await deleteLineMedia(media.id);
       checks.removeMedia(widget.receipt.id, widget.line.id, media.id);
+      // Phiếu đã nhận (không còn bản kiểm): tải lại phiếu để bớt tệp vừa xóa.
+      if (ref.read(receiptChecksProvider)[widget.receipt.id] == null) {
+        revision.bump();
+        if (mounted) Navigator.of(context).pop();
+      }
     } on ApiException catch (e) {
       if (mounted) showApiError(context, e);
       // Tệp đã bị xóa ở máy khác (404) hoặc phiếu đã đóng (409): tải lại phiếu.
@@ -327,6 +332,10 @@ Future<void> _pickAndUpload(
   } finally {
     // Dừng giữa chừng (mất mạng, phiếu đã đóng): các tệp chưa gửi không còn "đang tải".
     if (left > 0) checks.addUploading(receipt.id, line.id, -left);
+  }
+  // Phiếu đã nhận (không còn bản kiểm để ghi số tệp): tải lại phiếu để thấy tệp mới.
+  if (added > 0 && providers.read(receiptChecksProvider)[receipt.id] == null) {
+    providers.read(receiptsRevisionProvider.notifier).bump();
   }
   if (added > 0 && context.mounted) {
     showToast(

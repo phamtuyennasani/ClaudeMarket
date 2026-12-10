@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/paged.dart';
 import '../../core/theme.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -13,6 +15,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart' show kPendingPath;
 import 'receive_api.dart';
 import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
@@ -73,6 +76,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
     final done = doneState.data?.receipts ?? const <Receipt>[];
     final todoCount = demo == DemoState.empty ? 0 : todoState.data?.todoCount;
     final doneCount = demo == DemoState.empty ? 0 : doneState.data?.doneCount;
+    final cachedAt = todoState.data?.cachedAt;
 
     Widget content;
     if (live && error != null) {
@@ -91,11 +95,28 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
     } else if (_tab == ReceiptTab.todo && todo.isEmpty) {
       content = _refreshableEmpty(
         padding,
+        cachedAt != null
+            ? EmptyCardState(
+                icon: AppIcons.wifiOff,
+                title: 'Không có phiếu chờ nhận trên máy',
+                message:
+                    'Mất mạng: theo bản giữ trên máy lúc ${time(cachedAt)} ${dayMonth(cachedAt)}. '
+                    'Phiếu cần nhập giá báo và phiếu mới của đầu mối hiện lại khi có mạng.',
+              )
+            : const EmptyCardState(
+                icon: AppIcons.check,
+                title: 'Không có phiếu nào cần làm',
+                message:
+                    'Sạp đã nhận hết hàng và nhập đủ giá báo. Phiếu mới của đầu mối sẽ hiện ở đây, kèm thông báo.',
+              ),
+      );
+    } else if (_tab == ReceiptTab.done && done.isEmpty && cachedAt != null) {
+      content = _refreshableEmpty(
+        padding,
         const EmptyCardState(
-          icon: AppIcons.check,
-          title: 'Không có phiếu nào cần làm',
-          message:
-              'Sạp đã nhận hết hàng và nhập đủ giá báo. Phiếu mới của đầu mối sẽ hiện ở đây, kèm thông báo.',
+          icon: AppIcons.wifiOff,
+          title: 'Chưa xem được phiếu đã xong',
+          message: 'Mất mạng: phiếu đã xong hiện lại khi có mạng.',
         ),
       );
     } else if (_tab == ReceiptTab.done && done.isEmpty) {
@@ -125,6 +146,14 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: padding,
             children: [
+              if (cachedAt != null) ...[
+                Callout(
+                  'Mất mạng: phiếu chờ nhận theo bản giữ trên máy lúc ${time(cachedAt)} ${dayMonth(cachedAt)}. '
+                  'Vẫn nhận hàng được, có mạng app tự gửi. Nhập giá báo cần có mạng.',
+                  tone: CalloutTone.warn,
+                ),
+                gap,
+              ],
               for (var i = 0; i < items.length; i++) ...[
                 if (i > 0) gap,
                 _ReceiptCard(receipt: items[i]),
@@ -232,7 +261,18 @@ class _ReceiptCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final r = receipt;
+    // Lần nhận phiếu này còn nằm trên máy (nhận lúc mất mạng).
+    final op = ref.watch(
+      outboxProvider.select(
+        (ops) => ops.where((o) => o.isOpen && o.receiptId == r.id).firstOrNull,
+      ),
+    );
+    final failed = op?.status == OutboxStatus.failed;
     final (tone, label) = switch (r.state) {
+      _ when op != null =>
+        failed
+            ? (TagTone.orange, 'Nhận trên máy, cần xem lại')
+            : (TagTone.teal, 'Đã nhận, chờ gửi'),
       ReceiptState.needsReceive => (TagTone.blue, 'Chờ nhận hàng'),
       ReceiptState.needsBaoPrice => (TagTone.orange, 'Cần nhập giá báo'),
       ReceiptState.cancelled => (TagTone.neutral, 'Đã hủy'),
@@ -249,6 +289,16 @@ class _ReceiptCard extends ConsumerWidget {
     void openBao() => context.push('/nhan-hang/${r.id}/gia-bao');
 
     final Widget? button = switch (r.state) {
+      _ when op != null && !failed => AppButton(
+        label: 'Xem chờ gửi',
+        variant: ButtonVariant.secondary,
+        onPressed: () => context.push(kPendingPath),
+      ),
+      _ when op != null => AppButton(
+        label: 'Kiểm lại',
+        icon: AppIcons.check,
+        onPressed: open,
+      ),
       ReceiptState.needsReceive => AppButton(
         label: 'Nhận hàng',
         icon: AppIcons.check,

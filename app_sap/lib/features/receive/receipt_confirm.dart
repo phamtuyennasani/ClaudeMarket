@@ -9,6 +9,10 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/outbox.dart';
+import '../../data/offline/snapshot.dart';
+import '../../data/offline/sync.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -17,6 +21,7 @@ import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'receive_api.dart';
 import 'receive_data.dart';
+import 'receive_offline.dart';
 import 'widgets/receive_widgets.dart';
 
 /// Bóng hộp thoại C03: 0 24 32 rgba(16,41,31,.32).
@@ -74,6 +79,13 @@ final class ReceiveDone extends ReceiveOutcome {
   final Receipt receipt;
 }
 
+/// Chưa gửi được (mất mạng, hoặc đang xếp sau giao dịch khác): lần nhận đã ghi trên máy (hàng
+/// chờ gửi), lô mới bán được ngay; app tự gửi. [code] là mã phiếu.
+final class ReceiveQueued extends ReceiveOutcome {
+  const ReceiveQueued(this.code);
+  final String code;
+}
+
 /// Máy chủ không nhận và người dùng phải quay lại C02: thiếu giá bán mặc định, thiếu dòng,
 /// phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu. [message] là câu báo.
 final class ReceiveRejected extends ReceiveOutcome {
@@ -85,45 +97,60 @@ final class ReceiveRejected extends ReceiveOutcome {
 final receiveProvider = NotifierProvider.autoDispose
     .family<ReceiveNotifier, ReceiveState, int>(ReceiveNotifier.new);
 
+/// Lần nhận đi qua hàng chờ gửi ([SyncNotifier.submit]): có mạng thì gửi ngay như trước; mất
+/// mạng (hoặc mất giữa chừng) thì ghi trên máy, lô mới bán được ngay và app tự gửi khi có
+/// mạng. Mỗi lần nhận một mã `Idempotency-Key`, gửi lại bao nhiêu lần máy chủ cũng chỉ nhận một.
 class ReceiveNotifier extends Notifier<ReceiveState> {
   ReceiveNotifier(this.receiptId);
 
   final int receiptId;
-
-  /// Tạo khi bấm Cập nhật lần đầu, giữ tới khi thành công để gửi lại khi mất mạng.
-  String? _idempotencyKey;
 
   @override
   ReceiveState build() => const ReceiveState();
 
   /// Gửi số đã kiểm [c]. Trả `null` khi chưa gửi được và hộp nên ở lại để gửi tiếp
   /// (lỗi nằm ở [ReceiveState.error]).
+  ///
+  /// Lần nhận trước của phiếu này bị máy chủ từ chối (đầu mối vừa sửa phiếu) thì lần này thay
+  /// chỗ nó trong hàng chờ: các đơn đã bán lô của lần trước gửi theo lần này.
   Future<ReceiveOutcome?> confirm(ReceiptCheck c) async {
     if (state.sending) return null;
     // Lấy trước khi chờ: hộp có thể đã đóng lúc máy chủ trả lời.
     final checks = ref.read(receiptChecksProvider.notifier);
     final revision = ref.read(receiptsRevisionProvider.notifier);
     final session = ref.read(sessionProvider.notifier);
-    final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
+    final sync = ref.read(syncProvider.notifier);
+    final who = ref.read(sessionProvider);
+    final snapshot = ref.read(offlineSnapshotProvider)?.receipt(receiptId);
+    final old = ref.read(outboxProvider.notifier).receiptOpFor(receiptId);
     state = const ReceiveState(sending: true);
     try {
-      final r = await receiveReceipt(
-        c.receipt,
-        c.payload(),
-        idempotencyKey: key,
+      final result = await sync.submit(
+        (_) => receiptOp(
+          check: c,
+          snapshot: snapshot,
+          userId: who.userId ?? 0,
+          userName: who.staffName,
+          stallId: who.stallId,
+        ),
+        replaces: old?.status == OutboxStatus.failed ? old?.id : null,
       );
-      _idempotencyKey = null;
-      checks.discard(r.id);
-      unawaited(refreshReceiveBadges(session));
+      checks.discard(receiptId);
       _end();
-      return ReceiveDone(r);
+      switch (result) {
+        case SubmitSent(:final response):
+          unawaited(refreshReceiveBadges(session));
+          return ReceiveDone(Receipt.fromJson(response.obj('data')));
+        case SubmitQueued():
+          return ReceiveQueued(c.receipt.code);
+      }
     } on ApiException catch (e) {
       if (e.isNetwork) {
-        // Giữ mã cũ: bấm lại sẽ gửi đúng lệnh này, máy chủ không nhận hai lần.
+        // Máy không ghi được lần nhận xuống bộ nhớ mà mạng rớt giữa chừng: chưa có gì được
+        // ghi, bấm lại để gửi.
         _end(e);
         return null;
       }
-      _idempotencyKey = null;
       if (e.code == 'DEFAULT_PRICE_REQUIRED') {
         checks.setPriceError(receiptId, (e.meta['line_id'] as num?)?.toInt());
         _end();
@@ -196,6 +223,17 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         );
         // Báo danh sách tải lại sau khi đổi trang: lúc đó C02 đã đóng, không tải lại
         // rồi tạo lại bản kiểm của phiếu vừa nhận.
+        WidgetsBinding.instance.addPostFrameCallback((_) => revision.bump());
+      case ReceiveQueued(:final code):
+        if (!mounted) {
+          revision.bump();
+          return;
+        }
+        showToast(
+          context,
+          'Đã ghi nhận hàng $code trên máy, hàng bán được ngay. App tự gửi lên máy chủ khi có mạng.',
+        );
+        context.go('/nhan-hang');
         WidgetsBinding.instance.addPostFrameCallback((_) => revision.bump());
       case ReceiveRejected(:final message):
         if (!mounted) return;
@@ -284,11 +322,15 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         AppButton(label: 'Kiểm tiếp', onPressed: _close),
       ];
     }
+    final online = ref.watch(networkProvider);
     return [
       _header(
         tablet,
         'Cập nhật đã nhận hàng?',
-        'Tồn kho của sạp tăng ngay theo số thực nhận. Sau khi cập nhật, sạp không sửa lại số nhận trên phiếu được.',
+        online
+            ? 'Tồn kho của sạp tăng ngay theo số thực nhận. Sau khi cập nhật, sạp không sửa lại số nhận trên phiếu được.'
+            : 'Mất mạng: lần nhận được ghi trên máy, hàng bán được ngay và app tự gửi khi có mạng. '
+                  'Đầu mối sửa hoặc hủy phiếu trước lúc đó thì máy chủ không nhận, app báo để kiểm lại.',
       ),
       SizedBox(height: tablet ? 16 : 14),
       KeyValueBox(rows: _rows(c, tablet), labelMaxWidth: tablet ? 200 : 96),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/features/receive/receive_data.dart';
 import 'package:app_sap/features/receive/routes.dart';
 import 'package:flutter/material.dart';
@@ -180,6 +181,10 @@ void main() {
   testWidgets('C01: kéo xuống tải lại mà lỗi thì giữ danh sách, báo lỗi', (
     tester,
   ) async {
+    // Máy chưa có bản chụp (có thì mất mạng hiện phiếu chờ nhận theo bản chụp, xem
+    // offline_group2_test.dart).
+    FakeApi.overrides['GET /offline/snapshot'] = (_) =>
+        throw http.ClientException('offline');
     setScreenSize(tester, phoneSize);
     await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
     FakeApi.overrides['GET /receipts'] = (_) =>
@@ -371,30 +376,42 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('C03: mất mạng thì giữ hộp, báo lỗi và cho gửi lại', (
-    tester,
-  ) async {
-    var attempts = 0;
-    FakeApi.overrides['POST /receipts/6/receive'] = (_) {
-      attempts++;
-      throw http.ClientException('offline');
-    };
-    setScreenSize(tester, tabletSize);
-    final router = await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+  testWidgets(
+    'C03: mất mạng giữa chừng thì lần nhận nằm trong hàng chờ gửi, app tự gửi lại cùng mã',
+    (tester) async {
+      final keys = <String?>[];
+      FakeApi.overrides['POST /receipts/6/receive'] = (req) {
+        keys.add(req.headers['Idempotency-Key']);
+        throw http.ClientException('offline');
+      };
+      setScreenSize(tester, tabletSize);
+      final router = await pumpApp(
+        tester,
+        '/nhan-hang/6',
+        routes: receiveRoutes,
+      );
 
-    await _fillReceived(tester, ['50', '30', '400', '40', '20', '300']);
-    await tester.tap(find.text('Cập nhật đã nhận hàng'));
-    await _settle(tester);
-    await tester.tap(find.text('Cập nhật'));
-    await _settle(tester);
+      await _fillReceived(tester, ['50', '30', '400', '40', '20', '300']);
+      await tester.tap(find.text('Cập nhật đã nhận hàng'));
+      await _settle(tester);
+      await tester.tap(find.text('Cập nhật'));
+      await _settle(tester);
 
-    expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
-    expect(_location(router), '/nhan-hang/6/xac-nhan');
-    await tester.tap(find.text('Thử lại'));
-    await _settle(tester);
-    expect(attempts, 2);
-    await unmountApp(tester);
-  });
+      expect(
+        find.textContaining('Đã ghi nhận hàng PN-081226-01 trên máy'),
+        findsOneWidget,
+      );
+      expect(_location(router), '/nhan-hang');
+      final op = FakeApi.container.read(outboxProvider).single;
+      expect(op.kind, OutboxKind.receipt);
+      expect(op.status, OutboxStatus.pending);
+      expect(op.attempts, greaterThanOrEqualTo(1));
+      // Mỗi lần gửi lại (có mạng lại thì app tự gửi) đều cùng một mã: máy chủ chỉ nhận một lần.
+      expect(keys, isNotEmpty);
+      expect(keys.toSet(), {op.id});
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('C04: thống kê từng dòng, lưu giá báo gửi đúng dòng', (
     tester,

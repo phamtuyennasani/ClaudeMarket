@@ -250,6 +250,7 @@ class ReceiptList implements PagedData<ReceiptList> {
     required this.receipts,
     required this.page,
     required this.lastPage,
+    this.cachedAt,
   });
 
   factory ReceiptList.fromJson(Json j) {
@@ -270,6 +271,10 @@ class ReceiptList implements PagedData<ReceiptList> {
   @override
   final int page;
   final int lastPage;
+
+  /// Mất mạng: danh sách lấy từ bản chụp trên máy tải lúc này (chỉ có phiếu chờ nhận);
+  /// `null` là số của máy chủ.
+  final DateTime? cachedAt;
 
   @override
   bool get hasMore => page < lastPage;

@@ -3,9 +3,13 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../core/riverpod.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/snapshot.dart';
+import '../../data/offline/sync.dart';
 import '../../data/session.dart';
 import 'receive_api.dart';
 
@@ -334,7 +338,9 @@ class ReceiptChecksNotifier extends Notifier<Map<int, ReceiptCheck>> {
 }
 
 /// Danh sách phiếu của một thẻ ở C01 (`GET /receipts?tab=…`), tải từng trang khi cuộn.
-/// Sống theo màn danh sách; tự tải lại trang đầu sau mỗi lệnh ghi ([receiptsRevisionProvider]).
+/// Sống theo màn danh sách; tự tải lại trang đầu sau mỗi lệnh ghi ([receiptsRevisionProvider])
+/// và sau khi gửi bù xong. Mất mạng thì thẻ Cần làm là các phiếu chờ nhận theo bản chụp trên
+/// máy ([ReceiptList.cachedAt]), kể cả phiếu đã nhận trên máy còn chờ gửi.
 final receiptsProvider = NotifierProvider.autoDispose
     .family<ReceiptsNotifier, Paged<ReceiptList>, ReceiptTab>(
       ReceiptsNotifier.new,
@@ -350,19 +356,54 @@ class ReceiptsNotifier extends Notifier<Paged<ReceiptList>>
   Paged<ReceiptList> build() {
     ref.watch(accountProvider);
     ref.listen(receiptsRevisionProvider, (_, _) => load());
+    ref.listen(syncRevisionProvider, (_, _) => load());
     return firstLoad();
   }
 
   @override
-  Future<ReceiptList> fetchPage(int page) => fetchReceipts(tab, page: page);
+  Future<ReceiptList> fetchPage(int page) async {
+    if (page == 1 && !ref.read(networkProvider)) {
+      if (_offline() case final list?) return list;
+    }
+    try {
+      return await fetchReceipts(tab, page: page);
+    } on ApiException catch (e) {
+      if (e.isNetwork && page == 1 && ref.mounted) {
+        if (_offline() case final list?) return list;
+      }
+      rethrow;
+    }
+  }
 
-  /// Số phiếu cần làm của máy chủ cũng là số trên nút Nhận hàng.
+  /// Mất mạng: phiếu chờ nhận theo bản chụp trên máy ([OfflineView.receipts]). Phiếu cần nhập
+  /// giá báo và thẻ Đã xong cần máy chủ nên để trống.
+  ReceiptList? _offline() {
+    final view = ref.read(offlineViewProvider);
+    if (view == null) return null;
+    final waiting = [for (final r in view.receipts) Receipt.fromJson(r)];
+    return ReceiptList(
+      todoCount: waiting.length,
+      doneCount: 0,
+      receipts: tab == ReceiptTab.todo ? waiting : const [],
+      page: 1,
+      lastPage: 1,
+      cachedAt: view.snapshot.fetchedAt,
+    );
+  }
+
+  /// Số phiếu cần làm của máy chủ cũng là số trên nút Nhận hàng. Có phiếu chờ nhận mà bản chụp
+  /// chưa có thì tải lại bản chụp, để mất mạng sau đó vẫn nhận được phiếu đó.
   @override
   void onLoaded(ReceiptList data) {
-    if (tab == ReceiptTab.todo) {
+    if (tab == ReceiptTab.todo && data.cachedAt == null) {
       ref
           .read(sessionProvider.notifier)
           .setBadges(receiptsTodo: data.todoCount);
+      ref.read(offlineSnapshotProvider.notifier).refreshForReceipts([
+        for (final r in data.receipts)
+          if (r.state == ReceiptState.needsReceive)
+            (id: r.id, revision: r.revision),
+      ]);
     }
   }
 }
@@ -370,17 +411,22 @@ class ReceiptsNotifier extends Notifier<Paged<ReceiptList>>
 /// Chi tiết một phiếu đang mở ở C02 hoặc hộp xác nhận C03.
 @immutable
 class ReceiptDetailState {
-  const ReceiptDetailState({this.receipt, this.error});
+  const ReceiptDetailState({this.receipt, this.error, this.cachedAt});
 
   /// Bản tải gần nhất; `null` khi chưa tải xong lần đầu.
   final Receipt? receipt;
 
   /// Lỗi của lần tải gần nhất.
   final Object? error;
+
+  /// Mất mạng: [receipt] lấy từ bản chụp trên máy tải lúc này; `null` là bản của máy chủ.
+  final DateTime? cachedAt;
 }
 
 /// Chi tiết phiếu theo id (`GET /receipts/{id}`), sống theo màn C02 và hộp C03 đang mở.
 /// Phiếu còn chờ nhận thì gắn vào [receiptChecksProvider]; không còn chờ thì bỏ bản kiểm.
+/// Mất mạng thì lấy phiếu chờ nhận trong bản chụp trên máy ([ReceiptDetailState.cachedAt]):
+/// vẫn kiểm và nhận được, lần nhận nằm trong hàng chờ gửi.
 final receiptDetailProvider = NotifierProvider.autoDispose
     .family<ReceiptDetailNotifier, ReceiptDetailState, int>(
       ReceiptDetailNotifier.new,
@@ -405,20 +451,44 @@ class ReceiptDetailNotifier extends Notifier<ReceiptDetailState> {
   Future<void> load() async {
     if (!ref.mounted) return;
     final ticket = ++_ticket;
-    if (state.error != null) state = ReceiptDetailState(receipt: state.receipt);
+    if (state.error != null) {
+      state = ReceiptDetailState(
+        receipt: state.receipt,
+        cachedAt: state.cachedAt,
+      );
+    }
+    if (!ref.read(networkProvider) && _offline()) return;
     try {
       final r = await fetchReceipt(receiptId);
       if (!ref.mounted || ticket != _ticket) return;
-      final checks = ref.read(receiptChecksProvider.notifier);
-      if (r.state == ReceiptState.needsReceive) {
-        checks.attach(r);
-      } else {
-        checks.discard(receiptId);
-      }
-      state = ReceiptDetailState(receipt: r);
+      _show(r);
     } on Object catch (e) {
       if (!ref.mounted || ticket != _ticket) return;
-      state = ReceiptDetailState(receipt: state.receipt, error: e);
+      if (e is ApiException && e.isNetwork && _offline()) return;
+      state = ReceiptDetailState(
+        receipt: state.receipt,
+        cachedAt: state.cachedAt,
+        error: e,
+      );
     }
+  }
+
+  void _show(Receipt r, {DateTime? cachedAt}) {
+    final checks = ref.read(receiptChecksProvider.notifier);
+    if (r.state == ReceiptState.needsReceive) {
+      checks.attach(r);
+    } else {
+      checks.discard(receiptId);
+    }
+    state = ReceiptDetailState(receipt: r, cachedAt: cachedAt);
+  }
+
+  /// Mất mạng: phiếu chờ nhận trong bản chụp trên máy. `false` khi bản chụp không có phiếu này.
+  bool _offline() {
+    final snap = ref.read(offlineSnapshotProvider);
+    final j = snap?.receipt(receiptId);
+    if (snap == null || j == null) return false;
+    _show(Receipt.fromJson(j), cachedAt: snap.fetchedAt);
+    return true;
   }
 }

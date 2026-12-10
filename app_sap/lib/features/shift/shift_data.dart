@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../data/offline/local_store.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/outbox.dart';
+import '../../data/offline/snapshot.dart';
 import '../../data/session.dart';
 import 'shift_api.dart';
 
@@ -238,10 +243,16 @@ class CountSheetModel {
     this.recountCount = 0,
     this.fixedExpenses = const {},
     this.otherExpenses = const [],
+    this.offlineAt,
   });
 
   /// Bảng đếm tồn hiện trước bao nhiêu lô ("Hiện 6 trên 12 lô").
   static const firstPage = 6;
+
+  /// Mất mạng: bảng đếm dựng trên máy từ bản chụp tải lúc này (số trên sổ đã trừ các đơn chờ
+  /// gửi, chưa có số tiền của ca). Đếm và ghi chi được, chốt ca thì cần mạng. `null` là bảng
+  /// của máy chủ.
+  final DateTime? offlineAt;
 
   final CountSheet? sheet;
   final List<LotCount> lots;
@@ -345,7 +356,28 @@ class CountSheetModel {
     recountCount: recountCount ?? this.recountCount,
     fixedExpenses: fixedExpenses ?? this.fixedExpenses,
     otherExpenses: otherExpenses ?? this.otherExpenses,
+    offlineAt: offlineAt,
   );
+}
+
+/// Số đã đếm của một lô trong bản nháp: số trên sổ lúc đếm, số đếm được, ghi chú.
+typedef _Counted = ({double book, double? counted, String note});
+
+/// Bản nháp đếm tồn và khoản chi giữ trên máy ([LocalStore], đã mã hóa) dưới
+/// [CountSheetNotifier.draftKey]: đếm trước lúc mất mạng, rời màn giữa chừng hay tắt app vẫn
+/// còn. Chỉ dùng lại cho đúng tài khoản, sạp và ca đã đếm.
+@immutable
+class _CountDraft {
+  const _CountDraft({
+    required this.lots,
+    required this.fixed,
+    required this.other,
+  });
+
+  /// Lô có số đếm khác số trên sổ, ô đếm trống hoặc có ghi chú, theo mã lô.
+  final Map<int, _Counted> lots;
+  final Map<ExpenseKind, int> fixed;
+  final List<({String name, int amount, String note})> other;
 }
 
 /// Bảng đếm tồn của một màn chốt ca đang mở. Khóa là màn giữ bảng: `/ca/chot` và
@@ -356,8 +388,18 @@ final countSheetProvider = NotifierProvider.autoDispose
     );
 
 /// Tải bảng đếm (`GET /shifts/current/count-sheet`), giữ số đếm, gửi chốt ca.
+///
+/// Mất mạng thì dựng bảng trên máy từ bản chụp ([CountSheetModel.offlineAt]): sạp đếm trước
+/// được, chốt ca thì cần mạng. Số đếm và khoản chi lưu nháp trên máy ([draftKey]) mỗi lần đổi;
+/// mở lại màn (hoặc có mạng lại, bảng của máy chủ về) thì điền lại, lô nào số trên sổ đã đổi
+/// thì phải đếm lại. Chốt xong thì bỏ nháp.
 class CountSheetNotifier extends Notifier<CountSheetModel> {
   CountSheetNotifier(this.owner);
+
+  static const draftKey = 'offline.count_draft.v1';
+
+  /// Đổi số rồi chừng này mới ghi nháp xuống máy (gõ liền nhiều phím chỉ ghi một lần).
+  static const saveDelay = Duration(milliseconds: 400);
 
   /// Màn đang giữ bảng đếm này.
   final Object owner;
@@ -368,10 +410,28 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
   /// Khóa của dòng chi khác thêm sau cùng.
   int _expenseKey = 0;
 
+  Timer? _saveTimer;
+
+  /// Nháp chờ ghi xuống máy; đóng màn trước khi hết [saveDelay] thì ghi ngay.
+  String? _pendingDraft;
+  late LocalStore _store;
+
   @override
   CountSheetModel build() {
     _closeKey = null;
     _expenseKey = 0;
+    _store = ref.read(localStoreProvider);
+    ref.onDispose(() {
+      _saveTimer?.cancel();
+      final draft = _pendingDraft;
+      if (draft != null) unawaited(_write(_store, draft));
+    });
+    // Đang đếm theo bảng trên máy mà có mạng lại: lấy bảng của máy chủ, giữ số đã đếm.
+    ref.listen(networkProvider, (before, online) {
+      if (online && before == false && state.offlineAt != null) {
+        unawaited(load());
+      }
+    });
     unawaited(Future.microtask(load));
     return const CountSheetModel(loading: true);
   }
@@ -379,19 +439,201 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
   Future<void> load() async {
     if (!ref.mounted) return;
     state = state._copy(loading: true, error: null);
+    if (!ref.read(networkProvider) && await _loadOffline()) return;
     try {
       final s = await fetchCountSheet();
       if (!ref.mounted) return;
-      state = CountSheetModel(
-        sheet: s,
-        lots: s.lines.map(LotCount.new).toList(),
-        // Tải lại bảng thì giữ các khoản chi đang nhập.
-        fixedExpenses: state.fixedExpenses,
-        otherExpenses: state.otherExpenses,
-      );
+      await _apply(s);
     } on Object catch (e) {
       if (!ref.mounted) return;
+      if (e is ApiException && e.isNetwork && await _loadOffline()) return;
       state = state._copy(loading: false, error: e);
+    }
+  }
+
+  /// Mất mạng: bảng đếm từ bản chụp trên máy (các lô còn hàng, số trên sổ đã trừ đơn chờ gửi,
+  /// cộng lô nhận lúc mất mạng). `false` khi máy chưa có bản chụp.
+  Future<bool> _loadOffline() async {
+    final view = ref.read(offlineViewProvider);
+    final shift = ref.read(sessionProvider).shift;
+    if (view == null || shift == null) return false;
+    final lines = [
+      for (final p in view.products)
+        for (final l in p.objList('lots'))
+          CountSheetLine(
+            lotId: l.integer('id'),
+            productName: p.str('name'),
+            imageUrl: p.strOrNull('image_url'),
+            baseUnit: p.strOrNull('base_unit') ?? 'kg',
+            receivedAt: l.date('received_at'),
+            bookQty: l.number('remaining_qty'),
+          ),
+    ];
+    final sheet = CountSheet(
+      shift: ShiftInfo(
+        id: shift.id,
+        workDate: shift.workDate,
+        label: shift.label,
+        isOpen: true,
+        openedAt: shift.openedAt,
+        closedAt: null,
+        closedBy: null,
+        ordersCount: shift.ordersCount,
+        revenue: shift.revenue,
+        collected: shift.collected,
+        shrinkQty: 0,
+      ),
+      ordersCount: shift.ordersCount,
+      revenue: shift.revenue,
+      collected: shift.collected,
+      lines: lines,
+    );
+    await _apply(sheet, offlineAt: view.snapshot.fetchedAt);
+    return true;
+  }
+
+  /// Hiện bảng [s] với số đã đếm: lần tải đầu lấy từ nháp trên máy, các lần sau (tải lại, có
+  /// mạng lại) lấy từ số đang hiện. Lô mà số trên sổ đã đổi so với lúc đếm thì phải đếm lại.
+  Future<void> _apply(CountSheet s, {DateTime? offlineAt}) async {
+    final first = state.sheet == null;
+    final draft = first ? await _readDraft(s.shift.id) : _fromState();
+    if (!ref.mounted) return;
+    final outbox = ref.read(outboxProvider.notifier);
+    // Lô nhận lúc mất mạng đã có mã thật: số đếm theo mã tạm chuyển sang mã thật.
+    final saved = <int, _Counted>{
+      for (final e in draft?.lots.entries ?? const <MapEntry<int, _Counted>>[])
+        outbox.resolvedLotId(e.key) ?? e.key: e.value,
+    };
+    final lots = <LotCount>[];
+    var recount = 0;
+    for (final line in s.lines) {
+      final lot = LotCount(line);
+      final c = saved[line.lotId];
+      if (c == null) {
+        lots.add(lot);
+      } else if (c.book == line.bookQty) {
+        lots.add(lot._copy(countedQty: c.counted, note: c.note));
+      } else {
+        lots.add(lot._copy(countedQty: null, note: c.note, recount: true));
+        recount++;
+      }
+    }
+    state = CountSheetModel(
+      sheet: s,
+      lots: lots,
+      recountCount: recount,
+      // Tải lại bảng thì giữ nguyên các khoản chi đang nhập (cùng khóa dòng, ô nhập còn nguyên).
+      fixedExpenses: first ? draft?.fixed ?? const {} : state.fixedExpenses,
+      otherExpenses: first
+          ? [
+              for (final e in draft?.other ?? const [])
+                OtherExpense(
+                  key: ++_expenseKey,
+                  name: e.name,
+                  amount: e.amount,
+                  note: e.note,
+                ),
+            ]
+          : state.otherExpenses,
+      offlineAt: offlineAt,
+    );
+    if (recount > 0) _scheduleSave();
+  }
+
+  /// Số đang hiện, dạng nháp (để tải lại bảng mà không mất số đã đếm).
+  _CountDraft _fromState() => _CountDraft(
+    lots: {
+      for (final l in state.lots)
+        if (l.countedQty != l.bookQty || l.note.trim().isNotEmpty)
+          l.lotId: (book: l.bookQty, counted: l.countedQty, note: l.note),
+    },
+    fixed: state.fixedExpenses,
+    other: [
+      for (final e in state.otherExpenses)
+        if (!e.isBlank) (name: e.name, amount: e.amount, note: e.note),
+    ],
+  );
+
+  /// Nháp trên máy của đúng tài khoản, sạp và ca [shiftId]; không có hoặc không đọc được thì
+  /// `null`.
+  Future<_CountDraft?> _readDraft(int shiftId) async {
+    final session = ref.read(sessionProvider);
+    try {
+      final raw = await _store.read(draftKey);
+      if (raw == null) return null;
+      final j = jsonDecode(raw) as Json;
+      if (j.integerOrNull('user_id') != session.userId ||
+          j.integerOrNull('stall_id') != session.stallId ||
+          j.integerOrNull('shift_id') != shiftId) {
+        return null;
+      }
+      return _CountDraft(
+        lots: {
+          for (final l in j.objList('lots'))
+            l.integer('lot_id'): (
+              book: l.number('book'),
+              counted: l.numberOrNull('counted'),
+              note: l.strOrNull('note') ?? '',
+            ),
+        },
+        fixed: {
+          for (final e in j.obj('fixed').entries)
+            ExpenseKind.fromCode(e.key): (e.value as num).toInt(),
+        },
+        other: [
+          for (final e in j.objList('other'))
+            (
+              name: e.strOrNull('name') ?? '',
+              amount: e.integerOrNull('amount') ?? 0,
+              note: e.strOrNull('note') ?? '',
+            ),
+        ],
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Hẹn ghi nháp xuống máy sau [saveDelay].
+  void _scheduleSave() {
+    final sheet = state.sheet;
+    final session = ref.read(sessionProvider);
+    if (sheet == null) return;
+    final d = _fromState();
+    _pendingDraft = jsonEncode({
+      'user_id': session.userId,
+      'stall_id': session.stallId,
+      'shift_id': sheet.shift.id,
+      'saved_at': DateTime.now().toIso8601String(),
+      'lots': [
+        for (final e in d.lots.entries)
+          {
+            'lot_id': e.key,
+            'book': e.value.book,
+            'counted': e.value.counted,
+            'note': e.value.note,
+          },
+      ],
+      'fixed': {for (final e in d.fixed.entries) e.key.code: e.value},
+      'other': [
+        for (final e in d.other)
+          {'name': e.name, 'amount': e.amount, 'note': e.note},
+      ],
+    });
+    _saveTimer?.cancel();
+    _saveTimer = Timer(saveDelay, () {
+      final draft = _pendingDraft;
+      _pendingDraft = null;
+      if (draft != null) unawaited(_write(_store, draft));
+    });
+  }
+
+  /// Ghi nháp; không ghi được thì thôi (chỉ là nháp, số vẫn đang trên màn).
+  static Future<void> _write(LocalStore store, String? draft) async {
+    try {
+      await store.write(draftKey, draft);
+    } on Object {
+      // Bỏ qua.
     }
   }
 
@@ -415,6 +657,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
       next.remove(kind);
     }
     state = state._copy(fixedExpenses: next);
+    _scheduleSave();
   }
 
   /// Thêm một dòng chi khác còn trống, trả về khóa của dòng.
@@ -436,6 +679,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
           e.key == key ? e.copyWith(name: name, amount: amount, note: note) : e,
       ],
     );
+    _scheduleSave();
   }
 
   void removeOtherExpense(int key) {
@@ -445,12 +689,14 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
           if (e.key != key) e,
       ],
     );
+    _scheduleSave();
   }
 
   void _change(int lotId, LotCount Function(LotCount lot) change) {
     final i = state.lots.indexWhere((l) => l.lotId == lotId);
     if (i < 0) return;
     state = state._copy(lots: [...state.lots]..[i] = change(state.lots[i]));
+    _scheduleSave();
   }
 
   /// `POST /shifts/current/close` với đủ mọi lô và các khoản chi. Tạo `Idempotency-Key` ở lần bấm đầu
@@ -466,6 +712,10 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
       idempotencyKey: key,
     );
     _closeKey = null;
+    // Chốt xong: bỏ nháp đếm của ca vừa chốt.
+    _saveTimer?.cancel();
+    _pendingDraft = null;
+    unawaited(_write(_store, null));
     session.setShift(SessionShift.fromJson(result.currentJson));
     return result;
   }
@@ -525,6 +775,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
       }
     }
     state = state._copy(sheet: sheet, lots: lots, recountCount: marked);
+    _scheduleSave();
   }
 
   /// 422 `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`: gắn câu lỗi vào lô máy chủ nêu.

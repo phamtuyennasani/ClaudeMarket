@@ -117,7 +117,7 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANG
 | `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
 | `POST /sales/{id}/quote` | Tính thử một lần sửa đơn, không lưu. Cùng nội dung với `PUT /sales/{id}`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
-| `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`. |
+| `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`, `expected_refund?` (tiền mặt sạp đã trả lại khách, xem mục "Bán và thu nợ khi mất mạng"). |
 
 ### Xem lại đơn (`GET /sales`)
 
@@ -209,7 +209,7 @@ Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả 
 - Trả hàng không đổi `total_amount`, `paid_amount`, `debt_amount`, `payment_status` của đơn. Tiền hàng trả cộng vào `returned_amount` của đơn và của từng dòng; từng lần trả nằm trong `returns`. Đơn còn phải thu = `total_amount` − `returned_amount`.
 - `note` của lần trả được lưu và trả lại trong `returns[].note`.
 
-Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`.
+Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`, `REFUND_AMOUNT_DIFFERS`.
 
 ## Nhận hàng và giá báo (C01 đến C04)
 
@@ -275,12 +275,13 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 
 ## Bán và thu nợ khi mất mạng
 
-App vẫn bán và thu nợ khi mất mạng: ghi giao dịch xuống máy rồi gửi khi có mạng. Máy chủ chỉ
-thêm một lệnh đọc và hai trường tùy chọn, mọi kiểm tra vẫn chạy lúc nhận như khi có mạng.
+App vẫn bán, thu nợ, thêm khách, nhận hàng và ghi khách trả hàng (đơn không ghi nợ) khi mất mạng: ghi giao dịch
+xuống máy rồi gửi khi có mạng. Máy chủ chỉ thêm một lệnh đọc và vài trường tùy chọn, mọi kiểm tra vẫn chạy lúc nhận
+như khi có mạng.
 
 | Lệnh | Việc |
 |---|---|
-| `GET /offline/snapshot` | Bản chụp để bán khi mất mạng: `server_time`, `stall_id`, `products`, `customers`. Mỗi sản phẩm như một dòng `GET /sell/products`, thêm `packagings` (quy cách đang dùng: `id`, `label`, `unit_name`, `base_qty`) và `lots` đúng như `lots` của `GET /sell/products/{id}`. `customers` là khách đang hoạt động như `GET /customers?filter=all` (không phân trang), nợ nhiều trước. |
+| `GET /offline/snapshot` | Bản chụp để bán khi mất mạng: `server_time`, `stall_id`, `products`, `customers`, `receipts`. Mỗi sản phẩm như một dòng `GET /sell/products`, thêm `packagings` (quy cách đang dùng: `id`, `label`, `unit_name`, `base_qty`) và `lots` đúng như `lots` của `GET /sell/products/{id}`. `customers` là khách đang hoạt động như `GET /customers?filter=all` (không phân trang), nợ nhiều trước. `receipts` là các phiếu chờ nhận của sạp như `GET /receipts/{id}` (kèm `suggested_default_sale_price`); mỗi dòng thêm `product` (`id`, `name`, `base_unit`, `image_url`, `packagings`) và `lot_preview`: lô sẽ sinh ra khi nhận đủ số trên phiếu với giá gợi ý, cùng dạng một lô của `products.*.lots`, `id` là số âm của mã dòng. |
 
 Cách app dùng:
 
@@ -290,6 +291,9 @@ Cách app dùng:
 - `offline_at`: giờ máy lúc bấm lưu, ISO 8601 có múi giờ (thiếu múi giờ thì hiểu là giờ Việt Nam), chỉ gửi khi app đang biết là mất mạng. Giờ tương lai (đồng hồ máy chạy nhanh) thì máy chủ lấy giờ của nó. Trường này chỉ để ghi nhận: đơn, lần thu vẫn mang giờ và vào ca đang mở lúc máy chủ nhận.
 - Gửi bù theo thứ tự lưu, từng cái một. Mất mạng, lỗi 5xx, `REQUEST_IN_PROGRESS`: dừng và thử lại sau. Lỗi nghiệp vụ (`LOT_INSUFFICIENT`, `CHANGE_AMOUNT_DIFFERS`, `COLLECTION_EXCEEDS_DEBT`, khách đã ngừng...): giữ trên máy cho người bán xem lại, gửi tiếp giao dịch sau. 401: dừng tới khi đúng người đó đăng nhập lại.
 - Ca đã chốt trước khi gửi bù thì giao dịch vào ca mở kế tiếp. App không cho chốt ca khi máy còn giao dịch chưa gửi.
+- Nhận hàng lúc mất mạng: app gửi bù `POST /receipts/{id}/receive` y như lúc có mạng, kèm `revision` của phiếu lúc kiểm (theo bản chụp). Đầu mối sửa phiếu trong lúc đó thì `RECEIPT_CHANGED`, đã nhận ở nơi khác thì `RECEIPT_NOT_WAITING`, đã hủy thì `RECEIPT_CANCELLED`. Trên máy, lô của dòng có hàng về mang mã tạm (số âm của mã dòng) và bán được ngay; đơn bán lô đó gửi sau lần nhận, với `lot_id` thật lấy từ `data.lines[].lot_id` của kết quả nhận hàng. Lô và phiếu mang giờ máy chủ nhận.
+- Khách trả hàng lúc mất mạng: chỉ với đơn có `debt_amount` là 0 (khách lẻ, hoặc khách sỉ đã trả đủ), khi đó máy chủ không trừ nợ mà trả lại đủ bằng tiền mặt. App gửi kèm `expected_refund`: tiền mặt sạp đã trả lại khách. Máy chủ tính ra số khác thì không lưu, trả 409 `REFUND_AMOUNT_DIFFERS` với `meta.cash_refund_amount`, `meta.debt_offset_amount` (số đúng) và `meta.expected_refund`.
+- Đếm hàng trước khi chốt ca: app dựng bảng đếm từ bản chụp và lưu số đếm trên máy; chốt ca vẫn cần mạng và dùng `GET /shifts/current/count-sheet` như thường.
 
 ## Ca và chốt ca (F01 đến F03)
 

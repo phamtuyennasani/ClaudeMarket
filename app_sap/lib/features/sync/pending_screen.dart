@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../api/json.dart';
+import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
@@ -18,19 +18,27 @@ import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import '../../widgets/offline_banner.dart';
 import '../customers/add_customer_sheet.dart';
+import '../orders/return_offline.dart';
+import '../receive/receive_api.dart';
+import '../receive/receive_offline.dart';
 import '../sell/sell_offline.dart';
 
-/// Chờ gửi (`/cho-gui`): các đơn bán, lần thu nợ và khách sỉ lưu trên máy lúc mất mạng.
+/// Chờ gửi (`/cho-gui`): các đơn bán, lần thu nợ, khách sỉ, lần nhận hàng và lần khách trả
+/// hàng lưu trên máy lúc mất mạng.
 ///
-/// - Cần xem lại: máy chủ không nhận (lô đã hết, nợ đã đổi, trùng số điện thoại...). Đơn bán
-///   thì mở lại để sửa rồi lưu lại; lần thu thì thu bằng số nợ hiện tại; khách trùng số điện
-///   thoại thì dùng khách đã có hoặc sửa số; đều gửi lại được hoặc bỏ hẳn.
+/// - Cần xem lại: máy chủ không nhận (lô đã hết, nợ đã đổi, trùng số điện thoại, đầu mối vừa
+///   sửa phiếu...). Đơn bán thì mở lại để sửa rồi lưu lại; lần thu thì thu bằng số nợ hiện
+///   tại; khách trùng số điện thoại thì dùng khách đã có hoặc sửa số; phiếu đã nhận ở nơi khác
+///   thì dùng lô đã nhận, phiếu vừa sửa thì kiểm lại; lần trả hàng khác số tiền thì ghi theo số
+///   máy chủ; đều gửi lại được hoặc bỏ hẳn.
 /// - Chờ gửi: app tự gửi theo thứ tự khi có mạng; nút "Gửi ngay" để thử lại liền. Giao dịch
 ///   chưa gửi lần nào (chắc chắn chưa tới máy chủ) thì còn sửa, bỏ được. Đơn và lần thu của
-///   một khách thêm lúc mất mạng đứng chờ tới khi khách đó lưu xong.
+///   một khách thêm lúc mất mạng, đơn bán lô của phiếu nhận lúc mất mạng đứng chờ tới khi
+///   khách, phiếu đó lưu xong.
 /// - Đã gửi: trong một ngày, kèm mã đơn của máy chủ.
 /// - Của tài khoản khác: giao dịch người dùng máy trước đó chưa gửi; chỉ xem, app gửi khi
 ///   đúng người đó đăng nhập lại.
@@ -75,7 +83,11 @@ class PendingScreen extends ConsumerWidget {
         SectionTitle('Cần xem lại (${failed.length})'),
         const SizedBox(height: 8),
         for (final o in failed) ...[
-          _OpCard(op: o, actions: _failedActions(context, ref, o)),
+          _OpCard(
+            op: o,
+            actions: _failedActions(context, ref, o, online),
+            waitsFor: _waitNote(ops, o),
+          ),
           const SizedBox(height: 10),
         ],
       ],
@@ -160,7 +172,7 @@ class PendingScreen extends ConsumerWidget {
 
   static String _subtitle(int failed, int pending) {
     if (failed == 0 && pending == 0) {
-      return 'Đơn, lần thu, khách lưu lúc mất mạng';
+      return 'Đơn, lần thu, khách, nhận hàng lưu lúc mất mạng';
     }
     return [
       if (pending > 0) '$pending chờ gửi',
@@ -233,21 +245,42 @@ class PendingScreen extends ConsumerWidget {
   static const _busy =
       'Giao dịch này đang gửi hoặc đã gửi lên máy chủ nên không sửa, bỏ ở đây được nữa.';
 
-  /// Câu "chờ khách ... lưu xong" của đơn, lần thu thuộc một khách thêm lúc mất mạng.
+  /// Câu "chờ khách ... lưu xong" của đơn, lần thu thuộc một khách thêm lúc mất mạng, và câu
+  /// "chờ phiếu ... gửi xong" của đơn bán lô nhận lúc mất mạng.
   static String? _waitNote(List<OutboxOp> ops, OutboxOp o) {
     final temp = o.waitsCustomer;
-    if (temp == null) return null;
-    final customer = ops
-        .where((c) => c.isOpen && c.tempCustomerId == temp)
-        .firstOrNull;
-    return customer?.status == OutboxStatus.failed
-        ? 'Khách ${o.customerName} chưa lưu được (xem mục Cần xem lại) nên giao dịch này chưa gửi.'
-        : 'Gửi sau khi khách ${o.customerName} lưu xong.';
+    if (temp != null) {
+      final customer = ops
+          .where((c) => c.isOpen && c.tempCustomerId == temp)
+          .firstOrNull;
+      return customer?.status == OutboxStatus.failed
+          ? 'Khách ${o.customerName} chưa lưu được (xem mục Cần xem lại) nên giao dịch này chưa gửi.'
+          : 'Gửi sau khi khách ${o.customerName} lưu xong.';
+    }
+    final lots = o.tempLots;
+    if (lots.isEmpty) return null;
+    final receipts = [
+      for (final r in ops)
+        if (r.isOpen && r.receiptTempLots.any(lots.contains)) r,
+    ];
+    if (lots.any((t) => !receipts.any((r) => r.receiptTempLots.contains(t)))) {
+      return 'Đơn có hàng của lần nhận lúc mất mạng không còn trên máy. Sửa đơn, chọn lô khác rồi lưu lại.';
+    }
+    final codes = receipts.map(receiptCodeOf).toSet().join(', ');
+    return receipts.any((r) => r.status == OutboxStatus.failed)
+        ? 'Phiếu $codes nhận lúc mất mạng chưa lưu được (xem mục Cần xem lại) nên đơn này chưa gửi.'
+        : 'Gửi sau khi lần nhận phiếu $codes lưu xong.';
   }
 
-  List<Widget> _failedActions(BuildContext context, WidgetRef ref, OutboxOp o) {
+  List<Widget> _failedActions(
+    BuildContext context,
+    WidgetRef ref,
+    OutboxOp o,
+    bool online,
+  ) {
     final debt = o.errorMeta.integerOrNull('debt_balance');
     final existing = o.errorMeta.integerOrNull('customer_id');
+    final refund = o.errorMeta.integerOrNull('cash_refund_amount');
     // Đơn này đang mở lại ở đơn đang tạo: không cho gửi lại bản cũ, kẻo lưu xong bản sửa thì
     // máy chủ có cả hai.
     if (ref.watch(orderDraftProvider.select((d) => d.replaces)) == o.id) {
@@ -281,6 +314,28 @@ class PendingScreen extends ConsumerWidget {
         _ActionButton(
           label: 'Sửa khách',
           onPressed: () => _editCustomer(context, ref, o),
+        ),
+      if (o.isReceipt && o.errorCode == 'RECEIPT_NOT_WAITING')
+        _ActionButton(
+          label: 'Dùng lô đã nhận',
+          primary: true,
+          onPressed: () => _useReceived(context, ref, o, online),
+        ),
+      if (o.isReceipt &&
+          o.errorCode != 'RECEIPT_NOT_WAITING' &&
+          o.errorCode != 'RECEIPT_CANCELLED')
+        _ActionButton(
+          label: 'Kiểm lại phiếu',
+          primary: true,
+          onPressed: () => _recheck(context, o, online),
+        ),
+      if (o.isReturn &&
+          o.errorCode == 'REFUND_AMOUNT_DIFFERS' &&
+          refund != null)
+        _ActionButton(
+          label: 'Ghi theo ${money(refund)}',
+          primary: true,
+          onPressed: () => _refundAsServer(context, ref, o, refund),
         ),
       _ActionButton(
         label: 'Gửi lại',
@@ -323,19 +378,21 @@ class PendingScreen extends ConsumerWidget {
     if (ref.watch(orderDraftProvider.select((d) => d.replaces)) == o.id) {
       return _editingActions(context, ref, o);
     }
-    return [
-      _ActionButton(
-        label: switch (o.kind) {
-          OutboxKind.sale => 'Sửa đơn',
-          OutboxKind.collection => 'Sửa số tiền',
-          OutboxKind.customer => 'Sửa khách',
-        },
-        onPressed: () => switch (o.kind) {
-          OutboxKind.sale => _reopen(context, ref, o),
-          OutboxKind.collection => _editAmount(context, ref, o),
-          OutboxKind.customer => _editCustomer(context, ref, o),
-        },
+    // Lần nhận hàng, lần trả hàng chưa gửi: không sửa ở đây, chỉ bỏ (rồi ghi lại nếu cần).
+    final (String, VoidCallback)? edit = switch (o.kind) {
+      OutboxKind.sale => ('Sửa đơn', () => _reopen(context, ref, o)),
+      OutboxKind.collection => (
+        'Sửa số tiền',
+        () => _editAmount(context, ref, o),
       ),
+      OutboxKind.customer => (
+        'Sửa khách',
+        () => _editCustomer(context, ref, o),
+      ),
+      OutboxKind.receipt || OutboxKind.saleReturn => null,
+    };
+    return [
+      if (edit != null) _ActionButton(label: edit.$1, onPressed: edit.$2),
       _ActionButton(
         label: 'Bỏ',
         danger: true,
@@ -381,6 +438,91 @@ class PendingScreen extends ConsumerWidget {
   /// Về đơn đang tạo (đơn vừa mở lại để sửa).
   void _continueEditing(BuildContext context) =>
       context.go(isTablet(context) ? '/ban-hang' : '/ban-hang/don-dang-tao');
+
+  /// Phiếu đã được nhận ở nơi khác (máy khác, đầu mối nhận hộ): bỏ lần nhận trên máy, các đơn
+  /// bán lô của nó ghi vào lô đã có trên máy chủ.
+  Future<void> _useReceived(
+    BuildContext context,
+    WidgetRef ref,
+    OutboxOp o,
+    bool online,
+  ) async {
+    final id = o.receiptId;
+    if (id == null) return;
+    if (!online) {
+      return showToast(context, 'Cần có mạng để xem phiếu đã nhận ở đâu.');
+    }
+    await _whileHeld(context, ref, o, () async {
+      final outbox = ref.read(outboxProvider.notifier);
+      final Receipt receipt;
+      try {
+        receipt = await fetchReceipt(id);
+      } on ApiException catch (e) {
+        if (context.mounted) showApiError(context, e);
+        return;
+      }
+      if (!context.mounted) return;
+      if (receipt.state == ReceiptState.needsReceive) {
+        return showToast(
+          context,
+          'Phiếu ${receipt.code} vẫn đang chờ nhận. Bấm Gửi lại để gửi lần nhận trên máy.',
+        );
+      }
+      final lots = <int, int>{for (final l in receipt.lines) -l.id: ?l.lotId};
+      final waiting = outbox.waitingForLots(o.receiptTempLots).length;
+      final ok = await showConfirm(
+        context,
+        title: 'Dùng lô đã nhận?',
+        message:
+            '${o.errorMessage ?? 'Phiếu này đã được nhận ở nơi khác.'} '
+            'Lần nhận lúc ${time(o.createdAt)} trên máy này sẽ bỏ'
+            '${waiting > 0 ? '; $waiting đơn bán hàng của phiếu này sẽ ghi vào lô đã nhận' : ''}.',
+        confirmLabel: 'Dùng lô đã nhận',
+      );
+      if (!ok) return;
+      await outbox.adoptReceipt(o.id, lots);
+      ref.read(orderDraftProvider.notifier).remapLots(lots);
+    });
+  }
+
+  /// Đầu mối vừa sửa phiếu (hoặc lần nhận thiếu giá, thiếu dòng): mở phiếu mới để kiểm lại.
+  /// Lần nhận mới thay chỗ lần cũ, các đơn bán lô của lần cũ gửi theo lần mới.
+  void _recheck(BuildContext context, OutboxOp o, bool online) {
+    final id = o.receiptId;
+    if (id == null) return;
+    if (!online) {
+      return showToast(
+        context,
+        'Cần có mạng để tải lại phiếu đầu mối vừa sửa.',
+      );
+    }
+    context.push('/nhan-hang/$id');
+  }
+
+  /// Máy chủ tính tiền trả lại khách khác số sạp đã trả lúc mất mạng: ghi lần trả theo số của
+  /// máy chủ, phần chênh sạp tự xử lý với khách.
+  Future<void> _refundAsServer(
+    BuildContext context,
+    WidgetRef ref,
+    OutboxOp o,
+    int refund,
+  ) => _whileHeld(context, ref, o, () async {
+    final paid = o.amount;
+    final diff = paid - refund;
+    final ok = await showConfirm(
+      context,
+      title: 'Ghi theo ${money(refund)}?',
+      message:
+          'Máy chủ tính tiền trả lại khách là ${money(refund)}, lúc mất mạng sạp đã trả ${money(paid)}. '
+          'Lần trả hàng sẽ ghi theo ${money(refund)}; '
+          '${diff > 0 ? 'sạp đã trả dư ${money(diff)}, thu lại của khách nếu được.' : 'sạp còn phải trả khách ${money(-diff)}.'}',
+      confirmLabel: 'Ghi theo ${money(refund)}',
+    );
+    if (!ok) return;
+    await ref
+        .read(outboxProvider.notifier)
+        .replace(o.id, returnWithRefund(o, newOutboxId(), refund));
+  });
 
   /// Nợ của khách đã giảm ở máy khác: thu bằng số nợ hiện tại thay cho số cũ.
   Future<void> _collectLess(
@@ -484,6 +626,15 @@ class PendingScreen extends ConsumerWidget {
         );
       }
     }
+    if (o.isReceipt) {
+      final waiting = outbox.waitingForLots(o.receiptTempLots).length;
+      if (waiting > 0) {
+        return showToast(
+          context,
+          'Còn $waiting đơn bán hàng của phiếu này trên máy. Sửa từng đơn, chọn lô khác (hoặc bỏ đơn) rồi mới bỏ lần nhận này.',
+        );
+      }
+    }
     final (title, what, rule) = switch (o.kind) {
       OutboxKind.sale => (
         'Bỏ đơn này?',
@@ -496,6 +647,16 @@ class PendingScreen extends ConsumerWidget {
         ' Chỉ bỏ khi tiền đã trả lại khách.',
       ),
       OutboxKind.customer => ('Bỏ khách này?', 'Khách ${o.customerName}', ''),
+      OutboxKind.receipt => (
+        'Bỏ lần nhận hàng này?',
+        'Lần nhận phiếu ${receiptCodeOf(o)}',
+        ' Phiếu vẫn chờ nhận, có mạng thì nhận lại.',
+      ),
+      OutboxKind.saleReturn => (
+        'Bỏ lần trả hàng này?',
+        'Lần trả hàng ${money(o.info.integerOrNull('total') ?? o.amount)} của ${o.customerName}',
+        ' Chỉ bỏ khi hàng đã giao lại khách và tiền đã thu lại.',
+      ),
     };
     await _whileHeld(context, ref, o, () async {
       final ok = await showConfirm(
@@ -521,6 +682,12 @@ class PendingScreen extends ConsumerWidget {
         if (id != null) context.push('/khach/$id');
       case OutboxKind.customer:
         if (ref != null) context.push('/khach/$ref');
+      case OutboxKind.receipt:
+        if (o.receiptId case final id?) context.push('/nhan-hang/$id');
+      case OutboxKind.saleReturn:
+        if (o.info.integerOrNull('sale_id') case final id?) {
+          context.push('/don/$id');
+        }
     }
   }
 }
@@ -644,6 +811,8 @@ class _OpCard extends StatelessWidget {
             ? 'Đang gửi'
             : o.waitsCustomer != null
             ? 'Chờ khách'
+            : o.tempLots.isNotEmpty
+            ? 'Chờ phiếu'
             : 'Chờ gửi',
         TagTone.blue,
       ),
@@ -664,13 +833,29 @@ class _OpCard extends StatelessWidget {
       ).label,
       OutboxKind.customer =>
         phone == null ? 'chưa có số điện thoại' : formatPhone(phone),
+      OutboxKind.receipt => '${lines.length} dòng',
+      OutboxKind.saleReturn =>
+        'đơn ${o.info.strOrNull('sale_code') ?? ''}, trả lại tiền mặt',
     };
     final kind = switch (o.kind) {
       OutboxKind.sale => 'Đơn bán',
       OutboxKind.collection => 'Thu nợ',
       OutboxKind.customer => 'Thêm khách',
+      OutboxKind.receipt => 'Nhận hàng',
+      OutboxKind.saleReturn => 'Trả hàng',
+    };
+    final who = o.isReceipt ? receiptCodeOf(o) : o.customerName;
+    final goods = switch (o.kind) {
+      OutboxKind.sale || OutboxKind.saleReturn => [
+        for (final l in lines)
+          '${l['product_name']} ${qty(l['quantity'] as num)} ${l['unit_name']}',
+      ].join(', '),
+      OutboxKind.receipt => receiptLinesText(o),
+      _ => '',
     };
     final error = switch (o.status) {
+      OutboxStatus.failed when waitsFor != null =>
+        '${o.errorMessage ?? ''} $waitsFor'.trim(),
       OutboxStatus.failed => o.errorMessage,
       OutboxStatus.pending when o.attempts > 0 =>
         'Đã thử ${o.attempts} lần: ${o.errorMessage ?? 'chưa gửi được'}',
@@ -689,11 +874,11 @@ class _OpCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '$kind, ${o.customerName}',
+                  '$kind, $who',
                   style: AppText.s(15.5, w: AppText.semibold, lh: 22),
                 ),
               ),
-              if (!o.isCustomer) ...[
+              if (!o.isCustomer && !o.isReceipt) ...[
                 const SizedBox(width: 10),
                 Text(
                   money(o.amount),
@@ -715,13 +900,10 @@ class _OpCard extends StatelessWidget {
               StatusTag(tag, tone: tone),
             ],
           ),
-          if (o.isSale && lines.isNotEmpty) ...[
+          if (goods.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              [
-                for (final l in lines)
-                  '${l['product_name']} ${qty(l['quantity'] as num)} ${l['unit_name']}',
-              ].join(', '),
+              goods,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),

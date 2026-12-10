@@ -7,6 +7,8 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -15,9 +17,11 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/offline_banner.dart' show kPendingPath;
 import 'receipt_media.dart';
 import 'receive_api.dart';
 import 'receive_data.dart';
+import 'receive_offline.dart';
 import 'widgets/receive_widgets.dart';
 
 /// Chữ cam đậm "Thiếu 20 kg so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
@@ -27,10 +31,12 @@ String _checkHint(int videoMaxMb) =>
     'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
     'Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Ảnh và video không bắt buộc, video tối đa $videoMaxMb MB.';
 
-/// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem.
+/// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem; phiếu đã nhận trên
+/// máy lúc mất mạng (chờ gửi) thì hiện lần nhận đó.
 ///
-/// Phiếu lấy từ [receiptDetailProvider] (`GET /receipts/{id}`); số đã kiểm giữ trong
-/// [receiptChecksProvider] để hộp xác nhận C03 dùng và để quay lại màn vẫn còn.
+/// Phiếu lấy từ [receiptDetailProvider] (`GET /receipts/{id}`, mất mạng thì bản chụp trên máy);
+/// số đã kiểm giữ trong [receiptChecksProvider] để hộp xác nhận C03 dùng và để quay lại màn vẫn
+/// còn. Ảnh, video cần mạng: phiếu đã nhận mà đầu mối chưa hoàn tất thì vẫn thêm được sau.
 class ReceiptCheckScreen extends ConsumerStatefulWidget {
   const ReceiptCheckScreen({super.key, required this.id});
 
@@ -119,6 +125,39 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     _checks.setPrice(c.receipt.id, l.line.id, p > 0 ? p : null);
   }
 
+  /// Ảnh, video của một dòng: tải lên ngay nên cần mạng.
+  void _media(Receipt r, ReceiptLine line) {
+    if (!ref.read(networkProvider)) {
+      showToast(
+        context,
+        'Mất mạng: ảnh, video thêm khi có mạng lại, kể cả sau khi đã nhận hàng.',
+      );
+      return;
+    }
+    showLineMediaSheet(context, r, line);
+  }
+
+  /// Ghi chú đầu màn kiểm hàng: phiếu lấy từ bản trên máy lúc mất mạng, hoặc lần nhận trước
+  /// trên máy bị máy chủ từ chối.
+  Widget? _topNote(DateTime? cachedAt, OutboxOp? failed) {
+    if (failed != null) {
+      return Callout(
+        'Lần nhận lúc ${time(failed.createdAt)} trên máy này không được máy chủ nhận: '
+        '${failed.errorMessage ?? 'phiếu đã đổi'} Kiểm lại theo phiếu dưới đây rồi cập nhật, '
+        'lần nhận mới thay lần cũ.',
+        tone: CalloutTone.warn,
+      );
+    }
+    if (cachedAt != null) {
+      return Callout(
+        'Mất mạng: phiếu lấy từ bản giữ trên máy lúc ${time(cachedAt)} ${dayMonth(cachedAt)}. '
+        'Vẫn kiểm và nhận được: hàng bán được ngay, có mạng app tự gửi. Ảnh, video thêm khi có mạng.',
+        tone: CalloutTone.warn,
+      );
+    }
+    return null;
+  }
+
   void _submit(ReceiptCheck c) {
     final pending = c.pending;
     if (pending.isNotEmpty) {
@@ -201,12 +240,23 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       );
     }
 
+    // Lần nhận phiếu này còn nằm trên máy: chờ gửi thì hiện lần nhận đó; máy chủ từ chối thì
+    // cho kiểm lại để thay.
+    final op = ref.watch(
+      outboxProvider.select(
+        (ops) => ops.where((o) => o.isOpen && o.receiptId == id).firstOrNull,
+      ),
+    );
+    if (op != null && op.status != OutboxStatus.failed) {
+      return _queued(r, op, tablet, back, tabletActions);
+    }
     final current = ref.watch(
       receiptChecksProvider.select((checks) => checks[id]),
     );
     if (current != null) _last = current;
     final c = r.state == ReceiptState.needsReceive ? current ?? _last : null;
     if (c == null) return _readOnly(r, tablet, back, tabletActions);
+    final note = _topNote(detail.cachedAt, op);
     return AppPage(
       tab: NavTab.receive,
       title: 'Nhận hàng ${r.code}',
@@ -217,7 +267,58 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: tabletActions,
       phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
-      body: tablet ? _tabletBody(c) : _phoneBody(c),
+      body: tablet ? _tabletBody(c, note) : _phoneBody(c, note),
+    );
+  }
+
+  // ---------------------------------------------------------------- Đã nhận trên máy
+
+  /// Phiếu đã nhận trên máy lúc mất mạng, lần nhận còn chờ gửi: không kiểm lại ở đây.
+  Widget _queued(
+    Receipt r,
+    OutboxOp op,
+    bool tablet,
+    VoidCallback back,
+    List<Widget> tabletActions,
+  ) {
+    final button = AppButton(
+      label: 'Xem chờ gửi',
+      variant: ButtonVariant.secondary,
+      height: tablet ? 52 : 48,
+      onPressed: () => context.push(kPendingPath),
+    );
+    return AppPage(
+      tab: NavTab.receive,
+      title: 'Phiếu ${r.code}',
+      subtitle: 'Đã nhận trên máy, chờ gửi',
+      onBack: back,
+      background: tablet ? AppColors.bg : AppColors.surface,
+      tabletActions: tabletActions,
+      phoneBottom: tablet ? null : PhoneActionBar(children: [button]),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          tablet ? 20 : 16,
+          14,
+          tablet ? 20 : 16,
+          16,
+        ),
+        children: [
+          Callout(
+            'Sạp đã nhận phiếu này trên máy lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)}, lúc mất mạng. '
+            'Hàng đã bán được; có mạng app tự gửi lần nhận lên máy chủ.',
+            tone: CalloutTone.warn,
+          ),
+          const SizedBox(height: 12),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Text(receiptLinesText(op), style: AppText.s(15, lh: 22)),
+          ),
+          if (tablet) ...[
+            const SizedBox(height: 14),
+            Align(alignment: Alignment.centerRight, child: button),
+          ],
+        ],
+      ),
     );
   }
 
@@ -281,7 +382,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           children: [
             for (var i = 0; i < r.lines.length; i++) ...[
               if (i > 0) const SizedBox(height: 10),
-              _phoneReadOnlyCard(r.lines[i]),
+              _phoneReadOnlyCard(r, r.lines[i]),
             ],
             const SizedBox(height: 14),
             note,
@@ -306,7 +407,16 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
-  Widget _phoneReadOnlyCard(ReceiptLine l) {
+  /// Phiếu đã nhận mà đầu mối chưa hoàn tất: thêm ảnh, video được (kể cả lúc nhận bị mất mạng).
+  Widget? _readOnlyMedia(Receipt r, ReceiptLine l) => r.isPricing
+      ? MediaButton(
+          label: l.media.isEmpty ? 'Thêm' : _mediaText(l.media),
+          height: 40,
+          onTap: () => _media(r, l),
+        )
+      : null;
+
+  Widget _phoneReadOnlyCard(Receipt r, ReceiptLine l) {
     Widget kv(String label, String value) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +452,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                     ? 'Chưa có'
                     : money(l.defaultSalePrice!),
               ),
-              kv('Ảnh, video', _mediaText(l.media)),
+              if (_readOnlyMedia(r, l) case final media?)
+                Expanded(child: media)
+              else
+                kv('Ảnh, video', _mediaText(l.media)),
             ],
           ),
         ],
@@ -360,6 +473,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         TableCol('Giá bán mặc định', flex: 190, align: TextAlign.right),
         TableCol('Giá báo', flex: 190, align: TextAlign.right),
         TableCol('Tình trạng', flex: 208),
+        TableCol('Ảnh, video', flex: 170),
       ],
       rows: [
         for (final l in r.lines)
@@ -380,6 +494,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 style: cell(),
               ),
               _lineStatusTag(l),
+              _readOnlyMedia(r, l) ?? Text(_mediaText(l.media), style: cell()),
             ],
           ),
       ],
@@ -427,10 +542,11 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Điện thoại
 
-  Widget _phoneBody(ReceiptCheck c) {
+  Widget _phoneBody(ReceiptCheck c, Widget? note) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
+        if (note != null) ...[note, const SizedBox(height: 12)],
         for (var i = 0; i < c.lines.length; i++) ...[
           if (i > 0) const SizedBox(height: 10),
           _phoneLineCard(c, c.lines[i]),
@@ -508,7 +624,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
               MediaButton(
                 label: l.mediaLabel,
                 busy: l.uploading > 0,
-                onTap: () => showLineMediaSheet(context, c.receipt, l.line),
+                onTap: () => _media(c.receipt, l.line),
               ),
             ],
           ),
@@ -531,7 +647,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Tablet
 
-  Widget _tabletBody(ReceiptCheck c) {
+  Widget _tabletBody(ReceiptCheck c, Widget? note) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -541,6 +657,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (note != null) ...[note, const SizedBox(height: 14)],
                 _tabletTable(c),
                 const SizedBox(height: 14),
                 Callout(_checkHint(ref.watch(videoMaxMbProvider))),
@@ -620,7 +737,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
               MediaButton(
                 label: l.mediaLabel,
                 busy: l.uploading > 0,
-                onTap: () => showLineMediaSheet(context, c.receipt, l.line),
+                onTap: () => _media(c.receipt, l.line),
               ),
             ],
           ),

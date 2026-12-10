@@ -223,7 +223,14 @@ class SaleController extends ApiController
     public function storeReturn(Request $request, int $sale): JsonResponse
     {
         $data = $this->validatedReturn($request);
-        $return = $this->returns->create($this->stall($request), $this->user($request), $sale, $data['lines'], $data['note'] ?? null);
+        $return = $this->returns->create(
+            $this->stall($request),
+            $this->user($request),
+            $sale,
+            $data['lines'],
+            $data['note'] ?? null,
+            isset($data['expected_refund']) ? (int) $data['expected_refund'] : null,
+        );
 
         return response()->json([
             'data' => Present::saleReturn($return->load('lines')),
@@ -340,16 +347,18 @@ class SaleController extends ApiController
     }
 
     /**
-     * @return array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>, note?: string|null}
+     * @return array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>, note?: string|null, expected_refund?: int|string|null}
      */
     private function validatedReturn(Request $request): array
     {
-        /** @var array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>, note?: string|null} $data */
+        /** @var array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>, note?: string|null, expected_refund?: int|string|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.sale_line_id' => ['required', 'integer', 'distinct'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:500'],
+            // Tiền mặt sạp đã trả lại khách (app ghi lúc mất mạng): máy chủ tính ra khác thì không lưu.
+            'expected_refund' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
         ]);
 
         return $data;

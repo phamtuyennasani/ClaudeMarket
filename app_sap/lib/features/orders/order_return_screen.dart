@@ -1,5 +1,6 @@
 import '../../widgets/product_photo.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,10 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/offline/network.dart';
+import '../../data/offline/outbox.dart';
+import '../../data/offline/sync.dart';
+import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -19,17 +24,19 @@ import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'orders_api.dart';
 import 'orders_data.dart';
+import 'return_offline.dart';
 import 'widgets/order_bits.dart';
 
 /// Số trả lại của từng dòng trong một lần khách trả hàng (B04), giữ bởi [ReturnDraftNotifier].
 @immutable
 class ReturnDraft {
-  ReturnDraft(this.sale)
+  ReturnDraft(this.sale, {this.queued = const {}})
     : _qty = List<num?>.filled(sale.lines.length, 0),
       _checked = List<bool>.filled(sale.lines.length, false),
       _maxOverride = const {},
       _lineErrors = const {},
       quote = null,
+      offlineQuote = false,
       quoting = false,
       quoteError = null,
       submitting = false,
@@ -41,7 +48,9 @@ class ReturnDraft {
     this._checked,
     this._maxOverride,
     this._lineErrors, {
+    required this.queued,
     required this.quote,
+    required this.offlineQuote,
     required this.quoting,
     required this.quoteError,
     required this.submitting,
@@ -49,6 +58,9 @@ class ReturnDraft {
   });
 
   final Sale sale;
+
+  /// Phần đã trả trong các lần trả hàng trên máy mà [sale] chưa có ([queuedReturns]).
+  final Map<int, ({int milli, int amount})> queued;
   final List<num?> _qty;
   final List<bool> _checked;
 
@@ -59,6 +71,9 @@ class ReturnDraft {
   final Map<int, String> _lineErrors;
 
   final ReturnQuote? quote;
+
+  /// [quote] tính trên máy ([localReturnQuote]) vì mất mạng.
+  final bool offlineQuote;
   final bool quoting;
 
   /// Lỗi tính thử (mất mạng...): vẫn cho ghi nhận, máy chủ tính lại khi ghi.
@@ -74,9 +89,17 @@ class ReturnDraft {
   bool isChecked(int i) => _checked[i];
   num? qtyOf(int i) => _qty[i];
 
+  /// Số đã trả của dòng, gồm các lần trả trên máy chưa gửi.
+  double returnedOf(int i) =>
+      lines[i].returnedQuantity + (queued[lines[i].id]?.milli ?? 0) / 1000;
+
   /// Số tối đa còn trả được của dòng.
   double maxOf(int i) =>
-      _maxOverride[lines[i].id] ?? lines[i].returnableQuantity;
+      _maxOverride[lines[i].id] ??
+      math.max(
+        0,
+        lines[i].returnableQuantity - (queued[lines[i].id]?.milli ?? 0) / 1000,
+      );
 
   /// Dòng đã trả hết: không chọn được nữa.
   bool isDone(int i) => maxOf(i) <= 0;
@@ -126,6 +149,7 @@ class ReturnDraft {
     Map<int, double>? maxOverride,
     Map<int, String>? lineErrors,
     Object? quote = _keep,
+    bool? offlineQuote,
     bool? quoting,
     Object? quoteError = _keep,
     bool? submitting,
@@ -136,7 +160,9 @@ class ReturnDraft {
     checked ?? _checked,
     maxOverride ?? _maxOverride,
     lineErrors ?? _lineErrors,
+    queued: queued,
     quote: identical(quote, _keep) ? this.quote : quote as ReturnQuote?,
+    offlineQuote: offlineQuote ?? this.offlineQuote,
     quoting: quoting ?? this.quoting,
     quoteError: identical(quoteError, _keep) ? this.quoteError : quoteError,
     submitting: submitting ?? this.submitting,
@@ -172,6 +198,10 @@ final returnDraftProvider = NotifierProvider.autoDispose
 /// Mỗi lần đổi số, sau một nhịp ngắn gọi `POST /sales/{id}/returns/quote` để máy chủ tính
 /// phần trừ nợ và tiền trả lại. Bấm ghi nhận thì gửi `POST /sales/{id}/returns` kèm
 /// `Idempotency-Key`; mã giữ nguyên cho tới khi ghi được, để mất mạng bấm lại không ghi hai lần.
+///
+/// Đơn không ghi nợ ([returnableOffline]): mất mạng thì tính trên máy ([localReturnQuote]) và
+/// lần trả đi qua hàng chờ gửi ([SyncNotifier.submit]) kèm số tiền trả lại khách; có mạng thì
+/// vẫn gửi ngay như trước.
 class ReturnDraftNotifier extends Notifier<ReturnDraft> {
   ReturnDraftNotifier(this.sale);
 
@@ -186,7 +216,14 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
   ReturnDraft build() {
     // Hộp đã đóng: hủy lần tính thử đang chờ.
     ref.onDispose(() => _timer?.cancel());
-    return ReturnDraft(sale);
+    return ReturnDraft(
+      sale,
+      queued: queuedReturns(
+        ref.read(outboxProvider),
+        sale.id,
+        since: ref.read(ordersProvider).detailCachedAt(sale.id),
+      ),
+    );
   }
 
   /// Tích chọn dòng: số trả lại mặc định 1 (hoặc cả phần còn lại nếu chưa tới 1).
@@ -206,6 +243,7 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
     _ticket++;
     state = next._copy(
       quote: null,
+      offlineQuote: false,
       quoteError: null,
       quoting: false,
       submitError: null,
@@ -217,6 +255,8 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
 
   Future<void> _runQuote() async {
     final ticket = ++_ticket;
+    final offlineOk = returnableOffline(sale);
+    if (offlineOk && !ref.read(networkProvider)) return _quoteLocal();
     state = state._copy(quoting: true);
     try {
       final q = await quoteReturn(sale.id, state.body);
@@ -224,42 +264,116 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
       state = state._copy(quote: q, quoting: false);
     } on Exception catch (e) {
       if (!ref.mounted || ticket != _ticket) return;
+      if (offlineOk && e is ApiException && e.isNetwork) return _quoteLocal();
       state = state._copy(quoteError: e, quoting: false)._withServerError(e);
     }
   }
 
+  void _quoteLocal() => state = state._copy(
+    quote: localReturnQuote(sale, state.body, state.queued),
+    offlineQuote: true,
+    quoting: false,
+  );
+
   /// Ghi nhận trả hàng. Trả về kết quả, hoặc `null` khi lỗi (lỗi ở [ReturnDraft.submitError]).
-  Future<ReturnResult?> submit() async {
+  Future<ReturnOutcome?> submit() async {
     if (!state.canSubmit) return null;
     _timer?.cancel();
-    final key = _key ??= ApiClient.newIdempotencyKey();
     // Lấy trước khi chờ máy chủ: ghi xong vẫn báo được cho kho đơn dù hộp đã đóng.
     final orders = ref.read(ordersProvider.notifier);
+    if (!returnableOffline(sale)) return _submitOnline(orders);
+    final sync = ref.read(syncProvider.notifier);
+    final who = ref.read(sessionProvider);
+    final body = state.body;
+    final quote = state.quote ?? localReturnQuote(sale, body, state.queued);
+    state = state._copy(submitting: true, submitError: null);
+    try {
+      final result = await sync.submit(
+        (_) => returnOp(
+          sale: sale,
+          body: body,
+          quote: quote,
+          userId: who.userId ?? 0,
+          userName: who.staffName,
+          stallId: who.stallId,
+        ),
+      );
+      if (ref.mounted) state = state._copy(submitting: false);
+      switch (result) {
+        case SubmitSent(:final response):
+          final res = ReturnResult.fromJson(response);
+          orders.saleChanged(res.sale);
+          return ReturnSaved(res);
+        case SubmitQueued():
+          return ReturnQueued(total: quote.total, refund: quote.cashRefund);
+      }
+    } on Exception catch (e) {
+      _failed(e, orders);
+      return null;
+    }
+  }
+
+  /// Đơn có ghi nợ: gửi thẳng (cần mạng), máy chủ trừ nợ theo số nợ lúc ghi.
+  Future<ReturnOutcome?> _submitOnline(OrdersNotifier orders) async {
+    final key = _key ??= ApiClient.newIdempotencyKey();
     state = state._copy(submitting: true, submitError: null);
     try {
       final res = await createReturn(sale.id, state.body, idempotencyKey: key);
       _key = null;
       orders.saleChanged(res.sale);
       if (ref.mounted) state = state._copy(submitting: false);
-      return res;
+      return ReturnSaved(res);
     } on Exception catch (e) {
       if (e is ApiException && e.code == 'IDEMPOTENCY_KEY_REUSED') _key = null;
-      if (e is ApiException &&
-          (e.isConflict ||
-              e.code == 'RETURN_EXCEEDS_SOLD' ||
-              e.code == 'IDEMPOTENCY_KEY_REUSED')) {
-        // Đơn đã đổi (máy khác, hoặc lần gửi trước đã ghi): tải lại đơn và danh sách.
-        unawaited(orders.loadDetail(sale.id));
-        unawaited(orders.load());
-      }
-      if (ref.mounted) {
-        state = state
-            ._copy(submitting: false, submitError: errorText(e))
-            ._withServerError(e);
-      }
+      _failed(e, orders);
       return null;
     }
   }
+
+  void _failed(Exception e, OrdersNotifier orders) {
+    if (e is ApiException &&
+        (e.isConflict ||
+            e.code == 'RETURN_EXCEEDS_SOLD' ||
+            e.code == 'IDEMPOTENCY_KEY_REUSED')) {
+      // Đơn đã đổi (máy khác, hoặc lần gửi trước đã ghi): tải lại đơn và danh sách.
+      unawaited(orders.loadDetail(sale.id));
+      unawaited(orders.load());
+    }
+    if (ref.mounted) {
+      state = state
+          ._copy(submitting: false, submitError: errorText(e))
+          ._withServerError(e);
+    }
+  }
+}
+
+/// Kết quả một lần bấm "Ghi nhận trả hàng" thành công.
+sealed class ReturnOutcome {
+  const ReturnOutcome();
+
+  /// Câu báo nhanh sau khi ghi.
+  String get message;
+}
+
+/// Máy chủ đã ghi lần trả.
+final class ReturnSaved extends ReturnOutcome {
+  const ReturnSaved(this.result);
+  final ReturnResult result;
+
+  @override
+  String get message => returnToast(result.saleReturn);
+}
+
+/// Chưa gửi được (mất mạng, hoặc đang xếp sau giao dịch khác): lần trả đã ghi trên máy, app tự
+/// gửi. [refund] là tiền mặt trả lại khách.
+final class ReturnQueued extends ReturnOutcome {
+  const ReturnQueued({required this.total, required this.refund});
+  final int total;
+  final int refund;
+
+  @override
+  String get message =>
+      'Đã ghi trả hàng ${money(total)} trên máy, trả lại khách ${money(refund)} tiền mặt. App tự gửi lên máy chủ khi có mạng.';
 }
 
 /// "Đã ghi nhận trả hàng 340.000đ, trừ nợ 340.000đ. Nợ còn 18.575.000đ".
@@ -304,9 +418,7 @@ Future<void> showReturnModal(BuildContext context, Sale sale) async {
                           .submit();
                       if (res == null || !modalContext.mounted) return;
                       Navigator.of(modalContext).pop();
-                      if (context.mounted) {
-                        showToast(context, returnToast(res.saleReturn));
-                      }
+                      if (context.mounted) showToast(context, res.message);
                     }
                   : null,
             );
@@ -365,7 +477,7 @@ class _OrderReturnScreenState extends ConsumerState<OrderReturnScreen> {
       if (e != null) showToast(context, e);
       return;
     }
-    showToast(context, returnToast(res.saleReturn));
+    showToast(context, res.message);
     _back();
   }
 
@@ -473,9 +585,8 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
   /// "Đã mua 6 bịch" hoặc "Đã mua 6 bịch, đã trả 2".
   String _boughtLabel(int i) {
     final l = _d.lines[i];
-    final returned = l.returnedQuantity > 0
-        ? ', đã trả ${qty(l.returnedQuantity)}'
-        : '';
+    final done = _d.returnedOf(i);
+    final returned = done > 0 ? ', đã trả ${qty(done)}' : '';
     return 'Đã mua ${l.qtyLabel}$returned';
   }
 
@@ -494,7 +605,16 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
         ],
         _MoneyBox(draft: d),
         if (d.quoteError != null && d.submitError == null)
-          FieldHint(errorText(d.quoteError!), error: true),
+          FieldHint(errorText(d.quoteError!), error: true)
+        else if (d.offlineQuote)
+          const FieldHint(
+            'Mất mạng: app tính trên máy, trả khách đủ tiền hàng. Có mạng app tự gửi lần trả này.',
+          )
+        else if (!returnableOffline(widget.sale) && !ref.watch(networkProvider))
+          const FieldHint(
+            'Đơn có ghi nợ nên trả hàng cần có mạng để trừ đúng nợ của khách.',
+            error: true,
+          ),
         SizedBox(height: tablet ? 14 : 12),
         const Callout(
           'Hàng trả nhập lại đúng lô cũ và ghi vào ca đang mở. Đơn trả một phần hoặc ghi nợ thì trừ '
@@ -634,10 +754,10 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
                 url: lines[i].imageUrl,
                 child: TwoLineText(lines[i].productName, lines[i].lotLabel),
               ),
-              lines[i].returnedQuantity > 0
+              d.returnedOf(i) > 0
                   ? TwoLineText(
                       lines[i].qtyLabel,
-                      'đã trả ${qty(lines[i].returnedQuantity)}',
+                      'đã trả ${qty(d.returnedOf(i))}',
                     )
                   : cellText(lines[i].qtyLabel),
               Row(

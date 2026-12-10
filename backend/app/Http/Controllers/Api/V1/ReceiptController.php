@@ -53,27 +53,40 @@ class ReceiptController extends ApiController
     public function show(Request $request, int $receipt): JsonResponse
     {
         $model = $this->find($request, $receipt);
-        $data = Present::receipt($model, detail: true);
 
-        // Phiếu chờ nhận: gợi ý giá bán mặc định từ lô gần nhất của cùng sản phẩm tại sạp.
-        if ($model->status === ReceiptStatus::Waiting) {
-            $latest = Lot::query()
-                ->where('stall_id', $model->stall_id)
-                ->whereIn('product_id', $model->lines->pluck('product_id'))
-                ->whereNotNull('default_sale_price')
-                ->orderByDesc('received_at')
-                ->get()
-                ->unique('product_id')
-                ->keyBy('product_id');
+        return response()->json(['data' => self::withSuggestedPrices($model, Present::receipt($model, detail: true))]);
+    }
 
-            foreach ($data['lines'] as $i => $line) {
-                $lot = $latest->get($line['product_id']);
-                $data['lines'][$i]['suggested_default_sale_price'] = $line['default_sale_price']
-                    ?? ($lot !== null && $lot->packaging_id === $line['packaging']['id'] ? $lot->default_sale_price : null);
-            }
+    /**
+     * Phiếu chờ nhận: gợi ý giá bán mặc định của từng dòng từ lô gần nhất của cùng sản phẩm,
+     * cùng quy cách tại sạp (`suggested_default_sale_price`). Dùng cho chi tiết phiếu và bản
+     * chụp lúc mất mạng.
+     *
+     * @param  array<string, mixed>  $data  Kết quả `Present::receipt($model, detail: true)`.
+     * @return array<string, mixed>
+     */
+    public static function withSuggestedPrices(Receipt $model, array $data): array
+    {
+        if ($model->status !== ReceiptStatus::Waiting) {
+            return $data;
         }
 
-        return response()->json(['data' => $data]);
+        $latest = Lot::query()
+            ->where('stall_id', $model->stall_id)
+            ->whereIn('product_id', $model->lines->pluck('product_id'))
+            ->whereNotNull('default_sale_price')
+            ->orderByDesc('received_at')
+            ->get()
+            ->unique('product_id')
+            ->keyBy('product_id');
+
+        foreach ($data['lines'] as $i => $line) {
+            $lot = $latest->get($line['product_id']);
+            $data['lines'][$i]['suggested_default_sale_price'] = $line['default_sale_price']
+                ?? ($lot !== null && $lot->packaging_id === $line['packaging']['id'] ? $lot->default_sale_price : null);
+        }
+
+        return $data;
     }
 
     public function receive(Request $request, int $receipt): JsonResponse

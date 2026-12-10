@@ -349,23 +349,28 @@ kho bảo mật của máy (`lib/data/session.dart`, `lib/data/biometrics.dart`)
 
 ## Bán và thu nợ khi mất mạng
 
-Mất mạng vẫn bán hàng, thu nợ và thêm khách sỉ được: giao dịch ghi xuống máy, có mạng app tự gửi. API ở mục "Bán và thu nợ
-khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline/`.
+Mất mạng vẫn bán hàng, thu nợ, thêm khách sỉ, nhận hàng theo phiếu, ghi khách trả hàng (đơn không ghi nợ) và đếm
+hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng app tự gửi. API ở mục "Bán và thu nợ khi mất mạng" của
+`backend/docs/api-app-sap.md`. Mã ở `lib/data/offline/`.
 
 - **Trạng thái mạng** (`network.dart`): theo kết quả gọi API, không theo wifi của máy. Lệnh nào không tới máy
   chủ (hết giờ chờ, không kết nối) thì chuyển sang mất mạng, có phản hồi bất kỳ là có mạng. Đang mất mạng thì
   cứ 15 giây gọi `GET /me/badges` một lần để biết khi nào có lại.
-- **Bản chụp** (`snapshot.dart`): `GET /offline/snapshot` (sản phẩm, lô, cách bán, khách và nợ), tải mỗi khi
+- **Bản chụp** (`snapshot.dart`): `GET /offline/snapshot` (sản phẩm, lô, cách bán, khách và nợ, phiếu chờ nhận
+  kèm lô sẽ sinh ra từ từng dòng), tải mỗi khi
   danh mục Bán hàng tải được (màn đầu tiên sau đăng nhập; cách nhau ít nhất 2 phút), ngay sau khi gửi xong
-  giao dịch chờ, cứ 5 phút một lần khi app đang mở và có mạng, và khi app quay lại từ nền
-  (`app/offline_refresh.dart`, gọi từ `main.dart`; lần làm mới này tải luôn đơn của ca đang mở), giữ trên
+  giao dịch chờ, cứ 5 phút một lần khi app đang mở và có mạng, khi app quay lại từ nền
+  (`app/offline_refresh.dart`, gọi từ `main.dart`; lần làm mới này tải luôn đơn của ca đang mở), và khi danh
+  sách Nhận hàng có phiếu chờ nhận mà bản chụp chưa có hoặc có bản sửa cũ (`refreshForReceipts`, mỗi phiếu
+  theo một bản sửa một lần, không chờ 2 phút), giữ trên
   máy theo sạp. Phiên kết thúc (đăng xuất hẳn, phiên hết hạn) thì bản chụp bị xóa
   khỏi máy; "Khóa app" giữ lại trên máy để mở bằng vân tay lúc mất mạng vẫn bán được. Hàng chờ thì không xóa.
-  `offlineViewProvider` trừ các giao dịch trên máy chưa có trong bản chụp (tồn từng lô, nợ từng khách), nên
-  bán liền mấy đơn lúc mất mạng thì số còn trên thẻ vẫn đúng.
+  `offlineViewProvider` tính các giao dịch trên máy chưa có trong bản chụp (tồn từng lô sau đơn và lần trả hàng,
+  lô của phiếu nhận trên máy, nợ từng khách), nên bán liền mấy đơn lúc mất mạng thì số còn trên thẻ vẫn đúng.
 - **Hàng chờ** (`outbox.dart`): mỗi đơn, lần thu là một `OutboxOp` có mã riêng, gửi lên ở `Idempotency-Key`;
   nội dung giữ nguyên tới khi gửi xong. Trước khi gửi, app kiểm đường dẫn đúng với loại giao dịch
-  (`OutboxOp.pathValid`: `/sales`, `/customers/{id}/collections` hoặc `/customers`); bản ghi trỏ sang lệnh khác thì không gửi,
+  (`OutboxOp.pathValid`: `/sales`, `/customers/{id}/collections`, `/customers`, `/receipts/{id}/receive` của
+  đúng phiếu, `/sales/{id}/returns` của đúng đơn); bản ghi trỏ sang lệnh khác thì không gửi,
   chuyển sang "cần xem lại". Lưu bằng `shared_preferences` (`local_store.dart`, localStorage trên
   web), đã mã hóa (xem "Mã hóa trên máy" bên dưới), giữ của mọi tài khoản nhưng chỉ hiện của người đang đăng nhập. Đã gửi thì giữ thêm 24 giờ cho mục
   "Đã gửi hôm nay". Máy không ghi được xuống bộ nhớ thì không giữ giao dịch trong bộ nhớ (bấm lưu lại sẽ thành
@@ -398,6 +403,37 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
   (`OutboxNotifier.markSent`), cả đơn đang tạo (`OrderDraftNotifier.remapCustomer`). Máy chủ báo trùng số điện
   thoại thì thẻ khách ở "Cần xem lại" có "Dùng khách đã có" (`adoptCustomer`: bỏ khách mới, đơn và lần thu đang
   chờ ghi cho khách `meta.customer_id`) và "Sửa khách". Khách còn đơn, lần thu chờ thì không bỏ được.
+- **Nhận hàng lúc mất mạng** (`features/receive/receive_offline.dart`): mất mạng thì Nhận hàng hiện các phiếu chờ
+  nhận của bản chụp (phiếu đã nhận trên máy còn chờ gửi hiện nhãn "Đã nhận, chờ gửi") và chi tiết phiếu từ bản
+  chụp; kiểm, nhập giá như khi có mạng. Thẻ Đã xong và phiếu cần nhập giá báo hiện lại khi có mạng.
+  Lần nhận luôn đi qua hàng chờ (`ReceiveNotifier.confirm` gọi `SyncNotifier.submit`): có mạng thì gửi ngay như
+  trước; mất mạng, hoặc mất giữa chừng, thì thành giao dịch `OutboxKind.receipt` (gửi kèm `revision` của phiếu lúc
+  kiểm) và hộp báo "Đã ghi nhận hàng ... trên máy". Mỗi dòng có hàng về mang theo lô sẽ sinh ra (từ `lot_preview`
+  của bản chụp, số còn và giá theo số sạp nhận thật, `receivedLot`), mã tạm là số âm của mã dòng: danh mục Bán
+  hàng, hộp chọn lô, bảng đếm hàng có lô đó ngay (sản phẩm đang hết hàng thì thêm vào danh mục). Đơn bán lô mã
+  tạm (`OutboxOp.tempLots`) đứng chờ, Thanh toán tính trên máy cả lúc có mạng; lần nhận lưu xong thì mã lô thật
+  (`data.lines[].lot_id`) được thay vào các đơn đó trong cùng một lần ghi (`markSent`, giữ ở `lot_map`), cả đơn
+  đang tạo (`OrderDraftNotifier.remapLots`). Máy chủ không nhận thì ở "Cần xem lại": phiếu đã nhận ở nơi khác
+  (`RECEIPT_NOT_WAITING`) có "Dùng lô đã nhận" (`adoptReceipt`: tải phiếu, bỏ lần nhận trên máy, các đơn ghi vào
+  lô đã có); đầu mối vừa sửa phiếu (`RECEIPT_CHANGED`) có "Kiểm lại phiếu" (cần mạng): lần nhận mới thay chỗ lần
+  cũ, các đơn gửi theo lần mới. Lần nhận còn đơn bán lô của nó thì không bỏ được; đơn có lô mà lần nhận không còn
+  trên máy thì lưu báo `LOT_GONE`, thẻ đơn báo sửa đơn chọn lô khác. Phiếu đã nhận trên máy, chờ gửi thì màn kiểm
+  hàng chỉ hiện lần nhận đó. Ảnh, video cần mạng; phiếu đã nhận mà đầu mối chưa hoàn tất vẫn thêm được sau.
+- **Khách trả hàng lúc mất mạng** (`features/orders/return_offline.dart`): chỉ với đơn không ghi nợ (khách lẻ,
+  hoặc khách sỉ đã trả đủ), vì khi đó máy chủ trả lại đủ bằng tiền mặt, không trừ nợ. Chi tiết đơn giữ trên máy
+  bật "Khách trả hàng" cho các đơn đó; hộp trả hàng tính trên máy (`localReturnQuote`, cùng quy tắc với máy
+  chủ: trả nốt phần còn lại của dòng thì lấy đúng số tiền còn lại). Lần trả của đơn không ghi nợ luôn đi qua hàng
+  chờ (`OutboxKind.saleReturn`) kèm `expected_refund`; máy chủ tính ra khác (máy khác vừa sửa đơn) thì không lưu
+  (`REFUND_AMOUNT_DIFFERS`) và thẻ ở "Cần xem lại" có "Ghi theo {số máy chủ}" (`returnWithRefund`). Hàng trả cộng
+  lại vào lô trên máy (`lotMilli` âm); số còn trả được của từng dòng đã trừ các lần trả trên máy chưa có ở bản
+  đơn (`queuedReturns`). Đơn có ghi nợ vẫn cần mạng.
+- **Đếm hàng trước khi chốt ca** (`features/shift/shift_data.dart`): mất mạng thì màn Ca có "Đếm hàng trước";
+  bảng đếm dựng trên máy từ bản chụp (`CountSheetModel.offlineAt`, số trên sổ đã trừ các đơn chờ gửi, có lô nhận
+  trên máy), chưa có số tiền của ca. Số đếm, ghi chú hao hụt và khoản chi lưu nháp trên máy mỗi lần đổi
+  (`offline.count_draft.v1`, đã mã hóa, theo tài khoản, sạp và ca), nên rời màn hay tắt app vẫn còn, cả lúc có
+  mạng. Mở lại màn, hoặc có mạng lại trong lúc đang đếm, thì bảng của máy chủ về và số đã đếm được điền lại; lô
+  nào số trên sổ đã đổi so với lúc đếm thì phải đếm lại (như `STOCK_CHANGED`). Bấm Chốt ca lúc mất mạng thì báo
+  cần có mạng; chốt xong thì bỏ nháp.
 - **Sửa, bỏ giao dịch chưa gửi**: giao dịch chờ gửi mà chưa gửi lần nào (`OutboxOp.neverSent`) chắc chắn chưa
   tới máy chủ nên có "Sửa đơn" (mở vào đơn đang tạo như "Mở lại đơn"), "Sửa số tiền" (lần thu), "Sửa khách" và
   "Bỏ". Đã thử gửi mà mất phản hồi thì không: máy chủ có thể đã nhận, sửa xong gửi lại sẽ thành hai giao dịch.
@@ -405,13 +441,15 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
   không sửa được nữa. Bản sửa là giao dịch mới (mã mới) thay đúng chỗ bản cũ.
 - **Xem lại lúc mất mạng** (`offline_cache.dart`): trang đầu đơn của ca đang mở, chi tiết các đơn đã mở và trang
   đầu sổ nợ các khách đã xem được giữ trên máy (đã mã hóa, theo tài khoản, tối đa 40 bản). Mất mạng thì màn Đơn
-  hàng (bộ lọc mặc định), chi tiết đơn và sổ nợ hiện bản đó kèm giờ tải; sửa đơn, trả hàng, sửa và đảo lần thu
-  tắt. Sổ nợ lấy nợ tính trên máy (đã gồm giao dịch chờ gửi) và báo số giao dịch chưa có trong các dòng sổ.
+  hàng (bộ lọc mặc định), chi tiết đơn và sổ nợ hiện bản đó kèm giờ tải; sửa đơn, sửa và đảo lần thu tắt, trả
+  hàng chỉ còn với đơn không ghi nợ. Sổ nợ lấy nợ tính trên máy (đã gồm giao dịch chờ gửi) và báo số giao dịch chưa có trong các dòng sổ.
   Màn Đơn hàng nhắc số đơn đang chờ gửi (chưa có ở danh sách của máy chủ) kèm nút mở Chờ gửi.
 - **Màn Chờ gửi** (`/cho-gui`, `features/sync/`): mở từ dải báo đầu trang. Các nhóm: Cần xem lại (đơn: "Mở lại
   đơn" đưa vào đơn đang tạo để sửa; lần thu quá nợ: "Thu {nợ hiện tại}"; khách trùng số: "Dùng khách đã có";
-  "Gửi lại"; "Bỏ"), Chờ gửi ("Gửi ngay"; giao dịch chưa gửi lần nào có "Sửa" và "Bỏ"; đơn, lần thu của khách
-  chưa lưu xong ghi "Chờ khách"), Đã gửi hôm nay, Của tài khoản khác (chỉ xem).
+  phiếu đã nhận ở nơi khác: "Dùng lô đã nhận"; phiếu vừa sửa: "Kiểm lại phiếu"; trả hàng khác số tiền: "Ghi theo
+  {số máy chủ}"; "Gửi lại"; "Bỏ"), Chờ gửi ("Gửi ngay"; giao dịch chưa gửi lần nào có "Sửa" (đơn, lần thu, khách)
+  và "Bỏ"; đơn, lần thu của khách chưa lưu xong ghi "Chờ khách", đơn bán lô của phiếu chưa lưu xong ghi "Chờ
+  phiếu"), Đã gửi hôm nay, Của tài khoản khác (chỉ xem).
 - **Mở lại đơn**: bản cũ vẫn nằm ở "Cần xem lại" tới khi bản sửa lưu xong (`OrderDraft.replaces`,
   `SyncNotifier.submit(replaces:)`), nên tắt app hay đổi tài khoản giữa chừng không mất đơn. Lưu bản sửa thì
   bản cũ bị thay trong cùng một lần ghi; gửi thẳng mà máy chủ từ chối thì bản cũ trở lại. Trong lúc đang sửa,
@@ -439,11 +477,13 @@ khi mất mạng" của `backend/docs/api-app-sap.md`. Mã ở `lib/data/offline
     để đọc thẳng bản lưu.
 - **Chặn**: còn giao dịch chưa gửi thì không cho chốt ca (hộp mời mở Chờ gửi); hộp hỏi đăng xuất (cả khi đang
   bật vân tay) nhắc số giao dịch còn trên máy.
-- **Chưa làm được khi mất mạng**: sửa đơn đã gửi, trả hàng, sửa hoặc đảo lần thu đã gửi, nhận hàng, chốt ca.
+- **Chưa làm được khi mất mạng**: sửa đơn đã gửi, trả hàng của đơn có ghi nợ, sửa hoặc đảo lần thu đã gửi, nhập
+  giá báo, chốt ca (đếm trước thì được). Lần nhận hàng gửi bù mang giờ máy chủ nhận (lô có giờ nhận lúc gửi).
   Đơn lưu lúc mất mạng vào ca đang mở lúc máy chủ nhận, mang giờ lúc nhận (`offline_at` giữ giờ bấm lưu).
   Đơn đầu tiên sau khi rớt mạng (app chưa biết là mất mạng) không có `offline_at`.
 - Bài thử: `test/features/offline_test.dart`, `test/features/offline_more_test.dart` (thêm khách, sửa và bỏ
-  giao dịch chưa gửi, xem lại lúc mất mạng, làm mới định kỳ). `FakeApi.offline = true` cho mọi lệnh lỗi như mất mạng;
+  giao dịch chưa gửi, xem lại lúc mất mạng, làm mới định kỳ), `test/features/offline_group2_test.dart` (nhận
+  hàng, trả hàng, đếm hàng trước khi chốt ca lúc mất mạng). `FakeApi.offline = true` cho mọi lệnh lỗi như mất mạng;
   `MemoryLocalStore.failWrites` giả máy không ghi được, `failReads` giả máy chưa đọc được. Bài thử màn hình
   nạp Arial của máy (macOS hoặc Windows) thay cho Inter; thiếu Arial thì chữ rộng hơn và báo tràn giả.
 - Bản web build sau khi thêm plugin (như `shared_preferences`) có thể dùng lại tệp đăng ký plugin cũ trong
