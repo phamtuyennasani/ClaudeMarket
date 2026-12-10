@@ -515,6 +515,28 @@ Giới hạn:
 
 Kiểm tra: `php artisan test` 328 bài đạt, `pint`, `phpstan` sạch; `flutter analyze` sạch, `flutter test` 836 bài đạt.
 
+### 2.23 Rà lỗi phần mất mạng nhóm 1 và nhóm 2 (11/12/2026)
+
+Đọc lại toàn bộ mã của mục 2.21 và 2.22 (hàng chờ, gửi bù, bản chụp, các màn và phần máy chủ) để tìm lỗi. Chỉ sửa app, máy chủ không đổi.
+
+| Lỗi | Sửa |
+|---|---|
+| Nhận hàng lúc mất mạng mà gõ nhiều hơn số trên phiếu: lô trên máy hiện số đã gõ, máy chủ chỉ tính bằng số trên phiếu, bán quá phần đó thì đơn bị từ chối lúc gửi | Lô trên máy và dòng ở màn Chờ gửi tính bằng số trên phiếu; nội dung gửi giữ số đã gõ |
+| Có mạng lại lúc đang đếm hàng: lô còn để nguyên số app điền sẵn mà số trên sổ đã đổi thì lặng lẽ lấy số mới, ô đếm vẫn hiện số cũ, chốt ca gửi số khác số trên màn | Tải lại bảng đang hiện thì mọi lô có số trên sổ đổi đều ghi "Đếm lại" và xóa ô đếm |
+| "Sửa số tiền" một lần thu chờ gửi đúng lúc khách thêm lúc mất mạng của nó vừa lưu xong: bản sửa lấy lại mã khách tạm, lần thu đứng "Chờ khách" mãi, không chốt ca được | Bản sửa dựng từ bản đang có trên máy lúc bấm lưu; "Thu {nợ}", "Ghi theo", "Mở lại đơn" cũng vậy |
+| Đơn vừa sửa hoặc vừa có trả hàng, mất mạng mở lại thì hiện bản giữ trước khi sửa; trả hàng lúc đó tính tiền theo số lượng, giá cũ | `saleChanged` bỏ bản giữ cũ; mất mạng thì hiện bản trong bộ nhớ kèm giờ đổi |
+| Bấm "Ẩn" ở mục Đã gửi rồi mất mạng trước lần chụp sau: tồn và nợ trên máy hiện dư đúng bằng các đơn vừa bán | "Ẩn" chỉ đánh dấu ẩn (`OutboxOp.hidden`), giao dịch vẫn nằm trên máy đủ 24 giờ |
+| Hộp trả hàng: số còn trả được trừ bằng số thực (2,3 − 1,1 ra 1,1999...), gõ đúng phần còn lại bị báo vượt | Cộng trừ theo phần nghìn |
+| Lần nhận vừa gửi xong mà màn kiểm hàng còn giữ phiếu chờ nhận: màn bật lại ô kiểm, nhận lần nữa lúc mất mạng sinh thêm một lô trên máy | Màn hiện lần nhận đã gửi, không cho kiểm lại, và tải lại phiếu mỗi khi gửi bù xong |
+| Bản chụp còn bản sửa cũ của phiếu mà phiếu trên màn đã là bản mới: lô trên máy dựng theo quy cách, số lượng cũ | Bản sửa không khớp thì không dựng lô trên máy |
+| Lệnh tải lại bản chụp sau khi gửi xong tới lúc đang tải dở thì bị bỏ qua; bản tải dở có thể đã gồm giao dịch vừa gửi nên tồn, nợ trên máy bị tính hai lần, lô vừa nhận hiện hai lần | Tải thêm một lần ngay sau lần đang dở; lô bản chụp đã có thì không ghép lần hai |
+| Máy chưa đọc được bảng kê các bản xem lại (một lần lỗi đọc) thì coi như chưa giữ gì cho tới khi tắt app, lần ghi sau còn đè mất bảng kê | Lỗi đọc thì lần sau đọc lại |
+| Màn Chờ gửi dùng `ref` sau khi chờ hộp hỏi (màn đã đóng thì lỗi) | Lấy sẵn trước khi chờ |
+
+Chưa sửa, cần thử trên máy Android thật: gói `flutter_secure_storage` 11.2.0 mặc định `resetOnError: true`, tức Keystore lỗi lúc đọc thì gói tự xóa hết kho bảo mật (cả khóa mã hóa dữ liệu) thay vì báo lỗi; khi đó hàng chờ gửi đang có không giải mã lại được. Đặt `resetOnError: false` thì ngược lại, Keystore hỏng hẳn sẽ khóa luôn phần mất mạng trên máy đó. Phải thử trên máy thật rồi mới chọn (cùng việc với mục 3.6 về Keystore).
+
+Test: thêm 12 bài (`offline_more_test.dart` 20 bài, `offline_group2_test.dart` 24 bài). Kiểm tra: `flutter analyze` sạch, `flutter test` 848 bài đạt; `php artisan test` 328 bài đạt.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

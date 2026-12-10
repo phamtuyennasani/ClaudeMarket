@@ -13,6 +13,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/offline/network.dart';
 import '../../data/offline/outbox.dart';
+import '../../data/offline/snapshot.dart';
 import '../../data/offline/sync.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
@@ -89,17 +90,21 @@ class ReturnDraft {
   bool isChecked(int i) => _checked[i];
   num? qtyOf(int i) => _qty[i];
 
-  /// Số đã trả của dòng, gồm các lần trả trên máy chưa gửi.
+  /// Số đã trả của dòng, gồm các lần trả trên máy chưa gửi. Cộng trừ theo phần nghìn như máy
+  /// chủ: trừ số thực thì 2,3 − 1,1 ra 1,1999..., gõ đúng 1,2 lại bị báo vượt.
   double returnedOf(int i) =>
-      lines[i].returnedQuantity + (queued[lines[i].id]?.milli ?? 0) / 1000;
+      (milli(lines[i].returnedQuantity) + (queued[lines[i].id]?.milli ?? 0)) /
+      1000;
 
   /// Số tối đa còn trả được của dòng.
   double maxOf(int i) =>
       _maxOverride[lines[i].id] ??
       math.max(
-        0,
-        lines[i].returnableQuantity - (queued[lines[i].id]?.milli ?? 0) / 1000,
-      );
+            0,
+            milli(lines[i].returnableQuantity) -
+                (queued[lines[i].id]?.milli ?? 0),
+          ) /
+          1000;
 
   /// Dòng đã trả hết: không chọn được nữa.
   bool isDone(int i) => maxOf(i) <= 0;

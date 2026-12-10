@@ -121,7 +121,14 @@ class ReceiveNotifier extends Notifier<ReceiveState> {
     final session = ref.read(sessionProvider.notifier);
     final sync = ref.read(syncProvider.notifier);
     final who = ref.read(sessionProvider);
-    final snapshot = ref.read(offlineSnapshotProvider)?.receipt(receiptId);
+    // Bản chụp còn giữ bản sửa cũ của phiếu (đầu mối vừa sửa) thì không dựng lô trên máy từ
+    // nó: quy cách, số trên phiếu có thể đã khác. Lô đó bán được sau khi lần nhận gửi xong.
+    final snapshot = switch (ref
+        .read(offlineSnapshotProvider)
+        ?.receipt(receiptId)) {
+      final s? when s.integerOrNull('revision') == c.receipt.revision => s,
+      _ => null,
+    };
     final old = ref.read(outboxProvider.notifier).receiptOpFor(receiptId);
     state = const ReceiveState(sending: true);
     try {

@@ -76,6 +76,9 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
   DateTime? _lastTry;
   Future<Object?>? _loading;
 
+  /// Có lệnh tải lại bắt buộc tới trong lúc đang tải dở: tải thêm một lần ngay sau đó.
+  bool _again = false;
+
   /// Phiếu (mã và bản sửa) đã tải lại bản chụp vì chúng ([refreshForReceipts]).
   final _asked = <String>{};
 
@@ -90,6 +93,7 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
     final loggedIn = ref.watch(sessionProvider.select((s) => s.loggedIn));
     _lastTry = null;
     _loading = null;
+    _again = false;
     _asked.clear();
     if (loggedIn) unawaited(_restore());
     return null;
@@ -110,9 +114,17 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
 
   /// `GET /offline/snapshot`. [force] bỏ qua [minInterval] (sau khi gửi xong giao dịch chờ).
   /// Trả lỗi nếu có, không ném: bản chụp cũ vẫn dùng được.
+  ///
+  /// [force] mà đang tải dở thì tải thêm một lần ngay sau lần đó. Lần đang tải bắt đầu trước
+  /// khi giao dịch gửi xong, máy chủ có thể đã tính giao dịch đó vào rồi; app thấy bản chụp
+  /// cũ hơn giờ gửi nên tính thêm lần nữa ([offlineViewProvider]), tồn và nợ trên máy sẽ lệch
+  /// cho tới lần tải sau.
   Future<Object?> refresh({bool force = false}) {
     final running = _loading;
-    if (running != null) return running;
+    if (running != null) {
+      if (force) _again = true;
+      return running;
+    }
     final last = _lastTry;
     if (!force &&
         last != null &&
@@ -120,7 +132,12 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
         state != null) {
       return Future.value();
     }
-    final future = _fetch().whenComplete(() => _loading = null);
+    final future = _fetch().whenComplete(() {
+      _loading = null;
+      if (!_again) return;
+      _again = false;
+      if (ref.mounted) unawaited(refresh(force: true));
+    });
     _loading = future;
     return future;
   }
@@ -310,8 +327,14 @@ class OfflineView {
   List<Json> _merge() {
     final extra = <int, List<Json>>{};
     final blocks = <int, Json>{};
+    // Lô vừa gửi xong (mã thật) mà bản chụp đã có thì không ghép nữa, kẻo một lô hiện hai lần.
+    final known = {
+      for (final p in snapshot.products)
+        for (final l in p.objList('lots')) l['id'],
+    };
     for (final r in received) {
       final lot = r.obj('lot');
+      if (known.contains(lot['id'])) continue;
       final id = lot.integer('product_id');
       (extra[id] ??= []).add(lot);
       blocks[id] ??= r.obj('product');

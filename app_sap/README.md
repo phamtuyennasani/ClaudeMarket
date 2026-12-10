@@ -367,13 +367,18 @@ hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng 
   khỏi máy; "Khóa app" giữ lại trên máy để mở bằng vân tay lúc mất mạng vẫn bán được. Hàng chờ thì không xóa.
   `offlineViewProvider` tính các giao dịch trên máy chưa có trong bản chụp (tồn từng lô sau đơn và lần trả hàng,
   lô của phiếu nhận trên máy, nợ từng khách), nên bán liền mấy đơn lúc mất mạng thì số còn trên thẻ vẫn đúng.
+  Giao dịch gửi xong sau giờ bắt đầu tải bản chụp thì được tính thêm lên bản chụp. Lệnh tải lại sau khi gửi xong
+  tới đúng lúc đang tải dở thì app tải thêm một lần ngay sau đó (`refresh(force: true)`): bản đang tải dở có thể
+  đã gồm giao dịch vừa gửi, tính thêm lần nữa thì tồn và nợ trên máy lệch. Lô vừa gửi xong mà bản chụp đã có
+  (cùng mã) thì không ghép lần hai.
 - **Hàng chờ** (`outbox.dart`): mỗi đơn, lần thu là một `OutboxOp` có mã riêng, gửi lên ở `Idempotency-Key`;
   nội dung giữ nguyên tới khi gửi xong. Trước khi gửi, app kiểm đường dẫn đúng với loại giao dịch
   (`OutboxOp.pathValid`: `/sales`, `/customers/{id}/collections`, `/customers`, `/receipts/{id}/receive` của
   đúng phiếu, `/sales/{id}/returns` của đúng đơn); bản ghi trỏ sang lệnh khác thì không gửi,
   chuyển sang "cần xem lại". Lưu bằng `shared_preferences` (`local_store.dart`, localStorage trên
   web), đã mã hóa (xem "Mã hóa trên máy" bên dưới), giữ của mọi tài khoản nhưng chỉ hiện của người đang đăng nhập. Đã gửi thì giữ thêm 24 giờ cho mục
-  "Đã gửi hôm nay". Máy không ghi được xuống bộ nhớ thì không giữ giao dịch trong bộ nhớ (bấm lưu lại sẽ thành
+  "Đã gửi hôm nay"; nút "Ẩn" chỉ ẩn khỏi mục đó (`OutboxOp.hidden`), giao dịch vẫn nằm trên máy đủ 24 giờ vì
+  tồn và nợ trên máy còn tính nó tới khi bản chụp mới về. Máy không ghi được xuống bộ nhớ thì không giữ giao dịch trong bộ nhớ (bấm lưu lại sẽ thành
   hai đơn): mất mạng thì báo `DEVICE_STORAGE_FAILED`, có mạng thì gửi thẳng như trước.
   Bản lưu đọc từng phần tử: phần tử không đọc được (thiếu trường, loại lạ sau khi hạ phiên bản app) được giữ
   nguyên văn và ghi lại y như cũ, các giao dịch khác vẫn dùng được. Bản lưu hỏng cả khối thì chép sang khóa
@@ -409,7 +414,9 @@ hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng 
   Lần nhận luôn đi qua hàng chờ (`ReceiveNotifier.confirm` gọi `SyncNotifier.submit`): có mạng thì gửi ngay như
   trước; mất mạng, hoặc mất giữa chừng, thì thành giao dịch `OutboxKind.receipt` (gửi kèm `revision` của phiếu lúc
   kiểm) và hộp báo "Đã ghi nhận hàng ... trên máy". Mỗi dòng có hàng về mang theo lô sẽ sinh ra (từ `lot_preview`
-  của bản chụp, số còn và giá theo số sạp nhận thật, `receivedLot`), mã tạm là số âm của mã dòng: danh mục Bán
+  của bản chụp, số còn và giá theo số sạp nhận thật, `receivedLot`; nhập nhiều hơn phiếu thì tính bằng số trên
+  phiếu như máy chủ; bản chụp còn bản sửa cũ của phiếu thì không dựng lô, lô đó bán được sau khi gửi), mã tạm
+  là số âm của mã dòng: danh mục Bán
   hàng, hộp chọn lô, bảng đếm hàng có lô đó ngay (sản phẩm đang hết hàng thì thêm vào danh mục). Đơn bán lô mã
   tạm (`OutboxOp.tempLots`) đứng chờ, Thanh toán tính trên máy cả lúc có mạng; lần nhận lưu xong thì mã lô thật
   (`data.lines[].lot_id`) được thay vào các đơn đó trong cùng một lần ghi (`markSent`, giữ ở `lot_map`), cả đơn
@@ -418,7 +425,8 @@ hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng 
   lô đã có); đầu mối vừa sửa phiếu (`RECEIPT_CHANGED`) có "Kiểm lại phiếu" (cần mạng): lần nhận mới thay chỗ lần
   cũ, các đơn gửi theo lần mới. Lần nhận còn đơn bán lô của nó thì không bỏ được; đơn có lô mà lần nhận không còn
   trên máy thì lưu báo `LOT_GONE`, thẻ đơn báo sửa đơn chọn lô khác. Phiếu đã nhận trên máy, chờ gửi thì màn kiểm
-  hàng chỉ hiện lần nhận đó. Ảnh, video cần mạng; phiếu đã nhận mà đầu mối chưa hoàn tất vẫn thêm được sau.
+  hàng chỉ hiện lần nhận đó; lần nhận vừa gửi xong mà phiếu trên màn còn là bản chờ nhận thì cũng vậy, và màn tải
+  lại phiếu mỗi khi gửi bù xong. Ảnh, video cần mạng; phiếu đã nhận mà đầu mối chưa hoàn tất vẫn thêm được sau.
 - **Khách trả hàng lúc mất mạng** (`features/orders/return_offline.dart`): chỉ với đơn không ghi nợ (khách lẻ,
   hoặc khách sỉ đã trả đủ), vì khi đó máy chủ trả lại đủ bằng tiền mặt, không trừ nợ. Chi tiết đơn giữ trên máy
   bật "Khách trả hàng" cho các đơn đó; hộp trả hàng tính trên máy (`localReturnQuote`, cùng quy tắc với máy
@@ -432,17 +440,22 @@ hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng 
   trên máy), chưa có số tiền của ca. Số đếm, ghi chú hao hụt và khoản chi lưu nháp trên máy mỗi lần đổi
   (`offline.count_draft.v1`, đã mã hóa, theo tài khoản, sạp và ca), nên rời màn hay tắt app vẫn còn, cả lúc có
   mạng. Mở lại màn, hoặc có mạng lại trong lúc đang đếm, thì bảng của máy chủ về và số đã đếm được điền lại; lô
-  nào số trên sổ đã đổi so với lúc đếm thì phải đếm lại (như `STOCK_CHANGED`). Bấm Chốt ca lúc mất mạng thì báo
+  nào số trên sổ đã đổi so với lúc đếm thì phải đếm lại (như `STOCK_CHANGED`). Tải lại bảng đang hiện thì xét
+  mọi lô, kể cả lô còn để nguyên số app điền sẵn; mở lại màn thì chỉ xét các lô đã sửa (nháp chỉ giữ các lô đó). Bấm Chốt ca lúc mất mạng thì báo
   cần có mạng; chốt xong thì bỏ nháp.
 - **Sửa, bỏ giao dịch chưa gửi**: giao dịch chờ gửi mà chưa gửi lần nào (`OutboxOp.neverSent`) chắc chắn chưa
   tới máy chủ nên có "Sửa đơn" (mở vào đơn đang tạo như "Mở lại đơn"), "Sửa số tiền" (lần thu), "Sửa khách" và
   "Bỏ". Đã thử gửi mà mất phản hồi thì không: máy chủ có thể đã nhận, sửa xong gửi lại sẽ thành hai giao dịch.
   Trong lúc sửa, bỏ, app giữ giao dịch đó lại không gửi (`SyncNotifier.hold`, `release`); đang gửi thì báo
-  không sửa được nữa. Bản sửa là giao dịch mới (mã mới) thay đúng chỗ bản cũ.
+  không sửa được nữa. Bản sửa là giao dịch mới (mã mới) thay đúng chỗ bản cũ, dựng từ bản đang có trên máy lúc
+  bấm lưu (trong lúc hộp sửa mở, khách thêm lúc mất mạng của lần thu có thể vừa lưu xong và lần thu đã đổi sang
+  mã khách thật).
 - **Xem lại lúc mất mạng** (`offline_cache.dart`): trang đầu đơn của ca đang mở, chi tiết các đơn đã mở và trang
   đầu sổ nợ các khách đã xem được giữ trên máy (đã mã hóa, theo tài khoản, tối đa 40 bản). Mất mạng thì màn Đơn
   hàng (bộ lọc mặc định), chi tiết đơn và sổ nợ hiện bản đó kèm giờ tải; sửa đơn, sửa và đảo lần thu tắt, trả
-  hàng chỉ còn với đơn không ghi nợ. Sổ nợ lấy nợ tính trên máy (đã gồm giao dịch chờ gửi) và báo số giao dịch chưa có trong các dòng sổ.
+  hàng chỉ còn với đơn không ghi nợ. Đơn vừa sửa hoặc vừa có trả hàng trên máy này (`saleChanged`) thì bản giữ
+  cũ bị bỏ; mất mạng mở lại đơn đó thì hiện bản máy chủ trả lúc sửa, không lùi về bản trước khi sửa. Máy chưa
+  đọc được bảng kê các bản giữ thì lần sau đọc lại, không coi là chưa giữ gì. Sổ nợ lấy nợ tính trên máy (đã gồm giao dịch chờ gửi) và báo số giao dịch chưa có trong các dòng sổ.
   Màn Đơn hàng nhắc số đơn đang chờ gửi (chưa có ở danh sách của máy chủ) kèm nút mở Chờ gửi.
 - **Màn Chờ gửi** (`/cho-gui`, `features/sync/`): mở từ dải báo đầu trang. Các nhóm: Cần xem lại (đơn: "Mở lại
   đơn" đưa vào đơn đang tạo để sửa; lần thu quá nợ: "Thu {nợ hiện tại}"; khách trùng số: "Dùng khách đã có";

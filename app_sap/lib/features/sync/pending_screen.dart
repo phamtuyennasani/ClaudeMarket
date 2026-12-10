@@ -60,7 +60,7 @@ class PendingScreen extends ConsumerWidget {
     ];
     final sent = [
       for (final o in ops.reversed)
-        if (o.status == OutboxStatus.sent) o,
+        if (o.status == OutboxStatus.sent && !o.hidden) o,
     ];
     final device = ref.watch(outboxDeviceProvider);
     final others = device.others;
@@ -421,6 +421,9 @@ class PendingScreen extends ConsumerWidget {
     }
     // Bản cũ vẫn nằm trên máy tới khi đơn sửa xong được lưu (xem [OrderDraft.replaces]): tắt
     // app hay đổi tài khoản giữa chừng thì đơn không mất. Trong lúc sửa app không gửi bản cũ.
+    // Lấy bản đang có trên máy: trong lúc hỏi, khách hoặc phiếu mà đơn này chờ có thể vừa lưu
+    // xong, đơn đã đổi sang mã thật.
+    o = ref.read(outboxProvider.notifier).byId(o.id) ?? o;
     final (customer, lines) = draftOf(o);
     ref
         .read(orderDraftProvider.notifier)
@@ -453,7 +456,9 @@ class PendingScreen extends ConsumerWidget {
       return showToast(context, 'Cần có mạng để xem phiếu đã nhận ở đâu.');
     }
     await _whileHeld(context, ref, o, () async {
+      // Lấy trước khi chờ: màn có thể đã đóng lúc người bán trả lời hộp hỏi.
       final outbox = ref.read(outboxProvider.notifier);
+      final draft = ref.read(orderDraftProvider.notifier);
       final Receipt receipt;
       try {
         receipt = await fetchReceipt(id);
@@ -481,7 +486,7 @@ class PendingScreen extends ConsumerWidget {
       );
       if (!ok) return;
       await outbox.adoptReceipt(o.id, lots);
-      ref.read(orderDraftProvider.notifier).remapLots(lots);
+      draft.remapLots(lots);
     });
   }
 
@@ -506,23 +511,26 @@ class PendingScreen extends ConsumerWidget {
     WidgetRef ref,
     OutboxOp o,
     int refund,
-  ) => _whileHeld(context, ref, o, () async {
-    final paid = o.amount;
-    final diff = paid - refund;
-    final ok = await showConfirm(
-      context,
-      title: 'Ghi theo ${money(refund)}?',
-      message:
-          'Máy chủ tính tiền trả lại khách là ${money(refund)}, lúc mất mạng sạp đã trả ${money(paid)}. '
-          'Lần trả hàng sẽ ghi theo ${money(refund)}; '
-          '${diff > 0 ? 'sạp đã trả dư ${money(diff)}, thu lại của khách nếu được.' : 'sạp còn phải trả khách ${money(-diff)}.'}',
-      confirmLabel: 'Ghi theo ${money(refund)}',
-    );
-    if (!ok) return;
-    await ref
-        .read(outboxProvider.notifier)
-        .replace(o.id, returnWithRefund(o, newOutboxId(), refund));
-  });
+  ) {
+    final outbox = ref.read(outboxProvider.notifier);
+    return _whileHeld(context, ref, o, () async {
+      final paid = o.amount;
+      final diff = paid - refund;
+      final ok = await showConfirm(
+        context,
+        title: 'Ghi theo ${money(refund)}?',
+        message:
+            'Máy chủ tính tiền trả lại khách là ${money(refund)}, lúc mất mạng sạp đã trả ${money(paid)}. '
+            'Lần trả hàng sẽ ghi theo ${money(refund)}; '
+            '${diff > 0 ? 'sạp đã trả dư ${money(diff)}, thu lại của khách nếu được.' : 'sạp còn phải trả khách ${money(-diff)}.'}',
+        confirmLabel: 'Ghi theo ${money(refund)}',
+      );
+      if (!ok) return;
+      final now = outbox.byId(o.id);
+      if (now == null || !now.isOpen) return;
+      await outbox.replace(o.id, returnWithRefund(now, newOutboxId(), refund));
+    });
+  }
 
   /// Nợ của khách đã giảm ở máy khác: thu bằng số nợ hiện tại thay cho số cũ.
   Future<void> _collectLess(
@@ -531,6 +539,9 @@ class PendingScreen extends ConsumerWidget {
     OutboxOp o,
     int amount,
   ) async {
+    // Lấy trước khi chờ: màn có thể đã đóng lúc người bán trả lời hộp hỏi.
+    final outbox = ref.read(outboxProvider.notifier);
+    final sync = ref.read(syncProvider.notifier);
     final ok = await showConfirm(
       context,
       title: 'Thu ${money(amount)}?',
@@ -539,10 +550,10 @@ class PendingScreen extends ConsumerWidget {
       confirmLabel: 'Thu ${money(amount)}',
     );
     if (!ok) return;
-    await ref
-        .read(outboxProvider.notifier)
-        .replace(o.id, o.withCollectionAmount(newOutboxId(), amount));
-    ref.read(syncProvider.notifier).kick();
+    final now = outbox.byId(o.id);
+    if (now == null || !now.isOpen) return;
+    await outbox.replace(o.id, now.withCollectionAmount(newOutboxId(), amount));
+    sync.kick();
   }
 
   /// Giữ giao dịch [o] lại (app không gửi nó) trong lúc chạy [body], xong thì thôi giữ.
@@ -563,14 +574,23 @@ class PendingScreen extends ConsumerWidget {
   }
 
   /// Lần thu chờ gửi chưa gửi lần nào: sửa số tiền. Lần thu được thay bằng bản mới (mã mới).
-  Future<void> _editAmount(BuildContext context, WidgetRef ref, OutboxOp o) =>
-      _whileHeld(context, ref, o, () async {
-        final amount = await _askAmount(context, o);
-        if (amount == null || amount == o.amount) return;
-        await ref
-            .read(outboxProvider.notifier)
-            .replace(o.id, o.withCollectionAmount(newOutboxId(), amount));
-      });
+  ///
+  /// Sửa từ bản đang có trên máy lúc bấm lưu, không từ bản lúc mở hộp: trong lúc hộp mở, khách
+  /// thêm lúc mất mạng của lần thu này có thể vừa lưu xong, lần thu đã đổi sang mã khách thật.
+  /// Lấy bản cũ thì lần thu lại mang mã tạm của một khách không còn chờ, đứng "Chờ khách" mãi.
+  Future<void> _editAmount(BuildContext context, WidgetRef ref, OutboxOp o) {
+    final outbox = ref.read(outboxProvider.notifier);
+    return _whileHeld(context, ref, o, () async {
+      final amount = await _askAmount(context, o);
+      if (amount == null) return;
+      final now = outbox.byId(o.id);
+      if (now == null || !now.isOpen || amount == now.amount) return;
+      await outbox.replace(
+        o.id,
+        now.withCollectionAmount(newOutboxId(), amount),
+      );
+    });
+  }
 
   /// Khách thêm lúc mất mạng chưa tới máy chủ: sửa tên, điện thoại, ghi chú.
   Future<void> _editCustomer(

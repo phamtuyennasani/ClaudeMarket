@@ -494,30 +494,46 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
 
   /// Hiện bảng [s] với số đã đếm: lần tải đầu lấy từ nháp trên máy, các lần sau (tải lại, có
   /// mạng lại) lấy từ số đang hiện. Lô mà số trên sổ đã đổi so với lúc đếm thì phải đếm lại.
+  ///
+  /// Tải lại bảng đang hiện thì xét mọi lô, kể cả lô còn để nguyên số app điền sẵn: người đếm
+  /// đang nhìn số cũ trên màn, số trên sổ đổi mà lặng lẽ lấy số mới thì ô đếm hiện một số, lúc
+  /// chốt lại gửi số khác (cùng cách với 409 `STOCK_CHANGED`, [applyStockChanged]).
   Future<void> _apply(CountSheet s, {DateTime? offlineAt}) async {
     final first = state.sheet == null;
-    final draft = first ? await _readDraft(s.shift.id) : _fromState();
+    final draft = first ? await _readDraft(s.shift.id) : _fromState(all: true);
     if (!ref.mounted) return;
     final outbox = ref.read(outboxProvider.notifier);
     // Lô nhận lúc mất mạng đã có mã thật: số đếm theo mã tạm chuyển sang mã thật.
+    int real(int lotId) => outbox.resolvedLotId(lotId) ?? lotId;
     final saved = <int, _Counted>{
       for (final e in draft?.lots.entries ?? const <MapEntry<int, _Counted>>[])
-        outbox.resolvedLotId(e.key) ?? e.key: e.value,
+        real(e.key): e.value,
+    };
+    // Lô đang ghi "Đếm lại" từ trước thì tải lại bảng vẫn ghi vậy.
+    final flagged = {
+      if (!first)
+        for (final l in state.lots)
+          if (l.recount) real(l.lotId),
     };
     final lots = <LotCount>[];
-    var recount = 0;
     for (final line in s.lines) {
       final lot = LotCount(line);
       final c = saved[line.lotId];
       if (c == null) {
         lots.add(lot);
       } else if (c.book == line.bookQty) {
-        lots.add(lot._copy(countedQty: c.counted, note: c.note));
+        lots.add(
+          lot._copy(
+            countedQty: c.counted,
+            note: c.note,
+            recount: flagged.contains(line.lotId),
+          ),
+        );
       } else {
         lots.add(lot._copy(countedQty: null, note: c.note, recount: true));
-        recount++;
       }
     }
+    final recount = lots.where((l) => l.needsRecount).length;
     state = CountSheetModel(
       sheet: s,
       lots: lots,
@@ -540,11 +556,12 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
     if (recount > 0) _scheduleSave();
   }
 
-  /// Số đang hiện, dạng nháp (để tải lại bảng mà không mất số đã đếm).
-  _CountDraft _fromState() => _CountDraft(
+  /// Số đang hiện, dạng nháp (để tải lại bảng mà không mất số đã đếm). Nháp ghi xuống máy chỉ
+  /// giữ lô người đếm đã sửa; [all] lấy mọi lô (tải lại bảng đang hiện, xem [_apply]).
+  _CountDraft _fromState({bool all = false}) => _CountDraft(
     lots: {
       for (final l in state.lots)
-        if (l.countedQty != l.bookQty || l.note.trim().isNotEmpty)
+        if (all || l.countedQty != l.bookQty || l.note.trim().isNotEmpty)
           l.lotId: (book: l.bookQty, counted: l.countedQty, note: l.note),
     },
     fixed: state.fixedExpenses,

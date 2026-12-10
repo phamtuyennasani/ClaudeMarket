@@ -54,12 +54,15 @@ class OfflineCache {
     return result;
   }
 
+  /// Máy chưa đọc được bảng kê (kho bảo mật lỗi): ném lỗi, lần gọi sau đọc lại. Không coi là
+  /// bảng kê rỗng, kẻo mọi bản đã giữ thành không có cho tới khi tắt app, và lần ghi sau đè
+  /// mất bảng kê cũ. Bảng kê đọc được mà hỏng thì bắt đầu lại từ rỗng.
   Future<void> _load() async {
     if (_index != null) return;
+    final raw = await _store.read(indexKey);
     final index = <String, DateTime>{};
     int? owner;
     try {
-      final raw = await _store.read(indexKey);
       if (raw != null) {
         final j = jsonDecode(raw) as Json;
         owner = j.integerOrNull('user_id');
@@ -111,6 +114,18 @@ class OfflineCache {
       await _saveIndex();
     } on Object {
       // Không giữ được bản xem lại: bỏ qua, lần tải sau giữ lại.
+      _index = null;
+    }
+  });
+
+  /// Bỏ bản đã giữ dưới [key] (bản đó đã cũ: đơn vừa sửa, vừa có trả hàng). Không ném lỗi.
+  Future<void> remove(String key) => _inTurn(() async {
+    try {
+      await _load();
+      if (_index!.remove(key) == null) return;
+      await _store.write('$entryPrefix$key', null);
+      await _saveIndex();
+    } on Object {
       _index = null;
     }
   });

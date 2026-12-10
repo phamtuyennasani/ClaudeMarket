@@ -56,6 +56,7 @@ class OutboxOp {
     this.sentAt,
     this.serverRef,
     this.serverCode,
+    this.hidden = false,
   });
 
   factory OutboxOp.fromJson(Json j) => OutboxOp(
@@ -83,6 +84,7 @@ class OutboxOp {
     },
     serverRef: j.integerOrNull('server_ref'),
     serverCode: j.strOrNull('server_code'),
+    hidden: j.flag('hidden'),
   );
 
   final String id;
@@ -139,6 +141,11 @@ class OutboxOp {
   /// Mã đơn hoặc lần thu trên máy chủ (`data.id`) và mã đơn (`DB-A1-...`) khi đã gửi.
   final int? serverRef;
   final String? serverCode;
+
+  /// Giao dịch đã gửi mà người bán bấm "Ẩn": không hiện ở mục "Đã gửi" nữa nhưng vẫn nằm trên
+  /// máy cho tới hết [OutboxNotifier.keepSent], vì tồn và nợ trên máy còn tính nó cho tới khi
+  /// bản chụp mới về ([offlineViewProvider]).
+  final bool hidden;
 
   bool get isSale => kind == OutboxKind.sale;
   bool get isCollection => kind == OutboxKind.collection;
@@ -312,6 +319,7 @@ class OutboxOp {
     sentAt: sentAt,
     serverRef: serverRef,
     serverCode: serverCode,
+    hidden: hidden,
   );
 
   OutboxOp copyWith({
@@ -325,6 +333,7 @@ class OutboxOp {
     DateTime? sentAt,
     int? serverRef,
     String? serverCode,
+    bool? hidden,
   }) => OutboxOp(
     id: id,
     kind: kind,
@@ -347,6 +356,7 @@ class OutboxOp {
     sentAt: sentAt ?? this.sentAt,
     serverRef: serverRef ?? this.serverRef,
     serverCode: serverCode ?? this.serverCode,
+    hidden: hidden ?? this.hidden,
   );
 
   Json toJson() => {
@@ -371,6 +381,7 @@ class OutboxOp {
     'sent_at': sentAt?.toIso8601String(),
     'server_ref': serverRef,
     'server_code': serverCode,
+    if (hidden) 'hidden': true,
   };
 
   static Map<int, int> _intMap(Object? v) => {
@@ -780,12 +791,15 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     await _save();
   }
 
-  /// Bỏ các giao dịch đã gửi xong khỏi danh sách "Đã gửi".
+  /// Ẩn các giao dịch đã gửi xong khỏi danh sách "Đã gửi" ([OutboxOp.hidden]). Không bỏ khỏi
+  /// máy: giao dịch gửi sau lần chụp gần nhất còn phải tính vào tồn và nợ trên máy, bỏ đi mà
+  /// mất mạng trước lần chụp sau thì số còn hiện dư đúng bằng các đơn vừa bán. Hết [keepSent]
+  /// thì tự bỏ như mọi giao dịch đã gửi.
   Future<void> clearSent() async {
     await _ready;
     _all = [
       for (final o in _all)
-        if (o.isOpen || o.userId != _userId) o,
+        o.isOpen || o.userId != _userId ? o : o.copyWith(hidden: true),
     ];
     await _save();
   }

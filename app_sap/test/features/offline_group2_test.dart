@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -694,6 +695,204 @@ void main() {
         findsOneWidget,
       );
       await unmountApp(tester);
+    },
+  );
+
+  test(
+    'nhập nhiều hơn phiếu: lô trên máy tính bằng số trên phiếu như máy chủ',
+    () async {
+      _goOffline();
+      _check();
+      final c = FakeApi.container;
+      // Phiếu ghi 50 bịch su su, sạp gõ 60.
+      c.read(receiptChecksProvider.notifier).setReceived(6, 15, 60);
+      final op = _receiptOp(check: c.read(receiptChecksProvider)[6]!);
+      await _sync.submit((_) => op);
+
+      final line = op.info
+          .objList('lines')
+          .firstWhere((l) => l['line_id'] == 15);
+      expect(line['received'], 50);
+      expect(line.obj('lot')['remaining_units'], 50);
+      expect(_view.productLots(2)!.objList('lots').last['remaining_units'], 50);
+      // Nội dung gửi giữ số đã gõ, máy chủ tự tính bằng số trên phiếu.
+      final sent = op.body
+          .objList('lines')
+          .firstWhere((l) => l['line_id'] == 15);
+      expect(sent['received_qty'], 60);
+    },
+  );
+
+  test(
+    'bản chụp còn bản sửa cũ của phiếu thì không dựng lô trên máy từ nó',
+    () async {
+      _goOffline();
+      final c = FakeApi.container;
+      // Phiếu trên màn là bản sửa 1 (tải lúc còn mạng), bản chụp còn bản sửa 0.
+      final receipt = Receipt.fromJson({
+        ..._snapshot().receipt(6)!,
+        'revision': 1,
+      });
+      final checks = c.read(receiptChecksProvider.notifier)..attach(receipt);
+      for (final l in receipt.lines) {
+        checks.setReceived(6, l.id, l.expectedQty);
+      }
+      final sub = c.listen(receiveProvider(6), (_, _) {});
+      final outcome = await c
+          .read(receiveProvider(6).notifier)
+          .confirm(c.read(receiptChecksProvider)[6]!);
+      sub.close();
+      expect(outcome, isA<ReceiveQueued>());
+      expect(_ops.single.body['revision'], 1);
+      expect(_ops.single.receiptTempLots, isEmpty);
+    },
+  );
+
+  test(
+    'số còn trả được tính theo phần nghìn: 2,3 trừ 1,1 đã trả trên máy còn đúng 1,2',
+    () {
+      final j = FakeApi.fixture('GET/sales/6').obj('data');
+      final lines = j.objList('lines');
+      final sale = Sale.fromJson({
+        ...j,
+        'lines': [
+          {
+            ...lines.first,
+            'quantity': 2.3,
+            'returned_quantity': 0,
+            'returnable_quantity': 2.3,
+          },
+          ...lines.skip(1),
+        ],
+      });
+      final d = ReturnDraft(
+        sale,
+        queued: {lines.first.integer('id'): (milli: 1100, amount: 0)},
+      );
+      expect(d.maxOf(0), 1.2);
+      expect(d.returnedOf(0), 1.1);
+    },
+  );
+
+  test(
+    'tải lại bảng đếm đang hiện: lô để nguyên số điền sẵn mà sổ đã đổi cũng phải đếm lại',
+    () async {
+      _goOffline();
+      final c = FakeApi.container;
+      final key = Object();
+      final sub = c.listen(countSheetProvider(key), (_, _) {});
+      await pumpEventQueue(times: 20);
+      c.read(countSheetProvider(key).notifier)
+        ..setCounted(8, 205)
+        ..setNote(8, 'Dập');
+      final before = c
+          .read(countSheetProvider(key))
+          .lots
+          .firstWhere((l) => l.lotId == 1);
+      expect(before.countedQty, before.bookQty);
+      expect(before.bookQty, isNot(60));
+
+      // Có mạng lại: bảng của máy chủ ghi lô cà tím 1 còn 60 kg (máy khác vừa bán).
+      final sheet = FakeApi.fixture('GET/shifts/current/count-sheet');
+      FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) => _json({
+        ...sheet,
+        'lines': [
+          for (final l in sheet.objList('lines'))
+            l['lot_id'] == 1 ? {...l, 'book_qty': 60} : l,
+        ],
+      }, 200);
+      _goOnline();
+      await pumpEventQueue(times: 20);
+      final m = c.read(countSheetProvider(key));
+      expect(m.offlineAt, isNull);
+      final eggplant = m.lots.firstWhere((l) => l.lotId == 1);
+      expect(eggplant.bookQty, 60);
+      expect(eggplant.needsRecount, isTrue);
+      expect(m.recountCount, greaterThanOrEqualTo(1));
+      final suSu = m.lots.firstWhere((l) => l.lotId == 8);
+      expect(suSu.countedQty, 205);
+      expect(suSu.note, 'Dập');
+      sub.close();
+      await pumpEventQueue();
+    },
+  );
+
+  testWidgets(
+    'lần nhận vừa gửi xong mà phiếu trên màn còn là bản chờ nhận thì không cho kiểm lại',
+    (tester) async {
+      _goOffline();
+      await _sync.submit((_) => _receiptOp());
+      // Máy chủ đã nhận lần nhận này; màn còn giữ phiếu của bản chụp (chờ nhận).
+      await _outbox.markSent(_ops.single.id, {
+        'id': 6,
+        'code': 'PN-081226-01',
+        'lines': [
+          {'id': 15, 'lot_id': 14},
+        ],
+      });
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/nhan-hang/6');
+      await _settle(tester);
+      expect(find.text('Đã nhận, đã gửi lên máy chủ'), findsOneWidget);
+      expect(find.text('Cập nhật đã nhận hàng'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  test(
+    'lô vừa gửi xong mà bản chụp đang tải dở đã có thì không hiện hai lần',
+    () async {
+      _goOffline();
+      await _sync.submit((_) => _receiptOp());
+      _goOnline();
+      await _drain();
+      expect(_ops.single.lotMap[-15], 14);
+
+      // Bản chụp bắt đầu tải trước lúc gửi xong, nhưng máy chủ đã tính phiếu: có sẵn lô 14.
+      final snap = _snapshot();
+      FakeApi.container
+          .read(offlineSnapshotProvider.notifier)
+          .debugSet(
+            OfflineSnapshot(
+              stallId: snap.stallId,
+              fetchedAt: DateTime(2026, 12, 8, 13),
+              products: [
+                for (final p in snap.products)
+                  if (p['id'] == 2)
+                    {
+                      ...p,
+                      'lots': [
+                        ...p.objList('lots'),
+                        {...p.objList('lots').single, 'id': 14},
+                      ],
+                    }
+                  else
+                    p,
+              ],
+              customers: snap.customers,
+            ),
+          );
+      final lots = _view.productLots(2)!.objList('lots');
+      expect(lots, hasLength(2));
+      expect(lots.where((l) => l['id'] == 14), hasLength(1));
+    },
+  );
+
+  test(
+    'gửi xong giao dịch lúc bản chụp đang tải dở thì tải thêm một lần sau đó',
+    () async {
+      final snapshot = FakeApi.container.read(offlineSnapshotProvider.notifier);
+      int fetches() =>
+          FakeApi.calls.where((x) => x == 'GET /offline/snapshot').length;
+
+      final first = snapshot.refresh(force: true);
+      // Gửi xong trong lúc lần trên chưa về: lần đó có thể đã tính giao dịch, có thể chưa.
+      unawaited(snapshot.refresh(force: true));
+      // Lệnh tải lại thường (mở Bán hàng) trong lúc đó thì không tải thêm.
+      unawaited(snapshot.refresh());
+      await first;
+      await pumpEventQueue();
+      expect(fetches(), 2);
     },
   );
 

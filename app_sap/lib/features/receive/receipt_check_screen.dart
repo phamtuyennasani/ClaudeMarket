@@ -9,6 +9,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/offline/network.dart';
 import '../../data/offline/outbox.dart';
+import '../../data/offline/sync.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -202,6 +203,8 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       // Nghe ở màn chứ không ở provider: màn đóng rồi thì thôi, không tải lại rồi tạo lại
       // bản kiểm của phiếu vừa nhận xong.
       ref.listen(receiptsRevisionProvider, (_, _) => _load());
+      // Gửi bù xong (có khi chính lần nhận phiếu này): lấy phiếu sau khi nhận của máy chủ.
+      ref.listen(syncRevisionProvider, (_, _) => _load());
     }
 
     if (id == null || r == null) {
@@ -241,11 +244,17 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     }
 
     // Lần nhận phiếu này còn nằm trên máy: chờ gửi thì hiện lần nhận đó; máy chủ từ chối thì
-    // cho kiểm lại để thay.
+    // cho kiểm lại để thay. Lần nhận vừa gửi xong mà phiếu trên màn còn là bản chờ nhận (chưa
+    // tải lại được) thì cũng hiện lần nhận đó: kiểm rồi nhận lần nữa thì máy chủ từ chối, lúc
+    // mất mạng còn sinh thêm một lô nữa trên máy.
     final op = ref.watch(
-      outboxProvider.select(
-        (ops) => ops.where((o) => o.isOpen && o.receiptId == id).firstOrNull,
-      ),
+      outboxProvider.select((ops) {
+        final mine = ops.where((o) => o.receiptId == id);
+        return mine.where((o) => o.isOpen).firstOrNull ??
+            (r.state == ReceiptState.needsReceive
+                ? mine.where((o) => !o.isOpen).lastOrNull
+                : null);
+      }),
     );
     if (op != null && op.status != OutboxStatus.failed) {
       return _queued(r, op, tablet, back, tabletActions);
@@ -290,7 +299,9 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     return AppPage(
       tab: NavTab.receive,
       title: 'Phiếu ${r.code}',
-      subtitle: 'Đã nhận trên máy, chờ gửi',
+      subtitle: op.isOpen
+          ? 'Đã nhận trên máy, chờ gửi'
+          : 'Đã nhận, đã gửi lên máy chủ',
       onBack: back,
       background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: tabletActions,
@@ -304,8 +315,11 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         ),
         children: [
           Callout(
-            'Sạp đã nhận phiếu này trên máy lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)}, lúc mất mạng. '
-            'Hàng đã bán được; có mạng app tự gửi lần nhận lên máy chủ.',
+            op.isOpen
+                ? 'Sạp đã nhận phiếu này trên máy lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)}, lúc mất mạng. '
+                      'Hàng đã bán được; có mạng app tự gửi lần nhận lên máy chủ.'
+                : 'Sạp đã nhận phiếu này lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)} và lần nhận đã gửi lên máy chủ. '
+                      'Có mạng thì màn này tải lại phiếu sau khi nhận.',
             tone: CalloutTone.warn,
           ),
           const SizedBox(height: 12),

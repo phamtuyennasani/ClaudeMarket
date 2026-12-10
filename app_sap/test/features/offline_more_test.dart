@@ -330,6 +330,42 @@ void main() {
       );
     });
 
+    test(
+      'Ẩn giao dịch đã gửi: không bỏ khỏi máy, tồn trên máy vẫn tính tới khi có bản chụp mới',
+      () async {
+        _goOffline();
+        final c = FakeApi.container;
+        num left() =>
+            c
+                    .read(offlineViewProvider)!
+                    .productLots(1)!
+                    .objList('lots')
+                    .firstWhere((l) => l['id'] == 1)['remaining_qty']
+                as num;
+        final base = left();
+        await _sync.submit(
+          (_) => _debtSale(
+            WholesaleCustomer.fromJson(_snapshot().customers.first),
+          ),
+        );
+        _goOnline();
+        await _drain();
+        expect(_ops.single.status, OutboxStatus.sent);
+        // Bản chụp trên máy còn là bản trước khi gửi (chưa kịp tải lại).
+        c.read(offlineSnapshotProvider.notifier).debugSet(_snapshot());
+        expect(left(), base - 20);
+
+        await _outbox.clearSent();
+        expect(_ops.single.hidden, isTrue);
+        expect(left(), base - 20);
+        // Đọc lại từ máy vẫn còn ẩn.
+        final saved =
+            jsonDecode(FakeApi.localStore.data[OutboxNotifier.storeKey]!)
+                as List;
+        expect(OutboxOp.fromJson(saved.single as Json).hidden, isTrue);
+      },
+    );
+
     test('đã thử gửi mà mất phản hồi thì không sửa, bỏ được nữa', () async {
       final op = collectionOp(
         customer: WholesaleCustomer.fromJson(_snapshot().customers.first),
@@ -384,6 +420,50 @@ void main() {
         expect((await cache.get('k${OfflineCache.maxEntries + 2}'))!.value, {
           'i': OfflineCache.maxEntries + 2,
         });
+      },
+    );
+
+    test(
+      'máy chưa đọc được bảng kê thì lần sau đọc lại, không coi là chưa giữ gì',
+      () async {
+        final c = FakeApi.container;
+        await c.read(offlineCacheProvider).put('a', {'x': 1});
+        // Mở app lại (bảng kê chưa đọc) đúng lúc máy chưa đọc được bộ nhớ.
+        c.invalidate(offlineCacheProvider);
+        final cache = c.read(offlineCacheProvider);
+        FakeApi.localStore.failReads = true;
+        expect(await cache.get('a'), isNull);
+        FakeApi.localStore.failReads = false;
+        expect((await cache.get('a'))!.value, {'x': 1});
+      },
+    );
+
+    test(
+      'đơn vừa sửa trên máy: mất mạng mở lại vẫn là bản sau khi sửa, không lùi về bản giữ cũ',
+      () async {
+        final c = FakeApi.container;
+        final orders = c.read(ordersProvider.notifier);
+        await orders.load();
+        final id = c.read(ordersProvider).page!.sales.first.id;
+        final before = (await orders.loadDetail(id))!;
+        await pumpEventQueue();
+
+        // Sửa đơn: máy chủ trả bản mới (tổng tiền khác).
+        final json = FakeApi.fixture('GET/sales/$id').obj('data');
+        orders.saleChanged(
+          Sale.fromJson({...json, 'total_amount': before.total + 1000}),
+        );
+        await pumpEventQueue();
+        expect(
+          await c.read(offlineCacheProvider).get(OfflineCache.sale(id)),
+          isNull,
+        );
+
+        _goOffline();
+        final shown = await orders.loadDetail(id);
+        expect(shown!.total, before.total + 1000);
+        expect(c.read(ordersProvider).detailCachedAt(id), isNotNull);
+        c.read(networkProvider.notifier).debugStopProbe();
       },
     );
 
@@ -502,6 +582,72 @@ void main() {
       await unmountApp(tester);
     },
   );
+
+  testWidgets(
+    'Chờ gửi: sửa số tiền lần thu đúng lúc khách của nó vừa lưu xong thì lần thu theo khách thật',
+    (tester) async {
+      _goOffline();
+      final added = await _addCoBa();
+      await _sync.submit((_) => _debtSale(added));
+      await _sync.submit(
+        (offline) => collectionOp(
+          customer: WholesaleCustomer(
+            id: added.id,
+            name: added.name,
+            initials: added.initials,
+            phone: added.phone,
+            debt: 340000,
+          ),
+          amount: 100000,
+          method: SalePaymentMethod.cash,
+          userId: 2,
+          stallId: 1,
+          offline: offline,
+        ),
+      );
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/cho-gui');
+      await _settle(tester);
+
+      await tester.tap(find.text('Sửa số tiền'));
+      await _settle(tester);
+      expect(find.text('Sửa lần thu chờ gửi'), findsOneWidget);
+      // Hộp đang mở thì khách lưu xong trên máy chủ (mã 77): lần thu trên máy đổi sang mã thật.
+      await _outbox.markSent(_ops.first.id, {'id': 77});
+      await tester.enterText(find.byType(TextField), '50000');
+      await tester.tap(find.text('Lưu thay đổi'));
+      await _settle(tester);
+
+      final collection = _ops.firstWhere((o) => o.isCollection);
+      expect(collection.amount, 50000);
+      expect(collection.waitsCustomer, isNull);
+      expect(collection.path, '/customers/77/collections');
+      expect(collection.debtDelta, {77: -50000});
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('Chờ gửi: sau khi bấm Ẩn thì mục Đã gửi không còn', (
+    tester,
+  ) async {
+    _goOffline();
+    await _sync.submit(
+      (_) => _debtSale(WholesaleCustomer.fromJson(_snapshot().customers.first)),
+    );
+    await _outbox.markSent(_ops.single.id, {
+      'id': 13,
+      'code': 'DB-A1-081226-013',
+    });
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/cho-gui');
+    await _settle(tester);
+    expect(find.text('Đã gửi hôm nay'), findsOneWidget);
+    await tester.tap(find.text('Ẩn'));
+    await _settle(tester);
+    expect(find.text('Đã gửi hôm nay'), findsNothing);
+    expect(_ops.single.hidden, isTrue);
+    await unmountApp(tester);
+  });
 
   testWidgets(
     'Chờ gửi: máy chủ báo trùng số điện thoại thì có nút Dùng khách đã có',

@@ -2,6 +2,8 @@
 /// Xem phần "Bán và thu nợ khi mất mạng" ở `README.md`.
 library;
 
+import 'dart:math' as math;
+
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../data/offline/outbox.dart';
@@ -15,6 +17,9 @@ import 'receive_data.dart';
 /// hàng về mang theo lô sẽ sinh ra (`lot`, mã tạm là số âm của mã dòng, số còn và giá theo số
 /// sạp nhận thật) và sản phẩm (`product`), để màn Bán hàng lúc mất mạng bán được lô đó ngay.
 /// Không có (phiếu đến sau lần chụp cuối) thì vẫn ghi được, nhưng lô chỉ bán được sau khi gửi.
+///
+/// Nhập nhiều hơn số trên phiếu thì máy chủ tính bằng số trên phiếu (`ReceiptService::receive`),
+/// nên lô trên máy và dòng hiện ở màn Chờ gửi cũng tính bằng số đó; nội dung gửi giữ số đã nhập.
 OutboxOp receiptOp({
   required ReceiptCheck check,
   Json? snapshot,
@@ -29,6 +34,7 @@ OutboxOp receiptOp({
     for (final l in snapshot?.objList('lines') ?? const <Json>[])
       l.integer('id'): l,
   };
+  num counted(LineCheck l) => math.min(l.received ?? 0, l.line.expectedQty);
   return OutboxOp(
     id: newOutboxId(),
     kind: OutboxKind.receipt,
@@ -52,15 +58,10 @@ OutboxOp receiptOp({
             'product_name': l.line.productName,
             'unit_name': l.line.unit,
             'expected': l.line.expectedQty,
-            'received': l.received ?? 0,
+            'received': counted(l),
             'price': l.price,
             if (previews[l.line.id] case final p?)
-              if (receivedLot(
-                    p,
-                    received: l.received ?? 0,
-                    price: l.price,
-                    at: at,
-                  )
+              if (receivedLot(p, received: counted(l), price: l.price, at: at)
                   case final lot?) ...{
                 'lot': lot,
                 'product': p.obj('product'),

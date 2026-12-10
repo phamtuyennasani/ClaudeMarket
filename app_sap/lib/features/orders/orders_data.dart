@@ -205,11 +205,16 @@ class OrdersNotifier extends Notifier<OrdersState> {
   /// Tăng mỗi lần đổi tài khoản: chi tiết của tài khoản trước về muộn thì bỏ.
   int _account = 0;
 
+  /// Đơn vừa sửa hoặc vừa có trả hàng ([saleChanged]) và giờ đổi: bản trong bộ nhớ mới hơn
+  /// bản giữ trên máy, cho tới khi tải lại được chi tiết đơn.
+  final _changedAt = <int, DateTime>{};
+
   @override
   OrdersState build() {
     ref.watch(accountProvider);
     _ticket++;
     _account++;
+    _changedAt.clear();
     return const OrdersState();
   }
 
@@ -351,6 +356,7 @@ class OrdersNotifier extends Notifier<OrdersState> {
       final json = await fetchSaleJson(id);
       final sale = Sale.fromJson(json);
       if (!ref.mounted || account != _account) return null;
+      _changedAt.remove(id);
       state = state._copy(
         details: {...state.details, id: sale},
         detailsCachedAt: {...state.detailsCachedAt}..remove(id),
@@ -360,6 +366,17 @@ class OrdersNotifier extends Notifier<OrdersState> {
     } on Exception catch (e) {
       if (!ref.mounted || account != _account) return null;
       if (e is ApiException && e.isNetwork) {
+        // Đơn vừa sửa, vừa trả hàng trên máy này: bản trong bộ nhớ là bản máy chủ trả lúc đó,
+        // mới hơn mọi bản giữ trên máy. Hiện nó kèm giờ đổi, không lùi về bản trước khi sửa
+        // (trả hàng lúc mất mạng sẽ tính tiền theo số lượng, giá cũ).
+        final changedAt = _changedAt[id];
+        final current = state.details[id];
+        if (changedAt != null && current != null) {
+          state = state._copy(
+            detailsCachedAt: {...state.detailsCachedAt, id: changedAt},
+          );
+          return current;
+        }
         final saved = await cache.get(OfflineCache.sale(id));
         if (!ref.mounted || account != _account) return null;
         if (saved != null) {
@@ -383,8 +400,12 @@ class OrdersNotifier extends Notifier<OrdersState> {
   /// Sau khi sửa đơn hoặc trả hàng: giữ bản mới của đơn (máy chủ trả kèm), tô sáng đơn,
   /// tải lại danh sách và ca (chip ca, số đơn trên đầu trang).
   void saleChanged(Sale sale) {
+    // Bản giữ trên máy của đơn này (nếu có) là bản trước khi sửa: bỏ, lần mở đơn sau giữ lại.
+    _changedAt[sale.id] = DateTime.now();
+    unawaited(_cache.remove(OfflineCache.sale(sale.id)));
     state = state._copy(
       details: {...state.details, sale.id: sale},
+      detailsCachedAt: {...state.detailsCachedAt}..remove(sale.id),
       highlightId: sale.id,
     );
     unawaited(load());
