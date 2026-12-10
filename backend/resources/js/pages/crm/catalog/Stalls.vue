@@ -48,8 +48,9 @@ type Stall = {
         has_transactions: boolean;
     } | null;
     lots_count: number;
-    owing_customers_count: number;
-    customer_debt: number;
+    // null: người xem không có quyền Khách của sạp.
+    owing_customers_count: number | null;
+    customer_debt: number | null;
 };
 
 const props = defineProps<{
@@ -279,13 +280,15 @@ function shiftText(stall: Stall): string {
                         </td>
                         <td class="r">
                             <Link
-                                v-if="stall.customer_debt > 0"
+                                v-if="(stall.customer_debt ?? 0) > 0"
                                 :href="`/customers?stall_id=${stall.id}`"
                                 class="hover:text-brand-strong"
                             >
-                                {{ moneyShort(stall.customer_debt) }}
+                                {{ moneyShort(stall.customer_debt ?? 0) }}
                             </Link>
-                            <span v-else class="text-ink-3">0đ</span>
+                            <span v-else class="text-ink-3">{{
+                                stall.customer_debt === null ? '—' : '0đ'
+                            }}</span>
                         </td>
                         <td>{{ date(stall.created_at) }}</td>
                         <td>
@@ -456,7 +459,10 @@ function shiftText(stall: Stall): string {
                     },
                     {
                         label: 'Khách còn nợ',
-                        value: `${stopping.owing_customers_count} khách, ${moneyShort(stopping.customer_debt)}`,
+                        value:
+                            stopping.customer_debt === null
+                                ? 'Bạn không có quyền xem công nợ khách'
+                                : `${stopping.owing_customers_count ?? 0} khách, ${moneyShort(stopping.customer_debt)}`,
                     },
                     {
                         label: 'Ca hiện tại',

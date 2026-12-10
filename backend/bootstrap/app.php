@@ -20,6 +20,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
+        // Mỗi phiên CRM giữ dấu của mật khẩu lúc đăng nhập. Đổi mật khẩu thì các phiên khác (máy
+        // khác, cookie bị lộ) không còn khớp và bị đăng xuất ở lần bấm kế tiếp; phiên đang đổi
+        // được AccountController ghi dấu mới nên vẫn dùng tiếp.
+        $middleware->authenticateSessions();
+
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,

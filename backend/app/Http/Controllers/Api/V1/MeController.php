@@ -36,7 +36,7 @@ class MeController extends ApiController
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', 'confirmed', new PlainPassword, Password::min(8)],
+            'password' => ['required', 'string', 'max:100', 'confirmed', new PlainPassword, Password::defaults()],
         ]);
 
         $user = $this->user($request);

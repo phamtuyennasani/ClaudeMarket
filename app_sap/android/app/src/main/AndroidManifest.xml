@@ -2,9 +2,13 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Đăng nhập bằng vân tay hoặc khuôn mặt (local_auth). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Không sao lưu dữ liệu app: máy giữ bản chụp công nợ khách, hàng chờ gửi và token đăng nhập. -->
     <application
         android:label="Sạp Rau Củ"
         android:name="${applicationName}"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

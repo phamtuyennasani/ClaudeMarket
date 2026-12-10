@@ -206,12 +206,18 @@ class OrderDraft {
   const OrderDraft({
     this.customer = DraftCustomer.retail,
     this.lines = const [],
+    this.replaces,
   });
 
   final DraftCustomer customer;
 
   /// Các dòng của đơn, theo thứ tự thêm. Không sửa được tại chỗ.
   final List<DraftLine> lines;
+
+  /// Đơn này là bản đang sửa của một đơn "cần xem lại" trong hàng chờ gửi (mã của đơn đó).
+  /// Bản cũ vẫn nằm trên máy tới khi đơn này lưu xong (`SyncNotifier.submit`); bỏ hết dòng thì
+  /// thôi không thay nữa.
+  final String? replaces;
 
   int get total => lines.fold(0, (sum, l) => sum + l.total);
   bool get isEmpty => lines.isEmpty;
@@ -232,8 +238,11 @@ class OrderDraft {
     'lines': [for (final l in lines) l.toJson()],
   };
 
-  OrderDraft _withLines(List<DraftLine> lines) =>
-      OrderDraft(customer: customer, lines: List.unmodifiable(lines));
+  OrderDraft _withLines(List<DraftLine> lines) => OrderDraft(
+    customer: customer,
+    lines: List.unmodifiable(lines),
+    replaces: lines.isEmpty ? null : replaces,
+  );
 }
 
 /// Đơn đang tạo của app. Đổi tài khoản thì làm trống (xem [accountProvider]), để người sau
@@ -249,8 +258,11 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
     return const OrderDraft();
   }
 
-  void setCustomer(DraftCustomer value) =>
-      state = OrderDraft(customer: value, lines: state.lines);
+  void setCustomer(DraftCustomer value) => state = OrderDraft(
+    customer: value,
+    lines: state.lines,
+    replaces: state.replaces,
+  );
 
   /// Thêm dòng; trùng lô, cách bán và giá với một dòng có sẵn thì cộng dồn số lượng.
   void addLine(DraftLine line) {
@@ -276,7 +288,15 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
   void clear() => state = const OrderDraft();
 
   /// Mở lại một đơn máy chủ không nhận lúc gửi bù (lô đã hết, nợ đã đổi): đơn đang tạo thành
-  /// đơn đó để sửa rồi lưu lại. Lần lưu này là lệnh mới, mã mới.
-  void restore(DraftCustomer customer, List<DraftLine> lines) =>
-      state = OrderDraft(customer: customer, lines: List.unmodifiable(lines));
+  /// đơn đó để sửa rồi lưu lại. Lần lưu này là lệnh mới, mã mới; [replaces] là mã của đơn cũ
+  /// trong hàng chờ, bị thay khi lần lưu này xong.
+  void restore(
+    DraftCustomer customer,
+    List<DraftLine> lines, {
+    String? replaces,
+  }) => state = OrderDraft(
+    customer: customer,
+    lines: List.unmodifiable(lines),
+    replaces: lines.isEmpty ? null : replaces,
+  );
 }

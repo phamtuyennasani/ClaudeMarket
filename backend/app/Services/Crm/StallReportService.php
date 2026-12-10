@@ -159,7 +159,7 @@ class StallReportService
      * Số đơn, doanh thu và nợ mới theo khách, doanh thu cao trước. Đơn không gắn khách gom vào Khách lẻ.
      *
      * @param  array<int, int>  $shiftIds
-     * @return array<int, array{customer_id: int|null, customer_name: string, stall_id: int|null, orders_count: int, revenue: int, paid: int, new_debt: int, debt_balance: int|null}>
+     * @return array<int, array{customer_id: int|null, customer_name: string, stall_id: int|null, orders_count: int, revenue: int, paid: int, new_debt: int}>
      */
     public function byCustomer(array $shiftIds): array
     {
@@ -192,8 +192,8 @@ class StallReportService
                 'orders_count' => (int) $row->c,
                 'revenue' => (int) $row->t - ($returns[(int) $row->customer_id] ?? 0),
                 'paid' => (int) $row->p,
+                // Số dư nợ hiện tại của khách không đưa ra đây: báo cáo này mở được mà không cần quyền Khách của sạp.
                 'new_debt' => (int) $row->d,
-                'debt_balance' => $customer?->debt_balance,
             ];
         })->sortByDesc('revenue')->values()->all();
     }

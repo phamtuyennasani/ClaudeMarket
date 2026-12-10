@@ -7,8 +7,10 @@ use App\Models\PushInstallation;
 use App\Models\User;
 use App\Services\Activity;
 use App\Services\AppContext;
+use App\Support\LoginThrottle;
 use App\Support\MarketTime;
 use App\Support\VietText;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -16,6 +18,9 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class AuthController extends ApiController
 {
+    /** Quyền đánh dấu phiên ghi nhớ trên token của app. */
+    public const REMEMBER = 'remember';
+
     public function __construct(private readonly AppContext $context) {}
 
     /**
@@ -45,10 +50,22 @@ class AuthController extends ApiController
             );
         }
 
+        // Giới hạn theo số điện thoại trên mọi địa chỉ mạng, chung với CRM.
+        if (($wait = LoginThrottle::secondsBlocked($phone)) > 0) {
+            throw new DomainException(LoginThrottle::message($wait), 'TOO_MANY_ATTEMPTS', 429);
+        }
+
         $user = $phone === null ? null : User::query()->where('phone', $phone)->first();
 
-        if ($user === null || ! Hash::check($data['password'], $user->password)) {
+        if ($user === null) {
+            LoginThrottle::burn($data['password']);
+        }
+
+        // Tài khoản CRM (chủ, nhân viên đầu mối) không dùng app: trả lời y như sai mật khẩu, để app
+        // không thành chỗ thử mật khẩu CRM.
+        if ($user === null || ! Hash::check($data['password'], $user->password) || ! $user->isStallStaff()) {
             RateLimiter::hit($throttleKey, 60);
+            LoginThrottle::hit($phone);
 
             throw DomainException::invalid('Số điện thoại hoặc mật khẩu không đúng.', 'INVALID_CREDENTIALS');
         }
@@ -57,21 +74,22 @@ class AuthController extends ApiController
             throw DomainException::forbidden('Tài khoản đã bị khóa. Hãy báo chủ đầu mối.', 'ACCOUNT_LOCKED');
         }
 
-        $stall = $user->isStallStaff() ? $user->stall : null;
+        $stall = $user->stall;
 
         if ($stall === null || ! $stall->is_active) {
             throw DomainException::forbidden('Tài khoản chưa được gán vào sạp đang hoạt động.', 'NO_STALL');
         }
 
         RateLimiter::clear($throttleKey);
+        LoginThrottle::clear($phone);
 
         $remember = (bool) ($data['remember'] ?? false);
         $deviceType = $data['device_type'] ?? 'phone';
-        $expiresAt = $remember ? null : now()->addHours((int) config('market.session_hours', 16));
+        $expiresAt = self::expiry($remember);
 
         $token = $user->createToken(
             $data['device_name'] ?? ($deviceType === 'tablet' ? 'Tablet' : 'Điện thoại'),
-            ['stall-app'],
+            self::abilities($remember),
             $expiresAt,
         );
 
@@ -99,6 +117,9 @@ class AuthController extends ApiController
      * Đổi hạn của phiên trên máy đang gọi. App gửi `remember: true` khi bật vân tay hoặc
      * khuôn mặt (token phải sống tới lúc mở bằng vân tay), `false` khi tắt mà người dùng
      * không tích "Ghi nhớ đăng nhập" (token lại hết hạn sau `market.session_hours` giờ).
+     *
+     * Phiên ghi nhớ không sống mãi: hết hạn sau `market.remember_days` ngày không dùng, mỗi lần
+     * dùng thì hạn lùi ra (xem EnsureStallStaff).
      */
     public function remember(Request $request): JsonResponse
     {
@@ -109,10 +130,29 @@ class AuthController extends ApiController
             throw DomainException::invalid('Không tìm thấy phiên đăng nhập của máy này.', 'DEVICE_NOT_FOUND');
         }
 
-        $expiresAt = $data['remember'] ? null : now()->addHours((int) config('market.session_hours', 16));
-        $token->forceFill(['expires_at' => $expiresAt])->save();
+        $remember = (bool) $data['remember'];
+        $expiresAt = self::expiry($remember);
+        $token->forceFill(['abilities' => self::abilities($remember), 'expires_at' => $expiresAt])->save();
 
         return response()->json(['expires_at' => MarketTime::iso($expiresAt)]);
+    }
+
+    /** Phiên thường hết hạn sau vài giờ; phiên ghi nhớ hết hạn sau một số ngày không dùng. */
+    public static function expiry(bool $remember): CarbonInterface
+    {
+        return $remember
+            ? now()->addDays(max(1, (int) config('market.remember_days', 30)))
+            : now()->addHours((int) config('market.session_hours', 16));
+    }
+
+    /**
+     * Quyền ghi trên token. `remember` đánh dấu phiên ghi nhớ, để mỗi lần dùng thì lùi hạn.
+     *
+     * @return array<int, string>
+     */
+    private static function abilities(bool $remember): array
+    {
+        return $remember ? ['stall-app', self::REMEMBER] : ['stall-app'];
     }
 
     public function logout(Request $request): JsonResponse

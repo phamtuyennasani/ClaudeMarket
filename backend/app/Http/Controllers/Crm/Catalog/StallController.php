@@ -43,12 +43,16 @@ class StallController extends CrmController
         $busy = ShiftService::withTransactionsQuery()->whereIn('id', $open->pluck('id'))->pluck('id')->flip();
         $lots = Lot::query()->toBase()->whereIn('stall_id', $ids)->where('remaining_qty', '>', 0)
             ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c')->pluck('c', 'stall_id');
-        $debts = Customer::query()->toBase()->whereIn('stall_id', $ids)->where('debt_balance', '>', 0)
-            ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c, SUM(debt_balance) as d')->get()->keyBy('stall_id');
+        // Công nợ khách chỉ đưa ra cho người xem được Khách của sạp; người khác nhận null.
+        $seesDebt = CrmAccess::canView($user, 'customers');
+        $debts = $seesDebt
+            ? Customer::query()->toBase()->whereIn('stall_id', $ids)->where('debt_balance', '>', 0)
+                ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c, SUM(debt_balance) as d')->get()->keyBy('stall_id')
+            : collect();
         $today = MarketTime::today()->toDateString();
 
         return Inertia::render('crm/catalog/Stalls', [
-            'stalls' => $stalls->map(function (Stall $stall) use ($open, $busy, $lots, $debts, $today): array {
+            'stalls' => $stalls->map(function (Stall $stall) use ($open, $busy, $lots, $debts, $seesDebt, $today): array {
                 /** @var Shift|null $shift */
                 $shift = $open->get($stall->id);
 
@@ -68,8 +72,8 @@ class StallController extends CrmController
                     ],
                     // Ba số nêu trong hộp Ngừng sạp để người bấm biết sạp còn gì dang dở.
                     'lots_count' => (int) ($lots[$stall->id] ?? 0),
-                    'owing_customers_count' => (int) ($debts->get($stall->id)->c ?? 0),
-                    'customer_debt' => (int) ($debts->get($stall->id)->d ?? 0),
+                    'owing_customers_count' => $seesDebt ? (int) ($debts->get($stall->id)->c ?? 0) : null,
+                    'customer_debt' => $seesDebt ? (int) ($debts->get($stall->id)->d ?? 0) : null,
                 ];
             })->all(),
             // Người chỉ phụ trách một số sạp không thêm sạp mới: sạp mới sẽ nằm ngoài phạm vi của chính họ.

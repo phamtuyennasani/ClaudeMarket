@@ -14,6 +14,9 @@ return [
     // Phiên đăng nhập không tích "ghi nhớ" hết hạn sau số giờ này.
     'session_hours' => (int) env('MARKET_SESSION_HOURS', 16),
 
+    // Phiên có tích "ghi nhớ" hoặc bật vân tay hết hạn sau số ngày này không dùng app; mỗi lần dùng thì lùi hạn.
+    'remember_days' => (int) env('MARKET_REMEMBER_DAYS', 30),
+
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 

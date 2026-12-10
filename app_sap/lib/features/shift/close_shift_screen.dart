@@ -19,7 +19,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
-import '../../widgets/offline_banner.dart' show kPendingPath;
+import '../../widgets/offline_banner.dart' show kPendingPath, outboxOwners;
 import '../auth/widgets/icon_dialog.dart';
 import 'shift_api.dart';
 import 'shift_data.dart';
@@ -156,6 +156,27 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       setState(() => _validated = true);
       showToast(context, expenseProblem.$2);
       return;
+    }
+
+    // Người dùng máy trước đó còn giao dịch của sạp này chưa gửi: người đang chốt không gửi
+    // thay được, nên chỉ hỏi lại. Chốt thì ca thiếu chúng và chúng rơi sang ca sau.
+    final stallId = ref.read(sessionProvider).stallId;
+    final others = [
+      for (final o in ref.read(outboxDeviceProvider).others)
+        if (o.stallId == stallId) o,
+    ];
+    if (others.isNotEmpty) {
+      final owners = outboxOwners(others);
+      final go = await showConfirm(
+        context,
+        title: 'Còn ${others.length} giao dịch của tài khoản khác',
+        message:
+            'Máy này còn ${others.length} đơn bán hoặc lần thu nợ ${owners.isEmpty ? 'của tài khoản khác' : 'của $owners'} lưu lúc mất mạng chưa gửi. '
+            'App chỉ gửi khi đúng người đó đăng nhập lại trên máy này. Chốt ca bây giờ thì tiền và tồn của ca thiếu chúng.',
+        confirmLabel: 'Vẫn chốt ca',
+        danger: true,
+      );
+      if (!go || !mounted) return;
     }
 
     final demo = demoStateOf(GoRouterState.of(context).uri);

@@ -248,6 +248,7 @@ class CustomerActions {
             amount: amount,
             method: method,
             userId: who.userId ?? 0,
+            userName: who.staffName,
             stallId: who.stallId,
             offline: offline,
           ),

@@ -108,9 +108,28 @@ class SyncBanner extends ConsumerWidget {
         onAction: view,
       );
     }
+    // Người dùng máy trước đó còn giao dịch chưa gửi: app không gửi thay được, nhưng người
+    // đang dùng máy phải biết để nhắc người kia đăng nhập lại.
+    final others = ref.watch(outboxDeviceProvider).others.length;
+    if (others > 0) {
+      return _Strip(
+        bg: AppColors.cautionBg,
+        fg: AppColors.cautionText,
+        border: AppColors.cautionText.withValues(alpha: 0.5),
+        icon: AppIcons.alert,
+        message: 'Máy còn $others giao dịch chưa gửi của tài khoản khác.',
+        actionLabel: 'Xem',
+        onAction: view,
+      );
+    }
     return const SizedBox.shrink();
   }
 }
+
+/// "Trần Thị Mai" hoặc "Trần Thị Mai, Lê Văn Tâm": tên những người còn giao dịch chưa gửi
+/// trên máy. Giao dịch lưu bằng bản app cũ không có tên thì bỏ qua.
+String outboxOwners(Iterable<OutboxOp> ops) =>
+    {for (final o in ops) ?o.userName}.where((n) => n.isNotEmpty).join(', ');
 
 class _Strip extends StatelessWidget {
   const _Strip({

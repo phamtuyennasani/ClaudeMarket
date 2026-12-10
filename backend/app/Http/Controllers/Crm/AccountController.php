@@ -85,7 +85,7 @@ class AccountController extends CrmController
     {
         $data = $request->validate([
             'current_password' => ['required', 'string', 'current_password:web'],
-            'password' => ['required', 'string', 'max:100', 'confirmed', 'different:current_password', new PlainPassword, Password::min(8)],
+            'password' => ['required', 'string', 'max:100', 'confirmed', 'different:current_password', new PlainPassword, Password::defaults()],
         ], [
             'password.different' => 'Mật khẩu mới phải khác mật khẩu hiện tại.',
         ]);

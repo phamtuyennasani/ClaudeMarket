@@ -6,9 +6,11 @@ import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/data/offline/network.dart';
 import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/data/offline/snapshot.dart';
+import 'package:app_sap/data/offline/sync.dart';
 import 'package:app_sap/data/order_draft.dart';
 import 'package:app_sap/data/payment_method.dart';
 import 'package:app_sap/features/sell/sell_offline.dart';
+import 'package:app_sap/widgets/offline_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -76,6 +78,35 @@ DraftLine _eggplant({num quantity = 2}) => DraftLine(
   baseUnit: 'kg',
   quantity: quantity,
   unitPrice: 340000,
+);
+
+/// Đơn khách lẻ mua cà tím trả đủ, lưu lúc mất mạng. Mặc định của Trần Thị Mai (tài khoản
+/// đăng nhập sẵn trong bài thử, mã 2) ở Sạp A1.
+OutboxOp _sale({num quantity = 2, int userId = 2, String? userName}) {
+  final total = (quantity * 340000).round();
+  return saleOp(
+    draft: OrderDraft(lines: [_eggplant(quantity: quantity)]),
+    given: total,
+    method: SalePaymentMethod.cash,
+    quote: localQuote(total: total, given: total),
+    userId: userId,
+    userName: userName,
+    stallId: 1,
+    offline: true,
+  );
+}
+
+/// Lần thu 1.000.000đ của Quán cơm Út Mười, lưu lúc mất mạng.
+OutboxOp _collection() => OutboxOp(
+  id: newOutboxId(),
+  kind: OutboxKind.collection,
+  userId: 2,
+  stallId: 1,
+  createdAt: DateTime(2026, 12, 8, 14),
+  path: '/customers/1/collections',
+  body: const {'amount': 1000000, 'payment_method': 'cash'},
+  info: const {'customer_name': 'Quán cơm Út Mười', 'amount': 1000000},
+  debtDelta: const {1: -1000000},
 );
 
 const _utMuoi = DraftCustomer(
@@ -181,6 +212,240 @@ void main() {
             expect(c.read(offlineViewProvider)!.customerDebt(1), 3960000);
           });
     });
+  });
+
+  group('hàng chờ trên máy', () {
+    test('một phần tử hỏng không làm mất các giao dịch khác', () async {
+      final good = _sale();
+      const broken = {'id': 'x', 'kind': 'loai-la'};
+      FakeApi.localStore.data[OutboxNotifier.storeKey] = jsonEncode([
+        broken,
+        good.toJson(),
+      ]);
+      final c = FakeApi.container;
+      final outbox = c.read(outboxProvider.notifier);
+      await outbox.ready;
+      expect(_ops.single.id, good.id);
+      expect(c.read(outboxDeviceProvider).unreadable, 1);
+
+      // Ghi thêm: phần tử hỏng được ghi lại nguyên văn, không bị bỏ.
+      await outbox.add(_collection());
+      final saved =
+          jsonDecode(FakeApi.localStore.data[OutboxNotifier.storeKey]!) as List;
+      expect(saved, hasLength(3));
+      expect(saved.last, broken);
+    });
+
+    test(
+      'bản lưu hỏng cả khối được chép lại trước khi ghi hàng chờ mới',
+      () async {
+        FakeApi.localStore.data[OutboxNotifier.storeKey] = '[{"id": "dang do';
+        final outbox = FakeApi.container.read(outboxProvider.notifier);
+        await outbox.ready;
+        expect(_ops, isEmpty);
+
+        await outbox.add(_sale());
+        final copies = FakeApi.localStore.data.entries.where(
+          (e) => e.key.startsWith(OutboxNotifier.corruptKeyPrefix),
+        );
+        expect(copies.single.value, '[{"id": "dang do');
+        expect(_ops, hasLength(1));
+      },
+    );
+
+    test('máy chưa đọc được bản lưu thì không ghi đè lên nó', () async {
+      final old = _sale();
+      FakeApi.localStore
+        ..data[OutboxNotifier.storeKey] = jsonEncode([old.toJson()])
+        ..failReads = true;
+      final outbox = FakeApi.container.read(outboxProvider.notifier);
+      await outbox.ready;
+      expect(_ops, isEmpty);
+
+      // Vẫn chưa đọc được: không ghi, giao dịch mới báo là chưa lưu.
+      final next = _collection();
+      await expectLater(outbox.add(next), throwsStateError);
+      expect(
+        jsonDecode(FakeApi.localStore.data[OutboxNotifier.storeKey]!),
+        hasLength(1),
+      );
+
+      // Đọc lại được: giao dịch cũ còn nguyên, giao dịch mới xếp sau.
+      FakeApi.localStore.failReads = false;
+      await outbox.add(next);
+      expect([for (final o in _ops) o.id], [old.id, next.id]);
+    });
+
+    test(
+      'giao dịch của tài khoản khác: không gửi, có báo, có trừ vào tồn',
+      () async {
+        final c = FakeApi.container;
+        c.read(offlineSnapshotProvider.notifier).debugSet(_snapshot());
+        final outbox = c.read(outboxProvider.notifier);
+        // Lê Văn Tâm bán 1 thùng cà tím lúc mất mạng rồi đưa máy cho Trần Thị Mai.
+        await outbox.add(
+          _sale(quantity: 1, userId: 99, userName: 'Lê Văn Tâm'),
+        );
+        c.read(syncProvider.notifier).kick();
+        await pumpEventQueue();
+
+        expect(_ops, isEmpty);
+        expect(FakeApi.calls, isNot(contains('POST /sales')));
+        final others = c.read(outboxDeviceProvider).others;
+        expect(others.single.userName, 'Lê Văn Tâm');
+        expect(outboxOwners(others), 'Lê Văn Tâm');
+        final eggplant = c
+            .read(offlineViewProvider)!
+            .products
+            .firstWhere((p) => p['id'] == 1);
+        expect(eggplant['remaining_qty'], 420);
+        c.read(syncProvider.notifier).debugStop();
+      },
+    );
+  });
+
+  group('gửi bù', () {
+    Future<void> drain({int times = 1}) async {
+      final sync = FakeApi.container.read(syncProvider.notifier);
+      for (var i = 0; i < times; i++) {
+        sync.kick();
+        await pumpEventQueue(times: 50);
+      }
+      sync.debugStop();
+    }
+
+    http.Response serverError(http.Request _) =>
+        _json({'message': 'Server Error'}, 500);
+
+    test('máy chủ trả 200 không đúng dạng thì chưa coi là đã gửi', () async {
+      await FakeApi.container.read(outboxProvider.notifier).add(_sale());
+      FakeApi.overrides['POST /sales'] = (_) => http.Response(
+        '<html>Trang bao tri</html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+      await drain();
+      expect(_ops.single.status, OutboxStatus.pending);
+      expect(_ops.single.errorCode, 'BAD_RESPONSE');
+    });
+
+    test(
+      'máy chủ lỗi mãi với một giao dịch: nó sang Cần xem lại, giao dịch sau vẫn gửi',
+      () async {
+        final outbox = FakeApi.container.read(outboxProvider.notifier);
+        await outbox.add(_sale());
+        await outbox.add(_collection());
+        FakeApi.overrides['POST /sales'] = serverError;
+
+        await drain(times: SyncNotifier.maxServerErrors);
+        expect(_ops.first.status, OutboxStatus.failed);
+        expect(_ops.first.errorCode, 'SERVER_ERROR');
+        expect(_ops.last.status, OutboxStatus.sent);
+
+        // "Gửi lại" đếm lại từ đầu.
+        await outbox.requeue(_ops.first.id);
+        expect(_ops.first.serverErrors, 0);
+      },
+    );
+
+    test(
+      'bản ghi trên máy bị sửa thành lệnh khác: không gửi, sang Cần xem lại',
+      () async {
+        final good = _sale();
+        // Như một bản ghi trong bộ nhớ máy bị sửa tay: vẫn là "đơn bán" nhưng trỏ sang lệnh khác.
+        final forged = OutboxOp.fromJson({
+          ...good.toJson(),
+          'id': newOutboxId(),
+          'path': '/me/password',
+          'body': {'current_password': 'x', 'password': 'y'},
+        });
+        expect(good.pathValid, isTrue);
+        expect(_collection().pathValid, isTrue);
+        expect(forged.pathValid, isFalse);
+
+        final outbox = FakeApi.container.read(outboxProvider.notifier);
+        await outbox.add(forged);
+        await outbox.add(good);
+        await drain();
+
+        expect(_ops.first.status, OutboxStatus.failed);
+        expect(_ops.first.errorCode, 'BAD_OP');
+        expect(_ops.last.status, OutboxStatus.sent);
+        expect(FakeApi.calls, isNot(contains('POST /me/password')));
+      },
+    );
+
+    test('đăng xuất thì xóa bản chụp trên máy, giữ hàng chờ gửi', () async {
+      final store = FakeApi.localStore;
+      store.data[OfflineSnapshotNotifier.storeKey] = jsonEncode(
+        _snapshot().toJson(),
+      );
+      await FakeApi.container.read(outboxProvider.notifier).add(_sale());
+      FakeApi.offline = true;
+
+      await FakeApi.session.signOut();
+      await pumpEventQueue();
+
+      expect(store.data.containsKey(OfflineSnapshotNotifier.storeKey), isFalse);
+      expect(store.data.containsKey(OutboxNotifier.storeKey), isTrue);
+      expect(FakeApi.container.read(offlineSnapshotProvider), isNull);
+    });
+
+    test('máy chủ lỗi với mọi lệnh thì cả hàng chờ vẫn chờ', () async {
+      final outbox = FakeApi.container.read(outboxProvider.notifier);
+      await outbox.add(_sale());
+      await outbox.add(_collection());
+      FakeApi.overrides['POST /sales'] = serverError;
+      FakeApi.overrides['GET /me/badges'] = serverError;
+
+      await drain(times: SyncNotifier.maxServerErrors + 1);
+      expect(
+        [for (final o in _ops) o.status],
+        [OutboxStatus.pending, OutboxStatus.pending],
+      );
+      expect(FakeApi.calls, isNot(contains('POST /customers/1/collections')));
+    });
+
+    test(
+      'lưu bản sửa của đơn cần xem lại: bản cũ được thay, bị từ chối thì trở lại',
+      () async {
+        final c = FakeApi.container;
+        final outbox = c.read(outboxProvider.notifier);
+        final old = _sale();
+        await outbox.add(old);
+        await outbox.markFailed(
+          old.id,
+          ApiException(status: 409, code: 'LOT_INSUFFICIENT', message: 'Hết'),
+        );
+        final sync = c.read(syncProvider.notifier);
+        await pumpEventQueue();
+
+        // Gửi thẳng mà máy chủ từ chối bản sửa: bản cũ trở lại "Cần xem lại".
+        FakeApi.overrides['POST /sales'] = (_) =>
+            _json({'message': 'Hết', 'code': 'LOT_INSUFFICIENT'}, 409);
+        await expectLater(
+          sync.submit((_) => _sale(quantity: 1), replaces: old.id),
+          throwsA(isA<ApiException>()),
+        );
+        expect(_ops.single.id, old.id);
+        expect(_ops.single.status, OutboxStatus.failed);
+
+        // Mất mạng: bản sửa vào hàng chờ, thay bản cũ trong cùng một lần ghi.
+        c.read(networkProvider.notifier).debugSet(false);
+        final queued = await sync.submit(
+          (_) => _sale(quantity: 1),
+          replaces: old.id,
+        );
+        expect(queued, isA<SubmitQueued>());
+        expect(_ops.single.id, isNot(old.id));
+        expect(_ops.single.status, OutboxStatus.pending);
+        final saved =
+            jsonDecode(FakeApi.localStore.data[OutboxNotifier.storeKey]!)
+                as List;
+        expect(saved, hasLength(1));
+        sync.debugStop();
+      },
+    );
   });
 
   testWidgets(
@@ -341,14 +606,28 @@ void main() {
     expect(find.text('Cần xem lại (1)'), findsOneWidget);
     expect(find.text('Cà tím, lô nhận 05/12 chỉ còn 20 kg.'), findsOneWidget);
 
+    final failedId = _ops.single.id;
     await tester.tap(find.text('Mở lại đơn'));
     await _settle(tester);
     final restored = FakeApi.container.read(orderDraftProvider);
     expect(restored.customer.id, 1);
     expect(restored.lines.single.lotId, 1);
     expect(restored.lines.single.quantity, 2);
-    expect(_ops, isEmpty);
+    // Bản cũ còn ở "Cần xem lại" tới khi đơn sửa xong được lưu: tắt app giữa chừng không mất đơn.
+    expect(restored.replaces, failedId);
+    expect(_ops.single.id, failedId);
+    expect(_ops.single.status, OutboxStatus.failed);
     expect(_path(router), '/ban-hang/don-dang-tao');
+
+    // Lưu lại: máy chủ nhận bản sửa, bản cũ bị thay.
+    FakeApi.overrides.remove('POST /sales');
+    unawaited(router.push('/ban-hang/thanh-toan'));
+    await _settle(tester);
+    await tester.tap(find.text('Lưu đơn'));
+    await _settle(tester);
+    expect(_ops.single.id, isNot(failedId));
+    expect(_ops.single.status, OutboxStatus.sent);
+    expect(FakeApi.container.read(orderDraftProvider).replaces, isNull);
     await unmountApp(tester);
   });
 
@@ -394,6 +673,40 @@ void main() {
       await _settle(tester);
       expect(key, op.id);
       expect(_ops.single.status, OutboxStatus.sent);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'giao dịch của tài khoản khác: dải báo, nhóm riêng ở Chờ gửi, chốt ca hỏi lại',
+    (tester) async {
+      await FakeApi.container
+          .read(outboxProvider.notifier)
+          .add(_sale(quantity: 1, userId: 99, userName: 'Lê Văn Tâm'));
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/ban-hang');
+      await _settle(tester);
+      expect(
+        find.text('Máy còn 1 giao dịch chưa gửi của tài khoản khác.'),
+        findsOneWidget,
+      );
+      expect(FakeApi.calls, isNot(contains('POST /sales')));
+
+      await tester.tap(find.text('Xem'));
+      await _settle(tester);
+      expect(find.text('Của tài khoản khác (1)'), findsOneWidget);
+      expect(find.textContaining('Lê Văn Tâm lưu lúc'), findsOneWidget);
+      expect(find.text('Gửi lại'), findsNothing);
+      expect(find.text('Bỏ'), findsNothing);
+
+      // Chốt ca: không chặn (người này không gửi thay được), chỉ hỏi lại.
+      router.go('/ca/chot');
+      await _settle(tester);
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect(find.text('Còn 1 giao dịch của tài khoản khác'), findsOneWidget);
+      expect(find.text('Vẫn chốt ca'), findsOneWidget);
+      expect(FakeApi.calls, isNot(contains('POST /shifts/current/close')));
       await unmountApp(tester);
     },
   );

@@ -150,14 +150,17 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::get('/notifications/recent', [NotificationController::class, 'recent'])->name('notifications.recent');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
-    Route::post('/announcements', [NotificationController::class, 'announce'])->middleware('crm.can:notifications,act')->name('announcements.store');
+    // Thông báo gửi hàng loạt tới nhân viên các sạp: giới hạn để một tài khoản không dội thông báo liên tục.
+    Route::post('/announcements', [NotificationController::class, 'announce'])
+        ->middleware(['crm.can:notifications,act', 'throttle:10,1'])->name('announcements.store');
 
     Route::get('/activity', [ActivityController::class, 'index'])->middleware('crm.can:activity')->name('activity.index');
 
     // Tài khoản của tôi: ai dùng CRM cũng tự sửa thông tin và đổi mật khẩu của mình.
     Route::get('/account', [AccountController::class, 'show'])->name('account.show');
-    Route::put('/account', [AccountController::class, 'update'])->name('account.update');
-    Route::put('/account/password', [AccountController::class, 'password'])->name('account.password');
+    // Hai lệnh dưới đều kiểm mật khẩu hiện tại và số điện thoại: giới hạn để phiên bị chiếm không dò được.
+    Route::put('/account', [AccountController::class, 'update'])->middleware('throttle:20,1')->name('account.update');
+    Route::put('/account/password', [AccountController::class, 'password'])->middleware('throttle:10,1')->name('account.password');
     // Kiểm số điện thoại lúc đang gõ; giới hạn số lần để không dò được danh sách số đang dùng.
     Route::post('/account/phone-check', [AccountController::class, 'checkPhone'])->middleware('throttle:30,1')->name('account.phone-check');
 

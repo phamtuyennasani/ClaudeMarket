@@ -87,7 +87,6 @@ const props = defineProps<{
             revenue: number;
             paid: number;
             new_debt: number;
-            debt_balance: number | null;
         }[];
     };
     filters: { stall_id: string | null; from: string; to: string };

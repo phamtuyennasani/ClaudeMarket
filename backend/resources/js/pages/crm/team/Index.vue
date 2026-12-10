@@ -366,7 +366,7 @@ async function unlock(member: AccountRow) {
                     label="Mật khẩu ban đầu"
                     required
                     :error="action.errors.value.password"
-                    hint="Ít nhất 8 ký tự"
+                    hint="Ít nhất 8 ký tự, có cả chữ và số"
                 >
                     <PasswordField
                         v-model="form.password"

@@ -159,6 +159,45 @@ void main() {
       expect(FakeApi.sessionState.locked, isFalse);
     });
 
+    test(
+      'phiên khóa không lấy token khỏi kho bảo mật trước khi máy xác nhận vân tay',
+      () async {
+        await _coldStartWithBiometric();
+        expect(FakeApi.sessionState.locked, isTrue);
+        expect(_store.tokenReads, 0);
+        expect(ApiClient.instance.token, isNull);
+
+        // Vân tay sai hoặc hủy: token vẫn nằm trong kho.
+        FakeApi.biometrics.outcomes.add(BiometricOutcome.failed);
+        expect(
+          await FakeApi.session.unlockWithBiometric(),
+          BiometricOutcome.failed,
+        );
+        expect(_store.tokenReads, 0);
+        expect(ApiClient.instance.token, isNull);
+
+        expect(
+          await FakeApi.session.unlockWithBiometric(),
+          BiometricOutcome.success,
+        );
+        expect(_store.tokenReads, 1);
+        expect(ApiClient.instance.token, 'test-token');
+      },
+    );
+
+    test('bấm Khóa app: token rời bộ nhớ, mở lại thì đọc từ kho', () async {
+      await _enableAndLock();
+      expect(ApiClient.instance.token, isNull);
+      final before = _store.tokenReads;
+
+      expect(
+        await FakeApi.session.unlockWithBiometric(),
+        BiometricOutcome.success,
+      );
+      expect(_store.tokenReads, before + 1);
+      expect(ApiClient.instance.token, 'test-token');
+    });
+
     testWidgets(
       'mở app đã bật vân tay: không vào thẳng, tự hỏi vân tay, đúng thì vào Bán hàng',
       (tester) async {

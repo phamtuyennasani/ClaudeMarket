@@ -76,6 +76,10 @@ extension NoticeView on AppNotice {
 abstract final class MoreAccount {
   static const minPasswordLength = 8;
 
+  /// Máy chủ đòi mật khẩu mới có cả chữ và số; app kiểm trước để báo ngay ở ô nhập.
+  static bool hasLetterAndDigit(String password) =>
+      RegExp('[A-Za-z]').hasMatch(password) && RegExp(r'\d').hasMatch(password);
+
   /// "06:12 hôm nay", "21:15 hôm qua", "21:15 ngày 05/12".
   static String since(DateTime at) {
     final today = DateUtils.dateOnly(DateTime.now());

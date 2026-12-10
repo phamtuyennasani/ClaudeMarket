@@ -642,6 +642,8 @@ class _PasswordCardState extends State<_PasswordCard> {
       _currentError = current.isEmpty ? 'Nhập mật khẩu đang dùng.' : null;
       _nextError = next.length < MoreAccount.minPasswordLength
           ? 'Mật khẩu mới cần ít nhất ${MoreAccount.minPasswordLength} ký tự.'
+          : !MoreAccount.hasLetterAndDigit(next)
+          ? 'Mật khẩu mới cần có cả chữ và số.'
           : next == current
           ? 'Mật khẩu mới phải khác mật khẩu hiện tại.'
           : null;
@@ -749,7 +751,8 @@ class _PasswordCardState extends State<_PasswordCard> {
             label: 'Mật khẩu mới',
             controller: _next,
             error: _nextError,
-            hint: 'Ít nhất ${MoreAccount.minPasswordLength} ký tự',
+            hint:
+                'Ít nhất ${MoreAccount.minPasswordLength} ký tự, có cả chữ và số',
           ),
           gap,
           _field(

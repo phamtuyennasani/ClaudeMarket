@@ -44,8 +44,10 @@ class OutboxOp {
     required this.info,
     this.lotMilli = const {},
     this.debtDelta = const {},
+    this.userName,
     this.status = OutboxStatus.pending,
     this.attempts = 0,
+    this.serverErrors = 0,
     this.errorCode,
     this.errorMessage,
     this.errorMeta = const {},
@@ -58,6 +60,7 @@ class OutboxOp {
     id: j.str('id'),
     kind: OutboxKind.values.byName(j.str('kind')),
     userId: j.integer('user_id'),
+    userName: j.strOrNull('user_name'),
     stallId: j.integerOrNull('stall_id'),
     createdAt: DateTime.parse(j.str('created_at')),
     path: j.str('path'),
@@ -67,6 +70,7 @@ class OutboxOp {
     debtDelta: _intMap(j['debt_delta']),
     status: OutboxStatus.values.byName(j.str('status')),
     attempts: j.integerOrNull('attempts') ?? 0,
+    serverErrors: j.integerOrNull('server_errors') ?? 0,
     errorCode: j.strOrNull('error_code'),
     errorMessage: j.strOrNull('error_message'),
     errorMeta: j.objOrNull('error_meta') ?? const {},
@@ -83,6 +87,9 @@ class OutboxOp {
 
   /// Tài khoản đã tạo giao dịch: chỉ gửi bằng phiên của đúng người đó.
   final int userId;
+
+  /// Tên người đã tạo, để người khác dùng chung máy biết giao dịch chưa gửi là của ai.
+  final String? userName;
   final int? stallId;
 
   /// Giờ máy lúc người bán bấm lưu.
@@ -106,6 +113,11 @@ class OutboxOp {
   /// Số lần đã gửi mà chưa xong (mất mạng, máy chủ lỗi).
   final int attempts;
 
+  /// Số lần liền nhau máy chủ báo lỗi (5xx) hoặc trả lời sai dạng khi nhận giao dịch này.
+  /// Đủ `SyncNotifier.maxServerErrors` lần mà máy chủ vẫn chạy bình thường thì giao dịch
+  /// chuyển sang "cần xem lại", không chặn các giao dịch sau nữa.
+  final int serverErrors;
+
   /// Lỗi lần gửi gần nhất: máy chủ từ chối ([OutboxStatus.failed]) hoặc mất mạng.
   final String? errorCode;
   final String? errorMessage;
@@ -121,6 +133,16 @@ class OutboxOp {
   bool get isSale => kind == OutboxKind.sale;
   bool get isOpen => status != OutboxStatus.sent;
 
+  static final _collectionPath = RegExp(r'^/customers/\d+/collections$');
+
+  /// [path] đúng là lệnh của loại giao dịch này. Hàng chờ đọc lại từ bộ nhớ máy, mà bộ nhớ đó
+  /// không được bảo vệ như kho bảo mật: bản ghi bị sửa không được biến thành một lệnh khác
+  /// (đổi mật khẩu, đăng xuất máy khác...) gửi đi bằng token của người đang đăng nhập.
+  bool get pathValid => switch (kind) {
+    OutboxKind.sale => path == '/sales',
+    OutboxKind.collection => _collectionPath.hasMatch(path),
+  };
+
   /// Lưu lúc đã biết mất mạng: [body] có `offline_at`.
   bool get queuedOffline => body.containsKey('offline_at');
 
@@ -131,6 +153,7 @@ class OutboxOp {
   OutboxOp copyWith({
     OutboxStatus? status,
     int? attempts,
+    int? serverErrors,
     ValueGetter<String?>? errorCode,
     ValueGetter<String?>? errorMessage,
     Json? errorMeta,
@@ -141,6 +164,7 @@ class OutboxOp {
     id: id,
     kind: kind,
     userId: userId,
+    userName: userName,
     stallId: stallId,
     createdAt: createdAt,
     path: path,
@@ -150,6 +174,7 @@ class OutboxOp {
     debtDelta: debtDelta,
     status: status ?? this.status,
     attempts: attempts ?? this.attempts,
+    serverErrors: serverErrors ?? this.serverErrors,
     errorCode: errorCode == null ? this.errorCode : errorCode(),
     errorMessage: errorMessage == null ? this.errorMessage : errorMessage(),
     errorMeta: errorMeta ?? this.errorMeta,
@@ -162,6 +187,7 @@ class OutboxOp {
     'id': id,
     'kind': kind.name,
     'user_id': userId,
+    'user_name': userName,
     'stall_id': stallId,
     'created_at': createdAt.toIso8601String(),
     'path': path,
@@ -171,6 +197,7 @@ class OutboxOp {
     'debt_delta': {for (final e in debtDelta.entries) '${e.key}': e.value},
     'status': status.name,
     'attempts': attempts,
+    'server_errors': serverErrors,
     'error_code': errorCode,
     'error_message': errorMessage,
     'error_meta': errorMeta,
@@ -199,8 +226,22 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
   /// Giao dịch đã gửi giữ lại bao lâu.
   static const keepSent = Duration(hours: 24);
 
+  /// Bản lưu không phải danh sách JSON thì chép nguyên văn sang khóa này (kèm giờ) trước khi
+  /// ghi hàng chờ mới, để còn lấy lại được.
+  static const corruptKeyPrefix = 'offline.outbox.corrupt.';
+
   /// Mọi giao dịch trên máy, của mọi tài khoản.
   List<OutboxOp> _all = const [];
+
+  /// Phần tử của bản lưu mà bản app này không đọc được (thiếu trường, loại lạ sau khi hạ
+  /// phiên bản): giữ nguyên văn và ghi lại y như cũ, không để một phần tử hỏng làm mất cả hàng.
+  List<Object?> _unreadable = const [];
+
+  /// Bản lưu hỏng cả khối, chưa chép sang [corruptKeyPrefix].
+  String? _corrupt;
+
+  /// Lần đọc gần nhất máy báo lỗi: chưa biết trên máy đang có gì nên chưa được ghi đè.
+  bool _unread = false;
   int? _userId;
   late Future<void> _ready;
 
@@ -216,20 +257,72 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
   /// Đọc xong hàng chờ trên máy (mở app).
   Future<void> get ready => _ready;
 
+  /// Giao dịch chưa gửi xong của các tài khoản khác đã dùng máy này. App chỉ gửi chúng khi
+  /// đúng người đó đăng nhập lại; người đang dùng máy được báo để nhắc ([outboxDeviceProvider]).
+  List<OutboxOp> get othersOpen => [
+    for (final o in _all)
+      if (o.userId != _userId && o.isOpen) o,
+  ];
+
+  /// Số phần tử của bản lưu không đọc được, đang giữ nguyên trên máy.
+  int get unreadableCount => _unreadable.length;
+
   Future<void> _load() async {
+    String? raw;
     try {
-      final raw = await _store.read(storeKey);
-      if (raw != null) {
-        _all = [
-          for (final j in (jsonDecode(raw) as List).cast<Json>())
-            OutboxOp.fromJson(j),
-        ];
-      }
+      raw = await _store.read(storeKey);
+      _unread = false;
     } on Object {
-      // Bản lưu hỏng: không đọc được thì thôi, không ghi đè cho tới lần ghi sau.
+      // Máy chưa đọc được: lần ghi sau đọc lại trước, không ghi đè lên bản chưa đọc.
+      _unread = true;
     }
+    if (raw != null) _parse(raw);
     _prune();
     _publish();
+  }
+
+  /// Đọc từng phần tử: phần tử hỏng giữ lại ở [_unreadable], các phần tử khác vẫn dùng được.
+  void _parse(String raw) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      _corrupt = raw;
+      return;
+    }
+    if (decoded is! List) {
+      _corrupt = raw;
+      return;
+    }
+    final ops = <OutboxOp>[];
+    final unreadable = <Object?>[];
+    for (final j in decoded) {
+      try {
+        ops.add(OutboxOp.fromJson(j as Json));
+      } on Object {
+        unreadable.add(j);
+      }
+    }
+    _all = ops;
+    _unreadable = unreadable;
+  }
+
+  /// Đọc lại bản lưu mà lúc mở app máy chưa đọc được, ghép các giao dịch mới thêm vào sau.
+  /// Vẫn không đọc được thì ném lỗi: lần ghi này dừng, bản trên máy còn nguyên.
+  Future<void> _recover() async {
+    final raw = await _store.read(storeKey);
+    _unread = false;
+    if (raw == null) return;
+    final added = _all;
+    _all = const [];
+    _parse(raw);
+    final known = {for (final o in _all) o.id};
+    _all = [
+      ..._all,
+      for (final o in added)
+        if (!known.contains(o.id)) o,
+    ];
+    _prune();
   }
 
   void _publish() {
@@ -239,9 +332,21 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
 
   Future<void> _save() async {
     _publish();
+    if (_unread) {
+      await _recover();
+      _publish();
+    }
+    final corrupt = _corrupt;
+    if (corrupt != null) {
+      await _store.write(
+        '$corruptKeyPrefix${DateTime.now().millisecondsSinceEpoch}',
+        corrupt,
+      );
+      _corrupt = null;
+    }
     await _store.write(
       storeKey,
-      jsonEncode([for (final o in _all) o.toJson()]),
+      jsonEncode([for (final o in _all) o.toJson(), ..._unreadable]),
     );
   }
 
@@ -262,10 +367,17 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
 
   /// Ghi không được xuống máy (bộ nhớ đầy, trình duyệt chặn) thì bỏ [op] khỏi hàng chờ và ném
   /// lại lỗi: không để giao dịch chỉ nằm trong bộ nhớ, người bán bấm lưu lại sẽ thành hai đơn.
-  Future<void> add(OutboxOp op) async {
+  ///
+  /// [replaces]: mã của đơn máy chủ không nhận mà [op] là bản đã sửa của nó ("Mở lại đơn").
+  /// Bản cũ được thay bằng [op] ở đúng chỗ, trong cùng một lần ghi: không lúc nào trên máy mất
+  /// cả hai, cũng không lúc nào còn cả hai.
+  Future<void> add(OutboxOp op, {String? replaces}) async {
     await _ready;
     final before = _all;
-    _all = [..._all, op];
+    final swap = replaces != null && _all.any((o) => o.id == replaces);
+    _all = swap
+        ? [for (final o in _all) o.id == replaces ? op : o]
+        : [..._all, op];
     try {
       await _save();
     } on Object {
@@ -281,11 +393,17 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     await _save();
   }
 
-  /// Gửi chưa được (mất mạng, máy chủ lỗi): vẫn chờ, ghi lại lần thử.
-  Future<void> noteAttempt(String id, ApiException e) => _update(
+  /// Gửi chưa được (mất mạng, máy chủ lỗi): vẫn chờ, ghi lại lần thử. [serverError]: máy chủ
+  /// có trả lời nhưng báo lỗi (5xx) hoặc trả lời sai dạng; mất mạng thì đếm lại từ đầu.
+  Future<void> noteAttempt(
+    String id,
+    ApiException e, {
+    bool serverError = false,
+  }) => _update(
     id,
     (o) => o.copyWith(
       attempts: o.attempts + 1,
+      serverErrors: serverError ? o.serverErrors + 1 : 0,
       errorCode: () => e.code,
       errorMessage: () => e.message,
     ),
@@ -323,6 +441,7 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     id,
     (o) => o.copyWith(
       status: OutboxStatus.pending,
+      serverErrors: 0,
       errorCode: () => null,
       errorMessage: () => null,
       errorMeta: const {},
@@ -368,6 +487,16 @@ final outboxCountsProvider = Provider<({int pending, int failed})>((ref) {
   }
   return (pending: pending, failed: failed);
 });
+
+/// Những thứ nằm trên máy mà không thuộc hàng chờ của tài khoản đang dùng: giao dịch chưa gửi
+/// của tài khoản khác ([OutboxNotifier.othersOpen]) và số phần tử không đọc được.
+final outboxDeviceProvider =
+    Provider<({List<OutboxOp> others, int unreadable})>((ref) {
+      // Hàng chờ đổi (đọc xong, thêm, gửi, đổi tài khoản) thì tính lại.
+      ref.watch(outboxProvider);
+      final outbox = ref.read(outboxProvider.notifier);
+      return (others: outbox.othersOpen, unreadable: outbox.unreadableCount);
+    });
 
 /// Mã cho một giao dịch mới: cũng là `Idempotency-Key` của nó.
 String newOutboxId() => ApiClient.newIdempotencyKey();

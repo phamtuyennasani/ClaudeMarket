@@ -109,7 +109,7 @@ async function submit() {
             >
                 <PasswordField
                     v-model="password"
-                    placeholder="Ít nhất 8 ký tự"
+                    placeholder="Ít nhất 8 ký tự, có cả chữ và số"
                     :invalid="!!action.errors.value.password"
                 />
             </Field>

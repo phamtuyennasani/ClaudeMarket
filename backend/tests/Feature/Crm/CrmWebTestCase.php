@@ -25,6 +25,10 @@ abstract class CrmWebTestCase extends CrmTestCase
     /** Đăng nhập CRM bằng phiên web. */
     protected function signIn(User $user): static
     {
+        // Đổi người giữa một bài test: bỏ dấu mật khẩu của người trước, như phiên mới sau khi đăng nhập thật.
+        // Không bỏ thì AuthenticateSession thấy dấu không khớp và đăng xuất.
+        $this->app['session']->forget('password_hash_web');
+
         return $this->actingAs($user, 'web');
     }
 

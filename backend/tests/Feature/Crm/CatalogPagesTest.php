@@ -42,6 +42,13 @@ class CatalogPagesTest extends CrmWebTestCase
             ->where('can_create', true));
 
         $this->get('/catalog/stalls?q=a2')->assertInertia(fn (AssertableInertia $page) => $page->has('stalls', 1));
+
+        // Xem được danh mục Sạp nhưng không có quyền Khách của sạp: không nhận số công nợ khách.
+        $noDebt = $this->makeWholesale('viewer', levels: ['cat_stalls' => 1, 'customers' => 0]);
+        $this->signIn($noDebt)->get('/catalog/stalls')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('stalls.0.lots_count', 3)
+            ->where('stalls.0.owing_customers_count', null)
+            ->where('stalls.0.customer_debt', null));
     }
 
     public function test_stall_is_created_edited_stopped_and_reopened(): void
@@ -117,7 +124,7 @@ class CatalogPagesTest extends CrmWebTestCase
 
     public function test_stall_staff_is_created_edited_reset_and_locked(): void
     {
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
 
         $this->signIn($this->admin)->act('post', '/catalog/staff', [
             'name' => 'Nguyễn  Văn Bình', 'phone' => '0935 555 450', 'stall_id' => $this->stall->id, 'password' => $password,
@@ -153,7 +160,7 @@ class CatalogPagesTest extends CrmWebTestCase
         // Đặt lại mật khẩu: token của app và máy nhận thông báo đẩy bị thu hồi.
         $token = $staff->createToken('may-ban-hang', ['stall-app']);
         PushInstallation::create(['installation_id' => (string) Str::uuid(), 'user_id' => $staff->id, 'token_id' => $token->accessToken->id, 'platform' => 'android']);
-        $newPassword = Str::random(12);
+        $newPassword = Str::random(10).'a1';
 
         $this->act('post', '/catalog/staff/'.$staff->id.'/password', ['password' => $newPassword])->assertSessionHas('success');
         $this->assertTrue(Hash::check($newPassword, $staff->refresh()->password));
@@ -173,7 +180,7 @@ class CatalogPagesTest extends CrmWebTestCase
 
     public function test_stall_staff_actions_follow_permission_scope_and_role(): void
     {
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
         $payload = ['name' => 'Nhân viên mới', 'phone' => '0935555460', 'stall_id' => $this->stall->id, 'password' => $password];
 
         $this->signIn($this->makeWholesale('warehouse'))->get('/catalog/staff')->assertForbidden();

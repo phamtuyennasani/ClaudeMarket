@@ -17,6 +17,7 @@ import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/offline_banner.dart';
 import '../sell/sell_offline.dart';
 
 /// Chờ gửi (`/cho-gui`): các đơn bán và lần thu nợ lưu trên máy lúc mất mạng.
@@ -25,6 +26,8 @@ import '../sell/sell_offline.dart';
 ///   rồi lưu lại; lần thu thì thu bằng số nợ hiện tại; cả hai gửi lại được hoặc bỏ hẳn.
 /// - Chờ gửi: app tự gửi theo thứ tự khi có mạng; nút "Gửi ngay" để thử lại liền.
 /// - Đã gửi: trong một ngày, kèm mã đơn của máy chủ.
+/// - Của tài khoản khác: giao dịch người dùng máy trước đó chưa gửi; chỉ xem, app gửi khi
+///   đúng người đó đăng nhập lại.
 class PendingScreen extends ConsumerWidget {
   const PendingScreen({super.key});
 
@@ -45,11 +48,22 @@ class PendingScreen extends ConsumerWidget {
       for (final o in ops.reversed)
         if (o.status == OutboxStatus.sent) o,
     ];
+    final device = ref.watch(outboxDeviceProvider);
+    final others = device.others;
+    final owners = outboxOwners(others);
     final tablet = isTablet(context);
     final pad = tablet ? 20.0 : 16.0;
 
     final children = <Widget>[
       _status(context, ref, online, sync, pending.length),
+      if (device.unreadable > 0) ...[
+        const SizedBox(height: 12),
+        Callout(
+          'Máy còn ${device.unreadable} giao dịch lưu lúc mất mạng mà bản app này không đọc được. '
+          'App giữ nguyên chúng trên máy, chưa gửi. Đừng xóa dữ liệu app; hãy báo đầu mối.',
+          tone: CalloutTone.warn,
+        ),
+      ],
       if (failed.isNotEmpty) ...[
         const SizedBox(height: 18),
         SectionTitle('Cần xem lại (${failed.length})'),
@@ -87,7 +101,22 @@ class PendingScreen extends ConsumerWidget {
           const SizedBox(height: 10),
         ],
       ],
-      if (ops.isEmpty) ...[
+      if (others.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        SectionTitle('Của tài khoản khác (${others.length})'),
+        const SizedBox(height: 8),
+        Callout(
+          'Các giao dịch này do ${owners.isEmpty ? 'tài khoản khác' : owners} lưu trên máy lúc mất mạng và chưa gửi. '
+          'App chỉ gửi khi đúng người đó đăng nhập lại trên máy này.',
+          tone: CalloutTone.warn,
+        ),
+        const SizedBox(height: 10),
+        for (final o in others) ...[
+          _OpCard(op: o, owner: o.userName),
+          const SizedBox(height: 10),
+        ],
+      ],
+      if (ops.isEmpty && others.isEmpty && device.unreadable == 0) ...[
         const SizedBox(height: 40),
         const EmptyState(
           icon: AppIcons.check,
@@ -189,6 +218,22 @@ class PendingScreen extends ConsumerWidget {
 
   List<Widget> _failedActions(BuildContext context, WidgetRef ref, OutboxOp o) {
     final debt = o.errorMeta.integerOrNull('debt_balance');
+    // Đơn này đang mở lại ở đơn đang tạo: không cho gửi lại bản cũ, kẻo lưu xong bản sửa thì
+    // máy chủ có cả hai.
+    if (ref.watch(orderDraftProvider.select((d) => d.replaces)) == o.id) {
+      return [
+        _ActionButton(
+          label: 'Sửa tiếp',
+          primary: true,
+          onPressed: () => _continueEditing(context),
+        ),
+        _ActionButton(
+          label: 'Bỏ',
+          danger: true,
+          onPressed: () => _discard(context, ref, o),
+        ),
+      ];
+    }
     return [
       if (o.isSale)
         _ActionButton(
@@ -230,18 +275,25 @@ class PendingScreen extends ConsumerWidget {
       );
       if (!ok || !context.mounted) return;
     }
+    // Bản cũ vẫn nằm ở "Cần xem lại" tới khi đơn sửa xong được lưu (xem [OrderDraft.replaces]):
+    // tắt app hay đổi tài khoản giữa chừng thì đơn không mất.
     final (customer, lines) = draftOf(o);
-    ref.read(orderDraftProvider.notifier).restore(customer, lines);
-    await ref.read(outboxProvider.notifier).remove(o.id);
+    ref
+        .read(orderDraftProvider.notifier)
+        .restore(customer, lines, replaces: o.id);
     if (!context.mounted) return;
+    _continueEditing(context);
     final given = o.info.integerOrNull('cash_given') ?? 0;
     final method = SalePaymentMethod.parse(o.info.strOrNull('method'));
-    context.go(isTablet(context) ? '/ban-hang' : '/ban-hang/don-dang-tao');
     showToast(
       context,
       'Đã mở lại đơn. Lúc bán khách ${method == SalePaymentMethod.transfer ? 'chuyển' : 'đưa'} ${money(given)}. Sửa xong bấm Thanh toán để lưu lại.',
     );
   }
+
+  /// Về đơn đang tạo (đơn vừa mở lại để sửa).
+  void _continueEditing(BuildContext context) =>
+      context.go(isTablet(context) ? '/ban-hang' : '/ban-hang/don-dang-tao');
 
   /// Nợ của khách đã giảm ở máy khác: thu bằng số nợ hiện tại thay cho số cũ.
   Future<void> _collectLess(
@@ -263,6 +315,7 @@ class PendingScreen extends ConsumerWidget {
       id: newOutboxId(),
       kind: o.kind,
       userId: o.userId,
+      userName: o.userName,
       stallId: o.stallId,
       createdAt: o.createdAt,
       path: o.path,
@@ -308,12 +361,16 @@ class _OpCard extends StatelessWidget {
     this.actions = const [],
     this.sending = false,
     this.onTap,
+    this.owner,
   });
 
   final OutboxOp op;
   final List<Widget> actions;
   final bool sending;
   final VoidCallback? onTap;
+
+  /// Tên người đã lưu, khi giao dịch là của tài khoản khác.
+  final String? owner;
 
   @override
   Widget build(BuildContext context) {
@@ -367,7 +424,7 @@ class _OpCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Lưu lúc ${time(o.createdAt)} ${dayMonth(o.createdAt)}, $detail',
+                  '${owner == null || owner!.isEmpty ? 'Lưu' : '$owner lưu'} lúc ${time(o.createdAt)} ${dayMonth(o.createdAt)}, $detail',
                   style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
                 ),
               ),

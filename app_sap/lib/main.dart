@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'api/api_config.dart';
 import 'app/router.dart';
 import 'core/layout.dart';
 import 'core/riverpod.dart';
@@ -18,6 +19,12 @@ import 'data/session.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Bản phát hành dựng thiếu địa chỉ máy chủ hoặc dùng http: dừng ở màn báo, không gửi gì đi.
+  final configError = apiConfigError();
+  if (configError != null) {
+    runApp(ConfigErrorApp(message: configError));
+    return;
+  }
   await initializeDateFormatting('vi_VN');
   // Máy tính bảng chỉ dùng chiều ngang, điện thoại chỉ dùng chiều dọc.
   await lockOrientationForDevice();
@@ -46,6 +53,40 @@ Future<void> main() async {
       child: AppSap(router: createAppRouter(container)),
     ),
   );
+}
+
+/// Màn duy nhất của một bản dựng sai cấu hình máy chủ, xem [apiConfigError].
+class ConfigErrorApp extends StatelessWidget {
+  const ConfigErrorApp({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'App chưa dùng được',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(message, textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class AppSap extends ConsumerStatefulWidget {

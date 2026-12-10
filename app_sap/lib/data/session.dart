@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_client.dart';
 import '../api/token_store.dart';
 import 'biometrics.dart';
+import 'offline/local_store.dart';
 
 export 'biometrics.dart' show BiometricOutcome;
 
@@ -118,7 +119,8 @@ class Session {
   /// ([SessionNotifier.consumeLoginPrompt]).
   final bool promptOnLogin;
 
-  /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập": token lưu vào kho bảo mật và không hết hạn.
+  /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập": token lưu vào kho bảo mật và chỉ hết hạn khi
+  /// bỏ app 30 ngày không dùng.
   final bool remembered;
 
   /// Số (chỉ chữ số) của tài khoản đã bật vân tay hoặc khuôn mặt trên máy này; `null` là chưa bật.
@@ -279,8 +281,8 @@ final accountProvider = Provider<int>(
 /// Đã bật vân tay thì mở app hoặc bấm "Khóa app" đều về màn Đăng nhập với phiên khóa
 /// ([Session.locked]); máy xác nhận đúng người thì dùng lại phiên đó ([unlockWithBiometric]).
 class SessionNotifier extends Notifier<Session> {
-  /// Token của phiên đang khóa, chờ mở bằng vân tay hoặc khuôn mặt.
-  String? _lockedToken;
+  // Token của phiên đang khóa không giữ trong bộ nhớ app: nó nằm trong kho bảo mật của máy và
+  // chỉ được lấy ra sau khi máy xác nhận đúng vân tay hoặc khuôn mặt ([unlockWithBiometric]).
 
   /// Bản `GET /me` gần nhất (bỏ token), để lưu khi bật vân tay.
   String? _meJson;
@@ -343,9 +345,8 @@ class SessionNotifier extends Notifier<Session> {
   /// "Khóa app": giữ phiên trên máy và về màn Đăng nhập; mở lại bằng vân tay hoặc khuôn mặt.
   /// Chỉ dùng khi [Session.biometricEnabled] (token đã nằm trong kho bảo mật).
   void lock() {
-    final token = _api.token;
-    if (!state.biometricEnabled || token == null) return;
-    _lockedToken = token;
+    if (!state.biometricEnabled || _api.token == null) return;
+    // Bỏ token khỏi bộ nhớ; bản trong kho bảo mật chờ lần mở bằng vân tay.
     _api.token = null;
     state = state.copyWith(locked: true, promptOnLogin: false, loggedIn: false);
   }
@@ -355,12 +356,23 @@ class SessionNotifier extends Notifier<Session> {
   /// thì xóa phiên và trả [BiometricOutcome.sessionEnded]. Mất mạng thì vẫn vào bằng
   /// bản `GET /me` đã lưu, như mở app có ghi nhớ đăng nhập.
   Future<BiometricOutcome> unlockWithBiometric() async {
-    final token = _lockedToken;
-    if (token == null) return BiometricOutcome.sessionEnded;
+    if (!state.locked) return BiometricOutcome.sessionEnded;
     final outcome = await _biometrics.authenticate(
       'Mở Sạp Rau Củ bằng vân tay hoặc khuôn mặt',
     );
     if (outcome != BiometricOutcome.success) return outcome;
+    // Máy đã xác nhận đúng người: giờ mới lấy token ra khỏi kho bảo mật.
+    final String? token;
+    try {
+      token = await _store.readToken();
+    } on Exception {
+      // Kho bảo mật tạm lỗi: phiên vẫn còn trong kho, thử lại hoặc nhập mật khẩu.
+      return BiometricOutcome.error;
+    }
+    if (token == null) {
+      await _clearLocal();
+      return BiometricOutcome.sessionEnded;
+    }
     _api.token = token;
     try {
       await refreshMe();
@@ -370,7 +382,6 @@ class SessionNotifier extends Notifier<Session> {
         return BiometricOutcome.sessionEnded;
       }
     }
-    _lockedToken = null;
     state = state.copyWith(locked: false, promptOnLogin: false, loggedIn: true);
     return BiometricOutcome.success;
   }
@@ -393,19 +404,19 @@ class SessionNotifier extends Notifier<Session> {
   /// Mất mạng thì vẫn vào app bằng bản đã lưu. Đã bật vân tay cho tài khoản đó thì
   /// không vào thẳng: giữ phiên khóa để màn Đăng nhập hỏi vân tay.
   Future<void> restore() async {
-    final String? token;
+    final bool stored;
     final String? cached;
     final bool remember;
     try {
       final bio = await _store.readBiometricPhone();
       state = state.copyWith(biometricPhone: () => bio);
-      token = await _store.readToken();
+      stored = await _store.hasToken();
       cached = await _store.readMe();
       remember = await _store.readRemember();
     } on Exception {
       return;
     }
-    if (token == null) return;
+    if (!stored) return;
     if (cached != null) {
       try {
         state = _applyMe(state, jsonDecode(cached) as Json);
@@ -417,7 +428,7 @@ class SessionNotifier extends Notifier<Session> {
     // Bản lưu hỏng thì không biết số nào: có vân tay là khóa, cho chắc.
     if (state.biometricPhone != null &&
         (state.phone.isEmpty || state.biometricEnabled)) {
-      _lockedToken = token;
+      // Token nằm yên trong kho bảo mật cho tới khi máy xác nhận đúng vân tay.
       state = state.copyWith(locked: true, promptOnLogin: true);
       return;
     }
@@ -426,6 +437,13 @@ class SessionNotifier extends Notifier<Session> {
       await _clearLocal();
       return;
     }
+    final String? token;
+    try {
+      token = await _store.readToken();
+    } on Exception {
+      return;
+    }
+    if (token == null) return;
     _api.token = token;
     state = state.copyWith(loggedIn: true);
     try {
@@ -462,9 +480,17 @@ class SessionNotifier extends Notifier<Session> {
       },
     );
     final token = res.str('token');
-    final oldToken = _lockedToken;
+    // Máy đang giữ một phiên khóa: lấy token của nó (trước khi kho bị ghi đè bên dưới) chỉ để
+    // đăng xuất phiên đó khỏi máy chủ. Mật khẩu vừa được máy chủ nhận nên không cần vân tay.
+    String? oldToken;
+    if (state.locked) {
+      try {
+        oldToken = await _store.readToken();
+      } on Exception {
+        // Không đọc được: phiên cũ tự hết hạn, hoặc đăng xuất ở mục Tài khoản.
+      }
+    }
     final before = state;
-    _lockedToken = null;
     _api.token = token;
     var next = _applyMe(
       state.copyWith(locked: false, promptOnLogin: false, remembered: remember),
@@ -554,7 +580,6 @@ class SessionNotifier extends Notifier<Session> {
   /// Dùng trong bài thử: vào thẳng trạng thái đã đăng nhập với một bản `GET /me`.
   @visibleForTesting
   void signInForTest(Json me) {
-    _lockedToken = null;
     state = _applyMe(
       state.copyWith(locked: false, promptOnLogin: false),
       me,
@@ -565,7 +590,6 @@ class SessionNotifier extends Notifier<Session> {
   @visibleForTesting
   void signOutForTest() {
     _api.token = null;
-    _lockedToken = null;
     state = state.copyWith(
       locked: false,
       promptOnLogin: false,
@@ -598,7 +622,6 @@ class SessionNotifier extends Notifier<Session> {
   /// Dữ liệu của tài khoản trong app cũng bỏ theo ([accountProvider]).
   Future<void> _clearLocal() async {
     _api.token = null;
-    _lockedToken = null;
     state = state.copyWith(
       loggedIn: false,
       locked: false,
@@ -615,6 +638,13 @@ class SessionNotifier extends Notifier<Session> {
       await _store.clear();
     } on Exception {
       // Kho bảo mật lỗi: token cũ sẽ bị máy chủ từ chối ở lần mở sau.
+    }
+    try {
+      // Bản chụp sản phẩm và công nợ khách không nằm lại trên máy sau khi phiên kết thúc.
+      // Hàng chờ gửi thì giữ: đó là giao dịch chưa lên máy chủ, mất là mất tiền.
+      await ref.read(localStoreProvider).write(offlineSnapshotKey, null);
+    } on Object {
+      // Không xóa được: lần đăng nhập sau tải bản mới đè lên.
     }
   }
 

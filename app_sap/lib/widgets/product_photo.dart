@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
+import '../api/api_config.dart';
 import '../core/theme.dart';
 import 'app_icon.dart';
 
@@ -95,7 +96,9 @@ class ProductPhoto extends StatelessWidget {
         if (src == null) return placeholder;
 
         // Giải mã ảnh vừa đủ cỡ khung để không giữ ảnh lớn trong bộ nhớ.
-        final token = ApiClient.instance.token;
+        // Token chỉ đi kèm khi ảnh nằm trên đúng máy chủ API.
+        final api = ApiClient.instance;
+        final token = isApiOrigin(src, api.baseUrl) ? api.token : null;
         final ratio = MediaQuery.devicePixelRatioOf(context);
         final width = box.maxWidth.isFinite
             ? (box.maxWidth * ratio).round()

@@ -37,14 +37,9 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
-            ? Password::min(12)
-                ->mixedCase()
-                ->letters()
-                ->numbers()
-                ->symbols()
-                ->uncompromised()
-            : null,
-        );
+        // Luật mật khẩu chung cho CRM và app sạp, giống nhau ở mọi môi trường: ít nhất 8 ký tự,
+        // có cả chữ và số. Nhờ vậy mật khẩu toàn số (12345678, chính số điện thoại) không qua.
+        // Mọi chỗ đặt mật khẩu mới dùng Password::defaults(), không tự khai luật riêng.
+        Password::defaults(fn (): Password => Password::min(8)->letters()->numbers());
     }
 }

@@ -301,9 +301,12 @@ class PaymentNotifier extends Notifier<PaymentState> {
           method: method,
           quote: quote,
           userId: who.userId ?? 0,
+          userName: who.staffName,
           stallId: who.stallId,
           offline: offline,
         ),
+        // Đơn mở lại từ "Cần xem lại": bản cũ bị thay khi bản này lưu xong.
+        replaces: order.replaces,
       );
       final SavedSale sale;
       switch (result) {

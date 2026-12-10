@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Khóa ký bản phát hành: android/key.properties (không đưa vào git), xem README mục "Ký bản Android".
+val keystoreFile = rootProject.file("key.properties")
+val keystoreProperties = Properties().apply {
+    if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
+}
+val hasReleaseKey = keystoreFile.exists()
+
+// Chỉ để chạy thử `flutter run --release` trên máy phát triển khi chưa có khóa phát hành.
+// Bản ký bằng khóa debug không được gửi cho ai: khóa debug ai cũng có.
+val allowDebugSigning = System.getenv("APP_SAP_ALLOW_DEBUG_SIGNING") == "1"
 
 android {
     namespace = "vn.claudemarket.app_sap"
@@ -15,7 +28,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "vn.claudemarket.app_sap"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -25,12 +37,38 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("release")
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
+    }
+}
+
+// Không có khóa phát hành thì dừng bản release ngay từ đầu, thay vì âm thầm ký bằng khóa debug.
+gradle.taskGraph.whenReady {
+    val releaseTasks = setOf("assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle")
+    val buildsRelease = allTasks.any { it.project == project && it.name in releaseTasks }
+    if (buildsRelease && !hasReleaseKey && !allowDebugSigning) {
+        throw GradleException(
+            "Chưa có khóa ký bản phát hành: thiếu android/key.properties. " +
+                "Tạo khóa theo README mục \"Ký bản Android\". " +
+                "Chỉ chạy thử trên máy phát triển thì đặt biến môi trường APP_SAP_ALLOW_DEBUG_SIGNING=1.",
+        )
     }
 }
 

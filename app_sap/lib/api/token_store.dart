@@ -7,6 +7,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// hoặc khi đã bật vân tay: lúc đó app chỉ dùng lại token sau khi máy xác nhận vân tay.
 abstract class TokenStore {
   Future<String?> readToken();
+
+  /// Kho đang giữ một token, mà không lấy nó ra. Phiên đang khóa bằng vân tay dùng cái này:
+  /// token chỉ được đọc sau khi máy xác nhận đúng người.
+  Future<bool> hasToken();
   Future<String?> readMe();
 
   /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập" không. Bản lưu cũ không có thì coi là có.
@@ -46,6 +50,9 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<String?> readToken() => _storage.read(key: _token);
+
+  @override
+  Future<bool> hasToken() => _storage.containsKey(key: _token);
 
   @override
   Future<String?> readMe() => _storage.read(key: _me);
@@ -100,7 +107,16 @@ class MemoryTokenStore implements TokenStore {
   String? appearance;
 
   @override
-  Future<String?> readToken() async => token;
+  Future<String?> readToken() async {
+    tokenReads++;
+    return token;
+  }
+
+  /// Số lần token được lấy ra khỏi kho, để bài thử kiểm phiên khóa không đọc token sớm.
+  int tokenReads = 0;
+
+  @override
+  Future<bool> hasToken() async => token != null;
 
   @override
   Future<String?> readMe() async => me;

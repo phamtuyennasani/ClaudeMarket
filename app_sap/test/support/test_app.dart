@@ -43,12 +43,18 @@ Future<void> loadTestFonts() async {
     )..addFont(Future.value(ByteData.view(bytes.buffer)))).load();
   }
 
-  const dir = '/System/Library/Fonts/Supplemental';
+  // macOS, rồi Windows: máy nào có Arial ở đâu thì nạp ở đó.
+  final (regular, bold) = Platform.isWindows
+      ? (r'C:\Windows\Fonts\arial.ttf', r'C:\Windows\Fonts\arialbd.ttf')
+      : (
+          '/System/Library/Fonts/Supplemental/Arial.ttf',
+          '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+        );
   for (final f in ['Inter_regular', 'Inter_500']) {
-    await load(f, '$dir/Arial.ttf');
+    await load(f, regular);
   }
   for (final f in ['Inter_600', 'Inter_700']) {
-    await load(f, '$dir/Arial Bold.ttf');
+    await load(f, bold);
   }
 }
 

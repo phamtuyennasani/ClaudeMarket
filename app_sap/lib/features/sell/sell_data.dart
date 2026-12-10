@@ -144,6 +144,11 @@ class SellCatalogNotifier extends Notifier<SellCatalog> {
 
     ref.listen(outboxProvider, (_, _) => redraw());
     ref.listen(offlineSnapshotProvider, (_, _) => redraw());
+    // Mở lại một đơn "cần xem lại": hàng của nó trở về số còn để chọn lại.
+    ref.listen(
+      orderDraftProvider.select((d) => d.replaces),
+      (_, _) => redraw(),
+    );
     // Gửi bù xong: lấy lại số của máy chủ.
     ref.listen(syncRevisionProvider, (_, _) {
       if (state.products != null) unawaited(load());

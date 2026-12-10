@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
+import '../order_draft.dart';
 import '../session.dart';
 import 'local_store.dart';
 import 'outbox.dart';
@@ -55,7 +56,7 @@ final offlineSnapshotProvider =
     );
 
 class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
-  static const storeKey = 'offline.snapshot.v1';
+  static const storeKey = offlineSnapshotKey;
 
   /// Không tải lại quá thường: mở Bán hàng liên tục chỉ tải một lần mỗi chừng này.
   static const minInterval = Duration(minutes: 2);
@@ -70,9 +71,12 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
   OfflineSnapshot? build() {
     _stallId = ref.watch(sessionProvider.select((s) => s.stallId));
     ref.watch(accountProvider);
+    // Chỉ giữ bản chụp trong bộ nhớ khi đang đăng nhập: đăng xuất hoặc khóa app thì bỏ, mở lại
+    // bằng vân tay thì đọc lại từ máy.
+    final loggedIn = ref.watch(sessionProvider.select((s) => s.loggedIn));
     _lastTry = null;
     _loading = null;
-    unawaited(_restore());
+    if (loggedIn) unawaited(_restore());
     return null;
   }
 
@@ -142,9 +146,20 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
   final snap = ref.watch(offlineSnapshotProvider);
   if (snap == null) return null;
   final ops = ref.watch(outboxProvider);
+  // Giao dịch chưa gửi của tài khoản khác đã bán ở cùng sạp trên máy này: hàng đã ra khỏi sạp,
+  // tiền đã thu, nên người đang dùng máy cũng phải thấy tồn và nợ đã trừ chúng.
+  final others = ref.watch(outboxDeviceProvider).others;
+  // Đơn "cần xem lại" đang mở lại ở đơn đang tạo: hàng của nó là hàng của đơn đang sửa,
+  // không trừ ở đây kẻo người bán không chọn lại được đúng số đó.
+  final reopened = ref.watch(orderDraftProvider.select((d) => d.replaces));
   final lots = <int, int>{};
   final debts = <int, int>{};
-  for (final o in ops) {
+  for (final o in [
+    ...ops,
+    for (final o in others)
+      if (o.stallId == snap.stallId) o,
+  ]) {
+    if (o.id == reopened) continue;
     // Đã gửi trước lúc tải bản chụp thì bản chụp đã tính rồi.
     final counted =
         o.status == OutboxStatus.sent &&

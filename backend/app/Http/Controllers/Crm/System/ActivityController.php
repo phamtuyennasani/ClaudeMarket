@@ -20,7 +20,8 @@ class ActivityController extends CrmController
     /**
      * Giới hạn nhật ký theo phạm vi sạp và quyền giá vốn. Người bị giới hạn sạp chỉ thấy dòng gắn với sạp của mình,
      * không thấy dòng chung của đầu mối (danh mục, cài đặt, nhân viên đầu mối). Người không có quyền giá vốn
-     * không thấy dòng về giá vốn và tiền trả nhà cung cấp.
+     * không thấy dòng về giá vốn và tiền trả nhà cung cấp. Ngoài chủ đầu mối, không ai thấy dòng về tài khoản
+     * đầu mối và cài đặt.
      *
      * @param  Builder<ActivityLog>  $query
      * @return Builder<ActivityLog>
@@ -31,6 +32,20 @@ class ActivityController extends CrmController
 
         if (! CrmAccess::seesCost($user)) {
             $query->where('action', 'not like', 'payable.%')->where('action', 'not like', '%cost_price%');
+        }
+
+        if (! $user->isOwner()) {
+            // Tài khoản, quyền của nhân viên đầu mối và cài đặt chung là trang riêng của chủ đầu mối;
+            // các dòng đó còn ghi số điện thoại đăng nhập.
+            $query->where('action', 'not like', 'team.%')
+                ->where('action', 'not like', 'settings.%')
+                // Sửa thông tin tài khoản ghi số điện thoại cũ và mới: chỉ thấy dòng của chính mình.
+                ->where(fn ($b) => $b->where('action', '!=', 'auth.profile_updated')->orWhere('user_id', $user->id));
+
+            // Dòng về nhân viên sạp ghi số điện thoại: cần quyền xem danh mục Nhân viên sạp.
+            if (! CrmAccess::canView($user, 'cat_staff')) {
+                $query->where('action', 'not like', 'staff.%');
+            }
         }
 
         return $query;

@@ -19,7 +19,7 @@ class AccountService
     /** @return array<int, mixed> */
     public static function passwordRules(): array
     {
-        return ['required', 'string', 'max:100', new PlainPassword, Password::min(8)];
+        return ['required', 'string', 'max:100', new PlainPassword, Password::defaults()];
     }
 
     /**

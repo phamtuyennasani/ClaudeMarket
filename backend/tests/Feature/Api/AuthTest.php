@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Support\LoginThrottle;
 
 class AuthTest extends MarketTestCase
 {
@@ -87,8 +88,30 @@ class AuthTest extends MarketTestCase
 
         $admin = User::factory()->create(['phone' => '0901555001', 'password' => 'matkhau-thu-nghiem']);
         $admin->forceFill(['role' => UserRole::Admin])->save();
+        // Tài khoản CRM nhập đúng mật khẩu cũng nhận câu trả lời y như sai mật khẩu:
+        // app không được thành chỗ thử mật khẩu của chủ đầu mối.
         $this->postJson('/api/v1/auth/login', ['phone' => '0901555001', 'password' => 'matkhau-thu-nghiem'])
-            ->assertStatus(403)->assertJsonPath('code', 'NO_STALL');
+            ->assertStatus(422)->assertJsonPath('code', 'INVALID_CREDENTIALS');
+    }
+
+    public function test_a_phone_is_locked_after_too_many_wrong_passwords_from_any_address(): void
+    {
+        // Mỗi lần thử đi từ một địa chỉ mạng khác, nên giới hạn theo địa chỉ không chặn được.
+        foreach (range(1, LoginThrottle::MAX_ATTEMPTS) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => '10.0.'.intdiv($i, 250).'.'.($i % 250 + 1)])
+                ->postJson('/api/v1/auth/login', ['phone' => '0935555447', 'password' => 'sai-'.$i])
+                ->assertStatus(422)->assertJsonPath('code', 'INVALID_CREDENTIALS');
+        }
+
+        // Hết lượt: mật khẩu đúng cũng phải chờ, từ địa chỉ mới cũng vậy.
+        $this->withServerVariables(['REMOTE_ADDR' => '10.9.9.9'])
+            ->postJson('/api/v1/auth/login', ['phone' => '0935555447', 'password' => 'matkhau-thu-nghiem'])
+            ->assertStatus(429)->assertJsonPath('code', 'TOO_MANY_ATTEMPTS');
+
+        $this->travel(LoginThrottle::DECAY_SECONDS + 1)->seconds();
+        $this->withServerVariables(['REMOTE_ADDR' => '10.9.9.9'])
+            ->postJson('/api/v1/auth/login', ['phone' => '0935555447', 'password' => 'matkhau-thu-nghiem'])
+            ->assertOk();
     }
 
     public function test_requests_without_a_token_are_unauthorized(): void
@@ -149,9 +172,9 @@ class AuthTest extends MarketTestCase
         $tablet = $this->login('iPad', 'tablet');
         $this->assertNotNull($response->json('expires_at'));
 
-        // Bật vân tay: phiên của máy này không hết hạn nữa.
+        // Bật vân tay: phiên của máy này sống qua hạn 16 giờ, nhưng vẫn có hạn.
         $this->asToken($phone)->putJson('/api/v1/auth/remember', ['remember' => true])
-            ->assertOk()->assertJsonPath('expires_at', null);
+            ->assertOk()->assertJsonPath('expires_at', fn ($v) => is_string($v));
         $this->travel(17)->hours();
         $this->asToken($phone)->getJson('/api/v1/me')->assertOk();
 
@@ -166,6 +189,22 @@ class AuthTest extends MarketTestCase
         // Máy kia không bị đổi.
         $this->asToken($tablet)->getJson('/api/v1/me')->assertOk();
         $this->asToken($tablet)->putJson('/api/v1/auth/remember', [])->assertStatus(422);
+    }
+
+    public function test_a_remembered_session_expires_after_idle_days_and_slides_while_used(): void
+    {
+        config(['market.remember_days' => 30]);
+        $token = $this->login();
+
+        // Dùng đều thì hạn lùi ra: 3 lần cách nhau 20 ngày vẫn còn phiên.
+        foreach (range(1, 3) as $ignored) {
+            $this->travel(20)->days();
+            $this->asToken($token)->getJson('/api/v1/me')->assertOk();
+        }
+
+        // Bỏ không dùng quá 30 ngày thì phải đăng nhập lại.
+        $this->travel(31)->days();
+        $this->asToken($token)->getJson('/api/v1/me')->assertUnauthorized();
     }
 
     public function test_logout_revokes_only_the_current_device(): void

@@ -114,6 +114,10 @@ class ProductImagePagesTest extends CrmWebTestCase
         $this->act('post', '/catalog/products', $this->form('Bí xanh', ['image' => UploadedFile::fake()->image('to.jpg')->size(5 * 1024 + 1)]))
             ->assertSessionHasErrors(['image' => 'Ảnh sản phẩm tối đa 5 MB.']);
 
+        // Tệp nhỏ nhưng khai kích thước quá lớn: từ chối trước khi giải nén.
+        $this->act('post', '/catalog/products', $this->form('Bí xanh', ['image' => UploadedFile::fake()->image('dai.png', ProductImage::MAX_INPUT_SIDE + 1, 4)]))
+            ->assertSessionHasErrors(['image' => 'Ảnh có kích thước quá lớn. Chọn ảnh nhỏ hơn 50 triệu điểm ảnh.']);
+
         $this->assertFalse(Product::query()->where('name', 'Bí xanh')->exists());
         $this->assertSame([], $this->disk()->allFiles());
     }

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Support\LoginThrottle;
 use App\Support\VietText;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -40,13 +41,30 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::authenticateUsing(function (Request $request): User {
             $phone = VietText::phone($request->string(Fortify::username())->toString());
+            $password = $request->string('password')->toString();
+
+            // Giới hạn theo số điện thoại trên mọi địa chỉ mạng, chung với app sạp.
+            if (($wait = LoginThrottle::secondsBlocked($phone)) > 0) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => LoginThrottle::message($wait),
+                ])->status(429);
+            }
+
             $user = $phone === null ? null : User::query()->where('phone', $phone)->first();
 
-            if ($user === null || ! Hash::check($request->string('password')->toString(), $user->password)) {
+            if ($user === null) {
+                LoginThrottle::burn($password);
+            }
+
+            if ($user === null || ! Hash::check($password, $user->password)) {
+                LoginThrottle::hit($phone);
+
                 throw ValidationException::withMessages([
                     Fortify::username() => 'Số điện thoại hoặc mật khẩu không đúng.',
                 ]);
             }
+
+            LoginThrottle::clear($phone);
 
             if (! $user->usesCrm()) {
                 throw ValidationException::withMessages([

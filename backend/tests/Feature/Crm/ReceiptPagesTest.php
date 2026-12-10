@@ -310,6 +310,9 @@ class ReceiptPagesTest extends CrmWebTestCase
         $line = $this->line($receipt, 'Su su');
         $this->act('put', '/receipts/'.$receipt->id.'/prices', ['lines' => [['line_id' => $line->id, 'cost_price' => 10000]]])
             ->assertSessionHas('error', 'Tài khoản của bạn không có quyền nhập giá vốn.');
+        // Gửi đúng số đang lưu cũng bị từ chối y như vậy: câu trả lời không được cho biết đoán trúng hay trật.
+        $this->act('put', '/receipts/'.$receipt->id.'/prices', ['lines' => [['line_id' => $line->id, 'cost_price' => 60000]]])
+            ->assertSessionHas('error', 'Tài khoản của bạn không có quyền nhập giá vốn.');
         $this->assertSame(60000, $this->lotOf($receipt, 'Su su')->cost_price);
 
         // Người có quyền giá vốn thấy đủ.

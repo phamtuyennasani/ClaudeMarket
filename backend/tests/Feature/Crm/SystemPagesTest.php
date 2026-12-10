@@ -7,6 +7,7 @@ use App\Models\Announcement;
 use App\Models\User;
 use App\Notifications\MarketNotification;
 use App\Rules\PlainPassword;
+use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
 use App\Support\MarketSettings;
 use Illuminate\Support\Facades\Hash;
@@ -181,6 +182,21 @@ class SystemPagesTest extends CrmWebTestCase
         $this->assertNotContains('receipt.cost_price_entered', $actions);
         $this->assertStringNotContainsString('60.000', (string) json_encode($response->inertiaProps('logs'), JSON_UNESCAPED_UNICODE));
 
+        // Dòng về tài khoản đầu mối, cài đặt, nhân viên sạp và số điện thoại của người khác: chỉ chủ đầu mối thấy.
+        Activity::log(null, $this->admin, 'team.created', $noCost, [], 'Người mới, 0901555099');
+        Activity::log(null, $this->admin, 'settings.updated', null, ['key' => 'video_max_mb'], 'Dung lượng video');
+        Activity::log(null, $this->admin, 'auth.profile_updated', $this->admin, [], 'Chủ đầu mối', 'Chủ, 0901555001', 'Chủ, 0901555002');
+        Activity::log($this->stall->id, $this->admin, 'staff.updated', $this->staff, [], 'Trần Thị Mai', 'Mai, 0935555447', 'Mai, 0935555440');
+        $response = $this->get('/activity')->assertOk();
+        $actions = collect($response->inertiaProps('logs.data'))->pluck('action');
+        foreach (['team.created', 'settings.updated', 'auth.profile_updated', 'staff.updated'] as $hidden) {
+            $this->assertNotContains($hidden, $actions);
+        }
+        $this->assertStringNotContainsString('0901555', (string) json_encode($response->inertiaProps('logs'), JSON_UNESCAPED_UNICODE));
+        $actions = collect($this->signIn($this->admin)->get('/activity')->inertiaProps('logs.data'))->pluck('action');
+        $this->assertContains('team.created', $actions);
+        $this->assertContains('staff.updated', $actions);
+
         // Kế toán chỉ phụ trách Sạp A1: không thấy thao tác ở Sạp A2.
         $scoped = $this->makeWholesale('accountant', [$this->stall]);
         $response = $this->signIn($scoped)->get('/activity')->assertOk();
@@ -202,7 +218,7 @@ class SystemPagesTest extends CrmWebTestCase
         }
 
         $this->act('put', '/settings', ['bao_due_days' => 9])->assertForbidden();
-        $this->act('post', '/team', ['name' => 'Người mới', 'phone' => '0901555099', 'password' => Str::random(12), 'template' => 'viewer'])->assertForbidden();
+        $this->act('post', '/team', ['name' => 'Người mới', 'phone' => '0901555099', 'password' => Str::random(10).'a1', 'template' => 'viewer'])->assertForbidden();
         // Không tự nâng quyền cho mình được.
         $this->act('put', '/team/'.$accountant->id.'/permissions', ['levels' => ['cat_staff' => 2], 'can_view_cost' => true, 'stall_scope' => 'all'])->assertForbidden();
 
@@ -238,8 +254,8 @@ class SystemPagesTest extends CrmWebTestCase
 
     public function test_owner_changes_their_own_password(): void
     {
-        $current = Str::random(12);
-        $next = Str::random(12);
+        $current = Str::random(10).'a1';
+        $next = Str::random(10).'a1';
         $this->admin->forceFill(['password' => $current])->save();
         $this->signIn($this->admin);
 
@@ -266,7 +282,7 @@ class SystemPagesTest extends CrmWebTestCase
 
     public function test_owner_adds_a_wholesale_member_from_a_template(): void
     {
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
 
         $response = $this->signIn($this->admin)->act('post', '/team', [
             'name' => 'Phạm  Thị Hoa', 'phone' => '0901 555 010', 'password' => $password, 'template' => 'accountant',
@@ -357,7 +373,7 @@ class SystemPagesTest extends CrmWebTestCase
     public function test_owner_resets_password_and_locks_a_member(): void
     {
         $member = $this->makeWholesale('warehouse');
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
         $this->signIn($this->admin);
 
         $this->act('put', '/team/'.$member->id, ['name' => 'Lý Văn Kho', 'phone' => '0901555020'])->assertSessionHas('success');
@@ -379,7 +395,7 @@ class SystemPagesTest extends CrmWebTestCase
     public function test_owner_account_and_stall_staff_are_not_team_targets(): void
     {
         $this->signIn($this->admin);
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
 
         // Tài khoản chủ đầu mối không khóa, không đổi quyền, không đặt lại mật khẩu ở trang này.
         $this->act('post', '/team/'.$this->admin->id.'/lock')->assertSessionHas('error');

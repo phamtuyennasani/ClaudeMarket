@@ -406,11 +406,13 @@ class ReceiptAdminService
                 }
 
                 if (array_key_exists('cost_price', $row) && self::price($row['cost_price']) !== null) {
+                    // Kiểm quyền trước khi so với giá đang lưu: nếu chỉ báo lỗi khi giá gửi lên khác giá
+                    // đang lưu thì người không có quyền thử lần lượt các giá là dò ra được giá vốn.
+                    if (! CrmAccess::seesCost($actor)) {
+                        throw DomainException::forbidden('Tài khoản của bạn không có quyền nhập giá vốn.', 'COST_PRICE_FORBIDDEN');
+                    }
                     $price = (int) $row['cost_price'];
                     if ($price !== $lot->cost_price) {
-                        if (! CrmAccess::seesCost($actor)) {
-                            throw DomainException::forbidden('Tài khoản của bạn không có quyền nhập giá vốn.', 'COST_PRICE_FORBIDDEN');
-                        }
                         $paid[$lot->supplier_id ?? 0] ??= PayableService::isPaid($receipt->id, $lot->supplier_id);
                         if ($paid[$lot->supplier_id ?? 0]) {
                             throw DomainException::conflict(

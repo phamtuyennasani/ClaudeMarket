@@ -23,7 +23,7 @@ class AccountPageTest extends CrmWebTestCase
 
     public function test_any_crm_user_opens_their_own_account_page(): void
     {
-        $member = $this->member(Str::random(12));
+        $member = $this->member(Str::random(10).'a1');
 
         $this->signIn($member)->get('/account')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->component('crm/account/Index')
@@ -43,7 +43,7 @@ class AccountPageTest extends CrmWebTestCase
 
     public function test_user_renames_themselves_without_a_password(): void
     {
-        $member = $this->member(Str::random(12));
+        $member = $this->member(Str::random(10).'a1');
         $this->signIn($member);
 
         $this->act('put', '/account', ['name' => '  Lý  Văn Khoa ', 'phone' => '0901 555 020'])
@@ -59,7 +59,7 @@ class AccountPageTest extends CrmWebTestCase
 
     public function test_changing_the_login_phone_needs_the_current_password(): void
     {
-        $password = Str::random(12);
+        $password = Str::random(10).'a1';
         $member = $this->member($password);
         $this->signIn($member);
 
@@ -82,7 +82,7 @@ class AccountPageTest extends CrmWebTestCase
 
     public function test_phone_is_checked_against_existing_accounts_before_saving(): void
     {
-        $member = $this->member(Str::random(12));
+        $member = $this->member(Str::random(10).'a1');
         $this->signIn($member);
 
         // Số chưa ai dùng, viết có khoảng trắng vẫn được chuẩn hóa.
@@ -113,8 +113,8 @@ class AccountPageTest extends CrmWebTestCase
 
     public function test_wholesale_staff_changes_their_own_password(): void
     {
-        $current = Str::random(12);
-        $next = Str::random(12);
+        $current = Str::random(10).'a1';
+        $next = Str::random(10).'a1';
         $member = $this->member($current);
         $this->signIn($member);
 
@@ -132,5 +132,31 @@ class AccountPageTest extends CrmWebTestCase
         // Chỉ đổi của chính mình: mật khẩu chủ đầu mối không bị đụng tới, phiên đang dùng vẫn còn.
         $this->assertFalse(Hash::check($next, $this->admin->refresh()->password));
         $this->get('/account')->assertOk();
+    }
+
+    public function test_a_password_changed_elsewhere_signs_this_session_out(): void
+    {
+        $member = $this->member(Str::random(10).'a1');
+        $this->signIn($member)->get('/account')->assertOk();
+
+        // Mật khẩu đổi ở máy khác (hoặc chủ đầu mối đặt lại): phiên này còn giữ dấu mật khẩu cũ.
+        User::query()->whereKey($member->id)->update(['password' => Hash::make(Str::random(10).'a1')]);
+        $this->app['auth']->forgetGuards();
+
+        $this->get('/account')->assertRedirect(route('login'));
+        $this->assertGuest('web');
+    }
+
+    public function test_the_new_password_needs_letters_and_digits(): void
+    {
+        $current = Str::random(6).'a1';
+        $member = $this->member($current);
+        $this->signIn($member);
+
+        foreach (['12345678', 'matkhaumoi'] as $weak) {
+            $this->act('put', '/account/password', ['current_password' => $current, 'password' => $weak, 'password_confirmation' => $weak])
+                ->assertSessionHasErrors('password');
+        }
+        $this->assertTrue(Hash::check($current, $member->refresh()->password));
     }
 }

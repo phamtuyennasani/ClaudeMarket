@@ -22,6 +22,11 @@ final class ProductImage
 {
     public const MAX_SIDE = 800;
 
+    /** Giới hạn ảnh tải lên trước khi giải nén: máy ảnh điện thoại 50 MP vẫn lọt, ảnh dựng để phá bộ nhớ thì không. */
+    public const MAX_INPUT_SIDE = 12000;
+
+    public const MAX_INPUT_PIXELS = 50_000_000;
+
     /** Các loại ảnh nhận khi tải lên. */
     public const MIMES = 'image/jpeg,image/png,image/webp';
 
@@ -50,7 +55,14 @@ final class ProductImage
             ];
         }
 
-        $image = @imagecreatefromstring($raw);
+        // Tệp nén nhỏ vẫn có thể khai kích thước rất lớn; giải nén ra sẽ ngốn hết bộ nhớ máy chủ.
+        // Đọc kích thước ở phần đầu tệp trước, quá cỡ thì từ chối mà chưa giải nén.
+        $size = @getimagesizefromstring($raw);
+        if ($size !== false && ($size[0] > self::MAX_INPUT_SIDE || $size[1] > self::MAX_INPUT_SIDE || $size[0] * $size[1] > self::MAX_INPUT_PIXELS)) {
+            throw ValidationException::withMessages(['image' => 'Ảnh có kích thước quá lớn. Chọn ảnh nhỏ hơn 50 triệu điểm ảnh.']);
+        }
+
+        $image = $size === false ? false : @imagecreatefromstring($raw);
         if ($image === false) {
             throw ValidationException::withMessages(['image' => 'Không đọc được ảnh này. Chọn ảnh JPG, PNG hoặc WebP khác.']);
         }

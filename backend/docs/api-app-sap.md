@@ -41,9 +41,9 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 
 | Lệnh | Việc |
 |---|---|
-| `POST /auth/login` | `phone`, `password`, tùy chọn `device_name`, `device_type` (`phone`/`tablet`), `platform` (`android`/`ios`/`ipados`/`web`), `remember`. Trả `token` và toàn bộ ngữ cảnh như `GET /me`. Không tích `remember` thì token hết hạn sau 16 giờ. |
+| `POST /auth/login` | `phone`, `password`, tùy chọn `device_name`, `device_type` (`phone`/`tablet`), `platform` (`android`/`ios`/`ipados`/`web`), `remember`. Trả `token`, `expires_at` và toàn bộ ngữ cảnh như `GET /me`. Không tích `remember` thì token hết hạn sau 16 giờ; có tích thì hết hạn sau 30 ngày không dùng app (`MARKET_REMEMBER_DAYS`), mỗi lần gọi API thì hạn lùi ra. |
 | `POST /auth/logout` | Đăng xuất khỏi máy này. |
-| `PUT /auth/remember` | `remember` (bool). Đổi hạn phiên của máy này: `true` thì không hết hạn, `false` thì hết hạn sau 16 giờ kể từ lúc gọi. Trả `expires_at`. App gọi khi bật vân tay/khuôn mặt mà lúc đăng nhập không tích "Ghi nhớ đăng nhập", và khi tắt lại. |
+| `PUT /auth/remember` | `remember` (bool). Đổi hạn phiên của máy này: `true` thì thành phiên ghi nhớ (hết hạn sau 30 ngày không dùng app), `false` thì hết hạn sau 16 giờ kể từ lúc gọi. Trả `expires_at`. App gọi khi bật vân tay/khuôn mặt mà lúc đăng nhập không tích "Ghi nhớ đăng nhập", và khi tắt lại. |
 | `GET /me` | `user`, `stall`, `shift` (ca đang mở), `device`, `other_devices`, `badges`. Gọi khi mở app và khi quay lại foreground. |
 | `GET /me/badges` | `receipts_todo` (số trên nút Nhận hàng), `notifications_unread` (số trên nút Thêm). |
 | `PUT /me/password` | `current_password`, `password`, `password_confirmation`. Các máy khác bị đăng xuất. App phải tắt vân tay/khuôn mặt và mời bật lại. |
@@ -53,9 +53,15 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 
 Vân tay và khuôn mặt do máy giữ, máy chủ không biết tới. Bật vân tay thì app giữ token trong kho
 bảo mật của máy và chỉ dùng lại sau khi máy xác nhận đúng vân tay hoặc khuôn mặt; token đó phải
-không hết hạn (`remember: true` lúc đăng nhập, hoặc `PUT /auth/remember`).
+là phiên ghi nhớ (`remember: true` lúc đăng nhập, hoặc `PUT /auth/remember`). Bỏ app quá 30 ngày thì
+token hết hạn, lệnh kế tiếp trả 401 và người dùng đăng nhập lại bằng mật khẩu.
 
-Mã lỗi: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWORD_INVALID`.
+Đăng nhập sai bị giới hạn hai lớp: 5 lần một phút cho mỗi số điện thoại trên mỗi địa chỉ mạng, và
+20 lần trong 15 phút cho mỗi số điện thoại trên mọi địa chỉ (chung với CRM). Vượt thì 429
+`TOO_MANY_ATTEMPTS`. Tài khoản CRM (chủ, nhân viên đầu mối) đăng nhập ở app nhận `INVALID_CREDENTIALS`
+như sai mật khẩu. Mật khẩu mới cần ít nhất 8 ký tự, có cả chữ và số.
+
+Mã lỗi: `INVALID_CREDENTIALS`, `TOO_MANY_ATTEMPTS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWORD_INVALID`.
 
 ## Bán hàng (A02 đến A06)
 

@@ -74,7 +74,8 @@ class StallStaffController extends CrmController
         $staff = new User;
         $staff->forceFill([
             'name' => self::name($data['name']),
-            'phone' => $this->accounts->phone($data['phone']),
+            // Chỉ chủ đầu mối được biết số đã có là của tài khoản nào.
+            'phone' => $this->accounts->phone($data['phone'], null, $actor->isOwner()),
             'password' => $data['password'],
             'role' => UserRole::StallStaff,
             'stall_id' => $stall->id,
@@ -97,7 +98,7 @@ class StallStaffController extends CrmController
         $before = $staff->name.', '.$staff->phone;
         $staff->forceFill([
             'name' => self::name($data['name']),
-            'phone' => $this->accounts->phone($data['phone'], $staff->id),
+            'phone' => $this->accounts->phone($data['phone'], $staff->id, $actor->isOwner()),
         ])->save();
 
         Activity::log($staff->stall_id, $actor, 'staff.updated', $staff, [], $staff->name, $before, $staff->name.', '.$staff->phone);

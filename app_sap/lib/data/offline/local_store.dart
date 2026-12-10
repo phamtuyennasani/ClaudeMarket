@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// sản phẩm, lô, khách ([offlineSnapshotProvider]). Mỗi khóa một chuỗi JSON.
 ///
 /// Không phải kho bảo mật: chỉ có số liệu bán hàng của sạp, không có token hay mật khẩu.
+/// Bản chụp bị xóa khi phiên kết thúc (đăng xuất, phiên hết hạn); hàng chờ gửi thì giữ.
 abstract class LocalStore {
   Future<String?> read(String key);
 
@@ -31,8 +32,14 @@ class MemoryLocalStore implements LocalStore {
   /// Giả máy không ghi được (bộ nhớ đầy, trình duyệt chặn).
   bool failWrites = false;
 
+  /// Giả máy chưa đọc được bộ nhớ (kho của máy lỗi lúc mở app).
+  bool failReads = false;
+
   @override
-  Future<String?> read(String key) async => data[key];
+  Future<String?> read(String key) async {
+    if (failReads) throw StateError('Không đọc được bộ nhớ máy');
+    return data[key];
+  }
 
   @override
   Future<void> write(String key, String? value) async {
@@ -44,6 +51,9 @@ class MemoryLocalStore implements LocalStore {
     }
   }
 }
+
+/// Khóa của bản chụp sản phẩm, lô, khách ([offlineSnapshotProvider]) trong [LocalStore].
+const offlineSnapshotKey = 'offline.snapshot.v1';
 
 /// Kho trên máy của app; bài thử thay bằng [MemoryLocalStore].
 final localStoreProvider = Provider<LocalStore>((ref) => PrefsLocalStore());

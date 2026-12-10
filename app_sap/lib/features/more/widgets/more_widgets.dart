@@ -30,8 +30,10 @@ abstract final class MoreColors {
 Future<void> confirmLogout(BuildContext context) async {
   // Lấy trước khi mở hộp: lúc bấm xong, màn gọi hàm này có thể đã đóng.
   final providers = context.providers;
+  final waiting = providers.read(outboxCountsProvider);
+  final open = waiting.pending + waiting.failed;
   if (providers.read(sessionProvider).biometricEnabled) {
-    final lock = await _askLockOrSignOut(context);
+    final lock = await _askLockOrSignOut(context, open: open);
     if (lock == null || !context.mounted) return;
     final session = providers.read(sessionProvider.notifier);
     if (lock) {
@@ -41,8 +43,6 @@ Future<void> confirmLogout(BuildContext context) async {
     }
     return;
   }
-  final waiting = providers.read(outboxCountsProvider);
-  final open = waiting.pending + waiting.failed;
   final ok = await showConfirm(
     context,
     title: 'Đăng xuất khỏi máy này?',
@@ -60,8 +60,8 @@ Future<void> confirmLogout(BuildContext context) async {
 }
 
 /// Đã bật vân tay: hỏi "Khóa app" (true, mở lại bằng vân tay) hay "Đăng xuất hẳn" (false).
-/// Đóng hộp thì trả về null.
-Future<bool?> _askLockOrSignOut(BuildContext context) {
+/// Đóng hộp thì trả về null. [open]: số giao dịch lưu lúc mất mạng chưa gửi, để nhắc.
+Future<bool?> _askLockOrSignOut(BuildContext context, {int open = 0}) {
   return showAppModal<bool>(
     context,
     title: 'Đăng xuất khỏi máy này?',
@@ -87,7 +87,8 @@ Future<bool?> _askLockOrSignOut(BuildContext context) {
         ),
         const SizedBox(height: 14),
         Text(
-          'Đơn đã lưu và ca đang mở không bị ảnh hưởng.',
+          'Đơn đã lưu và ca đang mở không bị ảnh hưởng.'
+          '${open > 0 ? ' Máy còn $open giao dịch lưu lúc mất mạng chưa gửi: chúng vẫn nằm trên máy và chỉ gửi khi bạn mở lại hoặc đăng nhập lại trên máy này.' : ''}',
           style: AppText.s(13.5, c: AppColors.textMuted, lh: 20),
         ),
       ],

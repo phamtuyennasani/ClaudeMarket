@@ -14,17 +14,28 @@ use Illuminate\Support\Facades\Notification;
 final class Notifier
 {
     /**
-     * Gửi tới chủ đầu mối và các nhân viên đầu mối có sạp này trong phạm vi.
+     * Loại thông báo thuộc chức năng nào của CRM, theo phần trước dấu chấm của `kind`.
+     * Người không xem được chức năng đó thì không nhận thông báo về nó.
+     *
+     * @var array<string, string>
+     */
+    private const FEATURE_OF_KIND = ['receipt' => 'receipts', 'shift' => 'shifts'];
+
+    /**
+     * Gửi tới chủ đầu mối và các nhân viên đầu mối có sạp này trong phạm vi và xem được chức năng liên quan.
      *
      * @param  array<string, mixed>  $data
      */
     public static function wholesaler(int $stallId, string $kind, string $title, string $body, array $data = []): void
     {
+        $feature = self::FEATURE_OF_KIND[explode('.', $kind)[0]] ?? null;
+
         $users = User::query()
             ->whereIn('role', [UserRole::Admin, UserRole::WholesaleStaff])
             ->where('is_active', true)
             ->get()
-            ->filter(fn (User $user): bool => CrmAccess::inScope($user, $stallId));
+            ->filter(fn (User $user): bool => CrmAccess::inScope($user, $stallId)
+                && ($feature === null || CrmAccess::canView($user, $feature)));
 
         Notification::send($users, new MarketNotification($kind, $title, $body, ['stall_id' => $stallId] + $data));
     }
