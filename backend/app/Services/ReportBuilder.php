@@ -341,6 +341,7 @@ class ReportBuilder
             $out[] = [
                 'product_id' => $productId,
                 'name' => $product === null ? '' : $product->name,
+                'image_url' => $product === null ? null : ProductImage::urlFor($product),
                 'base_unit' => $product === null ? '' : $product->base_unit,
                 'sold_units' => $this->units($items, $lots),
                 'sold_base_qty' => Qty::num(array_sum(array_column($items, 'base_qty'))),

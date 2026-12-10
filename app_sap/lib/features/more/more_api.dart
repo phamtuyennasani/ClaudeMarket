@@ -35,6 +35,7 @@ class LotProfit {
   const LotProfit({
     required this.lotId,
     required this.productName,
+    this.imageUrl,
     required this.receivedAt,
     required this.unitName,
     required this.soldUnits,
@@ -44,6 +45,7 @@ class LotProfit {
   factory LotProfit.fromJson(Json j) => LotProfit(
     lotId: j.integer('lot_id'),
     productName: j.str('product_name'),
+    imageUrl: j.strOrNull('image_url'),
     receivedAt: j.date('received_at'),
     unitName: j.strOrNull('unit_name') ?? j.strOrNull('base_unit') ?? '',
     soldUnits: j.numberOrNull('sold_units') ?? 0,
@@ -53,6 +55,9 @@ class LotProfit {
 
   final int lotId;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final DateTime receivedAt;
 
   /// Quy cách bán của lô ("thùng", "bịch", "kg").
@@ -89,6 +94,7 @@ class ProductReport {
   const ProductReport({
     required this.id,
     required this.name,
+    this.imageUrl,
     required this.sold,
     required this.revenue,
     required this.revenueShare,
@@ -100,6 +106,7 @@ class ProductReport {
   factory ProductReport.fromJson(Json j) => ProductReport(
     id: j.integer('product_id'),
     name: j.str('name'),
+    imageUrl: j.strOrNull('image_url'),
     sold: j.listOf('sold_units', SoldQty.fromJson),
     revenue: j.integerOrNull('revenue') ?? 0,
     revenueShare: j.numberOrNull('revenue_share'),
@@ -110,6 +117,9 @@ class ProductReport {
 
   final int id;
   final String name;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final List<SoldQty> sold;
   final int revenue;
 

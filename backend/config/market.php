@@ -21,6 +21,8 @@ return [
     'media' => [
         'disk' => env('MARKET_MEDIA_DISK', 'local'),
         'image_max_kb' => 15 * 1024,
+        // Ảnh sản phẩm tải lên ở CRM (N03). Máy chủ thu nhỏ sau khi nhận nên ảnh lưu nhỏ hơn nhiều.
+        'product_image_max_kb' => 5 * 1024,
     ],
 
     // Báo cáo dạng danh sách (lợi nhuận theo lô, hao hụt) tải tối đa số dòng này; vượt thì trang báo rõ là chưa đủ.

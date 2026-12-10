@@ -15,6 +15,15 @@ final _routes = <RouteBase>[
   GoRoute(path: '/nhan-hang', builder: (_, _) => const Text('Màn Nhận hàng')),
 ];
 
+/// Danh sách thẻ lô của màn đếm (ô nhập nào cũng có Scrollable riêng).
+final _listScroll = find
+    .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+    .first;
+
+/// Chữ [text] trong hộp xác nhận chốt ca (màn đếm phía sau có cùng các dòng tiền).
+Finder _inDialog(String text) =>
+    find.descendant(of: find.byType(Dialog), matching: find.text(text));
+
 http.Response _json(Object body, int status) => http.Response(
   jsonEncode(body),
   status,
@@ -302,7 +311,60 @@ void main() {
     },
   );
 
-  testWidgets('F03: hộp xác nhận chốt ca ghi tiền nộp về đầu mối', (
+  testWidgets(
+    'F02 điện thoại: đầu màn đếm có tổng doanh thu, tiền đơn mới, tiền thu nợ',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+      await _settle(tester);
+
+      // Tổng doanh thu là số nộp về đầu mối: tiền đơn mới cộng tiền thu nợ.
+      expect(find.text('Tổng doanh thu'), findsOneWidget);
+      expect(find.text('11.273.800đ'), findsOneWidget);
+      expect(find.text('Tiền đơn mới'), findsOneWidget);
+      expect(find.text('10.773.800đ'), findsOneWidget);
+      expect(find.text('Tiền thu nợ'), findsOneWidget);
+      expect(find.text('500.000đ'), findsOneWidget);
+      expect(find.text('Trả lại khách'), findsNothing);
+      // Cùng tổng đó tách theo hình thức trả.
+      expect(find.text('Thu tiền mặt'), findsOneWidget);
+      expect(find.text('9.273.800đ'), findsOneWidget);
+      expect(find.text('Thu chuyển khoản'), findsOneWidget);
+      expect(find.text('2.000.000đ'), findsOneWidget);
+      // Các số tiền nằm trên các thẻ lô.
+      expect(
+        tester.getTopLeft(find.text('Tiền thu nợ')).dy,
+        lessThan(tester.getTopLeft(find.textContaining('Vẫn bán hàng')).dy),
+      );
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('F02 tablet: các ô tiền ở đầu màn đếm', (tester) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Tổng doanh thu'), findsOneWidget);
+    expect(find.text('11.273.800đ'), findsOneWidget);
+    expect(find.text('nộp về đầu mối sau khi chốt'), findsOneWidget);
+    expect(find.text('Tiền đơn mới'), findsOneWidget);
+    expect(find.text('10.773.800đ'), findsOneWidget);
+    expect(find.text('Tiền thu nợ'), findsOneWidget);
+    expect(find.text('500.000đ'), findsOneWidget);
+    expect(find.text('Thu tiền mặt'), findsOneWidget);
+    expect(find.text('9.273.800đ'), findsOneWidget);
+    expect(find.text('Thu chuyển khoản'), findsOneWidget);
+    expect(find.text('2.000.000đ'), findsOneWidget);
+    // Năm ô cùng một hàng.
+    expect(
+      tester.getTopLeft(find.text('Thu chuyển khoản')).dy,
+      tester.getTopLeft(find.text('Tổng doanh thu')).dy,
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets('F03: hộp xác nhận chốt ca ghi tổng doanh thu và hai khoản', (
     tester,
   ) async {
     setScreenSize(tester, phoneSize);
@@ -310,13 +372,20 @@ void main() {
     await _settle(tester);
 
     // Tách theo nguồn tiền, giống cách đầu mối đối chiếu trên CRM.
-    expect(find.text('Tiền bán hàng'), findsOneWidget);
-    expect(find.text('10.773.800đ'), findsOneWidget);
-    expect(find.text('Tiền thu nợ'), findsOneWidget);
-    expect(find.text('500.000đ'), findsOneWidget);
-    expect(find.text('Trả lại khách'), findsNothing);
-    expect(find.text('Tiền nộp về đầu mối'), findsOneWidget);
-    expect(find.text('11.273.800đ'), findsOneWidget);
+    expect(_inDialog('Tổng doanh thu'), findsOneWidget);
+    expect(_inDialog('11.273.800đ'), findsOneWidget);
+    expect(_inDialog('Tiền đơn mới'), findsOneWidget);
+    expect(_inDialog('10.773.800đ'), findsOneWidget);
+    expect(_inDialog('Tiền thu nợ'), findsOneWidget);
+    expect(_inDialog('500.000đ'), findsOneWidget);
+    expect(_inDialog('Trả lại khách'), findsNothing);
+    expect(_inDialog('Thu tiền mặt'), findsOneWidget);
+    expect(_inDialog('9.273.800đ'), findsOneWidget);
+    expect(_inDialog('Thu chuyển khoản'), findsOneWidget);
+    expect(_inDialog('2.000.000đ'), findsOneWidget);
+    // Không còn dòng doanh thu gồm ghi nợ, để khỏi lẫn với tổng doanh thu.
+    expect(_inDialog('Doanh thu'), findsNothing);
+    expect(_inDialog('Tiền nộp về đầu mối'), findsNothing);
     await unmountApp(tester);
   });
 
@@ -328,6 +397,8 @@ void main() {
       (sheet['stats'] as Map<String, dynamic>).addAll({
         'collected': 11173800,
         'cash_refunded': 100000,
+        // Tiền trả lại khách là tiền mặt.
+        'cash_collected': 9173800,
       });
       return _json(sheet, 200);
     };
@@ -335,9 +406,12 @@ void main() {
     await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
     await _settle(tester);
 
-    expect(find.text('Trả lại khách'), findsOneWidget);
-    expect(find.text('trừ 100.000đ'), findsOneWidget);
-    expect(find.text('11.173.800đ'), findsOneWidget);
+    // Cả ở đầu màn đếm lẫn trong hộp xác nhận.
+    expect(find.text('Trả lại khách'), findsNWidgets(2));
+    expect(_inDialog('Trả lại khách'), findsOneWidget);
+    expect(_inDialog('trừ 100.000đ'), findsOneWidget);
+    expect(_inDialog('11.173.800đ'), findsOneWidget);
+    expect(_inDialog('9.173.800đ'), findsOneWidget);
     await unmountApp(tester);
   });
 
@@ -349,16 +423,23 @@ void main() {
       (sheet['stats'] as Map<String, dynamic>)
         ..remove('sales_paid')
         ..remove('debt_collected')
-        ..remove('cash_refunded');
+        ..remove('cash_refunded')
+        ..remove('cash_collected')
+        ..remove('transfer_collected');
       return _json(sheet, 200);
     };
     setScreenSize(tester, phoneSize);
     await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
     await _settle(tester);
 
-    expect(find.text('Tiền bán hàng'), findsNothing);
+    expect(find.text('Tiền đơn mới'), findsNothing);
     expect(find.text('Tiền thu nợ'), findsNothing);
-    expect(find.text('11.273.800đ'), findsOneWidget);
+    expect(find.text('Thu tiền mặt'), findsNothing);
+    expect(find.text('Thu chuyển khoản'), findsNothing);
+    expect(_inDialog('Tổng doanh thu'), findsOneWidget);
+    expect(_inDialog('11.273.800đ'), findsOneWidget);
+    // Màn đếm phía sau cũng chỉ còn số tổng.
+    expect(find.text('Tổng doanh thu'), findsNWidgets(2));
     await unmountApp(tester);
   });
 
@@ -385,6 +466,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('360 kg'), findsOneWidget);
+    // Ba ô tiền ở đầu màn đẩy bảng xuống: cuộn tới nút trước khi bấm.
+    await tester.ensureVisible(find.text('Xem thêm 6 lô'));
+    await _settle(tester);
     await tester.tap(find.text('Xem thêm 6 lô'));
     await _settle(tester);
     // Hành lá đếm theo bó.
@@ -404,11 +488,23 @@ void main() {
       final router = await pumpApp(tester, '/ca/chot', routes: _routes);
 
       // Bắp cải nhận 06/12: trên sổ 46 kg, đếm được 42 kg.
-      await tester.enterText(find.widgetWithText(TextField, '46'), '42');
+      final cabbageField = find.widgetWithText(TextField, '46');
+      await tester.scrollUntilVisible(
+        cabbageField,
+        200,
+        scrollable: _listScroll,
+      );
+      await tester.enterText(cabbageField, '42');
       await _settle(tester);
       expect(find.text('Hao hụt 4 kg'), findsOneWidget);
       expect(find.text('Ghi chú hao hụt'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).at(4), 'Bóc lá ngoài');
+      // Ô ghi chú là ô trống duy nhất: ô đếm nào cũng điền sẵn số trên sổ.
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) => w is TextField && w.controller?.text == '',
+        ),
+        'Bóc lá ngoài',
+      );
       await _settle(tester);
 
       await _closeAndConfirm(tester);
@@ -483,9 +579,14 @@ void main() {
 
       expect(sheetLoads, 2);
       expect(find.textContaining('Hãy đếm lại các lô này.'), findsOneWidget);
+      expect(find.textContaining('Số trên sổ của 1 lô đã đổi'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Đếm lại'),
+        200,
+        scrollable: _listScroll,
+      );
       expect(find.text('Đếm lại'), findsOneWidget);
       expect(find.text('Lô nhận 06/12, trên sổ 36 kg'), findsOneWidget);
-      expect(find.textContaining('Số trên sổ của 1 lô đã đổi'), findsOneWidget);
       expect(FakeApi.sessionState.shift!.id, 4);
 
       // Chưa đếm lại thì không gửi. Chờ thanh thông báo ẩn để bấm được nút ở chân màn.
@@ -565,6 +666,12 @@ void main() {
 
     await _closeAndConfirm(tester);
 
+    // Một câu ở thông báo, một câu dưới thẻ lô Su su (cuộn tới thẻ đó, các thẻ có ảnh cao hơn).
+    await tester.scrollUntilVisible(
+      find.text('Lô nhận 07/12, trên sổ 210 kg'),
+      200,
+      scrollable: _listScroll,
+    );
     expect(
       find.text('Su su: lô có hao hụt thì phải ghi chú.'),
       findsNWidgets(2),

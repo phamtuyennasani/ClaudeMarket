@@ -17,21 +17,25 @@ import 'order_return_screen.dart';
 ///   ngăn phải mở sẵn.
 /// - `/don/:id/sua`: B03, trang đầy đủ trên cả hai khổ.
 /// - `/don/:id/tra-hang`: điện thoại là màn B04; tablet là B01 với hộp B04 mở sẵn.
+///
+/// Trên tablet, Đơn hàng là một mục của thanh bên: các đường dẫn còn hiện danh sách đơn
+/// (`/don`, `/don/loc`, `/don/:id`, `/don/:id/tra-hang`) là trang gốc, đổi mục không trượt.
 final orderRoutes = <RouteBase>[
   GoRoute(
     path: '/don',
-    pageBuilder: (context, state) => detailPage(const OrderListScreen()),
+    pageBuilder: (context, state) => railPage(context, const OrderListScreen()),
   ),
   GoRoute(
     path: '/don/loc',
     pageBuilder: (context, state) =>
-        detailPage(const OrderListScreen(openFilter: true)),
+        railPage(context, const OrderListScreen(openFilter: true)),
   ),
   GoRoute(
     path: '/don/:id',
     pageBuilder: (context, state) {
       final id = _id(state);
-      return detailPage(
+      return railPage(
+        context,
         Adaptive(
           phone: (_) => OrderDetailScreen(id: id),
           tablet: (_) => OrderListScreen(openId: id),
@@ -48,7 +52,8 @@ final orderRoutes = <RouteBase>[
     path: '/don/:id/tra-hang',
     pageBuilder: (context, state) {
       final id = _id(state);
-      return detailPage(
+      return railPage(
+        context,
         Adaptive(
           phone: (_) => OrderReturnScreen(id: id),
           tablet: (_) => OrderListScreen(openId: id, openReturn: true),

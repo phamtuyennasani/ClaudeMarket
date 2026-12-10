@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -43,6 +44,7 @@ class _EditRow {
 
   bool get isNew => added != null;
   String get name => line?.productName ?? added!.productName;
+  String? get imageUrl => line != null ? line!.imageUrl : added!.imageUrl;
   String get unit => line?.unitName ?? added!.option.unitName;
   int get lotId => line?.lotId ?? added!.lotId;
   String get lotLabel => line?.lotLabel ?? added!.lotLabel;
@@ -452,7 +454,13 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         children: [
           Row(
             children: [
-              Expanded(child: TwoLineText(r.name, _lotNote(r))),
+              Expanded(
+                child: ThumbRow(
+                  name: r.name,
+                  url: r.imageUrl,
+                  child: TwoLineText(r.name, _lotNote(r)),
+                ),
+              ),
               if (r.changed) _changedTag(r),
               _trashButton(r),
             ],
@@ -621,33 +629,37 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     return AppTable(
       rowHeight: 70,
       columns: const [
-        TableCol('Sản phẩm và lô', flex: 3335),
-        TableCol('Số lượng', flex: 2760),
-        TableCol('Giá bán', flex: 2610),
-        TableCol('Thành tiền', flex: 1755, align: TextAlign.right),
+        TableCol('Sản phẩm và lô', flex: 4405),
+        TableCol('Số lượng', flex: 2345),
+        TableCol('Giá bán', flex: 2220),
+        TableCol('Thành tiền', flex: 1495, align: TextAlign.right),
         TableCol('', width: 76, align: TextAlign.center),
       ],
       rows: [
         for (final r in rows)
           [
-            TwoLineText(
-              r.name,
-              _lotNote(r),
-              below: r.changed || _rowError(r) != null
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: _rowError(r) != null
-                          ? Text(
-                              _rowError(r)!,
-                              style: AppText.s(
-                                12.5,
-                                c: AppColors.danger,
-                                lh: 18,
-                              ),
-                            )
-                          : _changedTag(r),
-                    )
-                  : null,
+            ThumbRow(
+              name: r.name,
+              url: r.imageUrl,
+              child: TwoLineText(
+                r.name,
+                _lotNote(r),
+                below: r.changed || _rowError(r) != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: _rowError(r) != null
+                            ? Text(
+                                _rowError(r)!,
+                                style: AppText.s(
+                                  12.5,
+                                  c: AppColors.danger,
+                                  lh: 18,
+                                ),
+                              )
+                            : _changedTag(r),
+                      )
+                    : null,
+              ),
             ),
             Row(
               mainAxisSize: MainAxisSize.min,

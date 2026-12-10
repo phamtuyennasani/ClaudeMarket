@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -139,7 +140,10 @@ class PillButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 15),
+            // Figma ghi lề 14, nhưng chữ app vẽ rộng hơn Figma 1-2 điểm mỗi nút;
+            // lề 13 cho nút rộng đúng như Figma ("Trả một phần" 116,5) để hàng
+            // "Tất cả, Trả đủ, Trả một phần, Ghi nợ" vừa một dòng trên điện thoại 390.
+            padding: const EdgeInsets.symmetric(horizontal: 13),
             child: Center(
               widthFactor: 1,
               child: Text(
@@ -314,9 +318,10 @@ class _PeriodPillsState extends State<PeriodPills> {
   }
 }
 
-/// Hai ô "Từ ngày" / "Đến ngày": bấm để chọn ngày trên lịch, không gõ tay.
-/// Chọn đủ hai ngày thì báo khoảng mới. Lịch không cho chọn ngày sau hôm nay,
-/// ngày đầu sau ngày cuối, hay khoảng dài hơn một năm.
+/// Hai ô "Từ ngày" / "Đến ngày" trông như Figma B05 (chữ mờ "dd/mm/yyyy"), không gõ tay:
+/// bấm ô nào cũng mở lịch [showDateRangeCalendar] để chọn ngày đầu rồi ngày cuối trên
+/// cùng một lịch. Chọn xong thì báo khoảng mới. Lịch không cho chọn ngày sau hôm nay;
+/// khoảng dài hơn một năm thì không nhận, ghi lý do dưới hai ô.
 class DateRangeFields extends StatefulWidget {
   const DateRangeFields({
     super.key,
@@ -326,6 +331,7 @@ class DateRangeFields extends StatefulWidget {
     this.toLabel = 'Đến ngày',
   });
 
+  /// Khoảng đang chọn; đổi sang khoảng khác (hoặc `null`) thì hai ô ghi lại theo nó.
   final Period? initial;
   final ValueChanged<Period> onChanged;
   final String fromLabel;
@@ -339,102 +345,78 @@ class _DateRangeFieldsState extends State<DateRangeFields> {
   late DateTime? _from = widget.initial?.from;
   late DateTime? _to = widget.initial?.to;
 
+  /// Khoảng vừa chọn trên lịch bị từ chối (dài quá một năm).
+  String? _error;
+
   /// Khoảng dài nhất (ngày), như máy chủ cho phép.
   static const _maxDays = 366;
 
-  DateTime get _today => DateUtils.dateOnly(DateTime.now());
-
-  /// Ngày sớm nhất có trên lịch.
-  DateTime get _earliest => DateTime(_today.year - 3);
-
-  static DateTime _clamp(DateTime d, DateTime first, DateTime last) =>
-      d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
-
-  Future<DateTime?> _pick({
-    required String help,
-    required DateTime? current,
-    required DateTime first,
-    required DateTime last,
-  }) => showDatePicker(
-    context: context,
-    helpText: help,
-    initialDate: _clamp(current ?? last, first, last),
-    firstDate: first,
-    lastDate: last,
-    initialEntryMode: DatePickerEntryMode.calendarOnly,
-  );
-
-  Future<void> _pickFrom() async {
-    final to = _to;
-    final last = to ?? _today;
-    var first = _earliest;
-    if (to != null) {
-      final limit = DateUtils.addDaysToDate(to, -_maxDays);
-      if (limit.isAfter(first)) first = limit;
-    }
-    final picked = await _pick(
-      help: widget.fromLabel,
-      current: _from,
-      first: first,
-      last: last,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _from = picked);
-    // Chưa có ngày cuối thì mở luôn lịch chọn ngày cuối.
-    if (_to == null) return _pickTo();
-    _emit();
+  @override
+  void didUpdateWidget(DateRangeFields old) {
+    super.didUpdateWidget(old);
+    final p = widget.initial;
+    if (p == old.initial) return;
+    _from = p?.from;
+    _to = p?.to;
+    _error = null;
   }
 
-  Future<void> _pickTo() async {
-    final from = _from;
-    final first = from ?? _earliest;
-    var last = _today;
-    if (from != null) {
-      final limit = DateUtils.addDaysToDate(from, _maxDays);
-      if (limit.isBefore(last)) last = limit;
-    }
-    final picked = await _pick(
-      help: widget.toLabel,
-      current: _to,
-      first: first,
-      last: last,
-    );
+  Future<void> _pick() async {
+    final picked = await showDateRangeCalendar(context, from: _from, to: _to);
     if (picked == null || !mounted) return;
-    setState(() => _to = picked);
-    _emit();
-  }
-
-  void _emit() {
-    final from = _from;
-    final to = _to;
-    if (from != null && to != null) widget.onChanged(Period.range(from, to));
+    final (from, to) = picked;
+    if (to.difference(from).inDays > _maxDays) {
+      setState(() => _error = 'Chỉ xem được khoảng dài nhất một năm.');
+      return;
+    }
+    setState(() {
+      _from = from;
+      _to = to;
+      _error = null;
+    });
+    widget.onChanged(Period.range(from, to));
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget field(String label, DateTime? value, VoidCallback onTap) => Expanded(
+    Widget field(String label, DateTime? value) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FieldLabel(label),
-          _DateBox(value: value, onTap: onTap),
+          _DateBox(value: value, error: _error != null, onTap: _pick),
         ],
       ),
     );
-    return Row(
+    final error = _error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        field(widget.fromLabel, _from, _pickFrom),
-        const SizedBox(width: 12),
-        field(widget.toLabel, _to, _pickTo),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            field(widget.fromLabel, _from),
+            const SizedBox(width: 12),
+            field(widget.toLabel, _to),
+          ],
+        ),
+        if (error != null) FieldHint(error, error: true),
       ],
     );
   }
 }
 
-/// Ô ngày bấm được: "02/12/2026" hoặc chữ mờ "Chọn ngày", biểu tượng lịch bên phải.
+/// Ô ngày bấm để mở lịch, cao 48 như ô nhập trong Figma B05: "02/12/2026",
+/// hoặc chữ mờ "dd/mm/yyyy" khi chưa chọn.
 class _DateBox extends StatelessWidget {
-  const _DateBox({required this.value, required this.onTap});
+  const _DateBox({
+    required this.value,
+    required this.error,
+    required this.onTap,
+  });
+
   final DateTime? value;
+  final bool error;
   final VoidCallback onTap;
 
   @override
@@ -444,7 +426,9 @@ class _DateBox extends StatelessWidget {
       color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.borderStrong),
+        side: BorderSide(
+          color: error ? AppColors.danger : AppColors.borderStrong,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -452,34 +436,97 @@ class _DateBox extends StatelessWidget {
         child: SizedBox(
           height: 48,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    v == null ? 'Chọn ngày' : date(v),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.s(
-                      16,
-                      c: v == null ? AppColors.textSecondary : AppColors.text,
-                      lh: 23,
-                    ),
-                  ),
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                v == null ? 'dd/mm/yyyy' : date(v),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.s(
+                  16,
+                  c: v == null ? AppColors.placeholder : AppColors.text,
+                  lh: 23,
                 ),
-                const SizedBox(width: 8),
-                const AppIcon(
-                  AppIcons.calendar,
-                  size: 18,
-                  color: AppColors.textLabel,
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Lịch chọn khoảng ngày (gói `calendar_date_picker2`): bấm ngày đầu rồi ngày cuối,
+/// bấm một ngày rồi "Chọn" là xem đúng ngày đó. Tuần bắt đầu từ thứ Hai; không chọn
+/// được ngày sau hôm nay hay trước ba năm. Trả về (ngày đầu, ngày cuối), `null` khi hủy.
+Future<(DateTime, DateTime)?> showDateRangeCalendar(
+  BuildContext context, {
+  DateTime? from,
+  DateTime? to,
+}) async {
+  final today = DateUtils.dateOnly(DateTime.now());
+  final buttonStyle = AppText.s(
+    15,
+    w: AppText.semibold,
+    c: AppColors.primaryText,
+  );
+  final picked = await showCalendarDatePicker2Dialog(
+    context: context,
+    dialogSize: const Size(360, 420),
+    borderRadius: BorderRadius.circular(AppRadius.dialog),
+    dialogBackgroundColor: Colors.white,
+    barrierColor: AppColors.scrim,
+    value: [?from, ?to],
+    config: CalendarDatePicker2WithActionButtonsConfig(
+      calendarType: CalendarDatePicker2Type.range,
+      firstDate: DateTime(today.year - 3),
+      lastDate: today,
+      currentDate: today,
+      firstDayOfWeek: 1,
+      weekdayLabels: const ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+      weekdayLabelTextStyle: AppText.s(
+        13,
+        w: AppText.medium,
+        c: AppColors.textSecondary,
+      ),
+      controlsTextStyle: AppText.s(16, w: AppText.semibold),
+      // Một nút "Tháng 12/2026" (bấm để chọn năm) thay cho hai nút tháng, năm riêng.
+      disableMonthPicker: true,
+      modePickerTextHandler: ({required monthDate, isMonthPicker}) =>
+          'Tháng ${monthDate.month}/${monthDate.year}',
+      dayTextStyle: AppText.s(14),
+      todayTextStyle: AppText.s(
+        14,
+        w: AppText.semibold,
+        c: AppColors.primaryText,
+      ),
+      selectedDayTextStyle: AppText.s(14, w: AppText.semibold, c: Colors.white),
+      selectedRangeDayTextStyle: AppText.s(14, c: AppColors.primaryText),
+      disabledDayTextStyle: AppText.s(14, c: AppColors.radioBorder),
+      selectedDayHighlightColor: AppColors.primary,
+      selectedRangeHighlightColor: AppColors.primarySoft,
+      dayBorderRadius: BorderRadius.circular(AppRadius.md),
+      gapBetweenCalendarAndButtons: 8,
+      buttonPadding: const EdgeInsets.fromLTRB(0, 0, 12, 12),
+      cancelButton: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text(
+          'Hủy',
+          style: buttonStyle.copyWith(color: AppColors.textLabel),
+        ),
+      ),
+      okButton: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text('Chọn', style: buttonStyle),
+      ),
+    ),
+  );
+  final days = [?picked?.firstOrNull, ?picked?.elementAtOrNull(1)];
+  if (days.isEmpty) return null;
+  final a = DateUtils.dateOnly(days.first);
+  final b = DateUtils.dateOnly(days.last);
+  return a.isAfter(b) ? (b, a) : (a, b);
 }
 
 // ------------------------------------------------------------------ ô chọn

@@ -14,6 +14,8 @@ class ModalHeader extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.titleSize = 19,
+    this.subtitleSize = 13.5,
+    this.subtitleHeight = 19.5,
     this.padding = const EdgeInsets.fromLTRB(22, 18, 14, 12),
     this.bordered = false,
   });
@@ -21,6 +23,11 @@ class ModalHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final double titleSize;
+
+  /// Cỡ chữ và chiều cao dòng của dòng phụ: hộp giữa 13,5/19,5,
+  /// ngăn trượt điện thoại 13/19 (Figma).
+  final double subtitleSize;
+  final double subtitleHeight;
   final EdgeInsets padding;
   final bool bordered;
 
@@ -53,9 +60,9 @@ class ModalHeader extends StatelessWidget {
                   Text(
                     subtitle!,
                     style: AppText.s(
-                      13.5,
+                      subtitleSize,
                       c: AppColors.textSecondary,
-                      lh: 19.5,
+                      lh: subtitleHeight,
                     ),
                   ),
                 ],
@@ -206,6 +213,8 @@ Future<T?> showAppModal<T>(
             title: title,
             subtitle: subtitle,
             titleSize: 18.5,
+            subtitleSize: 13,
+            subtitleHeight: 19,
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
           ),
           Flexible(

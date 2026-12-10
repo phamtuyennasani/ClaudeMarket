@@ -214,6 +214,7 @@ class CountSheetLine {
   const CountSheetLine({
     required this.lotId,
     required this.productName,
+    this.imageUrl,
     required this.baseUnit,
     required this.receivedAt,
     required this.bookQty,
@@ -222,6 +223,7 @@ class CountSheetLine {
   factory CountSheetLine.fromJson(Json j) => CountSheetLine(
     lotId: j.integer('lot_id'),
     productName: j.str('product_name'),
+    imageUrl: j.strOrNull('image_url'),
     baseUnit: j.strOrNull('base_unit') ?? 'kg',
     receivedAt: j.date('received_at'),
     bookQty: j.number('book_qty'),
@@ -229,6 +231,9 @@ class CountSheetLine {
 
   final int lotId;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
 
   /// Đơn vị gốc của sản phẩm (`kg`, `bó`).
   final String baseUnit;
@@ -249,6 +254,8 @@ class CountSheet {
     this.salesPaid,
     this.debtCollected = 0,
     this.cashRefunded = 0,
+    this.cashCollected,
+    this.transferCollected,
   });
 
   factory CountSheet.fromJson(Json j) {
@@ -261,6 +268,8 @@ class CountSheet {
       salesPaid: stats.integerOrNull('sales_paid'),
       debtCollected: stats.integerOrNull('debt_collected') ?? 0,
       cashRefunded: stats.integerOrNull('cash_refunded') ?? 0,
+      cashCollected: stats.integerOrNull('cash_collected'),
+      transferCollected: stats.integerOrNull('transfer_collected'),
       lines: j.listOf('lines', CountSheetLine.fromJson),
     );
   }
@@ -280,6 +289,14 @@ class CountSheet {
 
   /// Tiền mặt đã trả lại khách khi khách trả hàng, đã trừ trong [collected].
   final int cashRefunded;
+
+  /// [collected] tách theo hình thức: phần tiền mặt (đã trừ tiền trả lại khách) và phần
+  /// khách chuyển khoản. `null` khi máy chủ cũ chưa tách.
+  final int? cashCollected;
+  final int? transferCollected;
+
+  /// Có đủ hai phần tiền mặt và chuyển khoản.
+  bool get byMethod => cashCollected != null && transferCollected != null;
   final List<CountSheetLine> lines;
 }
 

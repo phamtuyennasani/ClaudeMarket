@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 class MetricsService
 {
     /**
-     * @return array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, profit: int, lots_missing_bao_price: int}
+     * @return array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, cash_collected: int, transfer_collected: int, profit: int, lots_missing_bao_price: int}
      */
     public function forShift(Shift $shift): array
     {
@@ -28,8 +28,11 @@ class MetricsService
     }
 
     /**
+     * Tiền đã thu tách theo hình thức: chuyển khoản là tiền đơn trả bằng chuyển khoản cộng lần thu nợ
+     * bằng chuyển khoản; tiền mặt là phần còn lại (tiền trả lại khách luôn là tiền mặt).
+     *
      * @param  array<int, int>  $shiftIds
-     * @return array<int, array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, profit: int, lots_missing_bao_price: int}>
+     * @return array<int, array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, cash_collected: int, transfer_collected: int, profit: int, lots_missing_bao_price: int}>
      */
     public function perShift(array $shiftIds): array
     {
@@ -43,6 +46,7 @@ class MetricsService
             ->selectRaw('shift_id, COUNT(*) as c, SUM(total_amount) as t, SUM(paid_amount) as p, SUM(debt_amount) as d')
             ->selectRaw('SUM(CASE WHEN debt_amount > 0 THEN 1 ELSE 0 END) as dc')
             ->selectRaw('COUNT(DISTINCT CASE WHEN debt_amount > 0 THEN customer_id END) as dcust')
+            ->selectRaw("SUM(CASE WHEN payment_method = 'transfer' THEN paid_amount ELSE 0 END) as pt")
             ->get()
             ->keyBy('shift_id');
 
@@ -56,14 +60,17 @@ class MetricsService
         $collected = DebtCollection::query()->toBase()
             ->whereIn('shift_id', $shiftIds)
             ->groupBy('shift_id')
-            ->selectRaw('shift_id, SUM(amount) as a')
-            ->pluck('a', 'shift_id');
+            ->selectRaw("shift_id, SUM(amount) as a, SUM(CASE WHEN payment_method = 'transfer' THEN amount ELSE 0 END) as t")
+            ->get()
+            ->keyBy('shift_id');
 
+        // Đảo thu nợ trừ vào ca đảo, theo hình thức của lần thu bị đảo.
         $reversed = DebtCollection::query()->toBase()
             ->whereIn('reversal_shift_id', $shiftIds)
             ->groupBy('reversal_shift_id')
-            ->selectRaw('reversal_shift_id, SUM(amount) as a')
-            ->pluck('a', 'reversal_shift_id');
+            ->selectRaw("reversal_shift_id, SUM(amount) as a, SUM(CASE WHEN payment_method = 'transfer' THEN amount ELSE 0 END) as t")
+            ->get()
+            ->keyBy('reversal_shift_id');
 
         /** @var array<int, int> $profit */
         $profit = [];
@@ -84,8 +91,12 @@ class MetricsService
             $sale = $sales->get($id);
             $return = $returns->get($id);
             $salesPaid = (int) ($sale->p ?? 0);
-            $debtCollected = (int) ($collected[$id] ?? 0) - (int) ($reversed[$id] ?? 0);
+            $in = $collected->get($id);
+            $undone = $reversed->get($id);
+            $debtCollected = (int) ($in->a ?? 0) - (int) ($undone->a ?? 0);
             $cashRefunded = (int) ($return->f ?? 0);
+            $total = $salesPaid + $debtCollected - $cashRefunded;
+            $transfer = (int) ($sale->pt ?? 0) + (int) ($in->t ?? 0) - (int) ($undone->t ?? 0);
 
             $out[$id] = [
                 'orders_count' => (int) ($sale->c ?? 0),
@@ -96,7 +107,9 @@ class MetricsService
                 'debt_customers_count' => (int) ($sale->dcust ?? 0),
                 'debt_collected' => $debtCollected,
                 'cash_refunded' => $cashRefunded,
-                'collected' => $salesPaid + $debtCollected - $cashRefunded,
+                'collected' => $total,
+                'cash_collected' => $total - $transfer,
+                'transfer_collected' => $transfer,
                 'profit' => $profit[$id] ?? 0,
                 'lots_missing_bao_price' => $missing[$id] ?? 0,
             ];

@@ -23,25 +23,21 @@ final moreRoutes = <RouteBase>[
   ),
   GoRoute(
     path: '/bao-cao',
-    pageBuilder: (context, state) => _subPage(context, const ReportsScreen()),
+    pageBuilder: (context, state) => railPage(context, const ReportsScreen()),
   ),
   // Báo cáo với hộp "Lọc báo cáo" mở sẵn (khung G01 lọc).
   GoRoute(
     path: '/bao-cao/loc',
     pageBuilder: (context, state) =>
-        _subPage(context, const ReportsScreen(openFilter: true)),
+        railPage(context, const ReportsScreen(openFilter: true)),
   ),
   GoRoute(
     path: '/thong-bao',
     pageBuilder: (context, state) =>
-        _subPage(context, const NotificationsScreen()),
+        railPage(context, const NotificationsScreen()),
   ),
   GoRoute(
     path: '/tai-khoan',
-    pageBuilder: (context, state) => _subPage(context, const AccountScreen()),
+    pageBuilder: (context, state) => railPage(context, const AccountScreen()),
   ),
 ];
-
-/// Tablet: trang gốc của thanh bên (không trượt). Điện thoại: màn con của "Thêm".
-Page<void> _subPage(BuildContext context, Widget child) =>
-    isTablet(context) ? tabPage(child) : detailPage(child);

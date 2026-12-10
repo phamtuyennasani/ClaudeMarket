@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -238,11 +239,13 @@ class _StockScreenState extends ConsumerState<StockScreen> {
           InkWell(
             onTap: () => _toggle(p.id),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Row(
                 children: [
                   AppIcon(open ? AppIcons.down : AppIcons.right, size: 18),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
+                  ProductThumb(name: p.name, url: p.imageUrl, radius: 9),
+                  const SizedBox(width: 10),
                   Text(
                     p.name,
                     style: AppText.s(16, w: AppText.semibold, lh: 23),
@@ -343,13 +346,15 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       final open = _expanded!.contains(p.id);
       rows.add(
         FlexTableRow(
-          minHeight: 50,
+          minHeight: 67,
           onTap: () => _toggle(p.id),
           cells: [
             Row(
               children: [
                 AppIcon(open ? AppIcons.down : AppIcons.right, size: 18),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
+                ProductThumb(name: p.name, url: p.imageUrl, radius: 9),
+                const SizedBox(width: 10),
                 Flexible(
                   child: Text(
                     p.name,
@@ -434,12 +439,12 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     }
     return FlexTable(
       columns: const [
-        TableCol('Sản phẩm và lô', flex: 405),
-        TableCol('Ngày nhận', flex: 503),
-        TableCol('Còn lại', flex: 366),
-        TableCol('Giá bán mặc định', flex: 315),
-        TableCol('Giá báo', flex: 236),
-        TableCol('', flex: 267),
+        TableCol('Sản phẩm và lô', flex: 473),
+        TableCol('Ngày nhận', flex: 483),
+        TableCol('Còn lại', flex: 352),
+        TableCol('Giá bán mặc định', flex: 303),
+        TableCol('Giá báo', flex: 226),
+        TableCol('', flex: 256),
       ],
       rows: rows,
     );

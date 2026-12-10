@@ -132,6 +132,7 @@ class StockProduct {
   const StockProduct({
     required this.id,
     required this.name,
+    this.imageUrl,
     required this.baseUnit,
     required this.remainingQty,
     required this.remainingUnits,
@@ -142,6 +143,7 @@ class StockProduct {
   factory StockProduct.fromJson(Json j) => StockProduct(
     id: j.integer('id'),
     name: j.str('name'),
+    imageUrl: j.strOrNull('image_url'),
     baseUnit: j.str('base_unit'),
     remainingQty: j.number('remaining_qty'),
     remainingUnits: j.number('remaining_units'),
@@ -151,6 +153,9 @@ class StockProduct {
 
   final int id;
   final String name;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final String baseUnit;
   final double remainingQty;
   final double remainingUnits;

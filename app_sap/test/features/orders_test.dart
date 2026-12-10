@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app_sap/features/orders/orders_data.dart';
 import 'package:app_sap/features/orders/routes.dart';
 import 'package:app_sap/widgets/buttons.dart';
+import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -116,6 +117,49 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
 
       expect(router.routerDelegate.currentConfiguration.uri.path, '/nhan-hang');
+      await unmountApp(tester);
+    });
+  }
+
+  // Tablet: Đơn hàng là mục của thanh bên, đổi sang không trượt như Bán hàng, Nhận hàng...
+  // Điện thoại: Đơn hàng mở từ "Thêm", trượt vào như trang con.
+  Page<Object?> topPage(WidgetTester tester) =>
+      tester.widget<Navigator>(find.byType(Navigator).first).pages.last;
+
+  for (final path in ['/don', '/don/loc', '/don/10', '/don/9/tra-hang']) {
+    testWidgets('tablet $path: trang gốc của thanh bên, không trượt', (
+      tester,
+    ) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, path, routes: _routes);
+
+      expect(topPage(tester), isA<NoTransitionPage<void>>());
+      await unmountApp(tester);
+    });
+  }
+
+  testWidgets(
+    'tablet: từ Nhận hàng bấm sang Đơn hàng thì hiện ngay, không trượt',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      final router = await pumpApp(tester, '/nhan-hang', routes: _routes);
+
+      router.go('/don');
+      await tester.pump();
+
+      // Không có hiệu ứng nên chỉ còn một trang, và trang đó đã ở đúng chỗ ngay khung hình đầu.
+      expect(find.text('Màn Nhận hàng'), findsNothing);
+      expect(topPage(tester), isA<NoTransitionPage<void>>());
+      await unmountApp(tester);
+    },
+  );
+
+  for (final path in ['/don', '/don/10']) {
+    testWidgets('điện thoại $path: trang con, trượt vào', (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, path, routes: _routes);
+
+      expect(topPage(tester), isA<MaterialPage<void>>());
       await unmountApp(tester);
     });
   }
@@ -304,7 +348,7 @@ void main() {
   );
 
   testWidgets(
-    'B05: "Chọn ngày" mở lịch chọn ngày đầu rồi ngày cuối, không gõ tay',
+    'B05: "Chọn ngày" hiện hai ô dd/mm/yyyy, bấm ô mở lịch chọn khoảng rồi lọc theo khoảng',
     (tester) async {
       setScreenSize(tester, phoneSize);
       await pumpApp(tester, '/don/loc', routes: _routes);
@@ -312,6 +356,7 @@ void main() {
 
       await tester.tap(find.text('Chọn ngày')); // nút trong hàng thời gian
       await _settle(tester);
+      // Không gõ tay: không có ô nhập chữ nào trong ngăn.
       expect(
         find.descendant(
           of: find.byType(BottomSheet),
@@ -319,32 +364,29 @@ void main() {
         ),
         findsNothing,
       );
-      // Hai ô ngày chưa chọn đều ghi "Chọn ngày"; bấm ô đầu thì mở lịch.
-      expect(find.text('Chọn ngày'), findsNWidgets(3));
-      await tester.tap(find.text('Chọn ngày').at(1));
-      await _settle(tester);
+      expect(find.text('dd/mm/yyyy'), findsNWidgets(2));
 
-      final picker = find.byType(DatePickerDialog);
-      expect(picker, findsOneWidget);
-      expect(find.text('Từ ngày'), findsWidgets); // tiêu đề lịch
-      await tester.tap(
-        find.descendant(of: picker, matching: find.text('1')).first,
-      );
-      await tester.tap(find.text('OK'));
+      // Bấm "Hủy" trên lịch: hai ô vẫn trống.
+      await tester.tap(find.text('dd/mm/yyyy').first);
       await _settle(tester);
+      expect(find.byType(CalendarDatePicker2WithActionButtons), findsOneWidget);
+      await tester.tap(find.text('Hủy').last);
+      await _settle(tester);
+      expect(find.text('dd/mm/yyyy'), findsNWidgets(2));
 
-      // Chưa có ngày cuối: lịch ngày cuối tự mở, chọn ngày 1 luôn (một ngày).
-      expect(find.byType(DatePickerDialog), findsOneWidget);
-      await tester.tap(
-        find
-            .descendant(
-              of: find.byType(DatePickerDialog),
-              matching: find.text('1'),
-            )
-            .first,
-      );
-      await tester.tap(find.text('OK'));
+      // Bấm ô "Đến ngày" cũng mở lịch; chọn một ngày rồi "Chọn" là xem đúng ngày đó.
+      await tester.tap(find.text('dd/mm/yyyy').last);
       await _settle(tester);
+      final calendar = find.byType(CalendarDatePicker2WithActionButtons);
+      await tester.tap(
+        find.descendant(of: calendar, matching: find.text('1')).first,
+      );
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: calendar, matching: find.text('Chọn')),
+      );
+      await _settle(tester);
+      expect(calendar, findsNothing);
 
       final now = DateTime.now();
       final first = DateTime(now.year, now.month);

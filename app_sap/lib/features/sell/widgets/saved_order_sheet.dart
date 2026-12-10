@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/format.dart';
+import '../../../data/payment_method.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
@@ -85,7 +86,12 @@ class _SavedBody extends StatelessWidget {
         SummaryBox(
           lines: [
             SummaryLine('Khách', sale.customerName),
-            SummaryLine('Khách đưa', money(sale.cashGiven)),
+            SummaryLine(
+              sale.method == SalePaymentMethod.transfer
+                  ? 'Khách chuyển'
+                  : 'Khách đưa',
+              money(sale.cashGiven),
+            ),
             for (final (label, value) in lines)
               SummaryLine(label, money(value)),
           ],

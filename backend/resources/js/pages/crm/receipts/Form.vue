@@ -249,12 +249,28 @@ function onProduct(line: Line, row: number) {
     focusCell(row, 'supplier');
 }
 
-function onPackaging(line: Line) {
+/** Quy cách của sản phẩm trên dòng, cho ô chọn có tìm kiếm; gợi ý là hệ số theo đơn vị gốc. */
+function packagingOptions(line: Line) {
     const product = productById.value.get(line.product_id ?? 0);
-    const packaging = product?.packagings.find(
-        (k) => k.id === line.packaging_id,
-    );
 
+    return (product?.packagings ?? []).map((k) => ({
+        id: k.id,
+        name: k.label,
+        hint: `${qty(k.base_qty)} ${product?.base_unit ?? ''}`.trim(),
+    }));
+}
+
+/** Đổi quy cách thì nạp lại hệ số; chọn lại đúng quy cách cũ thì giữ hệ số đã sửa tay. */
+function setPackaging(line: Line, id: number | null) {
+    if (id === line.packaging_id) {
+        return;
+    }
+
+    const packaging = productById.value
+        .get(line.product_id ?? 0)
+        ?.packagings.find((k) => k.id === id);
+
+    line.packaging_id = id;
     line.unit_base_qty = packaging?.base_qty ?? null;
 }
 
@@ -954,36 +970,19 @@ onBeforeUnmount(() => {
                             "
                             @picked="focusCell(row, 'packaging')"
                         />
-                        <select
-                            v-model="line.packaging_id"
+                        <Combobox
+                            :model-value="line.packaging_id"
                             data-cell="packaging"
-                            class="crm-input"
-                            :class="{
-                                'text-ink-4': line.packaging_id === null,
-                            }"
+                            :options="packagingOptions(line)"
+                            placeholder="Chọn quy cách"
+                            search-label="Tìm quy cách"
+                            :panel-width="240"
                             :aria-label="`Quy cách dòng ${row + 1}`"
                             :disabled="line.product_id === null"
-                            :aria-invalid="
-                                lineError(line, 'packaging_id')
-                                    ? 'true'
-                                    : undefined
-                            "
-                            @change="onPackaging(line)"
-                        >
-                            <option :value="null" disabled>
-                                Chọn quy cách
-                            </option>
-                            <option
-                                v-for="packaging in productById.get(
-                                    line.product_id ?? 0,
-                                )?.packagings ?? []"
-                                :key="packaging.id"
-                                :value="packaging.id"
-                                class="text-ink"
-                            >
-                                {{ packaging.label }}
-                            </option>
-                        </select>
+                            :invalid="!!lineError(line, 'packaging_id')"
+                            @update:model-value="setPackaging(line, $event)"
+                            @picked="focusCell(row, 'qty')"
+                        />
                         <input
                             v-model.number="line.unit_base_qty"
                             data-cell="factor"

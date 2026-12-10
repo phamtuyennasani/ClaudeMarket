@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -326,7 +327,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         children: [
           Row(
             children: [
-              Expanded(child: _nameBlock(l.productName, lineSubtitle(l))),
+              Expanded(child: _nameBlock(l, lineSubtitle(l))),
               const SizedBox(width: 8),
               _lineStatusTag(l),
             ],
@@ -365,7 +366,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           FlexTableRow(
             minHeight: 63,
             cells: [
-              _nameBlock(l.productName, l.packaging.label),
+              _nameBlock(l, l.packaging.label),
               Text(qty(l.expectedQty), style: cell()),
               Text(qty(l.receivedQty ?? 0), style: cell()),
               Text(
@@ -457,9 +458,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: _nameBlock(l.line.productName, lineSubtitle(l.line)),
-              ),
+              Expanded(child: _nameBlock(l.line, lineSubtitle(l.line))),
               const SizedBox(width: 8),
               _FullCheck(
                 value: l.isFull,
@@ -571,12 +570,12 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   Widget _tabletTable(ReceiptCheck c) {
     return FlexTable(
       columns: const [
-        TableCol('Sản phẩm', flex: 169),
-        TableCol('Trên phiếu', flex: 139, align: TextAlign.right),
-        TableCol('Đủ', flex: 86),
-        TableCol('Thực nhận', flex: 196),
-        TableCol('Giá bán mặc định', flex: 244),
-        TableCol('Ảnh, video', flex: 214),
+        TableCol('Sản phẩm', flex: 466),
+        TableCol('Trên phiếu', flex: 257, align: TextAlign.right),
+        TableCol('Đủ', flex: 158),
+        TableCol('Thực nhận', flex: 363),
+        TableCol('Giá bán mặc định', flex: 451),
+        TableCol('Ảnh, video', flex: 396),
       ],
       rows: [
         for (final l in c.lines)
@@ -588,7 +587,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 ? AppColors.subtle
                 : Colors.white,
             cells: [
-              _nameBlock(l.line.productName, l.line.packaging.label),
+              _nameBlock(l.line, l.line.packaging.label),
               Text(
                 qty(l.line.expectedQty),
                 style: AppText.s(15, w: AppText.semibold, lh: 22),
@@ -631,13 +630,21 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Dùng chung
 
-  Widget _nameBlock(String name, String sub) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(name, style: AppText.s(15, w: AppText.semibold, lh: 19.5)),
-      Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5)),
-    ],
+  /// Ảnh sản phẩm, tên và dòng phụ ("Bịch 10 kg, trên phiếu 50").
+  Widget _nameBlock(ReceiptLine l, String sub) => ThumbRow(
+    name: l.productName,
+    url: l.imageUrl,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          l.productName,
+          style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+        ),
+        Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5)),
+      ],
+    ),
   );
 }
 

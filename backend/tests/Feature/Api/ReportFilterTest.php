@@ -65,6 +65,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('by_product.0', [
                 'product_id' => $this->products['Cà tím']->id,
                 'name' => 'Cà tím',
+                'image_url' => null,
                 'base_unit' => 'kg',
                 'sold_units' => [['unit' => 'thùng', 'qty' => 2]],
                 'sold_base_qty' => 40,

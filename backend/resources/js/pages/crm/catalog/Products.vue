@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { Head, Link, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import {
+    computed,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+} from 'vue';
 import Banner from '@/components/crm/Banner.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
@@ -8,20 +15,23 @@ import Field from '@/components/crm/Field.vue';
 import FilterField from '@/components/crm/FilterField.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
+import ProductThumb from '@/components/crm/ProductThumb.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { consumeNewFlag, useFilters } from '@/composables/useFilters';
-import { qty } from '@/lib/format';
+import { fileSize, qty } from '@/lib/format';
 import {
     IconAlert,
     IconEdit,
+    IconImage,
     IconInfo,
     IconPlus,
     IconTag,
     IconTrash,
+    IconUpload,
 } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
 
@@ -43,11 +53,21 @@ type Packaging = {
     is_active: boolean;
 };
 
+/** Ảnh đang lưu: tên tệp lúc tải lên, cỡ và dung lượng sau khi máy chủ thu nhỏ. */
+type ImageMeta = {
+    name: string | null;
+    width: number | null;
+    height: number | null;
+    bytes: number | null;
+};
+
 type Product = {
     id: number;
     name: string;
     base_unit: string;
     note: string | null;
+    image_url: string | null;
+    image: ImageMeta | null;
     is_active: boolean;
     in_use: boolean;
     lots_count: number;
@@ -66,6 +86,8 @@ type DraftPackaging = {
 const props = defineProps<{
     products: Product[];
     filters: { q: string | null; status: string | null };
+    /** Dung lượng ảnh sản phẩm tối đa, MB. */
+    image_max_mb: number;
 }>();
 
 const page = usePage();
@@ -105,7 +127,134 @@ const form = reactive({
     base_unit: 'kg',
     note: '',
     packagings: [] as DraftPackaging[],
+    /** Ảnh mới chọn, chưa gửi. */
+    image: null as File | null,
+    /** Bấm "Xóa ảnh" với ảnh đã lưu. */
+    removeImage: false,
 });
+
+// Ảnh sản phẩm: một ảnh, máy chủ thu nhỏ khi lưu. Chọn ảnh (bấm hoặc kéo thả vào ô) thì xem trước ngay
+// trên trình duyệt, kèm tên tệp, cỡ và dung lượng như N03.
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const imageInput = ref<HTMLInputElement | null>(null);
+const imagePreview = ref<string | null>(null);
+const imageError = ref<string | null>(null);
+/** Thông tin ảnh đang xem trước: ảnh mới chọn, hoặc ảnh đã lưu của sản phẩm. */
+const imageMeta = ref<ImageMeta | null>(null);
+/** Đang kéo tệp ngang ô ảnh. */
+const dragging = ref(false);
+
+const imageText = computed(() => {
+    const meta = imageMeta.value;
+
+    if (!meta) {
+        return '';
+    }
+
+    const parts = [];
+
+    if (meta.width && meta.height) {
+        parts.push(`${meta.width} × ${meta.height} px`);
+    }
+
+    if (meta.bytes) {
+        parts.push(fileSize(meta.bytes));
+    }
+
+    return parts.join(', ');
+});
+
+const imageHint = computed(() => {
+    if (imagePreview.value) {
+        return 'Ảnh hiện ở màn bán hàng, tồn kho và nhận hàng trên ứng dụng của các sạp.';
+    }
+
+    const noImage =
+        'Chưa có ảnh thì ứng dụng hiện ô màu có chữ cái đầu của tên sản phẩm.';
+
+    if (form.removeImage) {
+        return `Ảnh cũ bị xóa khi lưu. ${noImage}`;
+    }
+
+    return editor.value.product
+        ? noImage
+        : `${noImage} Thêm ảnh sau ở mục Sửa sản phẩm.`;
+});
+
+function setPreview(url: string | null) {
+    if (imagePreview.value?.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreview.value);
+    }
+
+    imagePreview.value = url;
+}
+
+function useFile(file: File | null | undefined) {
+    if (!file) {
+        return;
+    }
+
+    if (!IMAGE_TYPES.includes(file.type)) {
+        imageError.value = 'Chọn ảnh JPG, PNG hoặc WebP.';
+
+        return;
+    }
+
+    if (file.size > props.image_max_mb * 1024 * 1024) {
+        imageError.value = `Ảnh sản phẩm tối đa ${props.image_max_mb} MB.`;
+
+        return;
+    }
+
+    imageError.value = null;
+    form.image = file;
+    form.removeImage = false;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+
+    const meta: ImageMeta = {
+        name: file.name,
+        width: null,
+        height: null,
+        bytes: file.size,
+    };
+    imageMeta.value = meta;
+
+    // Cỡ ảnh chỉ biết sau khi trình duyệt đọc xong ảnh.
+    const probe = new Image();
+    probe.onload = () => {
+        if (imagePreview.value === url) {
+            imageMeta.value = {
+                ...meta,
+                width: probe.naturalWidth,
+                height: probe.naturalHeight,
+            };
+        }
+    };
+    probe.src = url;
+}
+
+function pickImage(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    useFile(file);
+}
+
+function dropFile(event: DragEvent) {
+    dragging.value = false;
+    useFile(event.dataTransfer?.files[0]);
+}
+
+function dropImage() {
+    imageError.value = null;
+    form.image = null;
+    form.removeImage = editor.value.product?.image_url != null;
+    imageMeta.value = null;
+    setPreview(null);
+}
+
+onBeforeUnmount(() => setPreview(null));
 
 function blank(): DraftPackaging {
     return {
@@ -122,6 +271,12 @@ function openEditor(product: Product | null) {
     form.name = product?.name ?? '';
     form.base_unit = product?.base_unit ?? 'kg';
     form.note = product?.note ?? '';
+    form.image = null;
+    form.removeImage = false;
+    imageError.value = null;
+    dragging.value = false;
+    setPreview(product?.image_url ?? null);
+    imageMeta.value = product?.image_url ? product.image : null;
     form.packagings = (product?.packagings ?? [])
         .filter((p) => p.is_active)
         .map((p) => ({
@@ -199,6 +354,8 @@ async function save() {
             unit_name: unitOf(p),
             base_qty: p.base_qty,
         })),
+        ...(form.image ? { image: form.image } : {}),
+        ...(form.removeImage ? { remove_image: true } : {}),
     };
     const done = () => (editor.value.open = false);
 
@@ -239,10 +396,32 @@ async function save() {
                           ? 'Đã xóa ghi chú'
                           : noteAfter,
             },
+            {
+                label: 'Ảnh',
+                value: form.image
+                    ? product.image_url
+                        ? 'Đổi ảnh mới'
+                        : 'Thêm ảnh'
+                    : form.removeImage
+                      ? 'Xóa ảnh'
+                      : 'Không đổi',
+            },
         ],
     });
 
-    if (ok) {
+    if (!ok) {
+        return;
+    }
+
+    // Gửi kèm tệp thì trình duyệt phải dùng POST, máy chủ đọc _method để hiểu là PUT.
+    if (form.image) {
+        action.run(
+            'post',
+            `/catalog/products/${product.id}`,
+            { ...data, _method: 'put' },
+            done,
+        );
+    } else {
         action.run('put', `/catalog/products/${product.id}`, data, done);
     }
 }
@@ -332,7 +511,7 @@ async function destroy(product: Product) {
         {{ action.message.value }}
     </Banner>
 
-    <section class="crm-panel overflow-hidden" style="--px: 14px; --py: 11px">
+    <section class="crm-panel overflow-hidden" style="--px: 14px; --py: 14px">
         <div class="crm-filters">
             <FilterField label="Tìm sản phẩm">
                 <SearchInput
@@ -393,9 +572,16 @@ async function destroy(product: Product) {
                 <tbody>
                     <tr v-for="product in shown" :key="product.id">
                         <td :title="product.note ?? undefined">
-                            <span class="font-semibold">{{
-                                product.name
-                            }}</span>
+                            <span class="flex items-center gap-3">
+                                <ProductThumb
+                                    :name="product.name"
+                                    :url="product.image_url"
+                                    class="size-11 rounded-[9px] text-lg"
+                                />
+                                <span class="font-semibold">{{
+                                    product.name
+                                }}</span>
+                            </span>
                         </td>
                         <td>{{ product.base_unit }}</td>
                         <td class="wrap">
@@ -509,6 +695,128 @@ async function destroy(product: Product) {
                 <IconAlert />
                 <span>{{ action.errors.value.domain }}</span>
             </div>
+            <!-- Ảnh sản phẩm: ô kéo thả khi chưa có ảnh, khối ảnh kèm tên tệp khi đã có (N03). -->
+            <div class="crm-field">
+                <span>
+                    Ảnh sản phẩm
+                    <span class="font-normal text-ink-4">không bắt buộc</span>
+                </span>
+                <input
+                    ref="imageInput"
+                    type="file"
+                    :accept="IMAGE_TYPES.join(',')"
+                    class="hidden"
+                    aria-label="Chọn ảnh sản phẩm"
+                    @change="pickImage"
+                />
+                <div
+                    v-if="imagePreview"
+                    class="mt-1 flex items-start gap-4 rounded-xl border bg-[#f7fbf9] p-[13px]"
+                    :class="dragging ? 'border-brand' : 'border-border'"
+                    @dragover.prevent="dragging = true"
+                    @dragleave="dragging = false"
+                    @drop.prevent="dropFile"
+                >
+                    <img
+                        :src="imagePreview"
+                        :alt="`Ảnh ${form.name || 'sản phẩm'}`"
+                        class="size-[106px] flex-none rounded-[10px] border border-border bg-white object-cover"
+                    />
+                    <div class="flex min-w-0 flex-col items-start gap-2 pt-px">
+                        <p class="text-[13.5px] leading-[20.5px] font-normal">
+                            <span class="font-semibold break-all text-ink">{{
+                                imageMeta?.name ?? 'Ảnh đang dùng'
+                            }}</span>
+                            <span v-if="imageText" class="ml-1.5 text-ink-3">{{
+                                imageText
+                            }}</span>
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                class="crm-btn crm-btn-secondary crm-btn-sm"
+                                @click="imageInput?.click()"
+                            >
+                                <IconUpload />
+                                Đổi ảnh
+                            </button>
+                            <button
+                                type="button"
+                                class="crm-btn crm-btn-danger-outline crm-btn-sm"
+                                @click="dropImage"
+                            >
+                                <IconTrash />
+                                Xóa ảnh
+                            </button>
+                        </div>
+                        <p
+                            class="text-xs leading-[17.5px] font-normal text-ink-3"
+                        >
+                            JPG, PNG hoặc WebP, tối đa {{ image_max_mb }} MB.
+                            Nên chụp vuông, nền sáng, thấy rõ sản phẩm.
+                        </p>
+                    </div>
+                </div>
+                <div
+                    v-else
+                    role="button"
+                    tabindex="0"
+                    aria-label="Chọn ảnh sản phẩm"
+                    class="mt-1 flex cursor-pointer items-center gap-4 rounded-xl border border-dashed p-[17px] transition-colors focus-visible:ring-3 focus-visible:ring-brand-ring focus-visible:outline-none"
+                    :class="
+                        dragging
+                            ? 'border-brand bg-brand-soft'
+                            : 'border-[#9cc8b2] bg-[#f7fbf9] hover:border-brand'
+                    "
+                    @click="imageInput?.click()"
+                    @keydown.enter.prevent="imageInput?.click()"
+                    @keydown.space.prevent="imageInput?.click()"
+                    @dragover.prevent="dragging = true"
+                    @dragleave="dragging = false"
+                    @drop.prevent="dropFile"
+                >
+                    <span
+                        class="flex size-[72px] flex-none items-center justify-center rounded-xl bg-brand-soft text-brand"
+                    >
+                        <IconImage class="size-[30px]" />
+                    </span>
+                    <span class="flex min-w-0 flex-col items-start">
+                        <span
+                            class="text-sm leading-[21px] font-semibold text-ink"
+                        >
+                            Kéo ảnh vào đây hoặc bấm để chọn ảnh
+                        </span>
+                        <span
+                            class="mt-1 text-xs leading-[17.5px] font-normal text-ink-3"
+                        >
+                            JPG, PNG hoặc WebP, tối đa {{ image_max_mb }} MB.
+                            Nên chụp vuông, nền sáng, thấy rõ sản phẩm.
+                        </span>
+                        <span
+                            class="crm-btn crm-btn-secondary crm-btn-sm mt-2"
+                            aria-hidden="true"
+                        >
+                            <IconUpload />
+                            Chọn ảnh từ máy
+                        </span>
+                    </span>
+                </div>
+                <span
+                    v-if="imageError ?? action.errors.value.image"
+                    class="flex items-start gap-1.5 text-[12.5px] font-medium text-danger-fg"
+                    role="alert"
+                >
+                    <IconAlert class="mt-px flex-none" />
+                    <span>{{ imageError ?? action.errors.value.image }}</span>
+                </span>
+                <span
+                    v-else
+                    class="text-xs leading-[18px] font-normal text-ink-3"
+                >
+                    {{ imageHint }}
+                </span>
+            </div>
+
             <div class="flex flex-wrap gap-3.5">
                 <Field
                     class="flex-[1_1_260px]"

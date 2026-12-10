@@ -53,6 +53,29 @@ class AuthTest extends MarketTestCase
             ->assertJsonPath('stall.name', 'Sạp A1');
     }
 
+    public function test_login_from_the_web_build_is_accepted_and_unknown_platforms_are_not(): void
+    {
+        $response = $this->postJson('/api/v1/auth/login', [
+            'phone' => '0935 555 447',
+            'password' => 'matkhau-thu-nghiem',
+            'device_name' => 'Tablet (trình duyệt)',
+            'device_type' => 'tablet',
+            'platform' => 'web',
+        ]);
+
+        $response->assertOk()->assertJsonPath('device.device_type', 'tablet');
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'name' => 'Tablet (trình duyệt)',
+            'platform' => 'web',
+        ]);
+
+        $this->postJson('/api/v1/auth/login', [
+            'phone' => '0935 555 447',
+            'password' => 'matkhau-thu-nghiem',
+            'platform' => 'symbian',
+        ])->assertStatus(422)->assertJsonValidationErrors('platform');
+    }
+
     public function test_wrong_password_and_locked_or_non_stall_accounts_are_rejected(): void
     {
         $this->postJson('/api/v1/auth/login', ['phone' => '0935555447', 'password' => 'sai'])

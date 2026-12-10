@@ -12,6 +12,7 @@ Các mã màn hình (A01, B02...) là mã trên canvas "Mẫu giao diện app s�
 - Thời gian là ISO 8601 theo giờ Việt Nam, ví dụ `2026-12-08T13:42:00+07:00`.
 - Tồn của lô giữ theo đơn vị gốc của sản phẩm (`base_unit`, thường là `kg`). Trường tên `*_qty` là đơn vị gốc, `*_units` là số quy cách của lô (thùng, bịch).
 - Danh sách có phân trang trả `meta` gồm `current_page`, `last_page`, `per_page`, `total`. Tham số: `page`, `per_page` (tối đa 100).
+- Ảnh sản phẩm: mọi dòng có sản phẩm mà app hiện ảnh đều kèm `image_url` (`null` khi đầu mối chưa tải ảnh): sản phẩm ở Bán hàng và Tồn kho, dòng đơn (`lines` của `GET /sales/{id}`), dòng phiếu nhập (`GET /receipts/{id}`), `lines` của `GET /shifts/current/count-sheet`, `profit_by_lot` và `by_product` của `GET /reports/summary`. Tải ảnh bằng `GET /products/{id}/image?v=` (xem mục Bán hàng).
 
 ### Lỗi
 
@@ -40,7 +41,7 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 
 | Lệnh | Việc |
 |---|---|
-| `POST /auth/login` | `phone`, `password`, tùy chọn `device_name`, `device_type` (`phone`/`tablet`), `platform`, `remember`. Trả `token` và toàn bộ ngữ cảnh như `GET /me`. Không tích `remember` thì token hết hạn sau 16 giờ. |
+| `POST /auth/login` | `phone`, `password`, tùy chọn `device_name`, `device_type` (`phone`/`tablet`), `platform` (`android`/`ios`/`ipados`/`web`), `remember`. Trả `token` và toàn bộ ngữ cảnh như `GET /me`. Không tích `remember` thì token hết hạn sau 16 giờ. |
 | `POST /auth/logout` | Đăng xuất khỏi máy này. |
 | `PUT /auth/remember` | `remember` (bool). Đổi hạn phiên của máy này: `true` thì không hết hạn, `false` thì hết hạn sau 16 giờ kể từ lúc gọi. Trả `expires_at`. App gọi khi bật vân tay/khuôn mặt mà lúc đăng nhập không tích "Ghi nhớ đăng nhập", và khi tắt lại. |
 | `GET /me` | `user`, `stall`, `shift` (ca đang mở), `device`, `other_devices`, `badges`. Gọi khi mở app và khi quay lại foreground. |
@@ -60,8 +61,9 @@ Mã lỗi: `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWOR
 
 | Lệnh | Việc |
 |---|---|
-| `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name`, `lots_count`, `default_sale_price` của lô cũ nhất. |
-| `GET /sell/products/{id}` | Màn chọn lô. `lots` xếp cũ trước. Sản phẩm có từ hai lô thì lô đầu có `is_oldest: true` (chỉ một lô thì không đánh dấu). Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
+| `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name`, `lots_count`, `default_sale_price` của lô cũ nhất và `image_url` (ảnh đầu mối tải lên ở CRM, `null` khi chưa có ảnh). |
+| `GET /sell/products/{id}` | Màn chọn lô. `product` có `image_url` như trên. `lots` xếp cũ trước. Sản phẩm có từ hai lô thì lô đầu có `is_oldest: true` (chỉ một lô thì không đánh dấu). Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
+| `GET /products/{id}/image?v=` | Ảnh sản phẩm (WebP, cạnh dài tối đa 800). Gọi đúng `image_url` máy chủ trả, kèm token như các lệnh khác. `v` đổi theo mỗi lần đổi ảnh nên app giữ ảnh trong bộ nhớ đệm được (`Cache-Control: private, max-age=31536000, immutable`). Chưa có ảnh: 404 `PRODUCT_IMAGE_NOT_FOUND`. |
 | `POST /sales/quote` | Tính thử màn Thanh toán, không lưu. Cùng nội dung với `POST /sales`. |
 | `POST /sales` | Lưu đơn. Trả 201 với đơn đầy đủ (như `GET /sales/{id}`) và `debt_after`. |
 
@@ -71,6 +73,7 @@ Nội dung `POST /sales`:
 {
   "customer_id": 1,
   "cash_given": 1000000,
+  "payment_method": "cash",
   "lines": [
     {"lot_id": 12, "packaging_id": 3, "quantity": 2, "unit_price": 340000}
   ]
@@ -78,6 +81,7 @@ Nội dung `POST /sales`:
 ```
 
 - `customer_id` để `null` là khách lẻ. Khách lẻ phải trả đủ, thiếu thì 422 `RETAIL_MUST_PAY_FULL`.
+- `payment_method` là hình thức của `cash_given`: `cash` (tiền mặt, mặc định khi không gửi) hoặc `transfer` (chuyển khoản). Chuyển khoản không có tiền thối: `cash_given` tối đa bằng tiền đơn cộng nợ cũ, dư thì 422 `TRANSFER_OVERPAID` (`meta.max_amount`). Phần dư trừ vào nợ cũ ghi thành lần thu nợ cùng hình thức với đơn. `POST /sales/quote` trả lại `payment_method`.
 - Mỗi dòng bán theo một trong ba cách, ứng với một mục trong `sale_options` của lô:
 
   | Cách bán | Mục trong `sale_options` | Gửi lên | Hệ số |
@@ -230,8 +234,8 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 | `POST /customers` | `name`, `phone?`, `note?`. Khách mới có nợ bằng 0. |
 | `GET /customers/{id}` | Sổ nợ: số dư, số liệu trong ca đang mở, các dòng sổ mới nhất trước. |
 | `PATCH /customers/{id}` | Sửa `name`, `phone`, `note`, hoặc ngừng bằng `is_active: false`. Còn nợ thì không ngừng được. |
-| `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`. Không thu quá nợ hiện tại. |
-| `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở. |
+| `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`, `payment_method?` (`cash` mặc định, `transfer`). Không thu quá nợ hiện tại. |
+| `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở; gửi `payment_method` thì đổi cả hình thức, không gửi thì giữ. |
 | `POST /collections/{id}/reverse` | Đảo thu nợ: `reason` bắt buộc. Bút toán đảo ghi vào ca đang mở. |
 
 Hai cột "Đơn ghi nợ gần nhất" và "Lần thu gần nhất" của bảng khách (chỉ có trong `GET /customers`, khách chưa có thì `null`):
@@ -263,7 +267,7 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 | `received_amount`, `confirm_diff` | Tiền đầu mối thực nhận và phần chênh so với `due_amount` (âm là thiếu). `null` khi chưa xác nhận. |
 | `confirm_note`, `confirmed_at` | Ghi chú của đầu mối (bắt buộc khi có chênh lệch) và thời điểm xác nhận. |
 
-`stats` của `GET /shifts/current/count-sheet` có `collected` là số tiền sẽ phải nộp nếu chốt ngay lúc đó, tách thành `sales_paid` (tiền bán hàng trong ca), `debt_collected` (tiền thu nợ cũ) và `cash_refunded` (tiền mặt trả lại khách, đã trừ trong `collected`). Khi đầu mối xác nhận, sạp nhận thông báo loại `shift.confirmed`; `data.diff` là tiền thực nhận trừ tiền phải nộp (âm là thiếu, 0 là khớp).
+`stats` của `GET /shifts/current/count-sheet` có `collected` là số tiền sẽ phải nộp nếu chốt ngay lúc đó, tách thành `sales_paid` (tiền bán hàng trong ca), `debt_collected` (tiền thu nợ cũ) và `cash_refunded` (tiền mặt trả lại khách, đã trừ trong `collected`). Cùng số `collected` đó tách theo hình thức: `transfer_collected` (đơn trả bằng chuyển khoản cộng lần thu nợ chuyển khoản, trừ lần thu chuyển khoản bị đảo trong ca) và `cash_collected` (phần còn lại, đã trừ tiền trả lại khách). Khi đầu mối xác nhận, sạp nhận thông báo loại `shift.confirmed`; `data.diff` là tiền thực nhận trừ tiền phải nộp (âm là thiếu, 0 là khớp).
 
 - Mỗi sạp mỗi ngày chốt một lần: ca của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`).
 - Gửi đủ mọi lô trong bảng đếm. `book_qty` là số trên sổ app đã thấy lúc đếm.

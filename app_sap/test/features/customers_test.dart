@@ -368,6 +368,7 @@ void main() {
 
       expect(FakeApi.bodies['POST /customers/1/collections'], {
         'amount': 1000000,
+        'payment_method': 'cash',
       });
       expect(
         find.text('Đã thu nợ Quán cơm Út Mười, nợ còn 3.060.000đ'),
@@ -670,6 +671,7 @@ void main() {
 
       expect(FakeApi.bodies['POST /customers/1/collections'], {
         'amount': 1000000,
+        'payment_method': 'cash',
       });
       expect(key, matches(RegExp(r'^[0-9a-f-]{36}$')));
       expect(find.text('Đã thu nợ, nợ còn 3.060.000đ'), findsOneWidget);
@@ -746,6 +748,59 @@ void main() {
       await unmountApp(tester);
     });
 
+    testWidgets('thu nợ bằng chuyển khoản gửi payment_method transfer', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
+      await _settle(tester);
+
+      // Mặc định tiền mặt; phụ đề không còn ghi "chỉ nhận tiền mặt".
+      expect(find.text('Hình thức trả'), findsOneWidget);
+      expect(find.textContaining('chỉ nhận tiền mặt'), findsNothing);
+      await tester.tap(find.text('Chuyển khoản'));
+      await _settle(tester);
+      await tester.enterText(_field(0), '1000000');
+      await tester.tap(find.text('Lưu lần thu'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /customers/1/collections'], {
+        'amount': 1000000,
+        'payment_method': 'transfer',
+      });
+      await unmountApp(tester);
+    });
+
+    testWidgets('sửa lần thu chuyển khoản: hộp mở sẵn Chuyển khoản', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /customers/1'] = (_) {
+        final body = FakeApi.fixture('GET/customers/1');
+        for (final e in (body['ledger'] as List).cast<Map<String, dynamic>>()) {
+          final c = e['collection'];
+          if (c is Map<String, dynamic> && c['id'] == 3) {
+            c['payment_method'] = 'transfer';
+          }
+        }
+        return _json(body, 200);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Sửa'));
+      await _settle(tester);
+      await tester.enterText(_field(0), '600000');
+      await tester.tap(find.text('Lưu thay đổi'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['PUT /collections/3'], {
+        'amount': 600000,
+        'payment_method': 'transfer',
+      });
+      await unmountApp(tester);
+    });
+
     testWidgets('sửa lần thu trong ca: PUT /collections/3', (tester) async {
       setScreenSize(tester, phoneSize);
       await pumpApp(tester, '/khach/1', routes: _routes);
@@ -761,7 +816,11 @@ void main() {
       await tester.tap(find.text('Lưu thay đổi'));
       await _settle(tester);
 
-      expect(FakeApi.bodies['PUT /collections/3'], {'amount': 600000});
+      // Lần thu cũ là tiền mặt: gửi lại đúng hình thức đó.
+      expect(FakeApi.bodies['PUT /collections/3'], {
+        'amount': 600000,
+        'payment_method': 'cash',
+      });
       expect(find.text('Đã sửa lần thu, nợ còn 3.960.000đ'), findsOneWidget);
       await unmountApp(tester);
     });

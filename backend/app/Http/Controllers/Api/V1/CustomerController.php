@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\DebtEntryType;
+use App\Enums\PaymentMethod;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Customer;
@@ -14,6 +15,7 @@ use App\Services\ShiftService;
 use App\Support\VietText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CustomerController extends ApiController
 {
@@ -127,9 +129,18 @@ class CustomerController extends ApiController
         $data = $request->validate([
             'amount' => ['required', 'integer', 'min:1', 'max:100000000000'],
             'note' => ['nullable', 'string', 'max:500'],
+            // Không gửi thì là tiền mặt, như app cũ.
+            'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
         ]);
 
-        $collection = $this->debts->collect($this->stall($request), $this->user($request), $customer, (int) $data['amount'], $data['note'] ?? null);
+        $collection = $this->debts->collect(
+            $this->stall($request),
+            $this->user($request),
+            $customer,
+            (int) $data['amount'],
+            $data['note'] ?? null,
+            PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? PaymentMethod::Cash,
+        );
 
         return $this->collectionResponse($request, $collection, 201);
     }
@@ -139,9 +150,18 @@ class CustomerController extends ApiController
         $data = $request->validate([
             'amount' => ['required', 'integer', 'min:1', 'max:100000000000'],
             'note' => ['nullable', 'string', 'max:500'],
+            // Không gửi thì giữ hình thức cũ của lần thu.
+            'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
         ]);
 
-        $model = $this->debts->updateCollection($this->stall($request), $this->user($request), $collection, (int) $data['amount'], $data['note'] ?? null);
+        $model = $this->debts->updateCollection(
+            $this->stall($request),
+            $this->user($request),
+            $collection,
+            (int) $data['amount'],
+            $data['note'] ?? null,
+            PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')),
+        );
 
         return $this->collectionResponse($request, $model);
     }

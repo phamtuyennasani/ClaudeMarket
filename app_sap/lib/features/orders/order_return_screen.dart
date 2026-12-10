@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -525,15 +526,19 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: TwoLineText(
-                        lines[i].productName,
-                        lines[i].lotLabel,
-                        below: Text(
-                          _boughtLabel(i),
-                          style: AppText.s(
-                            12.5,
-                            c: AppColors.textSecondary,
-                            lh: 16.5,
+                      child: ThumbRow(
+                        name: lines[i].productName,
+                        url: lines[i].imageUrl,
+                        child: TwoLineText(
+                          lines[i].productName,
+                          lines[i].lotLabel,
+                          below: Text(
+                            _boughtLabel(i),
+                            style: AppText.s(
+                              12.5,
+                              c: AppColors.textSecondary,
+                              lh: 16.5,
+                            ),
                           ),
                         ),
                       ),
@@ -610,11 +615,11 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
         rowHeight: 70,
         onRowTap: (i) => _toggle(i, !d.isChecked(i)),
         columns: const [
-          TableCol('', flex: 755),
-          TableCol('Sản phẩm và lô', flex: 1500),
-          TableCol('Đã mua', flex: 1020),
-          TableCol('Số trả lại', flex: 2115),
-          TableCol('Giá trị trả', flex: 1350, align: TextAlign.right),
+          TableCol('', flex: 690),
+          TableCol('Sản phẩm và lô', flex: 1945),
+          TableCol('Đã mua', flex: 935),
+          TableCol('Số trả lại', flex: 1935),
+          TableCol('Giá trị trả', flex: 1235, align: TextAlign.right),
         ],
         rows: [
           for (var i = 0; i < lines.length; i++)
@@ -624,7 +629,11 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
                 size: 26,
                 onChanged: (v) => _toggle(i, v),
               ),
-              TwoLineText(lines[i].productName, lines[i].lotLabel),
+              ThumbRow(
+                name: lines[i].productName,
+                url: lines[i].imageUrl,
+                child: TwoLineText(lines[i].productName, lines[i].lotLabel),
+              ),
               lines[i].returnedQuantity > 0
                   ? TwoLineText(
                       lines[i].qtyLabel,

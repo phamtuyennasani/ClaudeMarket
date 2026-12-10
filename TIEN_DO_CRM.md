@@ -265,6 +265,37 @@ Yêu cầu của khách hàng: mỗi ngày sạp chốt ca thì nộp tiền doa
 
 Đã thử trên trình duyệt với dữ liệu mẫu: mở hộp xác nhận từ danh sách ca, nhập tiền thiếu 20.000đ thì bắt ghi chú, xác nhận xong trang chi tiết, báo cáo và Tổng quan đều cập nhật.
 
+### 2.12 Ảnh sản phẩm (10/12/2026, chưa commit)
+
+Mỗi sản phẩm một ảnh. Đầu mối tải lên ở CRM, app sạp hiện ở mọi dòng sản phẩm Figma có ảnh: Bán hàng, hộp chọn lô, đơn đang tạo, chi tiết, sửa và trả hàng của đơn, nhận hàng, giá báo, tồn kho, chốt ca và báo cáo.
+
+| Phần | Đã làm |
+|---|---|
+| Migration `2026_12_10_090000_add_image_to_products_table.php` | Bảng `products` thêm `image_disk`, `image_path` (trống khi chưa có ảnh). Đã chạy trên MySQL của máy này |
+| `App\Services\ProductImage` | Nhận JPG, PNG, WebP tối đa `market.media.image_max_kb`. Thu nhỏ bằng GD còn cạnh dài 800, xoay theo EXIF với JPEG, lưu WebP vào ổ `market.media.disk` (riêng tư) ở `products/{id}/`. Đường dẫn ảnh kèm `?v=` đổi theo mỗi lần đổi ảnh, trả `Cache-Control: private, max-age=31536000, immutable` |
+| `Crm/Catalog/ProductController` | Thêm và sửa sản phẩm nhận `image` (tệp) và `remove_image`. Ảnh hỏng báo lỗi ngay ở ô ảnh trước khi ghi gì. Giao dịch lỗi thì xóa tệp vừa ghi; ảnh cũ chỉ xóa sau khi lưu xong; xóa sản phẩm thì xóa ảnh. Danh sách trả `image_url` |
+| Đường dẫn | Web `GET /product-images/{product}` (ai vào CRM cũng xem được); API `GET /api/v1/products/{id}/image` (nhân viên sạp, kèm token) |
+| Giao diện CRM | Trang Sản phẩm có ảnh nhỏ ở cột Sản phẩm (chưa có ảnh thì biểu tượng nhạt); hộp sửa có ô ảnh: chọn, xem trước, đổi, bỏ ảnh; hộp xác nhận ghi thay đổi ảnh. Có tệp thì gửi POST kèm `_method: put` |
+| API và app sạp | `GET /sell/products` và `GET /sell/products/{id}` trả `image_url`. Thẻ ở màn Bán hàng có dải ảnh trên đầu khi danh mục có ít nhất một sản phẩm có ảnh (mọi thẻ cùng cỡ, thẻ chưa có ảnh hiện nền nhạt có hình lá); chưa sản phẩm nào có ảnh thì thẻ giữ cỡ Figma. Ảnh tải kèm token, giải mã vừa cỡ khung (`lib/widgets/product_photo.dart`) |
+| Test | `tests/Feature/Crm/ProductImagePagesTest.php` (5 test), `tests/Feature/Api/ProductImageTest.php`, 3 test mới trong `app_sap/test/features/sell_test.dart` |
+
+Đã thử trên trình duyệt (thêm ảnh cho Bắp cải, Cà tím, Cà rốt) và trên iPhone 17 mô phỏng. Thẻ có ảnh cao gần gấp đôi nên mỗi màn điện thoại thấy khoảng một nửa số sản phẩm so với trước; Figma chưa có thiết kế thẻ có ảnh.
+
+Cập nhật 10/12 theo Figma mới (Figma đã vẽ ảnh sản phẩm):
+
+- Bán hàng: tablet hai cột thẻ 325 × 98, ảnh 76 bên trái; điện thoại đổi từ lưới hai cột sang danh sách trong một khung, ảnh 56, giá bên phải, dòng có trong đơn nền xanh nhạt và vạch xanh bên trái. Khung xương lúc tải (H01) theo bố cục mới. Mọi thẻ luôn có ô ảnh (chưa có ảnh thì nền nhạt), bỏ cách "chỉ thêm dải ảnh khi danh mục có ảnh".
+- Hộp chọn lô có khối đầu: ảnh và "Còn 22 thùng ở 2 lô, tổng 440 kg / Bán lô cũ trước để hàng không bị tồn". Dòng của đơn đang tạo có ảnh 44 (tablet) hoặc 42 (điện thoại).
+- Ảnh 40 đầu dòng ở chi tiết đơn, sửa đơn, trả hàng, kiểm nhận hàng, giá báo, tồn kho (sau mũi tên mở lô), đếm chốt ca, lợi nhuận theo lô và báo cáo theo sản phẩm (điện thoại). Bảng tablet nới cột sản phẩm theo bề rộng cột mới của Figma.
+- API thêm `image_url` vào dòng đơn (`lines` của `GET /sales/{id}`), dòng phiếu nhập, `lines` của `GET /shifts/current/count-sheet`, `profit_by_lot` và `by_product` của `GET /reports/summary` (`ProductImage::urlFor` chọn đường dẫn API hay web theo nơi gọi, vì `Present` dùng chung cho CRM). Test: `ProductImageTest` thêm một test, `app_sap/test/features/product_images_test.dart` (8 màn, điện thoại và tablet); các test ảnh trong `sell_test.dart` viết lại theo bố cục mới, thêm test khối đầu hộp chọn lô.
+
+Cập nhật 10/12 theo Figma CRM (trang Sản phẩm T21 và ngăn N03):
+
+- Danh sách: ảnh 44 bo 9, dòng cao 72. Sản phẩm chưa có ảnh hiện ô màu có chữ cái đầu của tên (`resources/js/components/crm/ProductThumb.vue`); app sạp dùng cùng ô đó và cùng cách chọn màu theo tên thay cho hình lá.
+- Ngăn Thêm: khối ảnh đứng đầu, ô kéo thả viền nét đứt "Kéo ảnh vào đây hoặc bấm để chọn ảnh" kèm nút "Chọn ảnh từ máy".
+- Ngăn Sửa: khối ảnh 106 kèm tên tệp, cỡ và dung lượng ("ca-tim.jpg 800 × 600 px, 32 KB"), nút "Đổi ảnh" và "Xóa ảnh"; kéo thả lên khối cũng đổi được ảnh. Xóa ảnh rồi thì câu dưới ghi "Ảnh cũ bị xóa khi lưu".
+- Ảnh sản phẩm tối đa 5 MB như Figma (`market.media.product_image_max_kb`); ảnh nhận hàng vẫn 15 MB. Bảng `products` thêm `image_name`, `image_width`, `image_height`, `image_bytes` (migration `2026_12_10_140000`, đọc lại cỡ và dung lượng của ảnh đã có; tên tệp của ảnh cũ không còn nên ngăn Sửa ghi "Ảnh đang dùng").
+- Hộp X08 trong Figma chưa có dòng Ảnh; CRM vẫn giữ dòng này (Thêm ảnh, Đổi ảnh mới, Xóa ảnh, Không đổi).
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -385,6 +416,20 @@ php artisan migrate:fresh --seed
 ```
 
 Xem giao diện với dữ liệu mẫu: đặt `MARKET_DEMO_PASSWORD` trong `.env`, chạy `php artisan migrate:fresh --seed`, `npm run build`, `php artisan serve`, rồi đăng nhập bằng số của chủ đầu mối trong `MarketDemoSeeder`.
+
+Danh mục mẫu có 29 sản phẩm, đều có ảnh lấy từ trang "Ảnh sản phẩm" của Figma (`database/seeders/images/products/*.jpg`, 336 × 336):
+
+- 9 sản phẩm gốc của `MarketDemoSeeder`, có lô hàng, phiếu nhập, đơn bán.
+- 20 sản phẩm thêm của `DemoMoreProductsSeeder` (Dưa leo, Bí xanh, Mướp, Đậu cô ve, Đậu bắp, Ớt, Hành tây, Tỏi, Gừng, Khoai tây, Khoai lang, Củ cải trắng, Su hào, Cải thìa, Rau muống, Cải ngọt, Bông cải xanh, Súp lơ trắng, Chanh, Ngò rí).
+- `DemoMoreReceiptsSeeder` nhập hàng cho 20 sản phẩm đó: hai phiếu cho Sạp A1 ("Củ quả, gia vị về sớm" và "Củ, rau lá về sớm"), sạp nhận đủ, có giá báo và giá vốn (85% giá báo), phiếu hoàn tất. Mỗi sản phẩm có một lô nên hiện ở màn Bán hàng của app. Trong kịch bản mẫu, hai phiếu về lúc 06:30 hôm nay, vào ca đang mở.
+
+`MarketDemoSeeder` gọi các seeder này. Máy đã có dữ liệu thì chạy riêng theo thứ tự, không xóa dữ liệu khác (chạy lại không tạo trùng sản phẩm hay phiếu; ảnh thì được thay). Phiếu nhập chạy riêng lấy giờ lúc chạy và vào ca đang mở của Sạp A1:
+
+```bash
+php artisan db:seed --class=DemoMoreProductsSeeder
+php artisan db:seed --class=DemoProductImagesSeeder
+php artisan db:seed --class=DemoMoreReceiptsSeeder
+```
 
 Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc TIEN_DO_CRM.md và làm tiếp từ mục 3.5".
 

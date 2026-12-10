@@ -13,6 +13,9 @@ App cần backend Laravel chạy trên máy phát triển, mặc định ở c�
 ```bash
 cd backend
 php artisan migrate:fresh --seed   # chỉ lần đầu: tạo Sạp A1 và dữ liệu mẫu (xóa sạch dữ liệu cũ)
+php artisan db:seed --class=DemoMoreProductsSeeder    # thêm 20 sản phẩm mẫu khi đã có dữ liệu
+php artisan db:seed --class=DemoProductImagesSeeder   # gắn ảnh mẫu cho sản phẩm khi đã có dữ liệu
+php artisan db:seed --class=DemoMoreReceiptsSeeder    # nhập hàng cho 20 sản phẩm đó vào Sạp A1 (để bán được trên app)
 php artisan serve
 ```
 
@@ -225,10 +228,23 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Sửa đơn (B03) có thêm nút "Thêm dòng"; chi tiết đơn (B02) có thêm khối các lần trả hàng.
 - Sổ nợ có nút sửa thông tin khách.
 - Bảng đếm chốt ca dùng đơn vị gốc của từng lô (kg hoặc bó), đánh dấu "Đếm lại" khi sổ đổi trong lúc đếm.
+- Đầu màn đếm chốt ca (F02) có thêm các số tiền: Tổng doanh thu (số nộp về đầu mối), Tiền đơn mới (khách trả
+  cho đơn trong ca), Tiền thu nợ (khách trả nợ cũ), rồi cùng tổng đó tách thành Thu tiền mặt và Thu chuyển
+  khoản. Tablet là năm ô một hàng, điện thoại là một khối nhiều dòng. Hộp xác nhận chốt ca (F03) ghi cùng các
+  số đó, bỏ dòng "Doanh thu" gồm ghi nợ và dòng "Tiền nộp về đầu mối". "Tổng doanh thu" ở đây khác "Doanh thu"
+  ở màn Ca và Đơn hàng, vốn tính cả phần khách ghi nợ.
+- Màn Thanh toán (A05, H03) và hộp Thu nợ (E03) có thêm thanh "Hình thức trả: Tiền mặt | Chuyển khoản" (mặc
+  định tiền mặt); phụ đề bỏ chữ "chỉ nhận tiền mặt" của Figma. Chọn chuyển khoản thì ô tiền đổi tên thành
+  "Tiền khách chuyển", bỏ các chip làm tròn, và không cho chuyển dư quá tiền đơn cộng nợ cũ vì chuyển khoản
+  không có tiền thối. Tiền trả lại khách khi trả hàng hoặc sửa giảm đơn vẫn tính là tiền mặt.
 - Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.
-- Đơn hàng có bộ lọc "Hình thức" (tiền mặt, chuyển khoản) và cột "Khách trả" ghi hình thức như Figma, nhưng
-  màn Thanh toán của app vẫn chỉ nhận tiền mặt, nên mọi đơn lưu từ app hiện là tiền mặt. Đơn ghi nợ hết
+- Đơn hàng có bộ lọc "Hình thức" (tiền mặt, chuyển khoản) và cột "Khách trả" ghi hình thức như Figma. Đơn lưu
+  trước khi màn Thanh toán có chọn hình thức đều là tiền mặt. Đơn ghi nợ hết
   (khách không đưa tiền) không thuộc hình thức nào: cột "Khách trả" là "–", chi tiết không có dòng "Hình thức trả".
+- Ô ngày "Từ ngày / Đến ngày" (B05, nút "Chọn ngày" ở hộp lọc đơn và báo cáo) trông như ô nhập "dd/mm/yyyy"
+  trong Figma nhưng không gõ tay: bấm ô nào cũng mở lịch của gói `calendar_date_picker2` (bản 3.x, vì bản 4
+  đòi Flutter 3.47) để chọn ngày đầu rồi ngày cuối trên cùng một lịch. Lịch không cho chọn ngày sau hôm nay;
+  khoảng dài hơn một năm thì ô báo lỗi.
 - Khung chờ của bảng đơn (H02) giữ bề rộng cột như bảng thật (Figma vẽ hơi khác) để cột không nhảy khi tải xong.
 - Đơn của ca đã chốt chỉ xem (B07), không có nút trả hàng, theo Figma. API vẫn cho ghi trả hàng
   với các đơn này (`can_return`), nên muốn mở lại thì chỉ cần sửa app.
@@ -237,6 +253,12 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
 - Báo cáo, thẻ Theo khách khi đang lọc sản phẩm: số đơn và doanh thu chỉ tính sản phẩm đã chọn, còn trả lúc mua,
   ghi nợ mới và thu nợ là số của cả đơn (API không chia tiền theo sản phẩm); dưới bảng có câu ghi rõ.
 - Báo cáo trên điện thoại: hộp lọc chỉ hiện hai ca gần nhất như Figma (tablet hiện ba).
+- Ảnh sản phẩm: mọi dòng có ảnh trong Figma đều hiện ảnh thật đầu mối tải lên ở CRM (`ProductThumb`,
+  `ThumbRow` trong `lib/widgets/product_photo.dart`); sản phẩm chưa có ảnh (hoặc ảnh tải lỗi) hiện ô màu có
+  chữ cái đầu của tên như ghi chú ở ngăn Thêm sản phẩm (N03) của CRM. Màu chọn theo tên, cùng cách với CRM
+  (`ProductThumb.vue`), nên một sản phẩm cùng màu ở hai nơi. Hộp chọn lô ghi tồn của mọi lô ("Còn 22 thùng ở 2 lô, tổng 440 kg"); khi các lô khác quy cách
+  hoặc bán theo ký thì ghi theo đơn vị gốc ("Còn 306 kg ở 2 lô"), có một lô thì bỏ dòng "Bán lô cũ trước".
+  Bảng "Theo sản phẩm" của báo cáo trên tablet chưa có ảnh vì Figma chưa vẽ (điện thoại có).
 
 ## Vân tay và khuôn mặt
 

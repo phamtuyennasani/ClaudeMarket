@@ -19,14 +19,21 @@ class ShiftStat {
 class ShiftStatsGrid extends StatelessWidget {
   const ShiftStatsGrid({super.key, required this.items, this.loading = false});
 
-  /// Số liệu ca từ `summary` của `GET /sales`.
-  factory ShiftStatsGrid.of(ShiftSalesSummary s, {Key? key}) => ShiftStatsGrid(
+  /// Số liệu ca từ `summary` của `GET /sales`. [emptyCaption] là dòng dưới
+  /// "0 đơn" khi chưa có đơn ("trong ca này" như Figma I03, "trong 7 ngày").
+  factory ShiftStatsGrid.of(
+    ShiftSalesSummary s, {
+    Key? key,
+    String emptyCaption = 'trong ca này',
+  }) => ShiftStatsGrid(
     key: key,
     items: [
       ShiftStat(
         'Số đơn',
         '${s.ordersCount} đơn',
-        s.debtOrdersCount > 0
+        s.ordersCount == 0
+            ? emptyCaption
+            : s.debtOrdersCount > 0
             ? '${s.debtOrdersCount} đơn có ghi nợ'
             : 'không đơn nào ghi nợ',
       ),

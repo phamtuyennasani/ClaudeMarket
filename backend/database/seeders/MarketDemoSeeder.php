@@ -110,6 +110,9 @@ class MarketDemoSeeder extends Seeder
             ];
 
             $this->catalog();
+            // Hai mươi sản phẩm thêm (lô hàng có sau, ở ca hôm nay), rồi ảnh của cả danh mục, cùng bộ ảnh với Figma.
+            $this->call(DemoMoreProductsSeeder::class);
+            $this->call(DemoProductImagesSeeder::class);
             $customers = $this->customers($a1, $mai);
 
             // Ba ngày trước: phiếu đầu tiên của Sạp A1, sạp nhận đủ.
@@ -198,6 +201,10 @@ class MarketDemoSeeder extends Seeder
             // Sáng nay: chốt ca hôm qua, có hao hụt, ca hôm nay tự mở.
             $this->at(0, '06:12');
             $this->closeShift($shifts, $a1, $hung, ['Bắp cải' => [4, 'Bóc lá ngoài'], 'Xà lách' => [2, 'Dập, bỏ']]);
+
+            // Hai phiếu cho 20 sản phẩm thêm về sớm vào ca hôm nay: sạp nhận đủ, có giá báo và giá vốn, phiếu hoàn tất.
+            $this->at(0, '06:30');
+            $this->call(DemoMoreReceiptsSeeder::class);
 
             // Sạp nhập giá báo bốn dòng, đầu mối mới nhập giá vốn hai dòng: còn dòng thiếu giá báo và dòng thiếu giá vốn.
             $this->at(0, '07:30');

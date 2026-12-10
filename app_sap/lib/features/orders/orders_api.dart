@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../data/payment_method.dart';
 import '../../data/period.dart';
+
+export '../../data/payment_method.dart';
 
 /// Lệnh API của nhóm Đơn và trả hàng (B01 đến B04), xem `backend/docs/api-app-sap.md`.
 ///
@@ -26,22 +29,6 @@ enum SalePayment {
     'paid' => SalePayment.paid,
     'partial' => SalePayment.partial,
     _ => SalePayment.debt,
-  };
-}
-
-/// Hình thức khách trả phần tiền lúc mua (`payment_method`).
-enum SalePaymentMethod {
-  cash,
-  transfer;
-
-  /// Bản API cũ chưa gửi thì coi là tiền mặt (trước đây sạp chỉ nhận tiền mặt).
-  static SalePaymentMethod parse(String? v) =>
-      v == 'transfer' ? SalePaymentMethod.transfer : SalePaymentMethod.cash;
-
-  /// "Tiền mặt", "Chuyển khoản".
-  String get label => switch (this) {
-    SalePaymentMethod.cash => 'Tiền mặt',
-    SalePaymentMethod.transfer => 'Chuyển khoản',
   };
 }
 
@@ -77,6 +64,7 @@ class SaleLine {
     required this.lotReceivedAt,
     required this.lotRemainingQty,
     required this.productName,
+    this.imageUrl,
     required this.packagingLabel,
     required this.unitName,
     required this.unitBaseQty,
@@ -94,6 +82,7 @@ class SaleLine {
     lotReceivedAt: j.dateOrNull('lot_received_at'),
     lotRemainingQty: j.numberOrNull('lot_remaining_qty'),
     productName: j.str('product_name'),
+    imageUrl: j.strOrNull('image_url'),
     packagingLabel: j.strOrNull('packaging_label'),
     unitName: j.str('unit_name'),
     unitBaseQty: j.numberOrNull('unit_base_qty') ?? 1,
@@ -113,6 +102,9 @@ class SaleLine {
   /// Tồn của lô theo đơn vị gốc (kg, bó).
   final double? lotRemainingQty;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
 
   /// "Bịch 10 kg", "Ký".
   final String? packagingLabel;
@@ -601,6 +593,7 @@ class PickProduct {
   const PickProduct({
     required this.id,
     required this.name,
+    this.imageUrl,
     required this.remainingUnits,
     required this.unitName,
     required this.lotsCount,
@@ -611,6 +604,7 @@ class PickProduct {
   factory PickProduct.fromJson(Json j) => PickProduct(
     id: j.integer('id'),
     name: j.str('name'),
+    imageUrl: j.strOrNull('image_url'),
     remainingUnits: j.numberOrNull('remaining_units') ?? 0,
     unitName: j.strOrNull('unit_name') ?? j.strOrNull('base_unit') ?? '',
     lotsCount: j.integerOrNull('lots_count') ?? 0,
@@ -620,6 +614,9 @@ class PickProduct {
 
   final int id;
   final String name;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final double remainingUnits;
   final String unitName;
   final int lotsCount;

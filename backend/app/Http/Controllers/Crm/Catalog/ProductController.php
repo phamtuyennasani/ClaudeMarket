@@ -7,6 +7,7 @@ use App\Http\Controllers\Crm\CrmController;
 use App\Models\Product;
 use App\Models\ProductPackaging;
 use App\Services\Activity;
+use App\Services\ProductImage;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
@@ -16,6 +17,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * T21 Sản phẩm và N03 sửa sản phẩm kèm quy cách. Danh mục dùng chung cho mọi sạp.
@@ -46,6 +49,8 @@ class ProductController extends CrmController
                 'name' => $p->name,
                 'base_unit' => $p->base_unit,
                 'note' => $p->note,
+                'image_url' => ProductImage::url($p, 'crm.product-images.show'),
+                'image' => ProductImage::meta($p),
                 'is_active' => $p->is_active,
                 'in_use' => isset($used[$p->id]),
                 'lots_count' => (int) ($lots->get($p->id)->c ?? 0),
@@ -61,16 +66,22 @@ class ProductController extends CrmController
                 ])->all(),
             ])->all(),
             'filters' => $this->filters($request, ['q', 'status']),
+            'image_max_mb' => intdiv((int) config('market.media.product_image_max_kb'), 1024),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
+        $image = $this->preparedImage($request);
 
-        $product = DB::transaction(function () use ($data, $request): Product {
+        $product = $this->withImage(function (callable $wrote) use ($data, $request, $image): Product {
             $product = Product::create(['name' => $data['name'], 'base_unit' => $data['base_unit'], 'note' => $data['note']]);
             $this->syncPackagings($product, $data['packagings']);
+            if ($image !== null) {
+                ProductImage::put($product, $image);
+                $wrote($product);
+            }
             Activity::log(null, $this->user($request), 'product.created', $product, [], $product->name);
 
             return $product;
@@ -82,13 +93,29 @@ class ProductController extends CrmController
     public function update(Request $request, Product $product): RedirectResponse
     {
         $data = $this->validated($request, $product);
+        $image = $this->preparedImage($request);
+        $removeImage = $image === null && $request->boolean('remove_image');
 
-        DB::transaction(function () use ($data, $product, $request): void {
+        $old = $this->withImage(function (callable $wrote) use ($data, $product, $request, $image, $removeImage): ?array {
             $before = $product->name;
             $product->fill(['name' => $data['name'], 'base_unit' => $data['base_unit'], 'note' => $data['note']])->save();
             $this->syncPackagings($product, $data['packagings']);
+            $old = null;
+            if ($image !== null) {
+                $old = ProductImage::put($product, $image);
+                $wrote($product);
+            } elseif ($removeImage) {
+                $old = ProductImage::clear($product);
+            }
             Activity::log(null, $this->user($request), 'product.updated', $product, [], $product->name, $before, $product->name);
+
+            return $old;
         });
+
+        // Ảnh cũ chỉ xóa khi đã lưu xong ảnh mới.
+        if ($old !== null) {
+            ProductImage::delete($old);
+        }
 
         return back()->with('success', 'Đã lưu sản phẩm '.$product->name.'.');
     }
@@ -111,12 +138,64 @@ class ProductController extends CrmController
         }
 
         $name = $product->name;
+        $image = ['disk' => $product->image_disk, 'path' => $product->image_path];
         DB::transaction(function () use ($product, $request, $name): void {
             Activity::log(null, $this->user($request), 'product.deleted', $product, [], $name);
             $product->delete();
         });
+        ProductImage::delete($image);
 
         return back()->with('success', 'Đã xóa sản phẩm '.$name.'.');
+    }
+
+    /** Ảnh sản phẩm cho trang CRM. Ai vào được CRM cũng xem được, như danh mục dùng chung. */
+    public function image(Product $product): StreamedResponse
+    {
+        return ProductImage::response($product);
+    }
+
+    /**
+     * Ảnh tải lên kèm biểu mẫu, đã thu nhỏ; `null` khi không chọn ảnh mới.
+     *
+     * @return array{bytes: string, ext: string, name: string, width: int|null, height: int|null}|null
+     */
+    private function preparedImage(Request $request): ?array
+    {
+        $maxKb = (int) config('market.media.product_image_max_kb');
+        $request->validate([
+            'image' => ['nullable', 'file', 'mimetypes:'.ProductImage::MIMES, 'max:'.$maxKb],
+            'remove_image' => ['nullable', 'boolean'],
+        ], ['image.max' => 'Ảnh sản phẩm tối đa '.intdiv($maxKb, 1024).' MB.'], ['image' => 'ảnh sản phẩm']);
+
+        $file = $request->file('image');
+
+        return $file === null ? null : ProductImage::prepare($file);
+    }
+
+    /**
+     * Chạy giao dịch có ghi ảnh: giao dịch lỗi thì xóa tệp ảnh vừa ghi để không bỏ lại tệp mồ côi.
+     *
+     * @template T
+     *
+     * @param  callable(callable(Product): void): T  $work  Nhận hàm báo "đã ghi ảnh cho sản phẩm này".
+     * @return T
+     */
+    private function withImage(callable $work): mixed
+    {
+        $written = null;
+        $wrote = function (Product $product) use (&$written): void {
+            $written = ['disk' => $product->image_disk, 'path' => $product->image_path];
+        };
+
+        try {
+            return DB::transaction(fn () => $work($wrote));
+        } catch (Throwable $e) {
+            if ($written !== null) {
+                ProductImage::delete($written);
+            }
+
+            throw $e;
+        }
     }
 
     private function setActive(Request $request, Product $product, bool $active): RedirectResponse

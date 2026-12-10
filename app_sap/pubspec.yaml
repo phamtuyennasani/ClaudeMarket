@@ -7,6 +7,7 @@ environment:
   sdk: ^3.12.1
 
 dependencies:
+  calendar_date_picker2: ^3.0.0
   flutter:
     sdk: flutter
   flutter_localizations:

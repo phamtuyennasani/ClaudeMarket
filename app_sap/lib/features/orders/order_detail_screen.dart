@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -365,10 +366,14 @@ class _LinesCard extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: TwoLineText(
-                      sale.lines[i].productName,
-                      sale.lines[i].lotLabel,
-                      below: _returnedNote(sale.lines[i]),
+                    child: ThumbRow(
+                      name: sale.lines[i].productName,
+                      url: sale.lines[i].imageUrl,
+                      child: TwoLineText(
+                        sale.lines[i].productName,
+                        sale.lines[i].lotLabel,
+                        below: _returnedNote(sale.lines[i]),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -406,17 +411,21 @@ class _LinesTable extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: AppTable(
         bordered: false,
-        rowHeight: 62,
+        rowHeight: 67,
         columns: const [
-          TableCol('Sản phẩm và lô', flex: 1455),
-          TableCol('Số lượng', flex: 930, align: TextAlign.right),
-          TableCol('Giá', flex: 1130, align: TextAlign.right),
-          TableCol('Thành tiền', flex: 1225, align: TextAlign.right),
+          TableCol('Sản phẩm và lô', flex: 1810),
+          TableCol('Số lượng', flex: 830, align: TextAlign.right),
+          TableCol('Giá', flex: 1010, align: TextAlign.right),
+          TableCol('Thành tiền', flex: 1095, align: TextAlign.right),
         ],
         rows: [
           for (final l in sale.lines)
             [
-              TwoLineText(l.productName, l.lotLabel),
+              ThumbRow(
+                name: l.productName,
+                url: l.imageUrl,
+                child: TwoLineText(l.productName, l.lotLabel),
+              ),
               Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,

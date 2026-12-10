@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,7 @@ import '../auth/widgets/icon_dialog.dart';
 import 'shift_api.dart';
 import 'shift_data.dart';
 import 'widgets/count_field.dart';
+import 'widgets/shift_parts.dart';
 
 /// F02 Chốt ca, đếm tồn: bảng đếm từ `GET /shifts/current/count-sheet`, app điền sẵn
 /// số trên sổ, chỉ sửa lô đếm thấy khác. Bấm "Chốt ca" mở F03 (hộp xác nhận, không hoàn tác).
@@ -253,6 +255,67 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     );
   }
 
+  /// Tiền của ca ở đầu màn đếm. Tổng doanh thu là số nộp về đầu mối: tiền khách trả cho
+  /// đơn mới trong ca cộng tiền khách trả nợ cũ, trừ tiền trả lại khách; cùng số đó tách
+  /// thành phần thu tiền mặt và phần thu chuyển khoản. Máy chủ cũ chưa tách khoản nào thì
+  /// bỏ khoản đó. Số tính lúc mở màn; đơn bán thêm trong lúc đếm thì máy chủ vẫn tính đủ
+  /// lúc chốt.
+  Widget _money(CountSheet s, {required bool tablet}) {
+    final split = s.salesPaid != null;
+    if (tablet) {
+      final items = [
+        ShiftStat(
+          'Tổng doanh thu',
+          money(s.collected),
+          s.cashRefunded > 0
+              ? 'đã trừ ${money(s.cashRefunded)} trả lại khách'
+              : 'nộp về đầu mối sau khi chốt',
+        ),
+        if (split) ...[
+          ShiftStat(
+            'Tiền đơn mới',
+            money(s.salesPaid!),
+            'khách trả cho đơn trong ca',
+          ),
+          ShiftStat(
+            'Tiền thu nợ',
+            money(s.debtCollected),
+            'khách trả nợ cũ trong ca',
+          ),
+        ],
+        if (s.byMethod) ...[
+          ShiftStat(
+            'Thu tiền mặt',
+            money(s.cashCollected!),
+            'tiền mặt sạp đang giữ',
+          ),
+          ShiftStat(
+            'Thu chuyển khoản',
+            money(s.transferCollected!),
+            'khách đã chuyển khoản',
+          ),
+        ],
+      ];
+      return ShiftStatGrid(items: items, columns: items.length, tablet: true);
+    }
+    return SummaryBox(
+      emphasisSize: 18,
+      lines: [
+        SummaryLine('Tổng doanh thu', money(s.collected), emphasis: true),
+        if (split) ...[
+          SummaryLine('Tiền đơn mới', money(s.salesPaid!)),
+          SummaryLine('Tiền thu nợ', money(s.debtCollected)),
+          if (s.cashRefunded > 0)
+            SummaryLine('Trả lại khách', 'trừ ${money(s.cashRefunded)}'),
+        ],
+        if (s.byMethod) ...[
+          SummaryLine('Thu tiền mặt', money(s.cashCollected!)),
+          SummaryLine('Thu chuyển khoản', money(s.transferCollected!)),
+        ],
+      ],
+    );
+  }
+
   CountFieldTone _countTone(LotCount l) {
     if (l.isOver || (_validated && l.isEmpty)) return CountFieldTone.error;
     if (l.serverError != null && !l.needsNote) return CountFieldTone.error;
@@ -302,6 +365,8 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
+        _money(_model.sheet!, tablet: false),
+        const SizedBox(height: 10),
         _info,
         if (lots.isEmpty) _noLots,
         for (final l in lots) ...[const SizedBox(height: 10), _phoneLotCard(l)],
@@ -358,22 +423,26 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l.productName,
-                      style: AppText.s(15, w: AppText.semibold, lh: 19.5),
-                    ),
-                    Text(
-                      'Lô nhận ${dayMonth(l.receivedAt)}, trên sổ ${qty(l.bookQty)} ${l.baseUnit}',
-                      style: AppText.s(
-                        12.5,
-                        c: AppColors.textSecondary,
-                        lh: 16.5,
+                child: ThumbRow(
+                  name: l.productName,
+                  url: l.imageUrl,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l.productName,
+                        style: AppText.s(15, w: AppText.semibold, lh: 19.5),
                       ),
-                    ),
-                  ],
+                      Text(
+                        'Lô nhận ${dayMonth(l.receivedAt)}, trên sổ ${qty(l.bookQty)} ${l.baseUnit}',
+                        style: AppText.s(
+                          12.5,
+                          c: AppColors.textSecondary,
+                          lh: 16.5,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -448,7 +517,14 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: _info,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _money(_model.sheet!, tablet: true),
+              const SizedBox(height: 14),
+              _info,
+            ],
+          ),
         ),
         Expanded(
           child: SingleChildScrollView(
@@ -474,15 +550,15 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
                           i,
                     },
                     columns: const [
-                      TableCol('Sản phẩm và lô', flex: 180),
+                      TableCol('Sản phẩm và lô', flex: 469),
                       TableCol(
                         'Tồn trên sổ',
-                        flex: 133,
+                        flex: 249,
                         align: TextAlign.right,
                       ),
-                      TableCol('Tồn đếm được', flex: 218),
-                      TableCol('Hao hụt', flex: 103, align: TextAlign.right),
-                      TableCol('Ghi chú hao hụt', flex: 412),
+                      TableCol('Tồn đếm được', flex: 408),
+                      TableCol('Hao hụt', flex: 193, align: TextAlign.right),
+                      TableCol('Ghi chú hao hụt', flex: 772),
                     ],
                     rows: [for (final l in lots) _tabletRow(l)],
                   ),
@@ -576,19 +652,23 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       lossCell = Text('0', style: quiet);
     }
     return [
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l.productName,
-            style: AppText.s(15, w: AppText.semibold, lh: 19.5),
-          ),
-          Text(
-            'Lô nhận ${dayMonth(l.receivedAt)}',
-            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
-          ),
-        ],
+      ThumbRow(
+        name: l.productName,
+        url: l.imageUrl,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.productName,
+              style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+            ),
+            Text(
+              'Lô nhận ${dayMonth(l.receivedAt)}',
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+            ),
+          ],
+        ),
       ),
       Text('${qty(l.bookQty)} ${l.baseUnit}', style: AppText.s(15, lh: 22)),
       Row(
@@ -667,19 +747,23 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
         title: 'Chốt ca ngày ${dayMonth(workDate)}?',
         message:
             'Sau khi chốt không sửa được đơn và lần thu nợ của ca này. '
-            'Tiền đã thu của ca nộp về đầu mối để đầu mối xác nhận. '
+            'Tổng doanh thu của ca nộp về đầu mối để đầu mối xác nhận. '
             'Ca ngày ${dayMonth(_nextShiftDate(workDate))} tự mở ngay.',
         lines: [
           SummaryLine('Số đơn trong ca', '${sheet.ordersCount} đơn'),
-          SummaryLine('Doanh thu', money(sheet.revenue)),
-          // Đầu mối đối chiếu theo hai khoản này lúc nhận tiền.
+          // Cùng ba số ở đầu màn đếm; đầu mối đối chiếu theo hai khoản này lúc nhận tiền.
+          SummaryLine('Tổng doanh thu', money(sheet.collected)),
           if (sheet.salesPaid != null) ...[
-            SummaryLine('Tiền bán hàng', money(sheet.salesPaid!)),
+            SummaryLine('Tiền đơn mới', money(sheet.salesPaid!)),
             SummaryLine('Tiền thu nợ', money(sheet.debtCollected)),
             if (sheet.cashRefunded > 0)
               SummaryLine('Trả lại khách', 'trừ ${money(sheet.cashRefunded)}'),
           ],
-          SummaryLine('Tiền nộp về đầu mối', money(sheet.collected)),
+          // Đầu mối nhận tiền mặt và đối chiếu tiền chuyển khoản riêng.
+          if (sheet.byMethod) ...[
+            SummaryLine('Thu tiền mặt', money(sheet.cashCollected!)),
+            SummaryLine('Thu chuyển khoản', money(sheet.transferCollected!)),
+          ],
           SummaryLine('Hao hụt', loss.isNotEmpty ? loss : 'Không có'),
         ],
         actions: [

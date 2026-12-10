@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../data/payment_method.dart';
 import '../../data/session.dart';
 
 // Khách sỉ và công nợ (E01 đến E05): mô hình và lệnh gọi `/customers`, `/collections`.
@@ -218,6 +219,7 @@ class DebtCollection {
     this.reversalReason,
     this.canEdit = false,
     this.canReverse = false,
+    this.method = SalePaymentMethod.cash,
   });
 
   factory DebtCollection.fromJson(Json j) => DebtCollection(
@@ -226,6 +228,7 @@ class DebtCollection {
     shiftId: j.integerOrNull('shift_id'),
     saleId: j.integerOrNull('sale_id'),
     amount: j.integer('amount'),
+    method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
     note: _blankToNull(j.strOrNull('note')),
     collectedBy: j.strOrNull('collected_by'),
     createdAt: j.date('created_at'),
@@ -244,6 +247,9 @@ class DebtCollection {
 
   /// Số tiền đã thu (dương).
   final int amount;
+
+  /// Khách trả nợ bằng tiền mặt hay chuyển khoản.
+  final SalePaymentMethod method;
   final String? note;
   final String? collectedBy;
   final DateTime createdAt;
@@ -493,10 +499,11 @@ Future<CollectionResult> collectDebt(
   int customerId,
   int amount, {
   required String idempotencyKey,
+  SalePaymentMethod method = SalePaymentMethod.cash,
 }) async {
   final res = await _api.post(
     '/customers/$customerId/collections',
-    body: {'amount': amount},
+    body: {'amount': amount, 'payment_method': method.name},
     idempotencyKey: idempotencyKey,
   );
   return CollectionResult.fromJson(res);
@@ -509,10 +516,11 @@ Future<CollectionResult> editCollection(
   int collectionId,
   int amount, {
   required String idempotencyKey,
+  SalePaymentMethod? method,
 }) async {
   final res = await _api.put(
     '/collections/$collectionId',
-    body: {'amount': amount},
+    body: {'amount': amount, 'payment_method': ?method?.name},
     idempotencyKey: idempotencyKey,
   );
   return CollectionResult.fromJson(res);

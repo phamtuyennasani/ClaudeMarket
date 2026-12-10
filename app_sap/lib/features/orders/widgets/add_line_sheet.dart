@@ -19,6 +19,7 @@ import '../orders_data.dart';
 class NewSaleLine {
   const NewSaleLine({
     required this.productName,
+    this.imageUrl,
     required this.lotId,
     required this.lotReceivedAt,
     required this.option,
@@ -27,6 +28,9 @@ class NewSaleLine {
   });
 
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final int lotId;
   final DateTime? lotReceivedAt;
   final SaleOption option;
@@ -134,6 +138,7 @@ class AddLineState {
 
   NewSaleLine get result => NewSaleLine(
     productName: product!.name,
+    imageUrl: product!.imageUrl,
     lotId: lot!.id,
     lotReceivedAt: lot!.receivedAt,
     option: option!,

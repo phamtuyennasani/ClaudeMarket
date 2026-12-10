@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\PaymentMethod;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Sale;
@@ -14,6 +15,7 @@ use App\Support\Qty;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SaleController extends ApiController
 {
@@ -97,6 +99,7 @@ class SaleController extends ApiController
         return response()->json([
             'total_amount' => $quote['total_amount'],
             'cash_given' => $quote['cash_given'],
+            'payment_method' => $quote['payment_method']->value,
             'paid_amount' => $quote['payment']['paid'],
             'debt_amount' => $quote['payment']['debt'],
             'debt_payment_amount' => $quote['payment']['debt_payment'],
@@ -275,14 +278,16 @@ class SaleController extends ApiController
     }
 
     /**
-     * @return array{customer_id?: int|null, cash_given: int, lines: array<int, array<string, mixed>>}
+     * @return array{customer_id?: int|null, cash_given: int, payment_method?: string|null, lines: array<int, array<string, mixed>>}
      */
     private function validated(Request $request, bool $requireCash): array
     {
-        /** @var array{customer_id?: int|null, cash_given: int, lines: array<int, array<string, mixed>>} $data */
+        /** @var array{customer_id?: int|null, cash_given: int, payment_method?: string|null, lines: array<int, array<string, mixed>>} $data */
         $data = $request->validate([
             'customer_id' => ['nullable', 'integer'],
             'cash_given' => [$requireCash ? 'required' : 'nullable', 'integer', 'min:0', 'max:100000000000'],
+            // Hình thức của tiền khách đưa. Không gửi thì là tiền mặt, như app cũ.
+            'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.lot_id' => ['required', 'integer'],
             'lines.*.packaging_id' => ['nullable', 'integer'],

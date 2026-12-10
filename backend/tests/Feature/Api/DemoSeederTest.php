@@ -8,8 +8,11 @@ use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\DebtEntry;
 use App\Models\Lot;
+use App\Models\Product;
+use App\Models\ProductPackaging;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
+use App\Models\Stall;
 use App\Models\StockAdjustment;
 use App\Models\StockMovement;
 use App\Models\Supplier;
@@ -19,15 +22,107 @@ use App\Services\Crm\CrmAccess;
 use App\Services\Crm\HubProfitService;
 use App\Services\Crm\PayableService;
 use App\Services\Crm\TodoService;
+use App\Services\ProductImage;
 use App\Support\Qty;
+use Database\Seeders\DemoMoreProductsSeeder;
+use Database\Seeders\DemoMoreReceiptsSeeder;
+use Database\Seeders\DemoProductImagesSeeder;
 use Database\Seeders\MarketDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class DemoSeederTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Dữ liệu mẫu ghi ảnh sản phẩm: ghi vào ổ giả để không để lại tệp thật.
+        Storage::fake((string) config('market.media.disk'));
+    }
+
+    public function test_every_demo_product_gets_its_figma_photo_and_rerun_replaces_it(): void
+    {
+        $this->seed(MarketDemoSeeder::class);
+
+        $disk = Storage::disk((string) config('market.media.disk'));
+        $products = Product::query()->orderBy('id')->get();
+        $this->assertCount(count(DemoProductImagesSeeder::IMAGES), $products);
+
+        foreach ($products as $product) {
+            $this->assertSame(DemoProductImagesSeeder::IMAGES[$product->name], $product->image_name, $product->name);
+            $this->assertTrue($disk->exists((string) $product->image_path), $product->name);
+            $this->assertSame(['width' => 336, 'height' => 336], [
+                'width' => ProductImage::meta($product)['width'] ?? null,
+                'height' => ProductImage::meta($product)['height'] ?? null,
+            ]);
+        }
+
+        // Chạy riêng lần nữa (máy đã có dữ liệu): thay ảnh mới, xóa tệp cũ, không để tệp thừa.
+        $before = $products->pluck('image_path')->all();
+        $this->seed(DemoProductImagesSeeder::class);
+        $after = Product::query()->orderBy('id')->pluck('image_path')->all();
+
+        $this->assertCount(count(DemoProductImagesSeeder::IMAGES), array_diff($after, $before));
+        $this->assertSame(count($after), count($disk->allFiles()));
+    }
+
+    public function test_extra_demo_products_come_with_completed_receipts_and_rerun_adds_nothing(): void
+    {
+        $this->seed(MarketDemoSeeder::class);
+
+        $this->assertSame(9 + count(DemoMoreProductsSeeder::PRODUCTS), Product::query()->count());
+        // Mỗi sản phẩm mẫu có một tệp ảnh, mỗi tên chỉ một sản phẩm.
+        $this->assertEqualsCanonicalizing(array_keys(DemoProductImagesSeeder::IMAGES), Product::query()->pluck('name')->all());
+        foreach (DemoProductImagesSeeder::IMAGES as $file) {
+            $this->assertFileExists(database_path('seeders/images/products/'.$file));
+        }
+
+        $muong = Product::query()->where('name', 'Rau muống')->with('packagings')->firstOrFail();
+        $this->assertSame('bó', $muong->base_unit);
+        $this->assertSame([['Bó', 'bó', Qty::SCALE]], $muong->packagings->map(fn ($k) => [$k->label, $k->unit_name, $k->base_qty])->all());
+
+        $leo = Product::query()->where('name', 'Dưa leo')->with('packagings')->firstOrFail();
+        $this->assertSame(['Bao 20 kg' => 20 * Qty::SCALE, 'Ký' => Qty::SCALE], $leo->packagings->pluck('base_qty', 'label')->all());
+
+        // Mỗi sản phẩm thêm có đúng một lô ở Sạp A1, nhận đủ, thuộc một trong hai phiếu đã hoàn tất, đủ giá báo và giá vốn.
+        $a1 = Stall::query()->where('code', 'A1')->firstOrFail();
+        $planned = array_merge(...array_values(DemoMoreReceiptsSeeder::RECEIPTS));
+        $this->assertEqualsCanonicalizing(array_keys(DemoMoreProductsSeeder::PRODUCTS), array_keys($planned));
+
+        $receipts = Receipt::query()->whereIn('note', array_keys(DemoMoreReceiptsSeeder::RECEIPTS))->get();
+        $this->assertCount(2, $receipts);
+        foreach ($receipts as $receipt) {
+            $this->assertSame(ReceiptStatus::Completed, $receipt->status, (string) $receipt->code);
+            $this->assertSame($a1->id, $receipt->stall_id);
+        }
+
+        foreach ($planned as $name => [$label, $qty, , $bao]) {
+            $lots = Lot::query()->where('product_id', Product::query()->where('name', $name)->value('id'))->get();
+            $this->assertCount(1, $lots, $name);
+            $line = ReceiptLine::query()->findOrFail($lots[0]->receipt_line_id);
+            $base = ProductPackaging::query()->where('product_id', $lots[0]->product_id)->where('label', $label)->value('base_qty');
+            $this->assertSame($qty * $base, $lots[0]->remaining_qty, $name);
+            $this->assertSame([$bao, (int) round($bao * 0.85, -2)], [$line->bao_price, $line->cost_price], $name);
+        }
+
+        // Có hàng nên hiện ở màn Bán hàng của app sạp.
+        Sanctum::actingAs(User::query()->where('phone', '0935555447')->firstOrFail());
+        $sellable = array_column($this->getJson('/api/v1/sell/products')->assertOk()->json('data'), 'name');
+        foreach (array_keys($planned) as $name) {
+            $this->assertContains($name, $sellable);
+        }
+
+        // Chạy riêng lần nữa (máy đã có dữ liệu): không thêm sản phẩm, quy cách, phiếu hay lô nào.
+        $counts = fn (): array => [Product::query()->count(), ProductPackaging::query()->count(), Receipt::query()->count(), Lot::query()->count()];
+        $before = $counts();
+        $this->seed(DemoMoreProductsSeeder::class);
+        $this->seed(DemoMoreReceiptsSeeder::class);
+        $this->assertSame($before, $counts());
+    }
 
     public function test_demo_data_is_consistent_and_every_screen_endpoint_answers(): void
     {
@@ -72,7 +167,8 @@ class DemoSeederTest extends TestCase
         $this->assertSame('needs_bao_price', $receipts[1]['app_state']);
         $this->getJson('/api/v1/receipts/'.$receipts[0]['id'])->assertOk();
         $this->getJson('/api/v1/receipts/'.$receipts[1]['id'].'/bao-prices')->assertOk()->assertJsonPath('data.bao_missing_count', 2);
-        $this->getJson('/api/v1/receipts?tab=done')->assertOk()->assertJsonPath('counts.done', 2);
+        // Hai phiếu gốc đã xong cùng hai phiếu của 20 sản phẩm thêm.
+        $this->getJson('/api/v1/receipts?tab=done')->assertOk()->assertJsonPath('counts.done', 4);
 
         $stock = $this->getJson('/api/v1/stock')->assertOk()->json();
         $this->assertGreaterThan(0, $stock['summary']['lots_count']);

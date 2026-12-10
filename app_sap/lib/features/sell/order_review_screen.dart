@@ -116,6 +116,7 @@ class _LinesCard extends ConsumerWidget {
               line: draft.lines[i],
               padding: const EdgeInsets.fromLTRB(14, 14.5, 4, 14.5),
               deleteSize: 42,
+              thumbSize: 42,
               onTap: () => showLotPicker(
                 context,
                 productId: draft.lines[i].productId,

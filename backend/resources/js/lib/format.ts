@@ -72,6 +72,17 @@ export function qty(value: number | null | undefined, unit?: string): string {
     return unit ? `${decimal.format(value)} ${unit}` : decimal.format(value);
 }
 
+/** Dung lượng tệp: "32 KB", "1,2 MB". */
+export function fileSize(bytes: number | null | undefined): string {
+    if (bytes === null || bytes === undefined) {
+        return DASH;
+    }
+
+    return bytes < 1024 * 1024
+        ? `${integer.format(Math.max(1, Math.round(bytes / 1024)))} KB`
+        : `${oneDigit.format(bytes / 1024 / 1024)} MB`;
+}
+
 /** Số có dấu, dùng cho số chênh: "+2", "-1,5". */
 export function signed(value: number, unit?: string): string {
     const text = `${value > 0 ? '+' : ''}${decimal.format(value)}`;

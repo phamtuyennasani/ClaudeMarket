@@ -19,7 +19,9 @@
   "collected": 11273800,
   "sales_paid": 10773800,
   "debt_collected": 500000,
-  "cash_refunded": 0
+  "cash_refunded": 0,
+  "cash_collected": 9273800,
+  "transfer_collected": 2000000
  },
  "lines": [
   {

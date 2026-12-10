@@ -310,26 +310,19 @@ class _SellScreenState extends ConsumerState<SellScreen> {
     );
   }
 
-  /// Lưới sản phẩm hoặc khung trạng thái (đang tải, chưa có hàng, không có kết quả).
+  /// Lưới thẻ (tablet) hoặc danh sách dòng (điện thoại) sản phẩm, hay khung trạng thái
+  /// (đang tải, chưa có hàng, không có kết quả).
   Widget _catalog({required bool tablet}) {
-    final gridPadding = tablet
+    final listPadding = tablet
         ? EdgeInsets.zero
         : const EdgeInsets.fromLTRB(16, 0, 16, 16);
-    // Tablet: thẻ rộng tối đa 240 nên khổ 1180 có 3 cột như Figma (212),
-    // tablet hẹp hơn (1024) tự xuống 2 cột để tên và giá không bị cắt.
-    final SliverGridDelegate grid = tablet
-        ? const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 240,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            mainAxisExtent: 110,
-          )
-        : const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            mainAxisExtent: 98.5,
-          );
+    // Tablet: 2 cột thẻ 325 × 98 như Figma; thẻ không rộng quá 340.
+    const SliverGridDelegate grid = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 340,
+      crossAxisSpacing: 10,
+      mainAxisSpacing: 10,
+      mainAxisExtent: ProductCard.height,
+    );
     final hintStyle = AppText.s(
       tablet ? 13 : 12.5,
       c: AppColors.textSecondary,
@@ -341,14 +334,20 @@ class _SellScreenState extends ConsumerState<SellScreen> {
         physics: const NeverScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: gridPadding.copyWith(bottom: 0),
-            sliver: SliverGrid(
-              gridDelegate: grid,
-              delegate: SliverChildBuilderDelegate(
-                (context, i) => ProductCardSkeleton(tablet: tablet),
-                childCount: tablet ? 9 : 8,
-              ),
-            ),
+            padding: listPadding.copyWith(bottom: 0),
+            sliver: tablet
+                ? SliverGrid(
+                    gridDelegate: grid,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => const ProductCardSkeleton(),
+                      childCount: 9,
+                    ),
+                  )
+                : ProductList(
+                    itemCount: 8,
+                    itemBuilder: (context, i) =>
+                        ProductRowSkeleton(divider: i > 0),
+                  ),
           ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(tablet ? 0 : 16, 11.5, 16, 0),
@@ -418,19 +417,28 @@ class _SellScreenState extends ConsumerState<SellScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
-            padding: gridPadding,
-            sliver: SliverGrid(
-              gridDelegate: grid,
-              delegate: SliverChildBuilderDelegate(
-                (context, i) => ProductCard(
-                  product: items[i],
-                  tablet: tablet,
-                  inOrder: _draft.containsProduct(items[i].id),
-                  onTap: () => _openProduct(items[i]),
-                ),
-                childCount: items.length,
-              ),
-            ),
+            padding: listPadding,
+            sliver: tablet
+                ? SliverGrid(
+                    gridDelegate: grid,
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => ProductCard(
+                        product: items[i],
+                        inOrder: _draft.containsProduct(items[i].id),
+                        onTap: () => _openProduct(items[i]),
+                      ),
+                      childCount: items.length,
+                    ),
+                  )
+                : ProductList(
+                    itemCount: items.length,
+                    itemBuilder: (context, i) => ProductRow(
+                      product: items[i],
+                      divider: i > 0,
+                      inOrder: _draft.containsProduct(items[i].id),
+                      onTap: () => _openProduct(items[i]),
+                    ),
+                  ),
           ),
           if (tablet)
             SliverPadding(

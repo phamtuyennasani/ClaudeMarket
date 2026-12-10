@@ -10,6 +10,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/order_draft.dart';
+import '../../data/payment_method.dart';
 
 ApiClient get _api => ApiClient.instance;
 
@@ -24,6 +25,7 @@ class SellProduct {
     required this.unitName,
     required this.defaultSalePrice,
     required this.priceUnitName,
+    this.imageUrl,
   });
 
   factory SellProduct.fromJson(Json j) => SellProduct(
@@ -36,6 +38,7 @@ class SellProduct {
     unitName: j.str('unit_name'),
     defaultSalePrice: j.integerOrNull('default_sale_price'),
     priceUnitName: j.strOrNull('price_unit_name') ?? j.str('unit_name'),
+    imageUrl: j.strOrNull('image_url'),
   );
 
   final int id;
@@ -49,6 +52,9 @@ class SellProduct {
   /// Giá bán mặc định của lô cũ nhất, theo [priceUnitName]. `null` khi lô chưa có giá.
   final int? defaultSalePrice;
   final String priceUnitName;
+
+  /// Ảnh đầu mối tải lên ở CRM (`GET /products/{id}/image`); `null` khi chưa có ảnh.
+  final String? imageUrl;
 
   /// "Còn 22 thùng, 2 lô"
   String get caption => 'Còn ${qty(remaining)} $unitName, $lotsCount lô';
@@ -170,6 +176,7 @@ class ProductLots {
   const ProductLots({
     required this.productId,
     required this.productName,
+    this.imageUrl,
     required this.baseUnit,
     required this.lots,
   });
@@ -179,6 +186,7 @@ class ProductLots {
     return ProductLots(
       productId: p.integer('id'),
       productName: p.str('name'),
+      imageUrl: p.strOrNull('image_url'),
       baseUnit: p.str('base_unit'),
       lots: j.listOf('lots', SellLot.fromJson),
     );
@@ -186,6 +194,9 @@ class ProductLots {
 
   final int productId;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final String baseUnit;
   final List<SellLot> lots;
 }
@@ -262,6 +273,7 @@ class SavedSale {
     required this.debtAfter,
     required this.justSaved,
     this.debtPaymentFromServer,
+    this.method = SalePaymentMethod.cash,
   });
 
   /// Một đơn trong `data` của `POST /sales` ([justSaved], kèm `debt_after`)
@@ -290,6 +302,7 @@ class SavedSale {
           : customer?.integerOrNull('debt_balance'),
       justSaved: justSaved,
       debtPaymentFromServer: j.integerOrNull('debt_payment_amount'),
+      method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
     );
   }
 
@@ -307,6 +320,9 @@ class SavedSale {
   final int changeAmount;
   final String paymentStatus;
   final String paymentStatusLabel;
+
+  /// Hình thức của tiền khách đưa ([cashGiven]).
+  final SalePaymentMethod method;
 
   /// Nợ của khách sỉ: sau đơn khi [justSaved], còn không là nợ hiện tại.
   final int? debtAfter;

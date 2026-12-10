@@ -16,6 +16,7 @@ use App\Models\SaleReturn;
 use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
+use App\Services\ProductImage;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
@@ -230,6 +231,7 @@ final class Present
             'lot_remaining_qty' => $line->relationLoaded('lot') ? Qty::num($line->lot?->remaining_qty) : null,
             'product_id' => $line->product_id,
             'product_name' => $line->product->name,
+            'image_url' => ProductImage::urlFor($line->product),
             'packaging_id' => $line->packaging_id,
             'packaging_label' => $line->packaging_label,
             'unit_name' => $line->unit_name,
@@ -317,6 +319,8 @@ final class Present
             'shift_id' => $collection->shift_id,
             'sale_id' => $collection->sale_id,
             'amount' => $collection->amount,
+            'payment_method' => $collection->payment_method->value,
+            'payment_method_label' => $collection->payment_method->label(),
             'note' => $collection->note,
             'collected_by' => $collection->relationLoaded('collector') ? $collection->collector?->name : null,
             'created_at' => MarketTime::iso($collection->created_at),
@@ -399,6 +403,7 @@ final class Present
             'id' => $line->id,
             'product_id' => $line->product_id,
             'product_name' => $line->product->name,
+            'image_url' => ProductImage::urlFor($line->product),
             'base_unit' => $line->product->base_unit,
             'packaging' => [
                 'id' => $line->packaging_id,

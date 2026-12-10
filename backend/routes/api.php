@@ -38,6 +38,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         // Bán hàng
         Route::get('sell/products', [SellController::class, 'products'])->name('sell.products');
         Route::get('sell/products/{product}', [SellController::class, 'product'])->whereNumber('product')->name('sell.product');
+        Route::get('products/{product}/image', [SellController::class, 'productImage'])->whereNumber('product')->name('products.image');
         Route::post('sales/quote', [SaleController::class, 'quote'])->name('sales.quote');
         Route::post('sales', [SaleController::class, 'store'])->name('sales.store');
 

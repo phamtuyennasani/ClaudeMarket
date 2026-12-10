@@ -87,6 +87,7 @@ class ReceiptLine {
   const ReceiptLine({
     required this.id,
     required this.productName,
+    this.imageUrl,
     required this.packaging,
     required this.expectedQty,
     this.receivedQty,
@@ -104,6 +105,7 @@ class ReceiptLine {
     return ReceiptLine(
       id: j.integer('id'),
       productName: j.str('product_name'),
+      imageUrl: j.strOrNull('image_url'),
       packaging: ReceiptPackaging.fromJson(j.obj('packaging')),
       expectedQty: j.number('expected_qty'),
       receivedQty: j.numberOrNull('received_qty'),
@@ -119,6 +121,9 @@ class ReceiptLine {
 
   final int id;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final ReceiptPackaging packaging;
 
   /// Số trên phiếu.

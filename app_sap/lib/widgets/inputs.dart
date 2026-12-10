@@ -454,6 +454,31 @@ class QuantityStepper extends StatelessWidget {
   /// Số chữ số lẻ được gõ khi bấm vào ô số (bán theo ký: 2,5 kg). 0 là chỉ số nguyên.
   final int decimals;
 
+  /// Số sau khi bấm [+]: bội kế tiếp của [step], vượt [max] thì dừng ở [max]
+  /// (lô còn 1,866 thùng: 1 → 1,866). Null khi đã ở [max].
+  static num? stepUp(num value, {num step = 1, num? max}) {
+    final v = _milli(value), s = _milli(step);
+    var next = (v ~/ s + 1) * s;
+    if (max != null) {
+      final m = _milli(max);
+      if (v >= m) return null;
+      if (next > m) next = m;
+    }
+    return _fromMilli(next);
+  }
+
+  /// Số sau khi bấm [−]: bội liền trước của [step] (1,866 → 1, 2,5 → 2).
+  /// Null khi số đó nhỏ hơn [min].
+  static num? stepDown(num value, {num step = 1, num min = 0}) {
+    final v = _milli(value), s = _milli(step);
+    final prev = v % s == 0 ? v - s : v - v % s;
+    return prev < _milli(min) ? null : _fromMilli(prev);
+  }
+
+  // Tính theo phần nghìn để 1,866 − 1 không thành 0,8659999.
+  static int _milli(num n) => (n * 1000).round();
+  static num _fromMilli(int n) => n % 1000 == 0 ? n ~/ 1000 : n / 1000;
+
   /// Bấm vào ô số: hộp gõ số lượng, nhận dấu phẩy hoặc chấm.
   Future<void> _type(BuildContext context) async {
     final result = await showDialog<num>(
@@ -488,11 +513,11 @@ class QuantityStepper extends StatelessWidget {
       ),
     );
 
-    final canDec = value - step >= min;
-    final canInc = max == null || value + step <= max!;
+    final down = stepDown(value, step: step, min: min);
+    final up = stepUp(value, step: step, max: max);
     return Row(
       children: [
-        square(AppIcons.minus, canDec ? () => onChanged(value - step) : null),
+        square(AppIcons.minus, down == null ? null : () => onChanged(down)),
         const SizedBox(width: 10),
         Semantics(
           button: true,
@@ -523,7 +548,7 @@ class QuantityStepper extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        square(AppIcons.plus, canInc ? () => onChanged(value + step) : null),
+        square(AppIcons.plus, up == null ? null : () => onChanged(up)),
         if (caption != null) ...[
           const SizedBox(width: 10),
           Flexible(

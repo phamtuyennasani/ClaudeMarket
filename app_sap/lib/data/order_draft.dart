@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import 'payment_method.dart';
 import 'session.dart';
 
 /// Khách của đơn đang tạo. [id] là `null` thì là khách lẻ (gửi `customer_id: null`).
@@ -51,6 +52,7 @@ class DraftLine {
   const DraftLine({
     required this.productId,
     required this.productName,
+    this.imageUrl,
     required this.lotId,
     required this.lotReceivedAt,
     required this.packagingId,
@@ -67,6 +69,9 @@ class DraftLine {
 
   final int productId;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final int lotId;
   final DateTime lotReceivedAt;
 
@@ -122,6 +127,7 @@ class DraftLine {
   DraftLine copyWith({num? quantity, int? unitPrice}) => DraftLine(
     productId: productId,
     productName: productName,
+    imageUrl: imageUrl,
     lotId: lotId,
     lotReceivedAt: lotReceivedAt,
     packagingId: packagingId,
@@ -166,9 +172,14 @@ class OrderDraft {
       lines.any((l) => l.productId == productId);
 
   /// Nội dung `POST /sales/quote` và `POST /sales`.
-  Json saleBody({required int cashGiven}) => {
+  /// Thân `POST /sales` và `POST /sales/quote`. [method] là hình thức của tiền khách đưa.
+  Json saleBody({
+    required int cashGiven,
+    SalePaymentMethod method = SalePaymentMethod.cash,
+  }) => {
     'customer_id': customer.id,
     'cash_given': cashGiven,
+    'payment_method': method.name,
     'lines': [for (final l in lines) l.toJson()],
   };
 

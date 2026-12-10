@@ -55,6 +55,8 @@ abstract final class AppColors {
 }
 
 /// Kiểu chữ Inter. `lh` là chiều cao dòng tính bằng px như trong Figma.
+/// Chữ số giữ bề rộng tự nhiên như Figma (không bật số đều bề rộng `tnum`,
+/// vốn làm mã đơn, số tiền rộng thêm khoảng 15% và bị cắt trong bảng).
 abstract final class AppText {
   static TextStyle s(
     double size, {
@@ -69,7 +71,6 @@ abstract final class AppText {
       color: c,
       height: lh == null ? null : lh / size,
       letterSpacing: ls,
-      fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
 

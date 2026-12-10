@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -902,19 +903,23 @@ String _lotSold(LotProfit lot) =>
 class _LotCardState extends State<_LotCard> {
   bool _all = false;
 
-  Widget _lotName(LotProfit lot) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        lot.productName,
-        style: AppText.s(15, w: AppText.semibold, lh: 19.5),
-      ),
-      Text(
-        'Lô nhận ${dayMonth(lot.receivedAt)}',
-        style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
-      ),
-    ],
+  Widget _lotName(LotProfit lot) => ThumbRow(
+    name: lot.productName,
+    url: lot.imageUrl,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          lot.productName,
+          style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+        ),
+        Text(
+          'Lô nhận ${dayMonth(lot.receivedAt)}',
+          style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+        ),
+      ],
+    ),
   );
 
   /// Ghi chú dưới tiêu đề: lô thiếu giá báo.
@@ -1037,11 +1042,11 @@ class _LotCardState extends State<_LotCard> {
                 children: [
                   AppTable(
                     bordered: false,
-                    rowHeight: 62,
+                    rowHeight: 67,
                     columns: const [
-                      TableCol('Lô', flex: 172),
-                      TableCol('Đã bán', flex: 127, align: TextAlign.right),
-                      TableCol('Lợi nhuận', flex: 149, align: TextAlign.right),
+                      TableCol('Lô', flex: 423),
+                      TableCol('Đã bán', flex: 217, align: TextAlign.right),
+                      TableCol('Lợi nhuận', flex: 256, align: TextAlign.right),
                     ],
                     rows: [
                       for (final lot in lots)
@@ -1499,38 +1504,46 @@ class _ProductRow extends StatelessWidget {
     final share = p.revenueShare ?? 0;
     final fill = scale <= 0 ? 0.0 : (share / scale).clamp(0.0, 1.0).toDouble();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10.5),
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 10.5),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  p.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.s(15, w: AppText.semibold, lh: 19),
+          ThumbRow(
+            name: p.name,
+            url: p.imageUrl,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.s(15, w: AppText.semibold, lh: 19),
+                      ),
+                    ),
+                    Text(
+                      money(p.revenue),
+                      style: AppText.s(15, w: AppText.semibold, lh: 19),
+                    ),
+                  ],
                 ),
-              ),
-              Text(
-                money(p.revenue),
-                style: AppText.s(15, w: AppText.semibold, lh: 19),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  sold.isEmpty ? 'chưa bán' : 'đã bán $sold',
-                  style: caption,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        sold.isEmpty ? 'chưa bán' : 'đã bán $sold',
+                        style: caption,
+                      ),
+                    ),
+                    Text(profit, style: caption),
+                  ],
                 ),
-              ),
-              Text(profit, style: caption),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 5.5),
+          const SizedBox(height: 6),
           // Thanh dài theo sản phẩm cao nhất (kín thanh), phần trăm bên phải.
           Row(
             children: [
@@ -1554,12 +1567,14 @@ class _ProductRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 9.5),
-              SizedBox(
-                width: 38.5,
+              // Rộng tối thiểu như Figma, số dài ("45,5%") thì nới ra thay vì bị cắt dấu %.
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 38.5),
                 child: Text(
                   percent(share),
                   textAlign: TextAlign.right,
                   maxLines: 1,
+                  softWrap: false,
                   style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
                 ),
               ),

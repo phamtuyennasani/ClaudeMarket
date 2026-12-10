@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:app_sap/data/order_draft.dart';
 import 'package:app_sap/features/sell/routes.dart';
+import 'package:app_sap/features/sell/widgets/order_panel.dart';
+import 'package:app_sap/features/sell/widgets/product_card.dart';
+import 'package:app_sap/widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -342,6 +345,7 @@ void main() {
     expect(FakeApi.bodies['POST /sales/quote'], {
       'customer_id': 1,
       'cash_given': 680000,
+      'payment_method': 'cash',
       'lines': [_eggplantLine],
     });
     await unmountApp(tester);
@@ -500,6 +504,7 @@ void main() {
     expect(FakeApi.bodies['POST /sales/quote'], {
       'customer_id': null,
       'cash_given': 680000,
+      'payment_method': 'cash',
       'lines': [_eggplantLine],
     });
     expect(find.text('Kết quả'), findsOneWidget);
@@ -520,6 +525,7 @@ void main() {
     expect(FakeApi.bodies['POST /sales'], {
       'customer_id': null,
       'cash_given': 700000,
+      'payment_method': 'cash',
       'lines': [_eggplantLine],
     });
     expect(keys, hasLength(1));
@@ -562,6 +568,71 @@ void main() {
         FakeApi.calls.where((c) => c == 'GET /sell/products').length,
         greaterThan(loadsBefore),
       );
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'chuyển khoản: bỏ chip làm tròn, không cho chuyển dư, gửi payment_method',
+    (tester) async {
+      _addEggplant();
+      FakeApi.overrides['POST /sales'] = (_) {
+        final body = FakeApi.fixture('POST/sales');
+        (body['data'] as Map<String, dynamic>)
+          ..['cash_given'] = 680000
+          ..['change_amount'] = 0
+          ..['payment_method'] = 'transfer';
+        return http.Response(jsonEncode(body), 201, headers: _json);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/thanh-toan', routes: _routes);
+      await _settle(tester);
+
+      // Mặc định tiền mặt, có chip làm tròn; chọn 700.000đ rồi mới đổi sang chuyển khoản.
+      expect(find.text('Hình thức trả'), findsOneWidget);
+      expect(find.text('Tiền khách đưa'), findsOneWidget);
+      expect(find.textContaining('chỉ nhận tiền mặt'), findsNothing);
+      await tester.tap(find.text('700.000đ'));
+      await _settle(tester);
+
+      await tester.tap(find.text('Chuyển khoản'));
+      await _settle(tester);
+      expect(find.text('Tiền khách chuyển'), findsOneWidget);
+      expect(find.text('700.000đ'), findsNothing);
+      // Số đang có tiền thối thì đặt về đủ tiền đơn.
+      expect(FakeApi.bodies['POST /sales/quote'], {
+        'customer_id': null,
+        'cash_given': 680000,
+        'payment_method': 'transfer',
+        'lines': [_eggplantLine],
+      });
+
+      // Gõ dư: báo ngay, không lưu.
+      await tester.enterText(find.byType(TextField).first, '700000');
+      await _settle(tester);
+      expect(
+        find.text(
+          'Chuyển khoản không có tiền thối. Khách chỉ chuyển tối đa 680.000đ.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(FakeApi.bodies['POST /sales'], isNull);
+
+      await tester.tap(find.text('Đủ 680.000đ'));
+      await _settle(tester);
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(FakeApi.bodies['POST /sales'], {
+        'customer_id': null,
+        'cash_given': 680000,
+        'payment_method': 'transfer',
+        'lines': [_eggplantLine],
+      });
+      // Hộp "Đã lưu đơn" ghi "Khách chuyển".
+      expect(find.text('Khách chuyển'), findsOneWidget);
+      expect(find.text('Khách đưa'), findsNothing);
       await unmountApp(tester);
     },
   );
@@ -693,4 +764,146 @@ void main() {
     expect(_path(router), '/ban-hang');
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'điện thoại: danh sách dòng có ô ảnh, chưa có ảnh thì ô chữ cái không gọi mạng',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      final rows = find.byType(ProductRow);
+      expect(rows, findsWidgets);
+      expect(find.byType(ProductCard), findsNothing);
+      expect(find.byType(ProductPhoto), findsNWidgets(rows.evaluate().length));
+      expect(
+        find.descendant(of: rows, matching: find.byType(Image)),
+        findsNothing,
+      );
+      // Chưa có ảnh: ô màu có chữ cái đầu của tên (N03), màu chọn theo tên như CRM.
+      final first = tester.widget<ProductRow>(rows.first).product.name;
+      final letter = find.descendant(
+        of: find.descendant(
+          of: rows.first,
+          matching: find.byType(ProductPhoto),
+        ),
+        matching: find.text(ProductPhoto.letterOf(first)),
+      );
+      expect(letter, findsOneWidget);
+      expect(
+        tester.widget<Text>(letter).style?.color,
+        ProductPhoto.toneOf(first).$2,
+      );
+      // Dòng đầu 76, các dòng sau thêm đường kẻ trên 1.
+      expect(tester.getSize(rows.at(0)).height, 76);
+      expect(tester.getSize(rows.at(1)).height, 77);
+      await unmountApp(tester);
+    },
+  );
+
+  for (final (name, size, tablet) in [
+    ('điện thoại', phoneSize, false),
+    ('tablet', tabletSize, true),
+  ]) {
+    testWidgets('$name: ảnh sản phẩm tải kèm token, thiếu ảnh thì ô chữ cái', (
+      tester,
+    ) async {
+      final catalog = FakeApi.fixture('GET/sell/products');
+      final rows = (catalog['data'] as List).cast<Map<String, Object?>>();
+      rows.first['image_url'] = 'http://test/api/v1/products/1/image?v=abc';
+      FakeApi.overrides['GET /sell/products'] = (_) =>
+          http.Response(jsonEncode(catalog), 200, headers: _json);
+
+      setScreenSize(tester, size);
+      final errors = captureFlutterErrors();
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      // Ảnh không tải được trong bài thử: khung hiện ô chữ cái, không báo lỗi.
+      final item = tablet ? find.byType(ProductCard) : find.byType(ProductRow);
+      expect(find.byType(ProductPhoto), findsNWidgets(item.evaluate().length));
+      if (tablet) {
+        expect(tester.getSize(item.first), const Size(325, ProductCard.height));
+      }
+      final network = _networkImage(
+        tester,
+        find.ancestor(of: find.text('Cà tím'), matching: item),
+      );
+      expect(network.url, 'http://test/api/v1/products/1/image?v=abc');
+      expect(network.headers, {'Authorization': 'Bearer test-token'});
+      // Sản phẩm chưa có ảnh: chỉ nền nhạt, không gọi mạng.
+      expect(
+        find.descendant(
+          of: find.ancestor(of: find.text('Su su'), matching: item),
+          matching: find.byType(Image),
+        ),
+        findsNothing,
+      );
+
+      await unmountApp(tester);
+      expect(errors, isEmpty, reason: errors.join('\n\n'));
+    });
+  }
+
+  testWidgets(
+    'chọn lô: đầu hộp có ảnh và tồn của mọi lô; dòng trong đơn giữ ảnh',
+    (tester) async {
+      const url = 'http://test/api/v1/products/1/image?v=abc';
+      final detail = FakeApi.fixture('GET/sell/products/1');
+      (detail['product'] as Map<String, Object?>)['image_url'] = url;
+      FakeApi.overrides['GET /sell/products/1'] = (_) =>
+          http.Response(jsonEncode(detail), 200, headers: _json);
+
+      setScreenSize(tester, tabletSize);
+      final errors = captureFlutterErrors();
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+      // Hai lô cùng quy cách thùng 20 kg: 4 + 18 thùng, 80 + 360 kg.
+      final summary = find.text('Còn 22 thùng ở 2 lô, tổng 440 kg');
+      expect(summary, findsOneWidget);
+      expect(find.text('Bán lô cũ trước để hàng không bị tồn'), findsOneWidget);
+      expect(
+        _networkImage(
+          tester,
+          find.ancestor(of: summary, matching: find.byType(Row)).first,
+        ).url,
+        url,
+      );
+
+      await tester.tap(find.text('Thêm vào đơn'));
+      await _settle(tester);
+      expect(_draft.lines.single.imageUrl, url);
+      expect(_networkImage(tester, find.byType(OrderLineRow)).url, url);
+      await unmountApp(tester);
+      expect(errors, isEmpty, reason: errors.join('\n\n'));
+    },
+  );
+
+  testWidgets('chọn lô: lô bán theo ký thì đếm theo ký, không có "tổng"', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ban-hang', routes: _routes);
+    await _settle(tester);
+
+    await tester.tap(find.text('Bắp cải'));
+    await _settle(tester);
+    expect(find.text('Còn 306 kg ở 2 lô'), findsOneWidget);
+    await unmountApp(tester);
+  });
+}
+
+/// Ảnh mạng (kèm token) trong [of]; ảnh giải mã vừa khung nên có thể nằm trong `ResizeImage`.
+NetworkImage _networkImage(WidgetTester tester, Finder of) {
+  final image = tester.widget<Image>(
+    find.descendant(of: of, matching: find.byType(Image)).first,
+  );
+  final provider = image.image is ResizeImage
+      ? (image.image as ResizeImage).imageProvider
+      : image.image;
+  expect(provider, isA<NetworkImage>());
+  return provider as NetworkImage;
 }

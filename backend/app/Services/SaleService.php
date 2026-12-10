@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DebtEntryType;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
@@ -30,7 +31,7 @@ class SaleService
     /**
      * Tính thử đơn trước khi lưu: thành tiền từng dòng và cách chia tiền khách đưa.
      *
-     * @param  array{customer_id?: int|null, cash_given?: int|null, lines: array<int, array<string, mixed>>}  $data
+     * @param  array{customer_id?: int|null, cash_given?: int|null, payment_method?: string|null, lines: array<int, array<string, mixed>>}  $data
      * @return array<string, mixed>
      */
     public function quote(Stall $stall, array $data): array
@@ -53,12 +54,15 @@ class SaleService
         $lines = $this->prepareLines($data['lines'], $lots, checkStock: true);
         $total = array_sum(array_column($lines, 'amount'));
         $cash = (int) ($data['cash_given'] ?? ($customer === null ? $total : 0));
+        $method = self::method($data);
         $pay = PaymentCalculator::checkout($total, $cash, $customer?->debt_balance);
+        self::assertNoTransferChange($method, $pay, $cash);
 
         return [
             'lines' => $lines,
             'total_amount' => $total,
             'cash_given' => $cash,
+            'payment_method' => $method,
             'payment' => $pay,
             'customer' => $customer,
             'debt_before' => $customer?->debt_balance,
@@ -69,7 +73,7 @@ class SaleService
     /**
      * Lưu đơn bán: trừ tồn đúng lô đã chọn, ghi nợ nếu khách sỉ chưa trả đủ.
      *
-     * @param  array{customer_id?: int|null, cash_given: int, lines: array<int, array<string, mixed>>}  $data
+     * @param  array{customer_id?: int|null, cash_given: int, payment_method?: string|null, lines: array<int, array<string, mixed>>}  $data
      */
     public function create(Stall $stall, User $user, array $data): Sale
     {
@@ -85,7 +89,9 @@ class SaleService
             $lines = $this->prepareLines($data['lines'], $lots, checkStock: false);
             $total = array_sum(array_column($lines, 'amount'));
             $debtBefore = $customer?->debt_balance;
+            $method = self::method($data);
             $pay = PaymentCalculator::checkout($total, (int) $data['cash_given'], $debtBefore);
+            self::assertNoTransferChange($method, $pay, (int) $data['cash_given']);
 
             $shift->order_seq++;
             $shift->save();
@@ -103,6 +109,7 @@ class SaleService
                 'cash_given' => (int) $data['cash_given'],
                 'change_amount' => $pay['change'],
                 'payment_status' => $pay['status'],
+                'payment_method' => $method,
             ]);
 
             foreach ($lines as $index => $line) {
@@ -141,6 +148,7 @@ class SaleService
                 'paid_amount' => $pay['paid'],
                 'debt_amount' => $pay['debt'],
                 'debt_payment' => $pay['debt_payment'],
+                'payment_method' => $method->value,
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
             ]);
@@ -547,5 +555,32 @@ class SaleService
     private function code(Stall $stall, Shift $shift, int $seq): string
     {
         return sprintf('DB-%s-%s-%03d', $stall->code, $shift->work_date->format('dmy'), $seq);
+    }
+
+    /**
+     * Hình thức của tiền khách đưa; không gửi thì là tiền mặt.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function method(array $data): PaymentMethod
+    {
+        return PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? PaymentMethod::Cash;
+    }
+
+    /**
+     * Chuyển khoản thì không có tiền thối: số khách chuyển tối đa bằng tiền đơn cộng nợ cũ.
+     * Nếu không, sạp phải đưa lại tiền mặt mà chốt ca không biết, tiền mặt và chuyển khoản lệch.
+     *
+     * @param  array{paid: int, debt: int, debt_payment: int, change: int, status: PaymentStatus}  $pay
+     */
+    private static function assertNoTransferChange(PaymentMethod $method, array $pay, int $given): void
+    {
+        if ($method === PaymentMethod::Transfer && $pay['change'] > 0) {
+            throw DomainException::invalid(
+                sprintf('Chuyển khoản không có tiền thối. Khách chỉ chuyển tối đa %sđ.', number_format($given - $pay['change'], 0, ',', '.')),
+                'TRANSFER_OVERPAID',
+                ['max_amount' => $given - $pay['change']],
+            );
+        }
     }
 }

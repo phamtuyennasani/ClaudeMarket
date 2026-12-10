@@ -7,6 +7,7 @@ use App\Http\Presenters\Present;
 use App\Models\Lot;
 use App\Models\Shift;
 use App\Services\MetricsService;
+use App\Services\ProductImage;
 use App\Services\ShiftService;
 use App\Support\MarketTime;
 use App\Support\Qty;
@@ -76,11 +77,15 @@ class ShiftController extends ApiController
                 'sales_paid' => $stats['sales_paid'],
                 'debt_collected' => $stats['debt_collected'],
                 'cash_refunded' => $stats['cash_refunded'],
+                // Hai phần của tiền đã thu: tiền mặt sạp cầm và tiền khách chuyển khoản.
+                'cash_collected' => $stats['cash_collected'],
+                'transfer_collected' => $stats['transfer_collected'],
             ],
             'lines' => $lots->map(fn (Lot $lot): array => [
                 'lot_id' => $lot->id,
                 'product_id' => $lot->product_id,
                 'product_name' => $lot->product->name,
+                'image_url' => ProductImage::urlFor($lot->product),
                 'base_unit' => $lot->product->base_unit,
                 'received_at' => MarketTime::iso($lot->received_at),
                 'packaging_label' => $lot->packaging_label,

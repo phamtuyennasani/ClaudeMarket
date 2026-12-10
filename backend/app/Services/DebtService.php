@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DebtEntryType;
+use App\Enums\PaymentMethod;
 use App\Exceptions\DomainException;
 use App\Models\Customer;
 use App\Models\DebtCollection;
@@ -122,9 +123,9 @@ class DebtService
     /**
      * Ghi một lần thu nợ bằng tiền mặt vào ca đang mở.
      */
-    public function collect(Stall $stall, User $user, int $customerId, int $amount, ?string $note = null): DebtCollection
+    public function collect(Stall $stall, User $user, int $customerId, int $amount, ?string $note = null, PaymentMethod $method = PaymentMethod::Cash): DebtCollection
     {
-        return DB::transaction(function () use ($stall, $user, $customerId, $amount, $note) {
+        return DB::transaction(function () use ($stall, $user, $customerId, $amount, $note, $method) {
             $shift = $this->shifts->current($stall, lock: true);
             $customer = $this->lockCustomer($stall, $customerId);
 
@@ -136,11 +137,12 @@ class DebtService
                 );
             }
 
-            $collection = $this->recordCollection($customer, $amount, $shift, $user, null, $note);
+            $collection = $this->recordCollection($customer, $amount, $shift, $user, null, $note, $method);
 
             Activity::log($stall->id, $user, 'debt.collected', $collection, [
                 'customer_id' => $customer->id,
                 'amount' => $amount,
+                'payment_method' => $method->value,
                 'debt_after' => $customer->debt_balance,
             ]);
 
@@ -149,9 +151,10 @@ class DebtService
     }
 
     /**
-     * Dùng chung cho thu nợ riêng và phần tiền dư lúc thanh toán đơn.
+     * Dùng chung cho thu nợ riêng và phần tiền dư lúc thanh toán đơn. Tiền dư của đơn
+     * theo hình thức trả của đơn đó.
      */
-    public function recordCollection(Customer $customer, int $amount, Shift $shift, User $user, ?Sale $sale = null, ?string $note = null): DebtCollection
+    public function recordCollection(Customer $customer, int $amount, Shift $shift, User $user, ?Sale $sale = null, ?string $note = null, ?PaymentMethod $method = null): DebtCollection
     {
         $collection = DebtCollection::create([
             'stall_id' => $customer->stall_id,
@@ -159,6 +162,7 @@ class DebtService
             'shift_id' => $shift->id,
             'sale_id' => $sale?->id,
             'amount' => $amount,
+            'payment_method' => $method ?? ($sale === null ? PaymentMethod::Cash : $sale->payment_method),
             'collected_by' => $user->id,
             'note' => $note,
         ]);
@@ -172,11 +176,11 @@ class DebtService
     }
 
     /**
-     * Sửa số tiền của lần thu còn nằm trong ca đang mở.
+     * Sửa số tiền, và hình thức trả nếu có gửi, của lần thu còn nằm trong ca đang mở.
      */
-    public function updateCollection(Stall $stall, User $user, int $collectionId, int $amount, ?string $note = null): DebtCollection
+    public function updateCollection(Stall $stall, User $user, int $collectionId, int $amount, ?string $note = null, ?PaymentMethod $method = null): DebtCollection
     {
-        return DB::transaction(function () use ($stall, $user, $collectionId, $amount, $note) {
+        return DB::transaction(function () use ($stall, $user, $collectionId, $amount, $note, $method) {
             $shift = $this->shifts->current($stall, lock: true);
             $collection = $this->lockCollection($stall, $collectionId);
 
@@ -213,6 +217,9 @@ class DebtService
             if ($note !== null) {
                 $collection->note = $note;
             }
+            if ($method !== null) {
+                $collection->payment_method = $method;
+            }
             $collection->save();
 
             DebtEntry::query()
@@ -225,6 +232,7 @@ class DebtService
             Activity::log($stall->id, $user, 'debt.collection_updated', $collection, [
                 'before' => $before,
                 'after' => $amount,
+                'payment_method' => $collection->payment_method->value,
                 'debt_after' => $customer->debt_balance,
             ]);
 

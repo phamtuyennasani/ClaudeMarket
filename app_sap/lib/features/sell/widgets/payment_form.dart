@@ -10,6 +10,7 @@ import '../../../core/layout.dart';
 import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/order_draft.dart';
+import '../../../data/payment_method.dart';
 import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
@@ -45,6 +46,7 @@ class PaymentState {
     required this.lineCount,
     required this.given,
     required this.demoSaving,
+    this.method = SalePaymentMethod.cash,
     this.saving = false,
     this.saved = false,
     this.quote,
@@ -56,6 +58,9 @@ class PaymentState {
   final int total;
   final int lineCount;
   final int given;
+
+  /// Hình thức của tiền khách đưa: tiền mặt hay chuyển khoản.
+  final SalePaymentMethod method;
   final bool saving;
 
   /// Khung mẫu H03 (`?demo=saving`): chỉ hiện trạng thái đang lưu, vẫn cho đóng.
@@ -81,7 +86,15 @@ class PaymentState {
 
   /// Khách lẻ không được ghi nợ (`RETAIL_MUST_PAY_FULL`).
   bool get retailShort => retail && given < total;
-  bool get canSave => !saving && !saved && lineCount > 0 && !retailShort;
+
+  bool get transfer => method == SalePaymentMethod.transfer;
+
+  /// Chuyển khoản không có tiền thối: tối đa tiền đơn cộng nợ cũ (`TRANSFER_OVERPAID`).
+  int get transferMax => total + oldDebt;
+  bool get transferOver => transfer && given > transferMax;
+
+  bool get canSave =>
+      !saving && !saved && lineCount > 0 && !retailShort && !transferOver;
 
   /// Lần lưu trước mất mạng: bấm lại sẽ gửi đúng mã cũ.
   bool get retrying =>
@@ -94,6 +107,7 @@ class PaymentState {
     int? total,
     int? lineCount,
     int? given,
+    SalePaymentMethod? method,
     bool? saving,
     bool? saved,
     Object? quote = _keep,
@@ -104,6 +118,7 @@ class PaymentState {
     total: total ?? this.total,
     lineCount: lineCount ?? this.lineCount,
     given: given ?? this.given,
+    method: method ?? this.method,
     demoSaving: demoSaving,
     saving: saving ?? this.saving,
     saved: saved ?? this.saved,
@@ -167,6 +182,16 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce = Timer(const Duration(milliseconds: 300), _quoteNow);
   }
 
+  /// Đổi tiền mặt / chuyển khoản. Sang chuyển khoản mà số đang nhập có tiền thối
+  /// (chip làm tròn) thì đặt về đủ tiền đơn.
+  void setMethod(SalePaymentMethod method) {
+    if (method == state.method || state.saving) return;
+    var next = state._copy(method: method);
+    if (next.transferOver) next = next._copy(given: next.total);
+    state = state.retrying ? next : next._copy(saveError: null);
+    _quoteNow();
+  }
+
   /// Phím của [NumberPad]: '0'..'9', '000', 'del'.
   void onKey(String key) {
     if (state.saving) return;
@@ -185,7 +210,9 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce?.cancel();
     if (!ref.mounted || state.lineCount == 0 || state.saved) return;
     final seq = ++_quoteSeq;
-    final body = ref.read(orderDraftProvider).saleBody(cashGiven: state.given);
+    final body = ref
+        .read(orderDraftProvider)
+        .saleBody(cashGiven: state.given, method: state.method);
     try {
       final result = await quoteSale(body);
       if (!ref.mounted || seq != _quoteSeq) return;
@@ -209,7 +236,9 @@ class PaymentNotifier extends Notifier<PaymentState> {
     final catalog = ref.read(sellCatalogProvider.notifier);
     try {
       final sale = await createSale(
-        ref.read(orderDraftProvider).saleBody(cashGiven: state.given),
+        ref
+            .read(orderDraftProvider)
+            .saleBody(cashGiven: state.given, method: state.method),
         idempotencyKey: draft.saveKey,
       );
       lastSale.set(sale);
@@ -233,13 +262,12 @@ class PaymentNotifier extends Notifier<PaymentState> {
   }
 }
 
-/// Phụ đề màn thanh toán: "Quán cơm Út Mười, 3 dòng, chỉ nhận tiền mặt".
+/// Phụ đề màn thanh toán: "Quán cơm Út Mười, 3 dòng".
 String paymentSubtitle(
   DraftCustomer customer,
   int lineCount, {
   bool tablet = false,
-}) =>
-    '${tablet ? 'Đơn của ' : ''}${customer.name}, $lineCount dòng, chỉ nhận tiền mặt';
+}) => '${tablet ? 'Đơn của ' : ''}${customer.name}, $lineCount dòng';
 
 /// Mở thanh toán: tablet là hộp giữa 760 có bàn phím số, điện thoại là màn con.
 Future<void> openPayment(
@@ -402,7 +430,10 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
   }
 
   Widget _form(bool tablet) {
-    final suggestions = roundSuggestions(c.total, retail: c.retail);
+    // Chuyển khoản không thối tiền: bỏ các chip làm tròn.
+    final suggestions = c.transfer
+        ? const <int>[]
+        : roundSuggestions(c.total, retail: c.retail);
     final enabled = !c.saving && !c.saved;
     final saveError = c.saveError;
     return Column(
@@ -415,7 +446,15 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
           ],
         ),
         const SizedBox(height: 11),
-        const FieldLabel('Tiền khách đưa'),
+        const FieldLabel('Hình thức trả'),
+        SegmentedTabs<SalePaymentMethod>(
+          options: SalePaymentMethod.values,
+          selected: c.method,
+          labelOf: (m) => m.label,
+          onChanged: enabled ? _payment.setMethod : (_) {},
+        ),
+        const SizedBox(height: 11),
+        FieldLabel(c.transfer ? 'Tiền khách chuyển' : 'Tiền khách đưa'),
         AppTextField(
           controller: _given,
           height: tablet ? 60 : 58,
@@ -462,12 +501,16 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
         ],
         _result(),
         const SizedBox(height: 11),
-        Text(
-          c.retail
-              ? 'Khách lẻ trả đủ khi mua. Tiền dư thì trả lại khách.'
-              : 'Tiền khách đưa trả cho đơn này trước. Phần dư mới trừ vào nợ cũ, còn dư nữa thì trả lại khách.',
-          style: AppText.s(13, c: AppColors.textSecondary, lh: 19.5),
-        ),
+        Text(switch ((c.transfer, c.retail)) {
+          (false, true) =>
+            'Khách lẻ trả đủ khi mua. Tiền dư thì trả lại khách.',
+          (false, false) =>
+            'Tiền khách đưa trả cho đơn này trước. Phần dư mới trừ vào nợ cũ, còn dư nữa thì trả lại khách.',
+          (true, true) =>
+            'Khách lẻ chuyển khoản đúng số tiền đơn. Chuyển khoản không có tiền thối.',
+          (true, false) =>
+            'Tiền khách chuyển trả cho đơn này trước, phần dư trừ vào nợ cũ. Chuyển khoản không có tiền thối.',
+        }, style: AppText.s(13, c: AppColors.textSecondary, lh: 19.5)),
       ],
     );
   }
@@ -486,7 +529,14 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
         tone: CalloutTone.danger,
       );
     }
+    if (c.transferOver) {
+      final server = error is ApiException && error.code == 'TRANSFER_OVERPAID'
+          ? error.message
+          : 'Chuyển khoản không có tiền thối. Khách chỉ chuyển tối đa ${money(c.transferMax)}.';
+      return Callout(server, tone: CalloutTone.danger);
+    }
     final quote = c.quote;
+    // Máy chủ báo chuyển dư mà app chưa thấy (nợ cũ đã đổi) thì vẫn hiện câu của máy chủ.
     if (error != null &&
         !(error is ApiException && error.code == 'RETAIL_MUST_PAY_FULL')) {
       return _errorCallout(error, saving: false);

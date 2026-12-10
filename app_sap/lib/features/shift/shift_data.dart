@@ -95,6 +95,7 @@ class LotCount {
   LotCount(CountSheetLine line)
     : lotId = line.lotId,
       productName = line.productName,
+      imageUrl = line.imageUrl,
       baseUnit = line.baseUnit,
       receivedAt = line.receivedAt,
       bookQty = line.bookQty,
@@ -106,6 +107,7 @@ class LotCount {
   const LotCount._({
     required this.lotId,
     required this.productName,
+    required this.imageUrl,
     required this.baseUnit,
     required this.receivedAt,
     required this.bookQty,
@@ -117,6 +119,9 @@ class LotCount {
 
   final int lotId;
   final String productName;
+
+  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  final String? imageUrl;
   final String baseUnit;
   final DateTime receivedAt;
 
@@ -176,6 +181,7 @@ class LotCount {
   }) => LotCount._(
     lotId: lotId,
     productName: productName,
+    imageUrl: imageUrl,
     baseUnit: baseUnit,
     receivedAt: receivedAt,
     bookQty: bookQty ?? this.bookQty,

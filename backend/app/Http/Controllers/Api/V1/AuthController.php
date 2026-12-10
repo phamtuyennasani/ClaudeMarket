@@ -29,7 +29,8 @@ class AuthController extends ApiController
             'password' => ['required', 'string', 'max:200'],
             'device_name' => ['nullable', 'string', 'max:100'],
             'device_type' => ['nullable', 'in:phone,tablet'],
-            'platform' => ['nullable', 'in:android,ios,ipados'],
+            // `web`: bản app chạy trên trình duyệt (dùng để soát giao diện).
+            'platform' => ['nullable', 'in:android,ios,ipados,web'],
             'remember' => ['nullable', 'boolean'],
         ]);
 

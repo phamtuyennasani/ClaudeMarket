@@ -68,7 +68,8 @@ const _rangeCustomerColumns = [
   TableCol('Thời gian', width: 112),
   TableCol('Ca', width: 150),
   TableCol('Khách'),
-  TableCol('Tổng tiền', width: 112, align: TextAlign.right),
+  // Tổng tiền chữ đậm: "13.655.000đ" cần khoảng 100 điểm, cộng lề 24.
+  TableCol('Tổng tiền', width: 124, align: TextAlign.right),
   TableCol('Ghi nợ', width: 112, align: TextAlign.right),
   TableCol('Thanh toán', width: 180),
 ];
@@ -79,7 +80,7 @@ const _narrowRangeColumns = [
   TableCol('Thời gian', width: 106),
   TableCol('Ca', width: 146),
   TableCol('Khách'),
-  TableCol('Tổng tiền', width: 112, align: TextAlign.right),
+  TableCol('Tổng tiền', width: 124, align: TextAlign.right),
   TableCol('Thanh toán', width: 150),
 ];
 
@@ -286,7 +287,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         ? const ShiftStatsGrid(items: ShiftStatsGrid.emptyItems)
         : query.narrowsOrders
         ? ShiftStatsGrid(items: _filteredStats(page, query, tablet))
-        : ShiftStatsGrid.of(page.summary);
+        : ShiftStatsGrid.of(page.summary, emptyCaption: query.period.phrase);
 
     final highlight =
         store.highlightId ??

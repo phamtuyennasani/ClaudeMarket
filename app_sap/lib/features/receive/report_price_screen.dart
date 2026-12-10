@@ -1,3 +1,4 @@
+import '../../widgets/product_photo.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -368,16 +369,23 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
     ),
   );
 
-  Widget _nameBlock(ReceiptLine l) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Text(l.productName, style: AppText.s(15, w: AppText.semibold, lh: 19.5)),
-      Text(
-        l.packaging.label,
-        style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
-      ),
-    ],
+  Widget _nameBlock(ReceiptLine l) => ThumbRow(
+    name: l.productName,
+    url: l.imageUrl,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          l.productName,
+          style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+        ),
+        Text(
+          l.packaging.label,
+          style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
+        ),
+      ],
+    ),
   );
 
   String _avgText(ReceiptLine l) {
@@ -539,20 +547,20 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                 const SizedBox(height: 14),
                 FlexTable(
                   columns: const [
-                    TableCol('Sản phẩm', flex: 150),
-                    TableCol('Thực nhận', flex: 123, align: TextAlign.right),
-                    TableCol('Đã bán', flex: 92, align: TextAlign.right),
+                    TableCol('Sản phẩm', flex: 416),
+                    TableCol('Thực nhận', flex: 230, align: TextAlign.right),
+                    TableCol('Đã bán', flex: 172, align: TextAlign.right),
                     TableCol(
                       'Giá bán bình quân',
-                      flex: 185,
+                      flex: 345,
                       align: TextAlign.right,
                     ),
                     TableCol(
                       'Giá bán mặc định',
-                      flex: 179,
+                      flex: 334,
                       align: TextAlign.right,
                     ),
-                    TableCol('Giá báo', flex: 318),
+                    TableCol('Giá báo', flex: 594),
                   ],
                   rows: [
                     for (final l in r.lines)

@@ -5,6 +5,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/payment_method.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
@@ -31,7 +32,7 @@ Future<CollectionResult?> showCollectDebt(
   final result = await showAppModal<CollectionResult>(
     context,
     title: edit == null ? 'Thu nợ' : 'Sửa lần thu',
-    subtitle: '${customer.name}, chỉ nhận tiền mặt',
+    subtitle: customer.name,
     tabletWidth: 760,
     builder: (ctx) => _CollectBody(
       key: key,
@@ -92,6 +93,10 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
     text: widget.edit == null ? '' : number(widget.edit!.amount),
   );
   bool _showEmptyError = false;
+
+  /// Khách trả nợ bằng tiền mặt hay chuyển khoản; sửa lần thu thì lấy hình thức cũ.
+  late SalePaymentMethod _method =
+      widget.edit?.method ?? SalePaymentMethod.cash;
 
   /// Lỗi máy chủ trả về (vượt nợ, lần thu đã đảo, mất mạng...), hiện dưới ô số tiền.
   String? _serverError;
@@ -164,8 +169,14 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
               widget.customer.id,
               value,
               idempotencyKey: key,
+              method: _method,
             )
-          : await actions.editCollection(edit.id, value, idempotencyKey: key);
+          : await actions.editCollection(
+              edit.id,
+              value,
+              idempotencyKey: key,
+              method: _method,
+            );
       if (!mounted) return;
       Navigator.of(context).pop(result);
     } on ApiException catch (e) {
@@ -230,6 +241,16 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
           ],
         ),
         const SizedBox(height: 12),
+        const FieldLabel('Hình thức trả'),
+        SegmentedTabs<SalePaymentMethod>(
+          options: SalePaymentMethod.values,
+          selected: _method,
+          labelOf: (m) => m.label,
+          onChanged: (m) {
+            if (!_saving) setState(() => _method = m);
+          },
+        ),
+        const SizedBox(height: 11),
         const FieldLabel('Số tiền thu'),
         AppTextField(
           controller: _amount,

@@ -13,6 +13,7 @@ import '../../../widgets/display.dart';
 import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
+import '../../../widgets/product_photo.dart';
 import '../sell_api.dart';
 
 /// A03 Chọn lô và số lượng: ngăn dưới trên điện thoại, hộp giữa 660 trên tablet.
@@ -273,6 +274,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     final line = DraftLine(
       productId: d.productId,
       productName: d.productName,
+      imageUrl: d.imageUrl,
       lotId: s.lot.id,
       lotReceivedAt: s.lot.receivedAt,
       packagingId: option.packagingId,
@@ -407,6 +409,8 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _StockSummary(data: c.data!, tablet: tablet),
+        SizedBox(height: tablet ? 14 : 12),
         for (var i = 0; i < c.lots.length; i++) ...[
           if (i > 0) const SizedBox(height: 8),
           _LotOption(
@@ -525,6 +529,72 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
   }
 }
 
+/// Đầu hộp: ảnh sản phẩm và tồn của mọi lô ("Còn 13 thùng ở 2 lô, tổng 260 kg").
+class _StockSummary extends StatelessWidget {
+  const _StockSummary({required this.data, required this.tablet});
+  final ProductLots data;
+  final bool tablet;
+
+  /// "Còn 13 thùng ở 2 lô, tổng 260 kg"; các lô khác quy cách thì tính theo đơn vị gốc.
+  static String text(ProductLots d) {
+    final lots = d.lots;
+    final base = lots.fold<double>(0, (sum, l) => sum + l.remainingQty);
+    final first = lots.first.lotOption;
+    final samePack = lots.every((l) {
+      final o = l.lotOption;
+      return o.unitName == first.unitName && o.baseQty == first.baseQty;
+    });
+    final where = '${lots.length} lô';
+    if (!samePack || first.isBaseUnit || first.unitName == d.baseUnit) {
+      return 'Còn ${qty(base)} ${d.baseUnit} ở $where';
+    }
+    final units = lots.fold<double>(
+      0,
+      (sum, l) => sum + l.lotOption.maxQuantity,
+    );
+    return 'Còn ${qty(units)} ${first.unitName} ở $where, tổng ${qty(base)} ${d.baseUnit}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        ProductThumb(
+          name: data.productName,
+          url: data.imageUrl,
+          size: tablet ? 64 : 56,
+          radius: 12,
+        ),
+        SizedBox(width: tablet ? 14 : 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                text(data),
+                style: AppText.s(
+                  tablet ? 15 : 14.5,
+                  w: AppText.semibold,
+                  lh: tablet ? 20.5 : 19.5,
+                ),
+              ),
+              if (data.lots.length > 1)
+                Text(
+                  'Bán lô cũ trước để hàng không bị tồn',
+                  style: AppText.s(
+                    tablet ? 13.5 : 12.5,
+                    c: AppColors.textSecondary,
+                    lh: tablet ? 18 : 17,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Một lô để chọn: [o] Lô nhận 05/12 / PN-051226-01, đã tồn 4 ngày / [Cũ nhất...]   Còn 4 thùng / 80 kg
 class _LotOption extends StatelessWidget {
   const _LotOption({
@@ -630,6 +700,25 @@ class _LotPickerSkeleton extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Row(
+          children: [
+            Skeleton(
+              width: tablet ? 64 : 56,
+              height: tablet ? 64 : 56,
+              radius: AppRadius.lg,
+            ),
+            SizedBox(width: tablet ? 14 : 12),
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Skeleton(width: 200, height: 14, radius: 6),
+                SizedBox(height: 8),
+                Skeleton(width: 150, height: 11, radius: 5.5),
+              ],
+            ),
+          ],
+        ),
+        SizedBox(height: tablet ? 14 : 12),
         const Skeleton(height: 64, radius: AppRadius.lg),
         const SizedBox(height: 8),
         const Skeleton(height: 64, radius: AppRadius.lg),

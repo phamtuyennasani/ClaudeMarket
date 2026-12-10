@@ -349,8 +349,9 @@ class _PeriodDialogBody extends StatelessWidget {
           cards[i],
         ],
         const SizedBox(height: 16),
+        // Chọn một ca hay 7, 30 ngày thì hai ô ngày tự xóa; gõ xong khoảng ngày
+        // thì các thẻ bên trên bỏ chọn, ô vẫn giữ chữ đang gõ.
         DateRangeFields(
-          key: ValueKey(value.kind == PeriodKind.range),
           initial: value.kind == PeriodKind.range ? value : null,
           fromLabel: 'Hoặc chọn từ ngày',
           onChanged: onChanged,

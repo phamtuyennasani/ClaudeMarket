@@ -10,6 +10,7 @@ use App\Models\Stall;
 use App\Services\LotStats;
 use App\Services\MetricsService;
 use App\Services\PeriodService;
+use App\Services\ProductImage;
 use App\Services\ReportBuilder;
 use App\Support\CustomerFilter;
 use App\Support\MarketTime;
@@ -99,6 +100,7 @@ class ReportController extends ApiController
                 'lot_id' => $lot->id,
                 'lot_code' => $lot->code,
                 'product_name' => $lot->product->name,
+                'image_url' => ProductImage::urlFor($lot->product),
                 'base_unit' => $lot->product->base_unit,
                 'received_at' => MarketTime::iso($lot->received_at),
                 'unit_name' => $lot->unit_name,

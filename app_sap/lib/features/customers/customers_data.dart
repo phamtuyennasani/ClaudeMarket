@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/paged.dart';
 import '../../core/riverpod.dart';
+import '../../data/payment_method.dart';
 import '../../data/session.dart';
 import 'customers_api.dart';
 import 'customers_api.dart' as api;
@@ -166,11 +167,13 @@ class CustomerActions {
     int customerId,
     int amount, {
     required String idempotencyKey,
+    SalePaymentMethod method = SalePaymentMethod.cash,
   }) async {
     final result = await api.collectDebt(
       customerId,
       amount,
       idempotencyKey: idempotencyKey,
+      method: method,
     );
     _afterWrite();
     return result;
@@ -181,11 +184,13 @@ class CustomerActions {
     int collectionId,
     int amount, {
     required String idempotencyKey,
+    SalePaymentMethod? method,
   }) async {
     final result = await api.editCollection(
       collectionId,
       amount,
       idempotencyKey: idempotencyKey,
+      method: method,
     );
     _afterWrite();
     return result;

@@ -7,12 +7,14 @@ use App\Http\Presenters\Present;
 use App\Models\Lot;
 use App\Models\Product;
 use App\Models\ProductPackaging;
+use App\Services\ProductImage;
 use App\Services\SaleService;
 use App\Support\Qty;
 use App\Support\VietText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Màn Bán hàng: chỉ hiện sản phẩm còn hàng tại sạp, bấm một sản phẩm để chọn lô.
@@ -65,7 +67,12 @@ class SellController extends ApiController
         $packagings = $model->packagings->where('is_active', true)->values();
 
         return response()->json([
-            'product' => ['id' => $model->id, 'name' => $model->name, 'base_unit' => $model->base_unit],
+            'product' => [
+                'id' => $model->id,
+                'name' => $model->name,
+                'base_unit' => $model->base_unit,
+                'image_url' => ProductImage::url($model, 'api.v1.products.image'),
+            ],
             'packagings' => $packagings->map(fn (ProductPackaging $p): array => [
                 'id' => $p->id,
                 'label' => $p->label,
@@ -79,6 +86,18 @@ class SellController extends ApiController
                 'sale_options' => self::saleOptions($lot, $packagings),
             ])->all(),
         ]);
+    }
+
+    /** Ảnh sản phẩm cho app. Danh mục dùng chung nên nhân viên sạp nào cũng xem được. */
+    public function productImage(int $product): StreamedResponse
+    {
+        $model = Product::query()->find($product);
+
+        if ($model === null) {
+            throw new DomainException('Không tìm thấy sản phẩm này.', 'PRODUCT_NOT_FOUND', 404);
+        }
+
+        return ProductImage::response($model);
     }
 
     /**
@@ -96,6 +115,8 @@ class SellController extends ApiController
             'id' => $first->product_id,
             'name' => $first->product->name,
             'base_unit' => $first->product->base_unit,
+            // Ảnh do đầu mối tải lên ở CRM; tải kèm token như các lệnh API khác.
+            'image_url' => ProductImage::url($first->product, 'api.v1.products.image'),
             'lots_count' => $lots->count(),
             'remaining_qty' => Qty::num($remaining),
             // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng.

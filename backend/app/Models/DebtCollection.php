@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -9,10 +10,16 @@ class DebtCollection extends Model
 {
     protected $guarded = [];
 
+    /** Giống mặc định của cột, để lần thu vừa tạo (chưa đọc lại) cũng có hình thức trả. */
+    protected $attributes = [
+        'payment_method' => 'cash',
+    ];
+
     protected function casts(): array
     {
         return [
             'amount' => 'integer',
+            'payment_method' => PaymentMethod::class,
             'reversed_at' => 'datetime',
         ];
     }

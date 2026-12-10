@@ -6,6 +6,7 @@ import '../../../data/order_draft.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
+import '../../../widgets/product_photo.dart';
 import '../sell_data.dart';
 
 /// Ô khách của đơn đang tạo: [ÚM] Quán cơm Út Mười / Khách sỉ, đang nợ ... [›].
@@ -85,6 +86,7 @@ class OrderLineRow extends StatelessWidget {
     this.onDelete,
     this.padding = const EdgeInsets.fromLTRB(16, 13.5, 16, 13.5),
     this.deleteSize = 40,
+    this.thumbSize = 44,
   });
 
   final DraftLine line;
@@ -92,6 +94,9 @@ class OrderLineRow extends StatelessWidget {
   final VoidCallback? onDelete;
   final EdgeInsets padding;
   final double deleteSize;
+
+  /// Ảnh sản phẩm đầu dòng: 44 ở cột đơn của tablet, 42 ở màn Đơn đang tạo của điện thoại.
+  final double thumbSize;
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +111,12 @@ class OrderLineRow extends StatelessWidget {
           padding: padding,
           child: Row(
             children: [
+              ProductThumb(
+                name: line.productName,
+                url: line.imageUrl,
+                size: thumbSize,
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

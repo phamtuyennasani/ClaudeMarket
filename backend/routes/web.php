@@ -31,6 +31,9 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     // Tổng quan: ai dùng CRM cũng mở được, mỗi khối tự ẩn theo quyền.
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
+    // Ảnh sản phẩm: danh mục dùng chung nên ai vào CRM cũng xem được.
+    Route::get('/product-images/{product}', [ProductController::class, 'image'])->name('product-images.show');
+
     // Nhập hàng
     Route::middleware('crm.can:receipts')->group(function () {
         Route::get('/receipts', [ReceiptController::class, 'index'])->name('receipts.index');
