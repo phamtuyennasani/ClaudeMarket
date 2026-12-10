@@ -718,7 +718,7 @@ Future<SalesPage> fetchSales(
   int perPage = 50,
 }) async => SalesPage.fromJson(
   await _api.get(
-    '/sales',
+    ApiPaths.sales,
     query: {...query.query, 'per_page': perPage, if (page > 1) 'page': page},
   ),
 );
@@ -729,7 +729,7 @@ Future<int> countSales(SalesQuery query) async =>
 
 /// `GET /sales/{id}`: chi tiết đơn, có dòng hàng, các lần trả, `can_edit`, `can_return`.
 Future<Sale> fetchSale(int id) async =>
-    Sale.fromJson((await _api.get('/sales/$id')).obj('data'));
+    Sale.fromJson((await _api.get(ApiPaths.sale(id))).obj('data'));
 
 /// `PUT /sales/{id}`: sửa đơn. [lines] gồm dòng đang có (`id`) và dòng thêm mới.
 Future<SaleEditResult> updateSale(
@@ -739,7 +739,7 @@ Future<SaleEditResult> updateSale(
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
-    '/sales/$id',
+    ApiPaths.sale(id),
     body: {'lines': lines, if (extraCash > 0) 'extra_cash': extraCash},
     idempotencyKey: idempotencyKey,
   );
@@ -749,7 +749,7 @@ Future<SaleEditResult> updateSale(
 /// `POST /sales/{id}/returns/quote`: tính thử tiền trả lại và phần trừ nợ.
 Future<ReturnQuote> quoteReturn(int id, List<Json> lines) async =>
     ReturnQuote.fromJson(
-      await _api.post('/sales/$id/returns/quote', body: {'lines': lines}),
+      await _api.post(ApiPaths.saleReturnQuote(id), body: {'lines': lines}),
     );
 
 /// `POST /sales/{id}/returns`: ghi nhận khách trả hàng.
@@ -759,16 +759,17 @@ Future<ReturnResult> createReturn(
   required String idempotencyKey,
 }) async => ReturnResult.fromJson(
   await _api.post(
-    '/sales/$id/returns',
+    ApiPaths.saleReturns(id),
     body: {'lines': lines},
     idempotencyKey: idempotencyKey,
   ),
 );
 
 /// `GET /sell/products`: sản phẩm còn hàng tại sạp.
-Future<List<PickProduct>> fetchPickProducts() async =>
-    (await _api.get('/sell/products')).listOf('data', PickProduct.fromJson);
+Future<List<PickProduct>> fetchPickProducts() async => (await _api.get(
+  ApiPaths.sellProducts,
+)).listOf('data', PickProduct.fromJson);
 
 /// `GET /sell/products/{id}`: các lô còn hàng và cách bán của từng lô.
 Future<PickProductDetail> fetchPickProduct(int id) async =>
-    PickProductDetail.fromJson(await _api.get('/sell/products/$id'));
+    PickProductDetail.fromJson(await _api.get(ApiPaths.sellProduct(id)));

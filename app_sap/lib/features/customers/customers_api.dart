@@ -497,7 +497,7 @@ Future<CustomerList> fetchCustomers({
 }) async {
   final q = query.trim();
   final res = await _api.get(
-    '/customers',
+    ApiPaths.customers,
     query: {
       'filter': owingOnly ? 'owing' : 'all',
       'q': q,
@@ -511,7 +511,7 @@ Future<CustomerList> fetchCustomers({
 /// `GET /customers/{id}`: số dư, số liệu ca đang mở, các dòng sổ.
 Future<CustomerLedger> fetchLedger(int customerId, {int page = 1}) async {
   final res = await _api.get(
-    '/customers/$customerId',
+    ApiPaths.customer(customerId),
     query: {if (page > 1) 'page': page},
     wait: customerWait,
   );
@@ -526,7 +526,7 @@ Future<WholesaleCustomer> createCustomer({
   required String idempotencyKey,
 }) async {
   final res = await _api.post(
-    '/customers',
+    ApiPaths.customers,
     body: _customerBody(name: name, phone: phone, note: note),
     idempotencyKey: idempotencyKey,
   );
@@ -541,7 +541,7 @@ Future<WholesaleCustomer> updateCustomer(
   String? note,
 }) async {
   final res = await _api.patch(
-    '/customers/$customerId',
+    ApiPaths.customer(customerId),
     body: _customerBody(name: name, phone: phone, note: note),
   );
   return WholesaleCustomer.fromJson(res.obj('data'));
@@ -568,7 +568,7 @@ OutboxOp collectionOp({
     userName: userName,
     stallId: stallId,
     createdAt: at,
-    path: '/customers/${customer.id}/collections',
+    path: ApiPaths.customerCollections(customer.id),
     body: {
       'amount': amount,
       'payment_method': method.name,
@@ -601,7 +601,7 @@ Future<CollectionResult> editCollection(
   SalePaymentMethod? method,
 }) async {
   final res = await _api.put(
-    '/collections/$collectionId',
+    ApiPaths.collection(collectionId),
     body: {'amount': amount, 'payment_method': ?method?.name},
     idempotencyKey: idempotencyKey,
   );
@@ -616,7 +616,7 @@ Future<CollectionResult> reverseCollection(
   required String idempotencyKey,
 }) async {
   final res = await _api.post(
-    '/collections/$collectionId/reverse',
+    ApiPaths.collectionReverse(collectionId),
     body: {'reason': reason.trim()},
     idempotencyKey: idempotencyKey,
   );

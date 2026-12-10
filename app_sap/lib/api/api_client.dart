@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'json.dart';
 
+// Nơi nào gọi API cũng cần đường dẫn: đi kèm luôn để không phải import riêng.
+export 'api_paths.dart';
 export 'json.dart';
 
 /// Lỗi trả về từ API, hoặc không gọi được máy chủ ([isNetwork]).

@@ -395,24 +395,28 @@ const sellWait = Duration(seconds: 8);
 
 /// `GET /sell/products`: sản phẩm còn hàng tại sạp.
 Future<List<SellProduct>> fetchSellProducts({String? q}) async {
-  final res = await _api.get('/sell/products', query: {'q': q}, wait: sellWait);
+  final res = await _api.get(
+    ApiPaths.sellProducts,
+    query: {'q': q},
+    wait: sellWait,
+  );
   return res.listOf('data', SellProduct.fromJson);
 }
 
 /// `GET /sell/products/{id}`: các lô còn hàng (cũ trước) và cách bán của từng lô.
 Future<ProductLots> fetchProductLots(int productId) async =>
     ProductLots.fromJson(
-      await _api.get('/sell/products/$productId', wait: sellWait),
+      await _api.get(ApiPaths.sellProduct(productId), wait: sellWait),
     );
 
 /// `POST /sales/quote`: tính thử, không lưu.
 Future<SaleQuote> quoteSale(Json body) async =>
-    SaleQuote.fromJson(await _api.post('/sales/quote', body: body));
+    SaleQuote.fromJson(await _api.post(ApiPaths.saleQuote, body: body));
 
 /// `GET /customers?filter=all&q=&page=`: khách đang hoạt động của sạp, mỗi lần một trang.
 Future<CustomerPage> fetchSellCustomers({String? q, int page = 1}) async {
   final res = await _api.get(
-    '/customers',
+    ApiPaths.customers,
     query: {'filter': 'all', 'q': q, if (page > 1) 'page': page},
     wait: sellWait,
   );
@@ -421,7 +425,7 @@ Future<CustomerPage> fetchSellCustomers({String? q, int page = 1}) async {
 
 /// Đơn mới nhất của ca đang mở (`GET /sales`, phần tử đầu); ca chưa có đơn thì `null`.
 Future<SavedSale?> fetchLatestSale() async {
-  final res = await _api.get('/sales', query: {'per_page': 1});
+  final res = await _api.get(ApiPaths.sales, query: {'per_page': 1});
   final list = res.objList('data');
   return list.isEmpty ? null : SavedSale.fromJson(list.first, justSaved: false);
 }

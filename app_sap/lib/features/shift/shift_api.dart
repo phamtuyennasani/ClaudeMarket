@@ -421,7 +421,7 @@ class CountedLine {
 
 /// `GET /shifts/current`: ca đang mở và số liệu.
 Future<CurrentShift> fetchCurrentShift() async {
-  final res = await ApiClient.instance.get('/shifts/current');
+  final res = await ApiClient.instance.get(ApiPaths.currentShift);
   return CurrentShift(
     shift: ShiftInfo.fromJson(res.obj('data')),
     stats: ShiftStats.fromJson(res.obj('stats')),
@@ -431,7 +431,7 @@ Future<CurrentShift> fetchCurrentShift() async {
 /// `GET /shifts`: một trang các ca đã chốt, mới nhất trước. [page] từ 1; cỡ trang do máy chủ định.
 Future<ShiftHistory> fetchClosedShifts({int page = 1}) async {
   final res = await ApiClient.instance.get(
-    '/shifts',
+    ApiPaths.shifts,
     query: {if (page > 1) 'page': page},
   );
   return ShiftHistory.fromJson(res);
@@ -439,7 +439,7 @@ Future<ShiftHistory> fetchClosedShifts({int page = 1}) async {
 
 /// `GET /shifts/current/count-sheet`: mọi lô còn hàng kèm số trên sổ.
 Future<CountSheet> fetchCountSheet() async {
-  final res = await ApiClient.instance.get('/shifts/current/count-sheet');
+  final res = await ApiClient.instance.get(ApiPaths.countSheet);
   return CountSheet.fromJson(res);
 }
 
@@ -453,7 +453,7 @@ Future<CloseShiftResult> closeShift(
   required String idempotencyKey,
 }) async {
   final res = await ApiClient.instance.post(
-    '/shifts/current/close',
+    ApiPaths.closeShift,
     body: {
       'lines': [for (final l in lines) l.toJson()],
       'expenses': [for (final e in expenses) e.toJson()],

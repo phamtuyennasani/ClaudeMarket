@@ -306,7 +306,9 @@ class PeriodOptions {
 
 /// `GET /periods`: ba ca gần nhất và các khoảng có sẵn.
 Future<PeriodOptions> fetchPeriods({int limit = 3}) async =>
-    PeriodOptions.fromJson(await _api.get('/periods', query: {'limit': limit}));
+    PeriodOptions.fromJson(
+      await _api.get(ApiPaths.periods, query: {'limit': limit}),
+    );
 
 /// Lần tải `GET /periods` gần nhất cho các hộp chọn thời gian.
 @immutable
@@ -437,7 +439,7 @@ Future<FilterCustomerPage> fetchFilterCustomers({
   int page = 1,
 }) async {
   final res = await _api.get(
-    '/customers',
+    ApiPaths.customers,
     query: {'filter': 'all', 'q': query.trim(), if (page > 1) 'page': page},
   );
   return FilterCustomerPage.fromJson(res);

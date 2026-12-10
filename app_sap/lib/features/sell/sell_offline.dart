@@ -74,7 +74,7 @@ OutboxOp saleOp({
     userName: userName,
     stallId: stallId,
     createdAt: at,
-    path: '/sales',
+    path: ApiPaths.sales,
     body: {
       ...draft.saleBody(cashGiven: given, method: method),
       'expected_change': quote.changeAmount,

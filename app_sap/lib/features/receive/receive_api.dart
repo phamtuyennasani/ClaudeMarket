@@ -291,14 +291,14 @@ ApiClient get _api => ApiClient.instance;
 Future<ReceiptList> fetchReceipts(ReceiptTab tab, {int page = 1}) async =>
     ReceiptList.fromJson(
       await _api.get(
-        '/receipts',
+        ApiPaths.receipts,
         query: {'tab': tab.name, 'page': page > 1 ? page : null},
       ),
     );
 
 /// `GET /receipts/{id}`: chi tiết phiếu kèm các dòng (C02).
 Future<Receipt> fetchReceipt(int id) async =>
-    Receipt.fromJson((await _api.get('/receipts/$id')).obj('data'));
+    Receipt.fromJson((await _api.get(ApiPaths.receipt(id))).obj('data'));
 
 /// Phần kiểm của một dòng gửi lên khi nhận hàng.
 class ReceiveLineInput {
@@ -331,7 +331,7 @@ Future<Receipt> receiveReceipt(
   required String idempotencyKey,
 }) async {
   final res = await _api.post(
-    '/receipts/${receipt.id}/receive',
+    ApiPaths.receiptReceive(receipt.id),
     body: {
       'lines': [for (final l in lines) l.toJson()],
       'revision': receipt.revision,
@@ -352,7 +352,7 @@ Future<ReceiptMedia> uploadLineMedia(
   required String filename,
 }) async {
   final res = await _api.upload(
-    '/receipts/$receiptId/lines/$lineId/media',
+    ApiPaths.receiptLineMedia(receiptId, lineId),
     data: data,
     length: length,
     filename: filename,
@@ -362,12 +362,13 @@ Future<ReceiptMedia> uploadLineMedia(
 
 /// `DELETE /receipt-media/{id}`.
 Future<void> deleteLineMedia(int mediaId) async {
-  await _api.delete('/receipt-media/$mediaId');
+  await _api.delete(ApiPaths.receiptMedia(mediaId));
 }
 
 /// `GET /receipts/{id}/bao-prices`: các dòng kèm `stats` và `bao_price_locked` (C04).
-Future<Receipt> fetchBaoPrices(int id) async =>
-    Receipt.fromJson((await _api.get('/receipts/$id/bao-prices')).obj('data'));
+Future<Receipt> fetchBaoPrices(int id) async => Receipt.fromJson(
+  (await _api.get(ApiPaths.receiptBaoPrices(id))).obj('data'),
+);
 
 /// `PUT /receipts/{id}/bao-prices`. [prices]: giá báo theo id dòng; gửi dòng nào lưu dòng đó.
 ///
@@ -378,7 +379,7 @@ Future<Receipt> saveBaoPrices(
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
-    '/receipts/$id/bao-prices',
+    ApiPaths.receiptBaoPrices(id),
     body: {
       'lines': [
         for (final e in prices.entries)

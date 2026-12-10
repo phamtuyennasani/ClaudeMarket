@@ -340,7 +340,7 @@ class SyncNotifier extends Notifier<SyncStatus> {
   /// Trang báo lỗi của hosting hay cổng đăng nhập wifi trả 200 thì không tính là đúng.
   Future<bool> _serverHealthy() async {
     try {
-      final res = await _api.get('/me/badges', wait: drainWait);
+      final res = await _api.get(ApiPaths.badges, wait: drainWait);
       return res['receipts_todo'] is num;
     } on Object {
       return false;

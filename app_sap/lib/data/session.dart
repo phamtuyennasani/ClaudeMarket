@@ -313,7 +313,7 @@ class SessionNotifier extends Notifier<Session> {
     final token = _api.token;
     if (token == null) return BiometricOutcome.sessionEnded;
     if (!state.remembered) {
-      await _api.put('/auth/remember', body: {'remember': true});
+      await _api.put(ApiPaths.remember, body: {'remember': true});
     }
     await _store.save(
       token: token,
@@ -336,7 +336,7 @@ class SessionNotifier extends Notifier<Session> {
       // Kho bảo mật lỗi: lần mở app sau không còn vân tay nên token cũ không được dùng.
     }
     try {
-      await _api.put('/auth/remember', body: {'remember': false});
+      await _api.put(ApiPaths.remember, body: {'remember': false});
     } on ApiException {
       // Mất mạng: phiên vẫn không hết hạn; đăng xuất máy này ở mục Tài khoản trên máy khác được.
     }
@@ -469,7 +469,7 @@ class SessionNotifier extends Notifier<Session> {
         state.biometricPhone != null &&
         state.biometricPhone == phoneDigits(phone);
     final res = await _api.post(
-      '/auth/login',
+      ApiPaths.login,
       body: {
         'phone': phone.replaceAll(RegExp(r'\s'), ''),
         'password': password,
@@ -520,7 +520,7 @@ class SessionNotifier extends Notifier<Session> {
   Future<void> _revoke(String oldToken, {required String current}) async {
     _api.token = oldToken;
     try {
-      await _api.post('/auth/logout');
+      await _api.post(ApiPaths.logout);
     } on ApiException {
       // Mất mạng hoặc phiên cũ đã hết: bỏ qua.
     } finally {
@@ -532,7 +532,7 @@ class SessionNotifier extends Notifier<Session> {
   /// Cài đặt vân tay của máy ([Session.biometricPhone]) vẫn giữ.
   Future<void> signOut() async {
     try {
-      await _api.post('/auth/logout');
+      await _api.post(ApiPaths.logout);
     } on ApiException {
       // Mất mạng hoặc token đã hết: vẫn đăng xuất trên máy này.
     }
@@ -541,7 +541,7 @@ class SessionNotifier extends Notifier<Session> {
 
   /// `GET /me`: gọi khi mở app, khi quay lại app, và sau khi chốt ca.
   Future<void> refreshMe() async {
-    final res = await _api.get('/me');
+    final res = await _api.get(ApiPaths.me);
     if (!ref.mounted) return;
     state = _applyMe(state, res);
     if (state.persisted) await _store.saveMe(_meJson!);
@@ -555,7 +555,7 @@ class SessionNotifier extends Notifier<Session> {
 
   /// `GET /me/badges`: gọi sau khi nhận hàng, đọc thông báo.
   Future<void> refreshBadges() async {
-    final res = await _api.get('/me/badges');
+    final res = await _api.get(ApiPaths.badges);
     if (!ref.mounted) return;
     setBadges(
       receiptsTodo: res.integerOrNull('receipts_todo'),

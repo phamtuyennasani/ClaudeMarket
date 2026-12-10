@@ -469,7 +469,7 @@ class StallReport {
 /// `GET /reports/summary` theo [query] (khoảng, `products[]`, `customers[]`).
 Future<StallReport> fetchReport(ReportQuery query) async {
   final res = await ApiClient.instance.get(
-    '/reports/summary',
+    ApiPaths.reportSummary,
     query: query.query,
   );
   return StallReport.fromJson(res);
@@ -583,7 +583,7 @@ class NoticePage implements PagedData<NoticePage> {
 /// `GET /notifications`: hộp thư, mới nhất trước.
 Future<NoticePage> fetchNotices({int page = 1}) async {
   final res = await ApiClient.instance.get(
-    '/notifications',
+    ApiPaths.notifications,
     query: {if (page > 1) 'page': page},
   );
   final meta = res.objOrNull('meta') ?? const {};
@@ -597,19 +597,19 @@ Future<NoticePage> fetchNotices({int page = 1}) async {
 
 /// `GET /notifications/{id}`: một thông báo (mở từ push).
 Future<AppNotice> fetchNotice(String id) async {
-  final res = await ApiClient.instance.get('/notifications/$id');
+  final res = await ApiClient.instance.get(ApiPaths.notification(id));
   return AppNotice.fromJson(res.obj('data'));
 }
 
 /// `POST /notifications/{id}/read`. Trả về số thông báo còn chưa đọc.
 Future<int> markNoticeRead(String id) async {
-  final res = await ApiClient.instance.post('/notifications/$id/read');
+  final res = await ApiClient.instance.post(ApiPaths.notificationRead(id));
   return res.integerOrNull('unread_count') ?? 0;
 }
 
 /// `POST /notifications/read-all`.
 Future<void> markAllNoticesRead() =>
-    ApiClient.instance.post('/notifications/read-all');
+    ApiClient.instance.post(ApiPaths.notificationsReadAll);
 
 // ---------------------------------------------------------------------------
 // Tài khoản (G03)
@@ -624,7 +624,7 @@ Future<int> changePassword({
   required String idempotencyKey,
 }) async {
   final res = await ApiClient.instance.put(
-    '/me/password',
+    ApiPaths.password,
     body: {
       'current_password': current,
       'password': password,
@@ -637,4 +637,4 @@ Future<int> changePassword({
 
 /// `DELETE /me/devices/{id}`: đăng xuất một máy khác.
 Future<void> signOutDevice(int id) =>
-    ApiClient.instance.delete('/me/devices/$id');
+    ApiClient.instance.delete(ApiPaths.device(id));

@@ -259,11 +259,11 @@ ApiClient get _api => ApiClient.instance;
 
 /// `GET /stock`.
 Future<StockData> fetchStock() async =>
-    StockData.fromJson(await _api.get('/stock'));
+    StockData.fromJson(await _api.get(ApiPaths.stock));
 
 /// `GET /lots/{id}`.
 Future<LotDetail> fetchLot(int id) async =>
-    LotDetail.fromJson((await _api.get('/lots/$id')).obj('data'));
+    LotDetail.fromJson((await _api.get(ApiPaths.lot(id))).obj('data'));
 
 /// `PUT /lots/{id}/default-price`. Trả lô mới và `below_bao_price` (giá thấp hơn giá báo).
 ///
@@ -274,7 +274,7 @@ Future<(LotDetail, bool)> updateLotDefaultPrice(
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
-    '/lots/$id/default-price',
+    ApiPaths.lotDefaultPrice(id),
     body: {'default_sale_price': price},
     idempotencyKey: idempotencyKey,
   );

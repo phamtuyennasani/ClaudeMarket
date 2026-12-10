@@ -139,7 +139,7 @@ Xem các trạng thái phụ của một màn bằng tham số `demo` trên đư
 
 | Thư mục | Nội dung |
 |---|---|
-| `lib/api/` | `api_client.dart` (gọi API, lỗi `ApiException`, `Idempotency-Key`), `json.dart` (đọc JSON), `api_config.dart` (địa chỉ), `token_store.dart` (lưu token) |
+| `lib/api/` | `api_client.dart` (gọi API, lỗi `ApiException`, `Idempotency-Key`), `api_paths.dart` (mọi đường dẫn API, `ApiPaths`), `json.dart` (đọc JSON), `api_config.dart` (địa chỉ gốc), `token_store.dart` (lưu token) |
 | `lib/core/` | `theme.dart` (màu, chữ Inter, bo góc), `format.dart` (tiền `1.515.000đ`, ngày giờ, bỏ dấu), `layout.dart` (điểm chuyển tablet, `Adaptive`, `DemoState`), `riverpod.dart` và `paged.dart` (xem "Quản lý state") |
 | `lib/widgets/` | Thành phần dùng chung: `AppPage` (khung màn, thanh điều hướng dưới / thanh bên), nút, ô nhập, thẻ, nhãn trạng thái, hộp ghi chú, bảng, hộp thoại, `load_more.dart` (tự tải thêm khi cuộn) |
 | `lib/data/` | Phiên đăng nhập (`session.dart`: tài khoản, sạp, ca đang mở, số trên thanh điều hướng), đơn đang tạo (`order_draft.dart`), khoảng thời gian và khách để lọc (`period.dart`) |
@@ -171,6 +171,9 @@ Xem các trạng thái phụ của một màn bằng tham số `demo` trên đư
   đụng tới state. State nằm trong provider của Riverpod (xem "Quản lý state"). Đang tải dùng khung xương của
   màn, lỗi dùng `LoadErrorView` (tự đổi sang "Mất kết nối" khi mất mạng), lỗi khi ghi dùng `showApiError` hoặc
   hiện dưới ô nhập.
+- Không viết chuỗi đường dẫn API tại nơi gọi: dùng `ApiPaths` (`lib/api/api_paths.dart`, đi kèm khi import
+  `api_client.dart`), ví dụ `_api.get(ApiPaths.sale(id))`. Lệnh mới thì thêm hằng hoặc hàm vào tệp đó trước.
+  Bài thử vẫn viết đường dẫn dạng chuỗi (`'GET /sales'`) để bắt được khi `ApiPaths` gõ sai.
 - Lệnh ghi (lưu đơn, thu nợ, nhận hàng, chốt ca...) tạo `ApiClient.newIdempotencyKey()` một lần khi bấm và giữ
   tới khi thành công, để mất mạng bấm lại không ghi hai lần.
 - Tham số `?demo=` chỉ ép giao diện để soát khung Figma, không đổi dữ liệu.

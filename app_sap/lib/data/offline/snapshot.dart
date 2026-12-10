@@ -117,7 +117,7 @@ class OfflineSnapshotNotifier extends Notifier<OfflineSnapshot?> {
     _lastTry = startedAt;
     try {
       final res = await ApiClient.instance.get(
-        '/offline/snapshot',
+        ApiPaths.offlineSnapshot,
         wait: const Duration(seconds: 15),
       );
       if (!ref.mounted || _stallId != stallId) return null;

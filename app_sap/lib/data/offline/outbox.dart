@@ -133,14 +133,12 @@ class OutboxOp {
   bool get isSale => kind == OutboxKind.sale;
   bool get isOpen => status != OutboxStatus.sent;
 
-  static final _collectionPath = RegExp(r'^/customers/\d+/collections$');
-
   /// [path] đúng là lệnh của loại giao dịch này. Hàng chờ đọc lại từ bộ nhớ máy, mà bộ nhớ đó
   /// không được bảo vệ như kho bảo mật: bản ghi bị sửa không được biến thành một lệnh khác
   /// (đổi mật khẩu, đăng xuất máy khác...) gửi đi bằng token của người đang đăng nhập.
   bool get pathValid => switch (kind) {
-    OutboxKind.sale => path == '/sales',
-    OutboxKind.collection => _collectionPath.hasMatch(path),
+    OutboxKind.sale => path == ApiPaths.sales,
+    OutboxKind.collection => ApiPaths.customerCollectionsPattern.hasMatch(path),
   };
 
   /// Lưu lúc đã biết mất mạng: [body] có `offline_at`.
