@@ -14,6 +14,7 @@ use App\Models\Sale;
 use App\Models\SaleLine;
 use App\Models\SaleReturn;
 use App\Models\Shift;
+use App\Models\ShiftExpense;
 use App\Models\Stall;
 use App\Models\User;
 use App\Services\ProductImage;
@@ -71,6 +72,9 @@ final class Present
             'next_order_no' => $open ? (int) $shift->order_seq + 1 : null,
             'revenue' => $stats['revenue'] ?? $shift->revenue,
             'collected' => $stats['collected'] ?? $shift->collected,
+            // Các khoản sạp chi trong ca, ghi lúc chốt; ca đang mở chưa có.
+            'expenses_total' => (int) $shift->expenses_total,
+            'expenses' => $shift->relationLoaded('expenses') ? self::shiftExpenses($shift) : null,
             // Tổng hao hụt cộng mọi đơn vị gốc (kg lẫn bó): chỉ dùng để biết có hao hụt hay không.
             // Hiện số thì dùng shrink_by_unit.
             'shrink_qty' => Qty::num($shift->shrink_qty),
@@ -80,7 +84,8 @@ final class Present
 
     /**
      * Phần đầu mối xác nhận ca. confirm_status: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận,
-     * "confirmed" khi đầu mối đã nhận tiền và xác nhận. Tiền phải nộp (due_amount) là tiền đã thu của ca.
+     * "confirmed" khi đầu mối đã nhận tiền và xác nhận. Tiền phải nộp (due_amount, tiền báo cáo) là tiền đã thu
+     * của ca trừ tổng chi của sạp.
      *
      * @return array<string, mixed>
      */
@@ -88,7 +93,7 @@ final class Present
     {
         $open = $shift->isOpen();
         $confirmed = $shift->confirmed_at !== null;
-        $due = $open ? null : (int) $shift->collected;
+        $due = $open ? null : $shift->dueAmount();
 
         return [
             'confirm_status' => $open ? null : ($confirmed ? 'confirmed' : 'pending'),
@@ -99,6 +104,23 @@ final class Present
             'confirmed_at' => MarketTime::iso($shift->confirmed_at),
             'confirmed_by' => $shift->relationLoaded('confirmer') && $shift->confirmer !== null ? $shift->confirmer->name : null,
         ];
+    }
+
+    /**
+     * Các khoản chi của ca theo thứ tự sạp nhập: kind là loading (bốc xếp), freight (cước xe), wage (lương)
+     * hoặc other (khoản khác, name do sạp đặt).
+     *
+     * @return list<array{id: int, kind: string, name: string, amount: int, note: string|null}>
+     */
+    private static function shiftExpenses(Shift $shift): array
+    {
+        return array_values($shift->expenses->map(fn (ShiftExpense $e): array => [
+            'id' => $e->id,
+            'kind' => $e->kind->value,
+            'name' => $e->name,
+            'amount' => $e->amount,
+            'note' => $e->note,
+        ])->all());
     }
 
     /**

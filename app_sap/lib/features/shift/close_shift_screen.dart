@@ -23,10 +23,14 @@ import 'widgets/count_field.dart';
 import 'widgets/shift_parts.dart';
 
 /// F02 Chốt ca, đếm tồn: bảng đếm từ `GET /shifts/current/count-sheet`, app điền sẵn
-/// số trên sổ, chỉ sửa lô đếm thấy khác. Bấm "Chốt ca" mở F03 (hộp xác nhận, không hoàn tác).
+/// số trên sổ, chỉ sửa lô đếm thấy khác. Sạp ghi thêm các khoản chi trong ca (bốc xếp,
+/// cước xe, lương, khoản khác); tiền báo cáo là tổng doanh thu trừ tổng chi.
+/// Bấm "Chốt ca" mở F03 (hộp xác nhận, không hoàn tác).
 ///
-/// - Điện thoại: mỗi lô một thẻ; lô hao hụt có viền cam và ô ghi chú.
-/// - Tablet: bảng lô (Sản phẩm và lô, Tồn trên sổ, Tồn đếm được, Hao hụt, Ghi chú hao hụt).
+/// - Điện thoại: mỗi lô một thẻ, lô hao hụt có viền cam và ô ghi chú; khối "Chi trong ca"
+///   ở cuối danh sách.
+/// - Tablet: bảng lô (Sản phẩm và lô, Tồn trên sổ, Tồn đếm được, Hao hụt, Ghi chú hao hụt),
+///   khối "Chi trong ca" dưới bảng.
 ///
 /// [openConfirm]: mở sẵn F03 sau khi tải xong bảng (đường dẫn `/ca/chot/xac-nhan`).
 /// Xem trạng thái phụ: `/ca/chot?demo=loading`, `/ca/chot/xac-nhan?demo=saving`.
@@ -44,6 +48,8 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   late final _provider = countSheetProvider(this);
   final _countControllers = <int, TextEditingController>{};
   final _noteControllers = <int, TextEditingController>{};
+  final _fixedControllers = <ExpenseKind, TextEditingController>{};
+  final _otherControllers = <int, _OtherControllers>{};
 
   /// Bảng đếm của lần dựng này (gán ở đầu [build]).
   CountSheetModel _model = const CountSheetModel();
@@ -58,10 +64,34 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
 
   @override
   void dispose() {
-    for (final c in [..._countControllers.values, ..._noteControllers.values]) {
+    for (final c in [
+      ..._countControllers.values,
+      ..._noteControllers.values,
+      ..._fixedControllers.values,
+    ]) {
+      c.dispose();
+    }
+    for (final c in _otherControllers.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  TextEditingController _fixedOf(ExpenseKind kind) =>
+      _fixedControllers.putIfAbsent(kind, () {
+        final v = _model.fixedExpenses[kind] ?? 0;
+        return TextEditingController(text: v > 0 ? number(v) : '');
+      });
+
+  _OtherControllers _otherOf(OtherExpense e) =>
+      _otherControllers.putIfAbsent(e.key, () => _OtherControllers(e));
+
+  void _removeOther(int key) {
+    _notifier.removeOtherExpense(key);
+    final c = _otherControllers.remove(key);
+    // Ô nhập còn trên màn tới hết khung hình này.
+    if (c == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
   }
 
   TextEditingController _countOf(LotCount lot) => _countControllers.putIfAbsent(
@@ -102,6 +132,12 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       showToast(context, problem.$2);
       return;
     }
+    final expenseProblem = model.expenseProblem();
+    if (expenseProblem != null) {
+      setState(() => _validated = true);
+      showToast(context, expenseProblem.$2);
+      return;
+    }
 
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final result = await showCenterDialog<Object>(
@@ -121,6 +157,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           context,
           'Đã chốt ca ${dayMonth(c.workDate)}: ${c.ordersCount} đơn, '
           'doanh thu ${money(c.revenue)}'
+          '${c.expensesTotal > 0 ? ', chi ${money(c.expensesTotal)}' : ''}'
           '${loss.isEmpty ? ', không hao hụt' : ', hao hụt $loss'}. '
           'Ca ${dayMonth(r.current.workDate)} đã mở.',
         );
@@ -255,13 +292,16 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     );
   }
 
-  /// Tiền của ca ở đầu màn đếm. Tổng doanh thu là số nộp về đầu mối: tiền khách trả cho
-  /// đơn mới trong ca cộng tiền khách trả nợ cũ, trừ tiền trả lại khách; cùng số đó tách
-  /// thành phần thu tiền mặt và phần thu chuyển khoản. Máy chủ cũ chưa tách khoản nào thì
-  /// bỏ khoản đó. Số tính lúc mở màn; đơn bán thêm trong lúc đếm thì máy chủ vẫn tính đủ
-  /// lúc chốt.
-  Widget _money(CountSheet s, {required bool tablet}) {
+  /// Tiền của ca ở đầu màn đếm. Tổng doanh thu là tiền khách trả cho đơn mới trong ca cộng
+  /// tiền khách trả nợ cũ, trừ tiền trả lại khách; cùng số đó tách thành phần thu tiền mặt
+  /// và phần thu chuyển khoản. Tổng chi là các khoản đang nhập ở khối "Chi trong ca"; tiền
+  /// báo cáo (tổng doanh thu trừ tổng chi) là số nộp về đầu mối. Máy chủ cũ chưa tách khoản
+  /// nào thì bỏ khoản đó. Số tính lúc mở màn; đơn bán thêm trong lúc đếm thì máy chủ vẫn
+  /// tính đủ lúc chốt.
+  Widget _money(CountSheetModel m, {required bool tablet}) {
+    final s = m.sheet!;
     final split = s.salesPaid != null;
+    final spent = m.expensesTotal;
     if (tablet) {
       final items = [
         ShiftStat(
@@ -269,32 +309,30 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           money(s.collected),
           s.cashRefunded > 0
               ? 'đã trừ ${money(s.cashRefunded)} trả lại khách'
-              : 'nộp về đầu mối sau khi chốt',
+              : 'đơn mới cộng thu nợ',
         ),
         if (split) ...[
           ShiftStat(
             'Tiền đơn mới',
             money(s.salesPaid!),
-            'khách trả cho đơn trong ca',
+            'trả cho đơn trong ca',
           ),
-          ShiftStat(
-            'Tiền thu nợ',
-            money(s.debtCollected),
-            'khách trả nợ cũ trong ca',
-          ),
+          ShiftStat('Tiền thu nợ', money(s.debtCollected), 'khách trả nợ cũ'),
         ],
         if (s.byMethod) ...[
-          ShiftStat(
-            'Thu tiền mặt',
-            money(s.cashCollected!),
-            'tiền mặt sạp đang giữ',
-          ),
+          ShiftStat('Thu tiền mặt', money(s.cashCollected!), 'sạp đang giữ'),
           ShiftStat(
             'Thu chuyển khoản',
             money(s.transferCollected!),
-            'khách đã chuyển khoản',
+            'khách đã chuyển',
           ),
         ],
+        ShiftStat(
+          'Tổng chi',
+          money(spent),
+          m.expenseCount > 0 ? '${m.expenseCount} khoản chi' : 'chưa nhập',
+        ),
+        ShiftStat('Tiền báo cáo', money(m.reportAmount), 'nộp về đầu mối'),
       ];
       return ShiftStatGrid(items: items, columns: items.length, tablet: true);
     }
@@ -312,7 +350,220 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           SummaryLine('Thu tiền mặt', money(s.cashCollected!)),
           SummaryLine('Thu chuyển khoản', money(s.transferCollected!)),
         ],
+        SummaryLine('Tổng chi', spent > 0 ? 'trừ ${money(spent)}' : '0đ'),
+        SummaryLine(
+          'Tiền báo cáo',
+          money(m.reportAmount),
+          emphasis: true,
+          valueColor: AppColors.primaryText,
+        ),
       ],
+    );
+  }
+
+  // ---------------------------------------------------------------- chi trong ca
+
+  static const _expenseHint =
+      'Sạp chi từ tiền đã thu. Khoản nào không chi thì để trống.';
+
+  Widget _fixedField(ExpenseKind kind) => CountField(
+    controller: _fixedOf(kind),
+    money: true,
+    hint: '0',
+    textInputAction: TextInputAction.next,
+    onChanged: (v) => _notifier.setFixedExpense(kind, parseMoney(v)),
+  );
+
+  Widget _otherName(OtherExpense e) => CountField(
+    controller: _otherOf(e).name,
+    hint: 'Tên khoản chi',
+    tone: _validated && e.needsName
+        ? CountFieldTone.error
+        : CountFieldTone.normal,
+    textInputAction: TextInputAction.next,
+    onChanged: (v) => _notifier.setOtherExpense(e.key, name: v),
+  );
+
+  Widget _otherAmount(OtherExpense e) => CountField(
+    controller: _otherOf(e).amount,
+    money: true,
+    hint: '0',
+    tone: _validated && e.needsAmount
+        ? CountFieldTone.error
+        : CountFieldTone.normal,
+    textInputAction: TextInputAction.next,
+    onChanged: (v) => _notifier.setOtherExpense(e.key, amount: parseMoney(v)),
+  );
+
+  Widget _otherNote(OtherExpense e) => CountField(
+    controller: _otherOf(e).note,
+    hint: 'Ghi chú (không bắt buộc)',
+    textInputAction: TextInputAction.next,
+    onChanged: (v) => _notifier.setOtherExpense(e.key, note: v),
+  );
+
+  Widget _removeOtherButton(OtherExpense e) => IconSquareButton(
+    icon: AppIcons.x,
+    bordered: false,
+    size: 40,
+    color: AppColors.textSecondary,
+    tooltip: 'Bỏ khoản chi này',
+    onPressed: () => _removeOther(e.key),
+  );
+
+  Widget _addOtherButton({bool expand = false}) => AppButton(
+    label: 'Thêm khoản chi khác',
+    icon: AppIcons.plus,
+    variant: ButtonVariant.secondary,
+    height: 46,
+    fontSize: 15,
+    expand: expand,
+    onPressed: _notifier.addOtherExpense,
+  );
+
+  /// Câu báo dưới dòng chi khác còn thiếu tên hoặc số tiền (sau khi đã bấm Chốt ca).
+  Widget? _otherHint(OtherExpense e) {
+    if (!_validated) return null;
+    if (e.needsName) return const FieldHint('Nhập tên khoản chi.', error: true);
+    if (e.needsAmount) {
+      return const FieldHint('Nhập số tiền đã chi.', error: true);
+    }
+    return null;
+  }
+
+  Widget _expensesHeader({required bool tablet}) {
+    final total = _model.expensesTotal;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          'Chi trong ca',
+          style: AppText.s(tablet ? 16 : 15, w: AppText.semibold, lh: 22),
+        ),
+        if (tablet) ...[
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _expenseHint,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.s(13.5, c: AppColors.textSecondary, lh: 20),
+            ),
+          ),
+        ] else
+          const Spacer(),
+        const SizedBox(width: 10),
+        Text(
+          'Tổng chi ${money(total)}',
+          style: AppText.s(
+            tablet ? 15 : 14,
+            w: AppText.semibold,
+            c: total > 0 ? AppColors.text : AppColors.textSecondary,
+            lh: 22,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _phoneExpenses() {
+    final label = AppText.s(15, lh: 22);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _expensesHeader(tablet: false),
+          Text(
+            _expenseHint,
+            style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17.5),
+          ),
+          for (final kind in ExpenseKind.fixed) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: Text(kind.label, style: label)),
+                const SizedBox(width: 8),
+                SizedBox(width: 160, child: _fixedField(kind)),
+              ],
+            ),
+          ],
+          for (final e in _model.otherExpenses) ...[
+            const SizedBox(height: 10),
+            const HDivider(),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _otherName(e)),
+                const SizedBox(width: 8),
+                SizedBox(width: 130, child: _otherAmount(e)),
+                const SizedBox(width: 2),
+                _removeOtherButton(e),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(right: 42),
+              child: _otherNote(e),
+            ),
+            ?_otherHint(e),
+          ],
+          const SizedBox(height: 12),
+          _addOtherButton(expand: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabletExpenses() {
+    Widget labelled(String text, Widget field) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: AppText.s(13, c: AppColors.textSecondary, lh: 19)),
+        const SizedBox(height: 4),
+        field,
+      ],
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      foregroundDecoration: cardBorder(),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _expensesHeader(tablet: true),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final kind in ExpenseKind.fixed) ...[
+                Expanded(child: labelled(kind.label, _fixedField(kind))),
+                const SizedBox(width: 12),
+              ],
+              _addOtherButton(),
+            ],
+          ),
+          for (final e in _model.otherExpenses) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(flex: 3, child: _otherName(e)),
+                const SizedBox(width: 12),
+                SizedBox(width: 190, child: _otherAmount(e)),
+                const SizedBox(width: 12),
+                Expanded(flex: 4, child: _otherNote(e)),
+                const SizedBox(width: 4),
+                _removeOtherButton(e),
+              ],
+            ),
+            ?_otherHint(e),
+          ],
+        ],
+      ),
     );
   }
 
@@ -365,7 +616,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
-        _money(_model.sheet!, tablet: false),
+        _money(_model, tablet: false),
         const SizedBox(height: 10),
         _info,
         if (lots.isEmpty) _noLots,
@@ -379,6 +630,9 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
             onPressed: () => setState(() => _showAll = true),
           ),
         ],
+        // Đếm xong các lô thì ghi các khoản chi rồi bấm Chốt ca.
+        const SizedBox(height: 16),
+        _phoneExpenses(),
       ],
     );
   }
@@ -520,7 +774,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _money(_model.sheet!, tablet: true),
+              _money(_model, tablet: true),
               const SizedBox(height: 14),
               _info,
             ],
@@ -529,62 +783,74 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(AppRadius.card),
-              ),
-              foregroundDecoration: cardBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTable(
-                    bordered: false,
-                    rowHeight: 73,
-                    attentionRows: {
-                      for (var i = 0; i < lots.length; i++)
-                        if (lots[i].hasLoss ||
-                            lots[i].isOver ||
-                            lots[i].recount)
-                          i,
-                    },
-                    columns: const [
-                      TableCol('Sản phẩm và lô', flex: 469),
-                      TableCol(
-                        'Tồn trên sổ',
-                        flex: 249,
-                        align: TextAlign.right,
-                      ),
-                      TableCol('Tồn đếm được', flex: 408),
-                      TableCol('Hao hụt', flex: 193, align: TextAlign.right),
-                      TableCol('Ghi chú hao hụt', flex: 772),
-                    ],
-                    rows: [for (final l in lots) _tabletRow(l)],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(AppRadius.card),
                   ),
-                  if (lots.isEmpty) _noLots,
-                  if (_hiddenCount > 0) ...[
-                    const HDivider(),
-                    InkWell(
-                      onTap: () => setState(() => _showAll = true),
-                      child: SizedBox(
-                        height: 48,
-                        child: Center(
-                          child: Text(
-                            'Xem thêm $_hiddenCount lô',
-                            style: AppText.s(
-                              14.5,
-                              w: AppText.medium,
-                              c: AppColors.primaryText,
-                              lh: 21,
+                  foregroundDecoration: cardBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      AppTable(
+                        bordered: false,
+                        rowHeight: 73,
+                        attentionRows: {
+                          for (var i = 0; i < lots.length; i++)
+                            if (lots[i].hasLoss ||
+                                lots[i].isOver ||
+                                lots[i].recount)
+                              i,
+                        },
+                        columns: const [
+                          TableCol('Sản phẩm và lô', flex: 469),
+                          TableCol(
+                            'Tồn trên sổ',
+                            flex: 249,
+                            align: TextAlign.right,
+                          ),
+                          TableCol('Tồn đếm được', flex: 408),
+                          TableCol(
+                            'Hao hụt',
+                            flex: 193,
+                            align: TextAlign.right,
+                          ),
+                          TableCol('Ghi chú hao hụt', flex: 772),
+                        ],
+                        rows: [for (final l in lots) _tabletRow(l)],
+                      ),
+                      if (lots.isEmpty) _noLots,
+                      if (_hiddenCount > 0) ...[
+                        const HDivider(),
+                        InkWell(
+                          onTap: () => setState(() => _showAll = true),
+                          child: SizedBox(
+                            height: 48,
+                            child: Center(
+                              child: Text(
+                                'Xem thêm $_hiddenCount lô',
+                                style: AppText.s(
+                                  14.5,
+                                  w: AppText.medium,
+                                  c: AppColors.primaryText,
+                                  lh: 21,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                      ],
+                    ],
+                  ),
+                ),
+                // Đếm xong các lô thì ghi các khoản chi rồi bấm Chốt ca.
+                const SizedBox(height: 14),
+                _tabletExpenses(),
+              ],
             ),
           ),
         ),
@@ -746,8 +1012,8 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
         iconColor: warnFg,
         title: 'Chốt ca ngày ${dayMonth(workDate)}?',
         message:
-            'Sau khi chốt không sửa được đơn và lần thu nợ của ca này. '
-            'Tổng doanh thu của ca nộp về đầu mối để đầu mối xác nhận. '
+            'Sau khi chốt không sửa được đơn, lần thu nợ và các khoản chi của ca này. '
+            'Tiền báo cáo (tổng doanh thu trừ tổng chi) nộp về đầu mối để đầu mối xác nhận. '
             'Ca ngày ${dayMonth(_nextShiftDate(workDate))} tự mở ngay.',
         lines: [
           SummaryLine('Số đơn trong ca', '${sheet.ordersCount} đơn'),
@@ -764,6 +1030,13 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
             SummaryLine('Thu tiền mặt', money(sheet.cashCollected!)),
             SummaryLine('Thu chuyển khoản', money(sheet.transferCollected!)),
           ],
+          SummaryLine(
+            'Tổng chi',
+            model.expenseCount > 0
+                ? '${money(model.expensesTotal)}, ${model.expenseCount} khoản'
+                : 'Không có',
+          ),
+          SummaryLine('Tiền báo cáo', money(model.reportAmount)),
           SummaryLine('Hao hụt', loss.isNotEmpty ? loss : 'Không có'),
         ],
         actions: [
@@ -801,5 +1074,25 @@ class _Loading extends StatelessWidget {
           ],
       ],
     );
+  }
+}
+
+/// Ô nhập tên, số tiền và ghi chú của một dòng chi khác.
+class _OtherControllers {
+  _OtherControllers(OtherExpense e)
+    : name = TextEditingController(text: e.name),
+      amount = TextEditingController(
+        text: e.amount > 0 ? number(e.amount) : '',
+      ),
+      note = TextEditingController(text: e.note);
+
+  final TextEditingController name;
+  final TextEditingController amount;
+  final TextEditingController note;
+
+  void dispose() {
+    name.dispose();
+    amount.dispose();
+    note.dispose();
   }
 }

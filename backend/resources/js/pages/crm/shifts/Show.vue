@@ -17,7 +17,8 @@ import { IconAlert } from '@/lib/icons';
 import type { CountLine, ShiftRow } from '@/types';
 
 // T11 Chi tiết ca: số liệu của ca, bán theo lô và tồn chốt theo lô.
-// Ca đã chốt thì có thêm khối đối chiếu: đầu mối nhận tiền sạp nộp rồi xác nhận ca.
+// Ca đã chốt thì có thêm khối đối chiếu (đầu mối nhận tiền sạp nộp rồi xác nhận ca)
+// và các khoản sạp chi trong ca. Tiền phải nộp là tiền đã thu trừ tổng chi.
 
 const props = defineProps<{
     shift: ShiftRow;
@@ -94,6 +95,8 @@ const shrinkLines = computed(() =>
     props.counts.filter((line) => line.shrink_qty > 0),
 );
 
+const expenses = computed(() => props.shift.expenses ?? []);
+
 const pending = computed(() => props.shift.confirm_status === 'pending');
 const confirmed = computed(() => props.shift.confirm_status === 'confirmed');
 const due = computed(() => props.shift.due_amount ?? 0);
@@ -165,6 +168,13 @@ const confirmRows = computed(() => [
               },
           ]
         : []),
+    {
+        label: 'Sạp chi trong ca',
+        value:
+            props.shift.expenses_total > 0
+                ? `trừ ${money(props.shift.expenses_total)}`
+                : 'Không có',
+    },
     { label: 'Tiền phải nộp', value: money(due.value) },
 ]);
 
@@ -259,18 +269,18 @@ onMounted(() => {
                     {{ full(shift.confirmed_at) }}
                 </template>
                 <template v-else>
-                    sạp nộp tiền đã thu của ca về đầu mối; đầu mối nhận tiền,
-                    đối chiếu rồi xác nhận
+                    sạp nộp tiền đã thu của ca trừ các khoản đã chi về đầu mối;
+                    đầu mối nhận tiền, đối chiếu rồi xác nhận
                 </template>
             </span>
         </div>
         <div
-            class="grid gap-px border-t border-line bg-gap sm:grid-cols-2 lg:grid-cols-4"
+            class="grid gap-px border-t border-line bg-gap sm:grid-cols-2 lg:grid-cols-3"
         >
             <div class="bg-white px-5 py-3.5">
-                <div class="text-[13px] text-ink-3">Tiền phải nộp</div>
+                <div class="text-[13px] text-ink-3">Tiền đã thu</div>
                 <div class="mt-0.5 text-lg font-semibold">
-                    {{ money(due) }}
+                    {{ money(shift.collected) }}
                 </div>
                 <div class="mt-0.5 text-xs text-ink-3">
                     bán hàng {{ money(stats.sales_paid) }}, thu nợ
@@ -279,6 +289,28 @@ onMounted(() => {
                         >, trừ {{ money(stats.cash_refunded) }} trả lại
                         khách</template
                     >
+                </div>
+            </div>
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Sạp chi trong ca</div>
+                <div class="mt-0.5 text-lg font-semibold">
+                    {{ money(shift.expenses_total) }}
+                </div>
+                <div class="mt-0.5 text-xs text-ink-3">
+                    {{
+                        expenses.length > 0
+                            ? `${expenses.length} khoản, xem bảng chi bên dưới`
+                            : 'sạp không ghi khoản chi nào'
+                    }}
+                </div>
+            </div>
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Tiền phải nộp</div>
+                <div class="mt-0.5 text-lg font-semibold">
+                    {{ money(due) }}
+                </div>
+                <div class="mt-0.5 text-xs text-ink-3">
+                    tiền báo cáo của sạp: tiền đã thu trừ tổng chi
                 </div>
             </div>
             <div class="bg-white px-5 py-3.5">
@@ -318,6 +350,62 @@ onMounted(() => {
                     </span>
                 </div>
             </div>
+        </div>
+    </section>
+
+    <section
+        v-if="closed"
+        class="crm-panel overflow-hidden"
+        style="--px: 12px; --py: 11px"
+        data-section="expenses"
+    >
+        <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+            <h2 class="crm-panel-title">Chi của sạp trong ca</h2>
+            <span class="text-xs text-ink-3">
+                sạp ghi lúc chốt ca, chi từ tiền đã thu; đã trừ vào tiền phải
+                nộp
+            </span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Khoản chi</th>
+                        <th>Ghi chú</th>
+                        <th class="r">Số tiền</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="item in expenses" :key="item.id">
+                        <td>
+                            {{ item.name }}
+                            <StatusBadge
+                                v-if="item.kind === 'other'"
+                                tone="idle"
+                                class="ml-1.5"
+                            >
+                                Khoản khác
+                            </StatusBadge>
+                        </td>
+                        <td class="wrap">
+                            <template v-if="item.note">{{
+                                item.note
+                            }}</template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td class="r">{{ money(item.amount) }}</td>
+                    </tr>
+                    <tr v-if="expenses.length === 0">
+                        <td colspan="3" class="text-center text-ink-3">
+                            Sạp không ghi khoản chi nào trong ca này.
+                        </td>
+                    </tr>
+                    <tr v-else class="bg-subtle font-semibold">
+                        <td colspan="2">Tổng chi</td>
+                        <td class="r">{{ money(shift.expenses_total) }}</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </section>
 

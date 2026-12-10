@@ -5,6 +5,7 @@ import DateRange from '@/components/crm/DateRange.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
+import MoneyInput from '@/components/crm/MoneyInput.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
 import StallCode from '@/components/crm/StallCode.vue';
@@ -16,7 +17,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { useFilters, visitWith } from '@/composables/useFilters';
 import { date, dayMonth, money, number, qty, time } from '@/lib/format';
-import { IconAlert, IconClock } from '@/lib/icons';
+import { IconAlert, IconClock, IconPlus, IconTrash } from '@/lib/icons';
 import type { Paged, ShiftRow, UnitQty } from '@/types';
 
 // T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay sạp. Ca đã chốt chờ đầu mối nhận tiền và xác nhận ở trang chi tiết ca.
@@ -163,6 +164,60 @@ const counted = reactive<Record<number, { qty: number | null; note: string }>>(
     {},
 );
 
+// Các khoản sạp chi trong ca (sạp báo cho đầu mối): ba khoản cố định và các khoản khác.
+const FIXED = [
+    { kind: 'loading', label: 'Bốc xếp' },
+    { kind: 'freight', label: 'Cước xe' },
+    { kind: 'wage', label: 'Lương' },
+] as const;
+type OtherExpense = {
+    key: number;
+    name: string;
+    amount: number | null;
+    note: string;
+};
+const fixed = reactive<Record<string, number | null>>({});
+const others = ref<OtherExpense[]>([]);
+let otherKey = 0;
+
+function addOther() {
+    others.value.push({ key: ++otherKey, name: '', amount: null, note: '' });
+}
+
+function removeOther(key: number) {
+    others.value = others.value.filter((row) => row.key !== key);
+}
+
+function blank(row: OtherExpense): boolean {
+    return (
+        row.name.trim() === '' && !(row.amount ?? 0) && row.note.trim() === ''
+    );
+}
+
+const expensesTotal = computed(
+    () =>
+        FIXED.reduce((sum, f) => sum + (fixed[f.kind] ?? 0), 0) +
+        others.value.reduce(
+            (sum, row) => sum + (blank(row) ? 0 : (row.amount ?? 0)),
+            0,
+        ),
+);
+
+const expenses = computed(() => [
+    ...FIXED.filter((f) => (fixed[f.kind] ?? 0) > 0).map((f) => ({
+        kind: f.kind,
+        amount: fixed[f.kind] ?? 0,
+    })),
+    ...others.value
+        .filter((row) => !blank(row))
+        .map((row) => ({
+            kind: 'other',
+            name: row.name.trim(),
+            amount: row.amount ?? 0,
+            note: row.note.trim() || null,
+        })),
+]);
+
 watch(
     () => props.closing,
     (closing) => {
@@ -176,6 +231,12 @@ watch(
         for (const line of closing?.lines ?? []) {
             counted[line.lot_id] = { qty: line.book_qty, note: '' };
         }
+
+        for (const f of FIXED) {
+            fixed[f.kind] = null;
+        }
+
+        others.value = [];
     },
     { immediate: true },
 );
@@ -197,6 +258,20 @@ const shrinkLines = computed(() =>
 );
 
 const problem = computed(() => {
+    for (const row of others.value) {
+        if (blank(row)) {
+            continue;
+        }
+
+        if (row.name.trim() === '') {
+            return 'Khoản chi khác phải có tên.';
+        }
+
+        if (!(row.amount ?? 0)) {
+            return `${row.name.trim()}: nhập số tiền đã chi.`;
+        }
+    }
+
     if (mode.value !== 'count') {
         return null;
     }
@@ -227,7 +302,7 @@ function submit() {
         'post',
         `/shifts/${closing.shift.id}/close`,
         mode.value === 'book'
-            ? {}
+            ? { expenses: expenses.value }
             : {
                   lines: closing.lines.map((line) => ({
                       lot_id: line.lot_id,
@@ -235,6 +310,7 @@ function submit() {
                       counted_qty: Math.max(line.book_qty - shrink(line), 0),
                       note: counted[line.lot_id].note.trim() || null,
                   })),
+                  expenses: expenses.value,
               },
     );
 }
@@ -319,6 +395,7 @@ function reloadSheet() {
                         <th>Người chốt</th>
                         <th class="r">Số đơn</th>
                         <th class="r">Doanh thu</th>
+                        <th class="r">Sạp chi</th>
                         <th class="r">Tiền nộp</th>
                         <th class="r">Hao hụt</th>
                         <th />
@@ -366,6 +443,17 @@ function reloadSheet() {
                         </td>
                         <td class="r">{{ number(shift.orders_count) }}</td>
                         <td class="r">{{ money(shift.revenue) }}</td>
+                        <td class="r">
+                            <template
+                                v-if="
+                                    shift.status === 'closed' &&
+                                    shift.expenses_total > 0
+                                "
+                            >
+                                {{ money(shift.expenses_total) }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
                         <td class="r">
                             <template
                                 v-if="shift.confirm_status === 'confirmed'"
@@ -599,6 +687,93 @@ function reloadSheet() {
                     ở {{ shrinkLines.length }} lô.
                 </template>
             </div>
+
+            <div class="flex flex-col gap-2.5" data-section="expenses">
+                <div class="flex flex-wrap items-baseline gap-2">
+                    <h3 class="text-[14px] font-semibold">Chi trong ca</h3>
+                    <span class="text-xs text-ink-3">
+                        các khoản sạp báo đã chi từ tiền thu được; khoản nào
+                        không chi thì để trống
+                    </span>
+                </div>
+                <div class="grid gap-3 sm:grid-cols-3">
+                    <label
+                        v-for="f in FIXED"
+                        :key="f.kind"
+                        class="flex flex-col gap-1"
+                    >
+                        <span class="text-[13px] text-ink-3">
+                            {{ f.label }}
+                        </span>
+                        <MoneyInput
+                            v-model="fixed[f.kind]"
+                            :aria-label="f.label"
+                        />
+                    </label>
+                </div>
+                <div
+                    v-for="row in others"
+                    :key="row.key"
+                    class="flex items-center gap-2"
+                >
+                    <input
+                        v-model="row.name"
+                        type="text"
+                        maxlength="100"
+                        class="crm-input min-w-0 flex-[3_1_0]"
+                        placeholder="Tên khoản chi"
+                        aria-label="Tên khoản chi"
+                        :aria-invalid="
+                            !blank(row) && row.name.trim() === ''
+                                ? 'true'
+                                : undefined
+                        "
+                    />
+                    <MoneyInput
+                        v-model="row.amount"
+                        class="w-[150px] flex-none"
+                        :invalid="!blank(row) && !(row.amount ?? 0)"
+                        aria-label="Số tiền đã chi"
+                    />
+                    <input
+                        v-model="row.note"
+                        type="text"
+                        maxlength="500"
+                        class="crm-input min-w-0 flex-[4_1_0]"
+                        placeholder="Ghi chú (không bắt buộc)"
+                        aria-label="Ghi chú khoản chi"
+                    />
+                    <button
+                        type="button"
+                        class="flex size-8 flex-none items-center justify-center rounded-lg text-ink-4 hover:bg-[#fdecec] hover:text-danger-fg"
+                        title="Bỏ khoản chi này"
+                        aria-label="Bỏ khoản chi này"
+                        @click="removeOther(row.key)"
+                    >
+                        <IconTrash />
+                    </button>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                        type="button"
+                        class="crm-btn crm-btn-secondary crm-btn-sm"
+                        @click="addOther"
+                    >
+                        <IconPlus />
+                        Thêm khoản chi khác
+                    </button>
+                    <span class="text-[13px]">
+                        Tổng chi
+                        <b>{{ money(expensesTotal) }}</b>, tiền phải nộp
+                        <b>{{
+                            money(
+                                (closing.shift.collected ?? 0) - expensesTotal,
+                            )
+                        }}</b>
+                    </span>
+                </div>
+            </div>
+
             <div v-if="problem" class="crm-note crm-note-danger" role="alert">
                 <IconAlert />
                 <span>{{ problem }}</span>
@@ -607,8 +782,8 @@ function reloadSheet() {
                 <IconAlert />
                 <span>
                     Hao hụt không vượt quá tồn trên sổ và lô có hao hụt phải có
-                    ghi chú. Sau khi chốt, sạp không sửa được đơn và lần thu nợ
-                    của ca này; ca kế tiếp tự mở.
+                    ghi chú. Sau khi chốt, sạp không sửa được đơn, lần thu nợ và
+                    các khoản chi của ca này; ca kế tiếp tự mở.
                 </span>
             </div>
         </template>

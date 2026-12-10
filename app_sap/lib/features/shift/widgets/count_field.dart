@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/theme.dart';
+import '../../../widgets/inputs.dart';
 
 /// Tone viền của ô nhập trong bảng đếm tồn.
 enum CountFieldTone {
@@ -14,7 +15,7 @@ enum CountFieldTone {
   error,
 }
 
-/// Ô nhập cao 46, bo 12 của màn chốt ca (số đếm được, ghi chú hao hụt).
+/// Ô nhập cao 46, bo 12 của màn chốt ca (số đếm được, ghi chú hao hụt, khoản chi).
 ///
 /// Bản cục bộ vì [AppTextField] chưa cho đặt màu viền riêng (viền cam cho lô hao hụt).
 class CountField extends StatefulWidget {
@@ -23,6 +24,7 @@ class CountField extends StatefulWidget {
     required this.controller,
     this.hint,
     this.number = false,
+    this.money = false,
     this.tone = CountFieldTone.normal,
     this.onChanged,
     this.textInputAction,
@@ -33,6 +35,10 @@ class CountField extends StatefulWidget {
 
   /// Ô số lượng: căn phải, bàn phím số, cho gõ số lẻ (2,5).
   final bool number;
+
+  /// Ô số tiền: căn phải, bàn phím số, chèn dấu chấm nghìn khi gõ, có chữ "đ" ở cuối.
+  /// Đọc lại bằng `parseMoney`.
+  final bool money;
   final CountFieldTone tone;
   final ValueChanged<String>? onChanged;
   final TextInputAction? textInputAction;
@@ -100,11 +106,17 @@ class _CountFieldState extends State<CountField> {
       child: TextField(
         controller: widget.controller,
         focusNode: _focus,
-        textAlign: widget.number ? TextAlign.end : TextAlign.start,
-        keyboardType: widget.number
+        textAlign: widget.number || widget.money
+            ? TextAlign.end
+            : TextAlign.start,
+        keyboardType: widget.money
+            ? TextInputType.number
+            : widget.number
             ? const TextInputType.numberWithOptions(decimal: true)
             : TextInputType.text,
-        inputFormatters: widget.number
+        inputFormatters: widget.money
+            ? [MoneyInputFormatter()]
+            : widget.number
             ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))]
             : null,
         textInputAction: widget.textInputAction,
@@ -115,6 +127,8 @@ class _CountFieldState extends State<CountField> {
           border: InputBorder.none,
           hintText: widget.hint,
           hintStyle: AppText.s(16, c: AppColors.placeholder, lh: 23),
+          suffixText: widget.money ? 'đ' : null,
+          suffixStyle: AppText.s(16, c: AppColors.textSecondary, lh: 23),
         ),
       ),
     );

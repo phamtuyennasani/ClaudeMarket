@@ -23,6 +23,7 @@ class Shift extends Model
             'orders_count' => 'integer',
             'revenue' => 'integer',
             'collected' => 'integer',
+            'expenses_total' => 'integer',
             'shrink_qty' => QtyCast::class,
             'confirmed_at' => 'datetime',
             'received_amount' => 'integer',
@@ -38,6 +39,15 @@ class Shift extends Model
     public function isPendingConfirm(): bool
     {
         return ! $this->isOpen() && $this->confirmed_at === null;
+    }
+
+    /**
+     * Tiền sạp phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca trừ tổng chi sạp ghi lúc chốt.
+     * Âm khi sạp chi nhiều hơn tiền thu được. Chỉ có nghĩa với ca đã chốt.
+     */
+    public function dueAmount(): int
+    {
+        return (int) $this->collected - (int) $this->expenses_total;
     }
 
     /** @return BelongsTo<Stall, $this> */
@@ -62,6 +72,12 @@ class Shift extends Model
     public function sales(): HasMany
     {
         return $this->hasMany(Sale::class);
+    }
+
+    /** @return HasMany<ShiftExpense, $this> */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(ShiftExpense::class)->orderBy('sort_order')->orderBy('id');
     }
 
     /** @return HasMany<ShiftCount, $this> */

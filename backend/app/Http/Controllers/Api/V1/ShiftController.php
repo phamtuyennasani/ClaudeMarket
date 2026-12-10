@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\ShiftExpenseKind;
 use App\Enums\ShiftStatus;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
@@ -13,6 +14,7 @@ use App\Support\MarketTime;
 use App\Support\Qty;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ShiftController extends ApiController
 {
@@ -40,7 +42,7 @@ class ShiftController extends ApiController
         $page = Shift::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('status', ShiftStatus::Closed)
-            ->with(['closer', 'counts.lot.product'])
+            ->with(['closer', 'counts.lot.product', 'expenses'])
             ->orderByDesc('work_date')
             ->paginate($this->perPage($request, 20));
 
@@ -95,24 +97,30 @@ class ShiftController extends ApiController
     }
 
     /**
-     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được.
+     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được, cùng các khoản sạp chi trong ca.
      * Nếu sổ đã đổi vì có đơn mới, máy chủ trả 409 STOCK_CHANGED kèm các lô cần đếm lại.
      */
     public function close(Request $request): JsonResponse
     {
-        /** @var array{lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>} $data */
+        /** @var array{lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null} $data */
         $data = $request->validate([
             'lines' => ['present', 'array', 'max:1000'],
             'lines.*.lot_id' => ['required', 'integer', 'distinct'],
             'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.counted_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.note' => ['nullable', 'string', 'max:500'],
+            // Các khoản sạp chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
+            'expenses' => ['nullable', 'array', 'max:50'],
+            'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
+            'expenses.*.name' => ['nullable', 'required_if:expenses.*.kind,other', 'string', 'max:100'],
+            'expenses.*.amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'expenses.*.note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines']);
+        $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines'], $data['expenses'] ?? []);
 
         return response()->json([
-            'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product'])),
+            'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product', 'expenses'])),
             'current' => Present::shift($result['next']->refresh()),
         ]);
     }

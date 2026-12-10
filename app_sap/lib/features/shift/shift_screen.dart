@@ -349,7 +349,9 @@ class _PhoneHistoryRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${shift.ordersCount} đơn, hao hụt ${_shrink(shift)}',
+                  '${shift.ordersCount} đơn'
+                  '${shift.expensesTotal > 0 ? ', chi ${money(shift.expensesTotal)}' : ''}'
+                  ', hao hụt ${_shrink(shift)}',
                   style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
                 ),
               ),
@@ -497,6 +499,7 @@ class _TabletBody extends StatelessWidget {
                     TableCol('Người chốt', flex: 187),
                     TableCol('Số đơn', flex: 81, align: TextAlign.right),
                     TableCol('Doanh thu', flex: 147, align: TextAlign.right),
+                    TableCol('Tổng chi', flex: 127, align: TextAlign.right),
                     TableCol('Tiền nộp', flex: 147, align: TextAlign.right),
                     TableCol('Hao hụt', flex: 97, align: TextAlign.right),
                   ],
@@ -513,6 +516,9 @@ class _TabletBody extends StatelessWidget {
                         _cellText(s.closedBy ?? ''),
                         _cellText('${s.ordersCount}'),
                         _cellText(money(s.revenue)),
+                        _cellText(
+                          s.expensesTotal > 0 ? money(s.expensesTotal) : '0đ',
+                        ),
                         _HandInCell(shift: s),
                         _cellText(_shrink(s)),
                       ],

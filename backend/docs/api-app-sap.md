@@ -256,14 +256,16 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 | `GET /shifts/current` | Ca đang mở và `stats`: số đơn, doanh thu, tiền đã thu, thu nợ, ghi nợ mới, lợi nhuận. |
 | `GET /shifts` | Các ca đã chốt, mới nhất trước. |
 | `GET /shifts/current/count-sheet` | Bảng đếm: mọi lô còn hàng kèm `book_qty` (số trên sổ, đơn vị gốc). |
-| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`. Trả `closed` và `current` (ca mới). |
+| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`, `expenses?: [{kind, name?, amount, note?}]`. Trả `closed` và `current` (ca mới). |
 
 Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). Sạp không gửi gì: sau khi chốt, sạp nộp tiền đã thu của ca về đầu mối, đầu mối nhận tiền rồi xác nhận trên CRM.
 
 | Trường | Ý nghĩa |
 |---|---|
 | `confirm_status` | `null` khi ca còn mở, `pending` khi đã chốt và chờ đầu mối xác nhận, `confirmed` khi đã xác nhận. |
-| `due_amount` | Tiền phải nộp về đầu mối: tiền đã thu của ca (tiền bán cộng thu nợ, trừ tiền trả lại khách), chụp lúc chốt. `null` khi ca còn mở. |
+| `due_amount` | Tiền phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca (tiền bán cộng thu nợ, trừ tiền trả lại khách) trừ `expenses_total`, chụp lúc chốt. Âm khi sạp chi nhiều hơn tiền thu. `null` khi ca còn mở. |
+| `expenses_total` | Tổng các khoản sạp chi trong ca, ghi lúc chốt. Ca đang mở là 0. |
+| `expenses` | Các khoản chi `[{id, kind, name, amount, note}]` theo thứ tự sạp nhập. Có ở `GET /shifts` và `closed` của lệnh chốt ca; chỗ khác là `null`. |
 | `received_amount`, `confirm_diff` | Tiền đầu mối thực nhận và phần chênh so với `due_amount` (âm là thiếu). `null` khi chưa xác nhận. |
 | `confirm_note`, `confirmed_at` | Ghi chú của đầu mối (bắt buộc khi có chênh lệch) và thời điểm xác nhận. |
 
@@ -275,12 +277,19 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 - `counted_qty` từ 0 tới `book_qty`. Phần chênh ghi là hao hụt. Lớn hơn sổ thì 422 `COUNT_OUT_OF_RANGE` (`meta.lot_id`, `meta.book_qty`). Lô có hao hụt phải có `note`, thiếu thì 422 `SHRINK_NOTE_REQUIRED` (`meta.lot_id`).
 - Chốt xong ca kế tiếp tự mở. Đơn và lần thu nợ của ca đã chốt không sửa được nữa.
 
+Khoản chi của ca (thêm ngày 10/12/2026), gửi trong `expenses` lúc chốt:
+
+- `kind`: `loading` (Bốc xếp), `freight` (Cước xe), `wage` (Lương) là ba khoản cố định, máy chủ tự đặt tên; `other` là khoản khác, phải có `name` (tối đa 100 ký tự).
+- `amount`: số tiền đồng, số nguyên từ 0. Khoản cố định bằng 0 thì bỏ qua, không ghi. Khoản khác bằng 0 thì 422 `EXPENSE_AMOUNT_REQUIRED` (`meta.index` là vị trí trong `expenses`).
+- `note` tùy chọn, tối đa 500 ký tự. Không gửi `expenses` là ca không có khoản chi nào.
+- Tiền báo cáo hiện ở app là tiền đã thu (`collected` của bảng đếm) trừ tổng chi đang nhập; sau khi chốt chính là `due_amount`.
+
 Số liệu của ca (`shift` trong mọi kết quả):
 
 - Ca đang mở có `orders_count`, `revenue`, `collected` tính tới lúc xem. Ca vừa mở sau khi chốt có `orders_count` bằng 0.
 - Ca đã chốt có thêm `shrink_by_unit`: hao hụt lúc chốt cộng theo đơn vị gốc, ví dụ `[{"unit": "bó", "qty": 2}, {"unit": "kg", "qty": 4}]`. App hiện số hao hụt từ trường này. `shrink_qty` cộng chung mọi đơn vị nên chỉ dùng để biết ca có hao hụt hay không. Ca đang mở có `shrink_by_unit` là `null`.
 
-Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`.
+Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`, `EXPENSE_NAME_REQUIRED`, `EXPENSE_AMOUNT_REQUIRED`, `EXPENSE_INVALID`.
 
 ## Báo cáo và thông báo (G01, G02)
 

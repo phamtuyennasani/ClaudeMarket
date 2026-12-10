@@ -2,6 +2,51 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 
+/// Loại khoản sạp chi trong ca. Ba khoản cố định ([fixed]) sạp chỉ nhập số tiền;
+/// khoản khác ([other]) sạp tự đặt tên.
+enum ExpenseKind {
+  loading('loading', 'Bốc xếp'),
+  freight('freight', 'Cước xe'),
+  wage('wage', 'Lương'),
+  other('other', 'Khoản khác');
+
+  const ExpenseKind(this.code, this.label);
+
+  /// Mã gửi lên và nhận về (`kind`).
+  final String code;
+  final String label;
+
+  /// Ba khoản cố định, theo thứ tự hiện trên màn chốt ca.
+  static const fixed = [loading, freight, wage];
+
+  static ExpenseKind fromCode(String code) =>
+      values.firstWhere((k) => k.code == code, orElse: () => other);
+}
+
+/// Một khoản sạp đã chi trong ca (`expenses` của ca đã chốt).
+class ShiftExpense {
+  const ShiftExpense({
+    required this.kind,
+    required this.name,
+    required this.amount,
+    this.note,
+  });
+
+  factory ShiftExpense.fromJson(Json j) => ShiftExpense(
+    kind: ExpenseKind.fromCode(j.str('kind')),
+    name: j.str('name'),
+    amount: j.integer('amount'),
+    note: j.strOrNull('note'),
+  );
+
+  final ExpenseKind kind;
+
+  /// Tên khoản: tên loại với khoản cố định, tên sạp đặt với khoản khác.
+  final String name;
+  final int amount;
+  final String? note;
+}
+
 /// Một ca làm việc của sạp (`Present::shift` trong API). Ca mang tên ngày mở ("Ca ngày 08/12").
 class ShiftInfo {
   const ShiftInfo({
@@ -17,6 +62,8 @@ class ShiftInfo {
     required this.collected,
     required this.shrinkQty,
     this.shrinkByUnit,
+    this.expensesTotal = 0,
+    this.expenses,
     this.confirmStatus,
     this.dueAmount,
     this.receivedAmount,
@@ -41,6 +88,10 @@ class ShiftInfo {
             for (final u in j.objList('shrink_by_unit'))
               (unit: u.str('unit'), qty: u.number('qty')),
           ],
+    expensesTotal: j.integerOrNull('expenses_total') ?? 0,
+    expenses: j['expenses'] == null
+        ? null
+        : j.listOf('expenses', ShiftExpense.fromJson),
     confirmStatus: j.strOrNull('confirm_status'),
     dueAmount: j.integerOrNull('due_amount'),
     receivedAmount: j.integerOrNull('received_amount'),
@@ -70,11 +121,18 @@ class ShiftInfo {
   /// hoặc máy chủ cũ chưa trả `shrink_by_unit`.
   final List<({String unit, double qty})>? shrinkByUnit;
 
+  /// Tổng các khoản sạp chi trong ca, ghi lúc chốt. 0 với ca đang mở hoặc máy chủ cũ.
+  final int expensesTotal;
+
+  /// Các khoản chi của ca đã chốt, theo thứ tự sạp nhập. `null` khi máy chủ không trả.
+  final List<ShiftExpense>? expenses;
+
   /// Đầu mối xác nhận ca: `pending` khi ca đã chốt và chờ đầu mối nhận tiền,
   /// `confirmed` khi đã xác nhận. `null` với ca đang mở hoặc máy chủ cũ.
   final String? confirmStatus;
 
-  /// Tiền sạp phải nộp về đầu mối: tiền đã thu của ca, tính lúc chốt.
+  /// Tiền sạp phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca trừ tổng chi,
+  /// tính lúc chốt.
   final int? dueAmount;
 
   /// Tiền đầu mối thực nhận, có sau khi xác nhận.
@@ -315,6 +373,30 @@ class CloseShiftResult {
   final Json currentJson;
 }
 
+/// Một khoản chi gửi lên khi chốt ca (`expenses`).
+class ExpenseLine {
+  const ExpenseLine({
+    required this.kind,
+    required this.amount,
+    this.name,
+    this.note,
+  });
+
+  final ExpenseKind kind;
+  final int amount;
+
+  /// Tên khoản, chỉ gửi với khoản khác.
+  final String? name;
+  final String? note;
+
+  Json toJson() => {
+    'kind': kind.code,
+    if (kind == ExpenseKind.other) 'name': name?.trim() ?? '',
+    'amount': amount,
+    if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),
+  };
+}
+
 /// Một dòng gửi lên khi chốt ca.
 class CountedLine {
   const CountedLine({
@@ -361,18 +443,20 @@ Future<CountSheet> fetchCountSheet() async {
   return CountSheet.fromJson(res);
 }
 
-/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm.
+/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm và các khoản sạp chi trong ca.
 ///
 /// Lỗi cần xử lý riêng: 409 `STOCK_CHANGED` (`meta.lots` là các lô phải đếm lại),
 /// 409 `SHIFT_NOT_DUE`, 422 `COUNT_OUT_OF_RANGE`, 422 `SHRINK_NOTE_REQUIRED`.
 Future<CloseShiftResult> closeShift(
   List<CountedLine> lines, {
+  List<ExpenseLine> expenses = const [],
   required String idempotencyKey,
 }) async {
   final res = await ApiClient.instance.post(
     '/shifts/current/close',
     body: {
       'lines': [for (final l in lines) l.toJson()],
+      'expenses': [for (final e in expenses) e.toJson()],
     },
     idempotencyKey: idempotencyKey,
   );

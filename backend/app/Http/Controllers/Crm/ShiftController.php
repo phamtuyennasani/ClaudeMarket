@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\ShiftExpenseKind;
 use App\Enums\ShiftStatus;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\CrmPresent;
@@ -19,6 +20,7 @@ use App\Support\Qty;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -91,7 +93,8 @@ class ShiftController extends CrmController
                 // Ca đã chốt, chờ đầu mối nhận tiền và xác nhận.
                 'pending' => [
                     'count' => (clone $pending)->count(),
-                    'due_amount' => (int) (clone $pending)->sum('collected'),
+                    // Tiền phải nộp của mỗi ca là tiền đã thu trừ tổng chi của sạp.
+                    'due_amount' => (int) (clone $pending)->sum('collected') - (int) (clone $pending)->sum('expenses_total'),
                     'oldest' => $pendingOldest === null ? null : substr((string) $pendingOldest, 0, 10),
                 ],
             ],
@@ -106,7 +109,7 @@ class ShiftController extends CrmController
     {
         $user = $this->user($request);
         CrmAccess::assertStall($user, $shift->stall_id);
-        $shift->load(['stall', 'closer', 'confirmer', 'counts.lot.product']);
+        $shift->load(['stall', 'closer', 'confirmer', 'counts.lot.product', 'expenses']);
 
         $stats = $this->metrics->forShift($shift);
 
@@ -138,19 +141,26 @@ class ShiftController extends CrmController
     /**
      * H11 Chốt ca thay sạp. Không gửi dòng nào thì lấy tồn trên sổ làm số chốt, tức không có hao hụt.
      * Có gửi thì mỗi lô còn hàng phải có số trên sổ đã thấy và số đếm, lô hao hụt phải kèm ghi chú.
+     * Các khoản sạp chi trong ca (sạp báo cho đầu mối) ghi giống chốt ca trên app.
      */
     public function close(Request $request, Shift $shift): RedirectResponse
     {
         $user = $this->user($request);
         CrmAccess::assertStall($user, $shift->stall_id);
 
-        /** @var array{lines?: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>|null} $data */
+        /** @var array{lines?: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>|null, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null} $data */
         $data = $request->validate([
             'lines' => ['nullable', 'array', 'max:1000'],
             'lines.*.lot_id' => ['required', 'integer', 'distinct'],
             'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.counted_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.note' => ['nullable', 'string', 'max:500'],
+            // Các khoản sạp chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
+            'expenses' => ['nullable', 'array', 'max:50'],
+            'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
+            'expenses.*.name' => ['nullable', 'required_if:expenses.*.kind,other', 'string', 'max:100'],
+            'expenses.*.amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'expenses.*.note' => ['nullable', 'string', 'max:500'],
         ]);
 
         $stall = $shift->stall()->firstOrFail();
@@ -166,7 +176,7 @@ class ShiftController extends CrmController
                 'counted_qty' => Qty::num($lot->remaining_qty),
             ])->all();
 
-        $closed = $this->shifts->close($stall, $user, $lines)['closed'];
+        $closed = $this->shifts->close($stall, $user, $lines, $data['expenses'] ?? [])['closed'];
 
         return redirect()->route('crm.shifts.show', $closed)
             ->with('success', sprintf('Đã chốt thay %s ca ngày %s.', $stall->name, $closed->work_date->format('d/m')));

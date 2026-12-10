@@ -152,14 +152,18 @@ class MarketDemoSeeder extends Seeder
 
             // Hôm qua.
             $this->at(-1, '06:05');
-            $firstShift = $this->closeShift($shifts, $a1, $hung, []);
+            $firstShift = $this->closeShift($shifts, $a1, $hung, [], [
+                ['kind' => 'loading', 'amount' => 180000],
+                ['kind' => 'freight', 'amount' => 250000],
+                ['kind' => 'wage', 'amount' => 300000],
+            ]);
             $this->at(-1, '08:15');
             $this->bao($a1, $mai, $r2, ['Bắp cải' => 9500, 'Xà lách' => 240000], cost: true);
             $adminReceipts->complete($admin, $r2);
 
             // Đầu mối nhận đủ tiền ca đầu tiên và xác nhận. Ca chốt sáng nay còn chờ xác nhận.
             $this->at(-1, '09:40');
-            $shifts->confirm($firstShift, $admin, (int) $firstShift->collected, null);
+            $shifts->confirm($firstShift, $admin, $firstShift->dueAmount(), null);
 
             // Đầu mối trả tiền một nhà cung cấp của phiếu đầu tiên; nhà cung cấp còn lại chưa trả.
             $this->at(-1, '09:00');
@@ -200,7 +204,12 @@ class MarketDemoSeeder extends Seeder
 
             // Sáng nay: chốt ca hôm qua, có hao hụt, ca hôm nay tự mở.
             $this->at(0, '06:12');
-            $this->closeShift($shifts, $a1, $hung, ['Bắp cải' => [4, 'Bóc lá ngoài'], 'Xà lách' => [2, 'Dập, bỏ']]);
+            $this->closeShift($shifts, $a1, $hung, ['Bắp cải' => [4, 'Bóc lá ngoài'], 'Xà lách' => [2, 'Dập, bỏ']], [
+                ['kind' => 'loading', 'amount' => 745000, 'note' => '2 lượt: 380 + 365'],
+                ['kind' => 'freight', 'amount' => 490000],
+                ['kind' => 'wage', 'amount' => 500000],
+                ['kind' => 'other', 'name' => 'Đá lạnh', 'amount' => 40000, 'note' => '2 bao giữ rau'],
+            ]);
 
             // Hai phiếu cho 20 sản phẩm thêm về sớm vào ca hôm nay: sạp nhận đủ, có giá báo và giá vốn, phiếu hoàn tất.
             $this->at(0, '06:30');
@@ -479,8 +488,9 @@ class MarketDemoSeeder extends Seeder
 
     /**
      * @param  array<string, array{0: int, 1: string}>  $shrink  Tên sản phẩm => [kg hao hụt, ghi chú] của lô cũ nhất.
+     * @param  array<int, array{kind: string, name?: string, amount: int, note?: string}>  $expenses  Các khoản sạp chi trong ca.
      */
-    private function closeShift(ShiftService $shifts, Stall $stall, User $user, array $shrink): Shift
+    private function closeShift(ShiftService $shifts, Stall $stall, User $user, array $shrink, array $expenses = []): Shift
     {
         $lots = Lot::query()
             ->where('stall_id', $stall->id)
@@ -510,6 +520,6 @@ class MarketDemoSeeder extends Seeder
             ];
         }
 
-        return $shifts->close($stall, $user, $lines)['closed'];
+        return $shifts->close($stall, $user, $lines, $expenses)['closed'];
     }
 }

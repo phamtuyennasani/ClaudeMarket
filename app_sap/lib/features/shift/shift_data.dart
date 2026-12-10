@@ -196,8 +196,38 @@ class LotCount {
   );
 }
 
-/// Bảng đếm tồn của màn chốt ca (F02, F03): bảng đã tải và số đang đếm.
-/// Giữ bởi [CountSheetNotifier].
+/// Một khoản chi khác đang nhập ở màn chốt ca: sạp tự đặt tên, nhập số tiền, ghi chú tùy chọn.
+@immutable
+class OtherExpense {
+  const OtherExpense({
+    required this.key,
+    this.name = '',
+    this.amount = 0,
+    this.note = '',
+  });
+
+  /// Khóa của dòng trên màn (giữ ô nhập khi thêm, xóa dòng khác).
+  final int key;
+  final String name;
+  final int amount;
+  final String note;
+
+  /// Dòng còn trống hết: bỏ qua, không gửi.
+  bool get isBlank => name.trim().isEmpty && amount <= 0 && note.trim().isEmpty;
+  bool get needsName => !isBlank && name.trim().isEmpty;
+  bool get needsAmount => !isBlank && amount <= 0;
+
+  OtherExpense copyWith({String? name, int? amount, String? note}) =>
+      OtherExpense(
+        key: key,
+        name: name ?? this.name,
+        amount: amount ?? this.amount,
+        note: note ?? this.note,
+      );
+}
+
+/// Bảng đếm tồn của màn chốt ca (F02, F03): bảng đã tải, số đang đếm và các khoản chi
+/// đang nhập. Giữ bởi [CountSheetNotifier].
 @immutable
 class CountSheetModel {
   const CountSheetModel({
@@ -206,6 +236,8 @@ class CountSheetModel {
     this.loading = false,
     this.error,
     this.recountCount = 0,
+    this.fixedExpenses = const {},
+    this.otherExpenses = const [],
   });
 
   /// Bảng đếm tồn hiện trước bao nhiêu lô ("Hiện 6 trên 12 lô").
@@ -218,6 +250,50 @@ class CountSheetModel {
 
   /// Số lô vừa phải đếm lại sau lần chốt bị từ chối vì sổ đã đổi.
   final int recountCount;
+
+  /// Số tiền đang nhập của ba khoản chi cố định (bốc xếp, cước xe, lương).
+  final Map<ExpenseKind, int> fixedExpenses;
+
+  /// Các khoản chi khác đang nhập, theo thứ tự thêm.
+  final List<OtherExpense> otherExpenses;
+
+  /// Tổng chi đang nhập.
+  int get expensesTotal =>
+      fixedExpenses.values.fold(0, (sum, v) => sum + v) +
+      otherExpenses.fold(0, (sum, e) => sum + (e.isBlank ? 0 : e.amount));
+
+  /// Tiền báo cáo: tổng doanh thu (tiền đã thu của ca) trừ tổng chi. Đây là số sạp nộp
+  /// về đầu mối sau khi chốt.
+  int get reportAmount => (sheet?.collected ?? 0) - expensesTotal;
+
+  /// Các khoản chi gửi lên khi chốt: khoản cố định có số tiền, khoản khác không trống.
+  List<ExpenseLine> get expenseLines => [
+    for (final kind in ExpenseKind.fixed)
+      if ((fixedExpenses[kind] ?? 0) > 0)
+        ExpenseLine(kind: kind, amount: fixedExpenses[kind]!),
+    for (final e in otherExpenses)
+      if (!e.isBlank)
+        ExpenseLine(
+          kind: ExpenseKind.other,
+          name: e.name,
+          amount: e.amount,
+          note: e.note,
+        ),
+  ];
+
+  /// Số khoản chi sẽ gửi.
+  int get expenseCount => expenseLines.length;
+
+  /// Khoản chi khác đầu tiên còn thiếu tên hoặc số tiền, null nếu ổn.
+  (OtherExpense, String)? expenseProblem() {
+    for (final e in otherExpenses) {
+      if (e.needsName) return (e, 'Nhập tên cho khoản chi khác.');
+      if (e.needsAmount) {
+        return (e, 'Nhập số tiền đã chi cho khoản ${e.name.trim()}.');
+      }
+    }
+    return null;
+  }
 
   /// Hao hụt đang nhập, cộng theo từng đơn vị gốc.
   Map<String, double> get lossByUnit {
@@ -259,12 +335,16 @@ class CountSheetModel {
     bool? loading,
     Object? error = _keep,
     int? recountCount,
+    Map<ExpenseKind, int>? fixedExpenses,
+    List<OtherExpense>? otherExpenses,
   }) => CountSheetModel(
     sheet: sheet ?? this.sheet,
     lots: lots ?? this.lots,
     loading: loading ?? this.loading,
     error: identical(error, _keep) ? this.error : error,
     recountCount: recountCount ?? this.recountCount,
+    fixedExpenses: fixedExpenses ?? this.fixedExpenses,
+    otherExpenses: otherExpenses ?? this.otherExpenses,
   );
 }
 
@@ -285,9 +365,13 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
   /// Mã `Idempotency-Key` của lần chốt ca, giữ tới khi chốt xong.
   String? _closeKey;
 
+  /// Khóa của dòng chi khác thêm sau cùng.
+  int _expenseKey = 0;
+
   @override
   CountSheetModel build() {
     _closeKey = null;
+    _expenseKey = 0;
     unawaited(Future.microtask(load));
     return const CountSheetModel(loading: true);
   }
@@ -301,6 +385,9 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
       state = CountSheetModel(
         sheet: s,
         lots: s.lines.map(LotCount.new).toList(),
+        // Tải lại bảng thì giữ các khoản chi đang nhập.
+        fixedExpenses: state.fixedExpenses,
+        otherExpenses: state.otherExpenses,
       );
     } on Object catch (e) {
       if (!ref.mounted) return;
@@ -319,22 +406,65 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
         : l._copy(note: note),
   );
 
+  /// Số tiền của một khoản chi cố định; 0 là không chi.
+  void setFixedExpense(ExpenseKind kind, int amount) {
+    final next = {...state.fixedExpenses};
+    if (amount > 0) {
+      next[kind] = amount;
+    } else {
+      next.remove(kind);
+    }
+    state = state._copy(fixedExpenses: next);
+  }
+
+  /// Thêm một dòng chi khác còn trống, trả về khóa của dòng.
+  int addOtherExpense() {
+    final key = ++_expenseKey;
+    state = state._copy(
+      otherExpenses: [
+        ...state.otherExpenses,
+        OtherExpense(key: key),
+      ],
+    );
+    return key;
+  }
+
+  void setOtherExpense(int key, {String? name, int? amount, String? note}) {
+    state = state._copy(
+      otherExpenses: [
+        for (final e in state.otherExpenses)
+          e.key == key ? e.copyWith(name: name, amount: amount, note: note) : e,
+      ],
+    );
+  }
+
+  void removeOtherExpense(int key) {
+    state = state._copy(
+      otherExpenses: [
+        for (final e in state.otherExpenses)
+          if (e.key != key) e,
+      ],
+    );
+  }
+
   void _change(int lotId, LotCount Function(LotCount lot) change) {
     final i = state.lots.indexWhere((l) => l.lotId == lotId);
     if (i < 0) return;
     state = state._copy(lots: [...state.lots]..[i] = change(state.lots[i]));
   }
 
-  /// `POST /shifts/current/close` với đủ mọi lô. Tạo `Idempotency-Key` ở lần bấm đầu
+  /// `POST /shifts/current/close` với đủ mọi lô và các khoản chi. Tạo `Idempotency-Key` ở lần bấm đầu
   /// và giữ tới khi chốt xong, để bấm lại sau khi mất mạng không chốt hai lần.
   /// Chốt xong thì đổi ca đang mở trong phiên đăng nhập sang ca mới.
   Future<CloseShiftResult> close() async {
     final key = _closeKey ??= ApiClient.newIdempotencyKey();
     // Lấy trước khi chờ máy chủ: chốt xong vẫn đổi được ca trong phiên dù màn đã đóng.
     final session = ref.read(sessionProvider.notifier);
-    final result = await closeShift([
-      for (final l in state.lots) l.toLine(),
-    ], idempotencyKey: key);
+    final result = await closeShift(
+      [for (final l in state.lots) l.toLine()],
+      expenses: state.expenseLines,
+      idempotencyKey: key,
+    );
     _closeKey = null;
     session.setShift(SessionShift.fromJson(result.currentJson));
     return result;

@@ -197,8 +197,12 @@ abstract class CrmTestCase extends MarketTestCase
         return app(ReceiptAdminService::class)->setPrices($actor ?? $this->admin, $receipt, $rows);
     }
 
-    /** Sạp chốt ca đang mở với số đếm khớp sổ. Phải đặt giờ sang ngày sau ngày của ca trước khi gọi. */
-    protected function closeShift(Stall $stall): Shift
+    /**
+     * Sạp chốt ca đang mở với số đếm khớp sổ. Phải đặt giờ sang ngày sau ngày của ca trước khi gọi.
+     *
+     * @param  array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>  $expenses  Các khoản sạp chi trong ca.
+     */
+    protected function closeShift(Stall $stall, array $expenses = []): Shift
     {
         $staff = $stall->id === $this->stall->id ? $this->staff : $this->staffB;
 
@@ -209,7 +213,7 @@ abstract class CrmTestCase extends MarketTestCase
                 'counted_qty' => $lot->remaining_qty / 1000,
             ])->all();
 
-        return app(ShiftService::class)->close($stall, $staff, $lines)['closed'];
+        return app(ShiftService::class)->close($stall, $staff, $lines, $expenses)['closed'];
     }
 
     /** Chạy một thao tác và kiểm đúng mã lỗi nghiệp vụ. */

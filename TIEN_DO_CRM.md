@@ -23,7 +23,7 @@ Kết quả kiểm tra lúc dừng:
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
-Các thay đổi của mục 3.1 đến 3.4 **chưa commit**.
+Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
 
 ## 2. Đã làm xong
 
@@ -209,7 +209,7 @@ Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
 - **Danh mục:** trang Sạp không có ô tìm và vẫn hỏi lại khi sửa; trang Sản phẩm ẩn cột "Đơn vị bán" (suy từ tên quy cách), đơn vị gốc là ô gõ chữ, sản phẩm chưa dùng có nút thùng rác; ngừng và mở lại nhà cung cấp nằm trong hộp Sửa.
 - **Hệ thống:** thẻ hộp thư tên "Gửi tới đầu mối", không có ô "chỉ chưa đọc" và cột người gửi; giờ ở Cài đặt chọn theo bước 30 phút, số điện thoại chủ chỉ đọc; trang Phân quyền lưu tên và số điện thoại cùng nút "Lưu quyền".
 
-### 2.9 Sửa theo góp ý của tester (09/12/2026, chưa commit)
+### 2.9 Sửa theo góp ý của tester (09/12/2026)
 
 | Điểm | Đã sửa | Có test |
 |---|---|---|
@@ -221,7 +221,7 @@ Những chỗ cố ý khác bộ mẫu, cần đổi thì báo:
 
 Tester báo mà chưa sửa: thông báo khi Admin sửa giá báo lần hai (cần chọn cách hiểu), lịch sử sửa đơn trên CRM chưa có người sửa và giá trị trước sau (Nhật ký cũng không hiện vì `sale.updated` chỉ ghi vào `properties`), chủ đầu mối quên mật khẩu chưa có cách tự đặt lại.
 
-### 2.10 Sửa API app sạp theo góp ý của tester (09/12/2026, chưa commit)
+### 2.10 Sửa API app sạp theo góp ý của tester (09/12/2026)
 
 Bảy điểm tester báo và hai lỗi tìm ra lúc dựng lại. Chỉ sửa API; CRM và cơ sở dữ liệu không đổi.
 
@@ -265,7 +265,7 @@ Yêu cầu của khách hàng: mỗi ngày sạp chốt ca thì nộp tiền doa
 
 Đã thử trên trình duyệt với dữ liệu mẫu: mở hộp xác nhận từ danh sách ca, nhập tiền thiếu 20.000đ thì bắt ghi chú, xác nhận xong trang chi tiết, báo cáo và Tổng quan đều cập nhật.
 
-### 2.12 Ảnh sản phẩm (10/12/2026, chưa commit)
+### 2.12 Ảnh sản phẩm (10/12/2026)
 
 Mỗi sản phẩm một ảnh. Đầu mối tải lên ở CRM, app sạp hiện ở mọi dòng sản phẩm Figma có ảnh: Bán hàng, hộp chọn lô, đơn đang tạo, chi tiết, sửa và trả hàng của đơn, nhận hàng, giá báo, tồn kho, chốt ca và báo cáo.
 
@@ -295,6 +295,23 @@ Cập nhật 10/12 theo Figma CRM (trang Sản phẩm T21 và ngăn N03):
 - Ngăn Sửa: khối ảnh 106 kèm tên tệp, cỡ và dung lượng ("ca-tim.jpg 800 × 600 px, 32 KB"), nút "Đổi ảnh" và "Xóa ảnh"; kéo thả lên khối cũng đổi được ảnh. Xóa ảnh rồi thì câu dưới ghi "Ảnh cũ bị xóa khi lưu".
 - Ảnh sản phẩm tối đa 5 MB như Figma (`market.media.product_image_max_kb`); ảnh nhận hàng vẫn 15 MB. Bảng `products` thêm `image_name`, `image_width`, `image_height`, `image_bytes` (migration `2026_12_10_140000`, đọc lại cỡ và dung lượng của ảnh đã có; tên tệp của ảnh cũ không còn nên ngăn Sửa ghi "Ảnh đang dùng").
 - Hộp X08 trong Figma chưa có dòng Ảnh; CRM vẫn giữ dòng này (Thêm ảnh, Đổi ảnh mới, Xóa ảnh, Không đổi).
+
+### 2.13 Chi của sạp trong ca (10/12/2026)
+
+Yêu cầu: khi chốt ca, sạp ghi các khoản đã chi trong ca. Ba khoản cố định là Bốc xếp, Cước xe, Lương (chỉ nhập số tiền); thêm được các khoản khác gồm tên, số tiền, ghi chú tùy chọn. Báo cáo ca có thêm Tổng chi và Tiền báo cáo (tổng doanh thu trừ tổng chi). CRM hiện các khoản chi để đầu mối nắm.
+
+| Phần | Đã làm |
+|---|---|
+| Migration `2026_12_10_160000_create_shift_expenses_table.php` | Bảng `shift_expenses` (`shift_id`, `kind`, `name`, `amount`, `note`, `sort_order`); bảng `shifts` thêm `expenses_total`. Đã chạy trên MySQL của máy này |
+| `ShiftExpenseKind`, `ShiftExpense`, `Shift::dueAmount()` | `kind`: `loading`, `freight`, `wage`, `other`. Tiền phải nộp (tiền báo cáo) = `collected` trừ `expenses_total`, dùng ở xác nhận ca, việc cần làm, báo cáo Doanh thu sạp và mọi chỗ trả `due_amount` |
+| `ShiftService::close` | Nhận thêm `expenses`. Khoản cố định bằng 0 thì bỏ qua; khoản khác phải có tên (`EXPENSE_NAME_REQUIRED`) và số tiền lớn hơn 0 (`EXPENSE_AMOUNT_REQUIRED`). Nhật ký `shift.closed` và thông báo cho đầu mối ghi tổng chi và tiền nộp đã trừ chi |
+| API | `POST /shifts/current/close` nhận `expenses: [{kind, name?, amount, note?}]`. Ca trả thêm `expenses_total`, `expenses` (ở `GET /shifts` và kết quả chốt ca). Đã ghi vào `docs/api-app-sap.md` |
+| App sạp | Màn chốt ca: đầu màn thêm Tổng chi và Tiền báo cáo (tablet thành 7 ô một hàng); khối "Chi trong ca" ở cuối danh sách lô (điện thoại) hoặc dưới bảng lô (tablet), có ba ô cố định, nút "Thêm khoản chi khác", dòng khác có tên, số tiền, ghi chú và nút bỏ dòng. Hộp xác nhận ghi Tổng chi và Tiền báo cáo. Các ca trước ghi "chi ..." (điện thoại) và cột Tổng chi (tablet) |
+| CRM | Chi tiết ca: khối Đối chiếu có Tiền đã thu, Sạp chi trong ca, Tiền phải nộp; bảng "Chi của sạp trong ca". Danh sách ca có cột Sạp chi. Ngăn Chốt ca thay có phần nhập chi giống app. Báo cáo Doanh thu sạp, bảng tiền nộp theo ca có cột Chi của sạp |
+| Dữ liệu mẫu | Hai lần chốt ca trong `MarketDemoSeeder` có khoản chi (lần sau có "Bốc xếp 745.000đ, 2 lượt: 380 + 365" và khoản khác "Đá lạnh") |
+| Test | `tests/Feature/Api/ShiftExpenseTest.php` (3 test), `tests/Feature/Crm/ShiftExpenseTest.php` (3 test), 5 test mới trong `app_sap/test/features/shift_test.dart` |
+
+Còn để ngỏ: tiền phải nộp có thể âm khi sạp chi nhiều hơn tiền thu được; hộp xác nhận ca của CRM chưa nhận số âm (thực nhận tối thiểu 0), nên trường hợp đó đầu mối ghi chú chênh lệch.
 
 ## 3. Chưa làm
 

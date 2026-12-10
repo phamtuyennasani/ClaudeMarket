@@ -84,6 +84,24 @@ void _pagedShifts({bool Function()? failPage2}) {
   };
 }
 
+/// Ca 07/12 của `GET /shifts` có ba khoản chi 730.000đ: tiền phải nộp còn 4.070.000đ.
+void _shiftWithExpenses() {
+  FakeApi.overrides['GET /shifts'] = (_) {
+    final body = FakeApi.fixture('GET/shifts');
+    final first = (body['data'] as List).first as Map<String, dynamic>;
+    first.addAll({
+      'expenses_total': 730000,
+      'due_amount': 4070000,
+      'expenses': [
+        {'id': 1, 'kind': 'loading', 'name': 'Bốc xếp', 'amount': 180000},
+        {'id': 2, 'kind': 'freight', 'name': 'Cước xe', 'amount': 250000},
+        {'id': 3, 'kind': 'wage', 'name': 'Lương', 'amount': 300000},
+      ],
+    });
+    return _json(body, 200);
+  };
+}
+
 int _page2Calls() =>
     FakeApi.calls.where((c) => c == 'GET /shifts?page=2').length;
 
@@ -106,6 +124,27 @@ Future<void> _closeAndConfirm(WidgetTester tester) async {
   await tester.tap(find.text('Chốt ca').last);
   await _settle(tester);
 }
+
+/// Ô nhập của khoản chi cố định [label] (Bốc xếp, Cước xe, Lương). Điện thoại: nhãn và ô
+/// cùng một hàng; tablet: nhãn ở trên ô.
+Finder _fixedExpense(String label, {bool tablet = false}) => find.descendant(
+  of: find
+      .ancestor(
+        of: find.text(label),
+        matching: find.byType(tablet ? Column : Row),
+      )
+      .first,
+  matching: find.byType(TextField),
+);
+
+/// Ô nhập có chữ gợi ý [hint] (ô của dòng chi khác).
+Finder _hinted(String hint) => find.byWidgetPredicate(
+  (w) => w is TextField && w.decoration?.hintText == hint,
+);
+
+List<Map<String, dynamic>> _sentExpenses() =>
+    ((FakeApi.bodies[_closeKey]! as Map)['expenses'] as List)
+        .cast<Map<String, dynamic>>();
 
 List<Map<String, dynamic>> _sentLines() =>
     ((FakeApi.bodies[_closeKey]! as Map)['lines'] as List)
@@ -203,6 +242,32 @@ void main() {
       find.text('Đầu mối đã nhận 2.300.000đ, thiếu 20.000đ'),
       findsOneWidget,
     );
+    await unmountApp(tester);
+  });
+
+  testWidgets('ca trước có khoản chi: ghi tổng chi, tiền nộp đã trừ chi', (
+    tester,
+  ) async {
+    _shiftWithExpenses();
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    await tester.scrollUntilVisible(find.text('Ca 07/12'), 200);
+    expect(find.text('2 đơn, chi 730.000đ, hao hụt 6 kg'), findsOneWidget);
+    expect(find.text('Tiền nộp về đầu mối 4.070.000đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('tablet: cột Tổng chi của bảng ca trước', (tester) async {
+    _shiftWithExpenses();
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    expect(find.text('Tổng chi'), findsOneWidget);
+    expect(find.text('730.000đ'), findsOneWidget);
+    expect(find.text('4.070.000đ'), findsOneWidget);
+    // Ca 05/12 không có khoản chi.
+    expect(find.text('0đ'), findsOneWidget);
     await unmountApp(tester);
   });
 
@@ -318,9 +383,17 @@ void main() {
       await pumpApp(tester, '/ca/chot', routes: _routes);
       await _settle(tester);
 
-      // Tổng doanh thu là số nộp về đầu mối: tiền đơn mới cộng tiền thu nợ.
+      // Tổng doanh thu: tiền đơn mới cộng tiền thu nợ. Chưa nhập khoản chi nào nên
+      // tiền báo cáo (nộp về đầu mối) bằng tổng doanh thu.
       expect(find.text('Tổng doanh thu'), findsOneWidget);
-      expect(find.text('11.273.800đ'), findsOneWidget);
+      expect(find.text('11.273.800đ'), findsNWidgets(2));
+      expect(find.text('Tổng chi'), findsOneWidget);
+      expect(find.text('0đ'), findsOneWidget);
+      expect(find.text('Tiền báo cáo'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Tiền báo cáo')).dy,
+        greaterThan(tester.getTopLeft(find.text('Tổng chi')).dy),
+      );
       expect(find.text('Tiền đơn mới'), findsOneWidget);
       expect(find.text('10.773.800đ'), findsOneWidget);
       expect(find.text('Tiền thu nợ'), findsOneWidget);
@@ -346,8 +419,9 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Tổng doanh thu'), findsOneWidget);
-    expect(find.text('11.273.800đ'), findsOneWidget);
-    expect(find.text('nộp về đầu mối sau khi chốt'), findsOneWidget);
+    // Tổng doanh thu và tiền báo cáo (chưa có khoản chi).
+    expect(find.text('11.273.800đ'), findsNWidgets(2));
+    expect(find.text('đơn mới cộng thu nợ'), findsOneWidget);
     expect(find.text('Tiền đơn mới'), findsOneWidget);
     expect(find.text('10.773.800đ'), findsOneWidget);
     expect(find.text('Tiền thu nợ'), findsOneWidget);
@@ -356,9 +430,13 @@ void main() {
     expect(find.text('9.273.800đ'), findsOneWidget);
     expect(find.text('Thu chuyển khoản'), findsOneWidget);
     expect(find.text('2.000.000đ'), findsOneWidget);
-    // Năm ô cùng một hàng.
+    expect(find.text('Tổng chi'), findsOneWidget);
+    expect(find.text('chưa nhập'), findsOneWidget);
+    expect(find.text('Tiền báo cáo'), findsOneWidget);
+    expect(find.text('nộp về đầu mối'), findsOneWidget);
+    // Bảy ô cùng một hàng.
     expect(
-      tester.getTopLeft(find.text('Thu chuyển khoản')).dy,
+      tester.getTopLeft(find.text('Tiền báo cáo')).dy,
       tester.getTopLeft(find.text('Tổng doanh thu')).dy,
     );
     await unmountApp(tester);
@@ -371,9 +449,12 @@ void main() {
     await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
     await _settle(tester);
 
-    // Tách theo nguồn tiền, giống cách đầu mối đối chiếu trên CRM.
+    // Tách theo nguồn tiền, giống cách đầu mối đối chiếu trên CRM. Chưa có khoản chi
+    // nên tiền báo cáo bằng tổng doanh thu.
     expect(_inDialog('Tổng doanh thu'), findsOneWidget);
-    expect(_inDialog('11.273.800đ'), findsOneWidget);
+    expect(_inDialog('11.273.800đ'), findsNWidgets(2));
+    expect(_inDialog('Tổng chi'), findsOneWidget);
+    expect(_inDialog('Tiền báo cáo'), findsOneWidget);
     expect(_inDialog('Tiền đơn mới'), findsOneWidget);
     expect(_inDialog('10.773.800đ'), findsOneWidget);
     expect(_inDialog('Tiền thu nợ'), findsOneWidget);
@@ -410,7 +491,7 @@ void main() {
     expect(find.text('Trả lại khách'), findsNWidgets(2));
     expect(_inDialog('Trả lại khách'), findsOneWidget);
     expect(_inDialog('trừ 100.000đ'), findsOneWidget);
-    expect(_inDialog('11.173.800đ'), findsOneWidget);
+    expect(_inDialog('11.173.800đ'), findsNWidgets(2));
     expect(_inDialog('9.173.800đ'), findsOneWidget);
     await unmountApp(tester);
   });
@@ -437,7 +518,7 @@ void main() {
     expect(find.text('Thu tiền mặt'), findsNothing);
     expect(find.text('Thu chuyển khoản'), findsNothing);
     expect(_inDialog('Tổng doanh thu'), findsOneWidget);
-    expect(_inDialog('11.273.800đ'), findsOneWidget);
+    expect(_inDialog('11.273.800đ'), findsNWidgets(2));
     // Màn đếm phía sau cũng chỉ còn số tổng.
     expect(find.text('Tổng doanh thu'), findsNWidgets(2));
     await unmountApp(tester);
@@ -501,7 +582,10 @@ void main() {
       // Ô ghi chú là ô trống duy nhất: ô đếm nào cũng điền sẵn số trên sổ.
       await tester.enterText(
         find.byWidgetPredicate(
-          (w) => w is TextField && w.controller?.text == '',
+          (w) =>
+              w is TextField &&
+              w.controller?.text == '' &&
+              w.decoration?.hintText == null,
         ),
         'Bóc lá ngoài',
       );
@@ -603,7 +687,10 @@ void main() {
       changed = false;
       // Ô đếm của lô phải đếm lại đã bị xóa trống.
       final recount = find.byWidgetPredicate(
-        (w) => w is TextField && w.controller?.text == '',
+        (w) =>
+            w is TextField &&
+            w.controller?.text == '' &&
+            w.decoration?.hintText == null,
       );
       expect(recount, findsOneWidget);
       await tester.enterText(recount.first, '36');
@@ -616,6 +703,139 @@ void main() {
       expect(cabbage['book_qty'], 36);
       expect(cabbage['counted_qty'], 36);
       expect(FakeApi.sessionState.shift!.id, 5);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'chi trong ca: tiền báo cáo trừ tổng chi, gửi các khoản chi khi chốt',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      _captureClose(_closed);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+
+      // Khối chi nằm cuối danh sách lô.
+      await tester.scrollUntilVisible(
+        find.text('Thêm khoản chi khác'),
+        300,
+        scrollable: _listScroll,
+      );
+      await _settle(tester);
+      expect(find.text('Chi trong ca'), findsOneWidget);
+      expect(find.text('Tổng chi 0đ'), findsOneWidget);
+
+      await tester.enterText(_fixedExpense('Bốc xếp'), '745000');
+      await tester.enterText(_fixedExpense('Lương'), '500000');
+      await _settle(tester);
+      // Gõ số thì chèn dấu chấm nghìn.
+      expect(find.text('745.000'), findsOneWidget);
+
+      await tester.tap(find.text('Thêm khoản chi khác'));
+      await _settle(tester);
+      await tester.enterText(_hinted('Tên khoản chi'), 'Đá lạnh');
+      await tester.enterText(_hinted('0').last, '40000');
+      await tester.enterText(
+        _hinted('Ghi chú (không bắt buộc)'),
+        '2 bao giữ rau',
+      );
+      await _settle(tester);
+      expect(find.text('Tổng chi 1.285.000đ'), findsOneWidget);
+
+      // Đầu màn: tiền báo cáo = 11.273.800đ - 1.285.000đ.
+      await tester.scrollUntilVisible(
+        find.text('Tiền báo cáo'),
+        -300,
+        scrollable: _listScroll,
+      );
+      expect(find.text('trừ 1.285.000đ'), findsOneWidget);
+      expect(find.text('9.988.800đ'), findsOneWidget);
+
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect(_inDialog('1.285.000đ, 3 khoản'), findsOneWidget);
+      expect(_inDialog('9.988.800đ'), findsOneWidget);
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+
+      expect(_sentExpenses(), [
+        {'kind': 'loading', 'amount': 745000},
+        {'kind': 'wage', 'amount': 500000},
+        {
+          'kind': 'other',
+          'name': 'Đá lạnh',
+          'amount': 40000,
+          'note': '2 bao giữ rau',
+        },
+      ]);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('chi khác thiếu tên thì không gửi; bỏ dòng đó thì chốt được', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    final keys = _captureClose(_closed);
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+
+    await tester.scrollUntilVisible(
+      find.text('Thêm khoản chi khác'),
+      300,
+      scrollable: _listScroll,
+    );
+    // Vẽ lại sau lần cuộn cuối để bấm đúng chỗ.
+    await _settle(tester);
+    await tester.tap(find.text('Thêm khoản chi khác'));
+    await _settle(tester);
+    await tester.enterText(_hinted('0').last, '30000');
+    await _settle(tester);
+
+    await tester.tap(find.text('Chốt ca').last);
+    await _settle(tester);
+    expect(find.text('Nhập tên cho khoản chi khác.'), findsOneWidget);
+    expect(find.text('Nhập tên khoản chi.'), findsOneWidget);
+    expect(find.text('Chốt ca ngày 08/12?'), findsNothing);
+    expect(keys, isEmpty);
+
+    await tester.tap(find.byTooltip('Bỏ khoản chi này'));
+    await _settle(tester);
+    expect(find.text('Tổng chi 0đ'), findsOneWidget);
+    await _waitToast(tester);
+    await _closeAndConfirm(tester);
+    expect(keys, hasLength(1));
+    expect(_sentExpenses(), isEmpty);
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'tablet: khối chi dưới bảng lô, ô Tổng chi và Tiền báo cáo đổi theo',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+      await _settle(tester);
+
+      final scroll = find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Thêm khoản chi khác'),
+        300,
+        scrollable: scroll,
+      );
+      expect(
+        tester.getTopLeft(find.text('Chi trong ca')).dy,
+        greaterThan(tester.getTopLeft(find.text('Ghi chú hao hụt')).dy),
+      );
+      await tester.enterText(_fixedExpense('Cước xe', tablet: true), '490000');
+      await _settle(tester);
+
+      expect(find.text('490.000đ'), findsOneWidget);
+      expect(find.text('1 khoản chi'), findsOneWidget);
+      expect(find.text('10.783.800đ'), findsOneWidget);
+      expect(find.text('Tổng chi 490.000đ'), findsOneWidget);
       await unmountApp(tester);
     },
   );

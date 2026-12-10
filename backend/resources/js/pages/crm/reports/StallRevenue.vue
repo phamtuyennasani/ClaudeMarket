@@ -65,6 +65,7 @@ const props = defineProps<{
             status: string;
             closed_by: string | null;
             confirm_status: 'pending' | 'confirmed' | null;
+            expenses_total: number;
             due_amount: number | null;
             received_amount: number | null;
             confirm_note: string | null;
@@ -165,6 +166,10 @@ const handInTotals = computed(() => {
         salesPaid: handIns.value.reduce((sum, row) => sum + row.sales_paid, 0),
         debtCollected: handIns.value.reduce(
             (sum, row) => sum + row.debt_collected,
+            0,
+        ),
+        expenses: handIns.value.reduce(
+            (sum, row) => sum + row.expenses_total,
             0,
         ),
         received,
@@ -439,7 +444,7 @@ const customerRows = computed(() => {
                 <h2 class="crm-panel-title">Tiền nộp về đầu mối theo ca</h2>
                 <span class="text-xs text-ink-3">
                     ca đã chốt trong kỳ; tiền phải nộp là tiền bán hàng cộng thu
-                    nợ của ca
+                    nợ của ca, trừ các khoản sạp chi trong ca
                     <template v-if="handInTotals.pending > 0">
                         , còn {{ handInTotals.pending }} ca chờ xác nhận
                     </template>
@@ -453,6 +458,7 @@ const customerRows = computed(() => {
                             <th>Sạp</th>
                             <th class="r">Từ bán hàng</th>
                             <th class="r">Từ thu nợ</th>
+                            <th class="r">Chi của sạp</th>
                             <th class="r">Phải nộp</th>
                             <th class="r">Thực nhận</th>
                             <th class="r">Chênh lệch</th>
@@ -473,6 +479,12 @@ const customerRows = computed(() => {
                             <td>{{ row.stall_name }}</td>
                             <td class="r">{{ money(row.sales_paid) }}</td>
                             <td class="r">{{ money(row.debt_collected) }}</td>
+                            <td class="r">
+                                <template v-if="row.expenses_total > 0">
+                                    {{ money(row.expenses_total) }}
+                                </template>
+                                <span v-else class="text-ink-3">0</span>
+                            </td>
                             <td class="r">
                                 {{ money(row.due_amount) }}
                                 <div
@@ -535,6 +547,9 @@ const customerRows = computed(() => {
                             </td>
                             <td class="r">
                                 {{ money(handInTotals.debtCollected) }}
+                            </td>
+                            <td class="r">
+                                {{ money(handInTotals.expenses) }}
                             </td>
                             <td class="r">{{ money(handInTotals.due) }}</td>
                             <td class="r">

@@ -187,7 +187,7 @@ class TodoService
                     'id' => $shift->id,
                     'stall' => $shift->stall->only(['id', 'code', 'name']),
                     'work_date' => $shift->work_date->format('Y-m-d'),
-                    'due_amount' => (int) $shift->collected,
+                    'due_amount' => $shift->dueAmount(),
                     'closed_at' => MarketTime::iso($shift->closed_at),
                 ])->all();
         }

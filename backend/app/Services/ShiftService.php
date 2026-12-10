@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Enums\ShiftExpenseKind;
 use App\Enums\ShiftStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
 use App\Models\Lot;
 use App\Models\Shift;
 use App\Models\ShiftCount;
+use App\Models\ShiftExpense;
 use App\Models\Stall;
 use App\Models\User;
 use App\Support\MarketSettings;
@@ -124,14 +126,18 @@ class ShiftService
     }
 
     /**
-     * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, khóa số liệu ca và mở ca kế.
+     * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, ghi các khoản sạp chi trong ca,
+     * khóa số liệu ca và mở ca kế. Tiền sạp nộp về đầu mối là tiền đã thu trừ tổng chi.
      *
      * @param  array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>  $lines
+     * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
      * @return array{closed: Shift, next: Shift}
      */
-    public function close(Stall $stall, User $user, array $lines): array
+    public function close(Stall $stall, User $user, array $lines, array $expenses = []): array
     {
-        return DB::transaction(function () use ($stall, $user, $lines) {
+        $expenseRows = self::expenseRows($expenses);
+
+        return DB::transaction(function () use ($stall, $user, $lines, $expenseRows) {
             $shift = $this->current($stall, lock: true);
 
             // Mỗi sạp mỗi ngày chỉ chốt một lần: ca mang ngày hôm nay thì sáng mai mới chốt.
@@ -235,7 +241,12 @@ class ShiftService
                 }
             }
 
+            foreach ($expenseRows as $i => $row) {
+                ShiftExpense::create($row + ['shift_id' => $shift->id, 'sort_order' => $i]);
+            }
+
             $stats = $this->metrics->forShift($shift);
+            $expensesTotal = array_sum(array_column($expenseRows, 'amount'));
 
             $shift->forceFill([
                 'status' => ShiftStatus::Closed,
@@ -244,6 +255,7 @@ class ShiftService
                 'orders_count' => $stats['orders_count'],
                 'revenue' => $stats['revenue'],
                 'collected' => $stats['collected'],
+                'expenses_total' => $expensesTotal,
                 'shrink_qty' => $shrinkTotal,
             ])->save();
 
@@ -253,6 +265,8 @@ class ShiftService
                 'orders_count' => $stats['orders_count'],
                 'revenue' => $stats['revenue'],
                 'collected' => $stats['collected'],
+                'expenses_total' => $expensesTotal,
+                'due_amount' => $shift->dueAmount(),
                 'shrink_qty' => Qty::num($shrinkTotal),
                 'next_shift_id' => $next->id,
             ], 'Ca '.$shift->work_date->format('d/m'), 'Đang mở', $shrinkTotal > 0
@@ -262,10 +276,11 @@ class ShiftService
             // Sạp tự chốt thì báo đầu mối để nhận tiền và xác nhận. Đầu mối chốt thay thì chính họ đã biết.
             if ($user->isStallStaff()) {
                 Notifier::wholesaler($stall->id, 'shift.closed', 'Sạp đã chốt ca', sprintf(
-                    '%s: ca ngày %s đã chốt, tiền nộp về đầu mối %s. Chờ xác nhận.',
+                    '%s: ca ngày %s đã chốt, %stiền nộp về đầu mối %s. Chờ xác nhận.',
                     $stall->name,
                     $shift->work_date->format('d/m'),
-                    self::money($stats['collected']),
+                    $expensesTotal > 0 ? 'chi '.self::money($expensesTotal).', ' : '',
+                    self::money($shift->dueAmount()),
                 ), ['shift_id' => $shift->id]);
             }
 
@@ -275,7 +290,7 @@ class ShiftService
 
     /**
      * Đầu mối xác nhận ca đã chốt: đã nhận tiền sạp nộp và đã đối chiếu số liệu của ca.
-     * Tiền phải nộp là tiền đã thu chụp lúc chốt ca. Thực nhận khác số đó thì phải có ghi chú.
+     * Tiền phải nộp là tiền đã thu trừ tổng chi, chụp lúc chốt ca. Thực nhận khác số đó thì phải có ghi chú.
      */
     public function confirm(Shift $shift, User $user, int $received, ?string $note): Shift
     {
@@ -291,7 +306,7 @@ class ShiftService
                 throw DomainException::conflict('Ca này đã được xác nhận. Tải lại trang để xem.', 'SHIFT_ALREADY_CONFIRMED');
             }
 
-            $due = (int) $shift->collected;
+            $due = $shift->dueAmount();
             $diff = $received - $due;
             $note = $note !== null && trim($note) !== '' ? trim($note) : null;
 
@@ -336,6 +351,45 @@ class ShiftService
 
             return $shift;
         });
+    }
+
+    /**
+     * Các khoản chi gửi lên lúc chốt ca, theo thứ tự gửi. Khoản cố định (bốc xếp, cước xe, lương)
+     * để trống hoặc 0 thì bỏ qua và lấy tên theo loại; khoản khác phải có tên và số tiền lớn hơn 0.
+     *
+     * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
+     * @return list<array{kind: ShiftExpenseKind, name: string, amount: int, note: string|null}>
+     */
+    private static function expenseRows(array $expenses): array
+    {
+        $rows = [];
+
+        foreach (array_values($expenses) as $i => $item) {
+            $kind = ShiftExpenseKind::tryFrom((string) $item['kind']);
+            $amount = (int) $item['amount'];
+            $name = trim((string) ($item['name'] ?? ''));
+            $note = trim((string) ($item['note'] ?? ''));
+
+            if ($kind === null || $amount < 0) {
+                throw DomainException::invalid('Khoản chi không hợp lệ.', 'EXPENSE_INVALID', ['index' => $i]);
+            }
+
+            if ($kind->isFixed()) {
+                if ($amount === 0) {
+                    continue;
+                }
+
+                $name = $kind->label();
+            } elseif ($name === '') {
+                throw DomainException::invalid('Khoản chi khác phải có tên.', 'EXPENSE_NAME_REQUIRED', ['index' => $i]);
+            } elseif ($amount === 0) {
+                throw DomainException::invalid(sprintf('%s: nhập số tiền đã chi.', $name), 'EXPENSE_AMOUNT_REQUIRED', ['index' => $i]);
+            }
+
+            $rows[] = ['kind' => $kind, 'name' => $name, 'amount' => $amount, 'note' => $note === '' ? null : $note];
+        }
+
+        return $rows;
     }
 
     private static function money(int $amount): string

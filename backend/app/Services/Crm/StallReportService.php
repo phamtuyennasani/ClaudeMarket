@@ -93,9 +93,10 @@ class StallReportService
                 'work_date' => $date,
                 'status' => $shift->status->value,
                 'closed_by' => $shift->closer?->name,
-                // Đầu mối xác nhận ca: tiền phải nộp là tiền đã thu chụp lúc chốt.
+                // Đầu mối xác nhận ca: tiền phải nộp là tiền đã thu trừ tổng chi của sạp, chụp lúc chốt.
                 'confirm_status' => $shift->isOpen() ? null : ($shift->confirmed_at === null ? 'pending' : 'confirmed'),
-                'due_amount' => $shift->isOpen() ? null : (int) $shift->collected,
+                'expenses_total' => (int) $shift->expenses_total,
+                'due_amount' => $shift->isOpen() ? null : $shift->dueAmount(),
                 'received_amount' => $shift->confirmed_at === null ? null : (int) $shift->received_amount,
                 'confirm_note' => $shift->confirm_note,
             ] + self::out($row);
