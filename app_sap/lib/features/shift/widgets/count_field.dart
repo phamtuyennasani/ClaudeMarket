@@ -103,11 +103,11 @@ class _CountFieldState extends State<CountField> {
       duration: const Duration(milliseconds: 150),
       height: widget.compact ? 40 : 46,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(widget.compact ? 10 : AppRadius.lg),
         border: Border.all(color: border),
         boxShadow: ring
-            ? const [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
+            ? [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
             : null,
       ),
       padding: EdgeInsets.symmetric(horizontal: widget.compact ? 12 : 14),

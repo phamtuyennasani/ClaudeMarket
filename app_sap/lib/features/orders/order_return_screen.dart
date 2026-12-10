@@ -377,7 +377,7 @@ class _OrderReturnScreenState extends ConsumerState<OrderReturnScreen> {
         tab: NavTab.orders,
         title: 'Khách trả hàng',
         onBack: _back,
-        background: Colors.white,
+        background: AppColors.surface,
         body: widget.id == null
             ? OrderNotFound(onBack: () => goBack(context, '/don'))
             : SaleLoadView(
@@ -393,7 +393,7 @@ class _OrderReturnScreenState extends ConsumerState<OrderReturnScreen> {
       title: 'Khách trả hàng',
       subtitle: 'Đơn ${sale.code}, ${sale.customerLabel}',
       onBack: _back,
-      background: isTablet(context) ? AppColors.bg : Colors.white,
+      background: isTablet(context) ? AppColors.bg : AppColors.surface,
       tabletShowsBack: true,
       phoneBottom: PhoneActionBar(
         children: [
@@ -602,7 +602,7 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
     final lines = d.lines;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       foregroundDecoration: cardBorder(

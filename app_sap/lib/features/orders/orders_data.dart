@@ -6,21 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/theme.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart';
 import '../../data/period.dart';
 import 'orders_api.dart';
 
-/// Màu riêng của nhóm Đơn và trả hàng (chưa có trong `AppColors`).
+/// Màu riêng của nhóm Đơn và trả hàng, lấy từ bảng màu đang dùng (sáng hoặc tối).
 abstract final class OrderColors {
   /// Nền thẻ đơn đang chọn trên điện thoại (B01): #F7FBF9.
-  static const selectedCardBg = Color(0xFFF7FBF9);
+  static Color get selectedCardBg => AppColors.selectedTint;
 
   /// Viền thẻ dòng vừa sửa (B03, thẻ "Su su"): #93B4F5.
-  static const editedBorder = Color(0xFF93B4F5);
+  static Color get editedBorder => AppColors.blueBorder;
 
   /// Chữ "Đã trả 2 bịch" dưới dòng hàng, cùng màu nhãn "Có trả hàng": #0F766E.
-  static const returned = Color(0xFF0F766E);
+  static Color get returned => AppColors.tealText;
 }
 
 /// Nhãn và màu trạng thái thanh toán của một đơn.

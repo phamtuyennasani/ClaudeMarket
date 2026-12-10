@@ -20,8 +20,8 @@ import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
 
 /// Bóng hộp thoại C03: 0 24 32 rgba(16,41,31,.32).
-const _dialogShadow = BoxShadow(
-  color: Color(0x5210291F),
+BoxShadow get _dialogShadow => BoxShadow(
+  color: AppColors.shadowStrong,
   offset: Offset(0, 24),
   blurRadius: 32,
 );
@@ -373,10 +373,10 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
                 borderRadius: BorderRadius.circular(
                   tablet ? AppRadius.dialog : 20,
                 ),
-                boxShadow: const [_dialogShadow],
+                boxShadow: [_dialogShadow],
               ),
               child: Material(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(
                   tablet ? AppRadius.dialog : 20,
                 ),

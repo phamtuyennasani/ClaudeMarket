@@ -21,7 +21,7 @@ import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
 
 /// Chữ cam đậm "Thiếu 20 kg so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
-const _shortText = Color(0xFF9A3412);
+Color get _shortText => AppColors.orangeText;
 
 String _checkHint(int videoMaxMb) =>
     'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
@@ -196,7 +196,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         title: 'Phiếu nhập hàng',
         onBack: back,
         tabletActions: tabletActions,
-        background: tablet ? AppColors.bg : Colors.white,
+        background: tablet ? AppColors.bg : AppColors.surface,
         body: body,
       );
     }
@@ -214,7 +214,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           ? 'Kiểm từng dòng rồi cập nhật một lần. Tồn kho tăng ngay khi cập nhật.'
           : 'Kiểm từng dòng rồi cập nhật một lần',
       onBack: back,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: tabletActions,
       phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
       body: tablet ? _tabletBody(c) : _phoneBody(c),
@@ -297,7 +297,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         shiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
       ),
       onBack: back,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: tabletActions,
       phoneBottom: baoButton == null
           ? null
@@ -585,7 +585,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 ? AppColors.attentionRow
                 : l.isPending
                 ? AppColors.subtle
-                : Colors.white,
+                : AppColors.surface,
             cells: [
               _nameBlock(l.line, l.line.packaging.label),
               Text(
@@ -732,8 +732,8 @@ class _PhoneSubmitBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(

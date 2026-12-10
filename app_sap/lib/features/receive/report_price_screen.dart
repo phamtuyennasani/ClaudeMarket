@@ -279,7 +279,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
         title: 'Giá báo',
         onBack: back,
         tabletActions: tabletActions,
-        background: tablet ? AppColors.bg : Colors.white,
+        background: tablet ? AppColors.bg : AppColors.surface,
         body: body,
       );
     }
@@ -302,7 +302,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
           : 'Giá sạp báo về đầu mối, theo quy cách nhập',
       onBack: back,
       tabletActions: tabletActions,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       phoneBottom: canSave ? PhoneActionBar(children: [saveButton]) : null,
       body: tablet
           ? _tabletBody(r, canSave ? saveButton : null)
@@ -492,7 +492,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                       Row(
                         children: [
                           if (l.baoPriceLocked) ...[
-                            const AppIcon(
+                            AppIcon(
                               AppIcons.lock,
                               size: 14,
                               color: AppColors.textSecondary,
@@ -568,7 +568,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                         minHeight: _controllers.containsKey(l.id) ? 73 : 63,
                         color: _isMissing(l)
                             ? AppColors.attentionRow
-                            : Colors.white,
+                            : AppColors.surface,
                         cells: [
                           _nameBlock(l),
                           Text(qty(l.receivedQty ?? 0), style: cell),
@@ -627,11 +627,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
         if (note != null) ...[
           const SizedBox(width: 8),
           if (l.baoPriceLocked) ...[
-            const AppIcon(
-              AppIcons.lock,
-              size: 14,
-              color: AppColors.textSecondary,
-            ),
+            AppIcon(AppIcons.lock, size: 14, color: AppColors.textSecondary),
             const SizedBox(width: 6),
           ],
           Flexible(

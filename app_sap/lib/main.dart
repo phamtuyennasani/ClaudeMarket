@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -9,6 +11,7 @@ import 'app/router.dart';
 import 'core/layout.dart';
 import 'core/riverpod.dart';
 import 'core/theme.dart';
+import 'data/appearance.dart';
 import 'data/session.dart';
 
 Future<void> main() async {
@@ -19,6 +22,16 @@ Future<void> main() async {
   // Có token đã lưu thì vào thẳng Bán hàng (đã bật vân tay thì ở màn Đăng nhập chờ
   // mở bằng vân tay); chờ tối đa vài giây khi mạng chậm.
   final container = ProviderContainer(retry: noRetry);
+  // Giao diện sáng, tối đã chọn: đọc trước khi vẽ để màn đầu tiên không nháy sai màu.
+  await container
+      .read(appearanceProvider.notifier)
+      .restore()
+      .timeout(const Duration(seconds: 2), onTimeout: () {});
+  AppColors.use(
+    container
+        .read(appearanceProvider)
+        .paletteFor(PlatformDispatcher.instance.platformBrightness),
+  );
   await container
       .read(sessionProvider.notifier)
       .restore()
@@ -40,8 +53,11 @@ class AppSap extends ConsumerStatefulWidget {
   ConsumerState<AppSap> createState() => _AppSapState();
 }
 
-class _AppSapState extends ConsumerState<AppSap> {
+class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
+
+  /// Theme của MaterialApp, dựng lại khi bảng màu đổi.
+  late ThemeData _theme = buildAppTheme();
 
   @override
   void initState() {
@@ -54,24 +70,43 @@ class _AppSapState extends ConsumerState<AppSap> {
         }
       },
     );
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  /// Máy đổi chế độ sáng, tối: giao diện "Tự động" đổi theo.
+  @override
+  void didChangePlatformBrightness() => setState(() {});
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final palette = ref
+        .watch(appearanceProvider)
+        .paletteFor(View.of(context).platformDispatcher.platformBrightness);
+    if (AppColors.use(palette)) {
+      // Màu đọc thẳng từ AppColors: cho mọi màn vẽ lại với bảng màu mới, giữ dữ liệu đang nhập.
+      _theme = buildAppTheme();
+      rebuildAllElements(context);
+    }
     return MaterialApp.router(
       title: 'Sạp Rau Củ',
       debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
+      theme: _theme,
+      // Đổi cùng lúc với các màu lấy thẳng từ AppColors, không chuyển dần.
+      themeAnimationDuration: Duration.zero,
       routerConfig: widget.router,
-      // Chữ thanh trạng thái màu tối trên nền sáng; màn Đăng nhập tự đổi sang chữ trắng.
+      // Chữ thanh trạng thái tối trên nền sáng, sáng trên nền tối; màn Đăng nhập tự đổi sang
+      // chữ trắng.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark,
+        value: AppColors.isDark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
         child: child!,
       ),
       locale: const Locale('vi'),

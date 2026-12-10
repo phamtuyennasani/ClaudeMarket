@@ -11,8 +11,8 @@ class AppCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = EdgeInsets.zero,
-    this.color = Colors.white,
-    this.borderColor = AppColors.border,
+    this._color,
+    this._borderColor,
     this.radius = AppRadius.card,
     this.onTap,
     this.selected = false,
@@ -21,8 +21,10 @@ class AppCard extends StatelessWidget {
 
   final Widget child;
   final EdgeInsets padding;
-  final Color color;
-  final Color borderColor;
+  final Color? _color;
+  Color get color => _color ?? AppColors.surface;
+  final Color? _borderColor;
+  Color get borderColor => _borderColor ?? AppColors.border;
   final double radius;
   final VoidCallback? onTap;
 
@@ -74,13 +76,13 @@ class StatusTag extends StatelessWidget {
 
   static (Color, Color) colors(TagTone tone) => switch (tone) {
     TagTone.success => (AppColors.primarySoft, AppColors.primaryText),
-    TagTone.warn => (const Color(0xFFFEF3C7), const Color(0xFF92400E)),
-    TagTone.orange => (const Color(0xFFFFEFE2), const Color(0xFF9A3412)),
-    TagTone.blue => (const Color(0xFFE7EFFE), const Color(0xFF1D4ED8)),
-    TagTone.teal => (const Color(0xFFDDF4F1), const Color(0xFF0F766E)),
-    TagTone.purple => (const Color(0xFFEFEAFD), const Color(0xFF5B34B8)),
+    TagTone.warn => (AppColors.warnBg, AppColors.warnText),
+    TagTone.orange => (AppColors.orangeBg, AppColors.orangeText),
+    TagTone.blue => (AppColors.blueBg, AppColors.blueText),
+    TagTone.teal => (AppColors.tealBg, AppColors.tealText),
+    TagTone.purple => (AppColors.purpleBg, AppColors.purpleText),
     TagTone.neutral => (AppColors.avatarBg, AppColors.textLabel),
-    TagTone.danger => (const Color(0xFFFDECEC), AppColors.danger),
+    TagTone.danger => (AppColors.dangerBg, AppColors.danger),
   };
 
   @override
@@ -149,24 +151,20 @@ class Callout extends StatelessWidget {
     final (bg, fg, defaultIcon) = switch (tone) {
       CalloutTone.success => (
         AppColors.primaryTint,
-        const Color(0xFF2F4A3D),
+        AppColors.primaryInk,
         AppIcons.info,
       ),
       CalloutTone.warn => (
-        const Color(0xFFFFF4E0),
-        const Color(0xFF7A4A00),
+        AppColors.cautionBg,
+        AppColors.cautionText,
         AppIcons.alert,
       ),
       CalloutTone.danger => (
-        const Color(0xFFFDECEC),
-        const Color(0xFF8F1D14),
+        AppColors.dangerBg,
+        AppColors.dangerInk,
         AppIcons.alert,
       ),
-      CalloutTone.info => (
-        const Color(0xFFE7EFFE),
-        const Color(0xFF1E3A8A),
-        AppIcons.info,
-      ),
+      CalloutTone.info => (AppColors.blueBg, AppColors.blueInk, AppIcons.info),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -216,18 +214,19 @@ class SummaryBox extends StatelessWidget {
     super.key,
     required this.lines,
     this.emphasisSize = 19,
-    this.borderColor = AppColors.divider,
+    this._borderColor,
   });
 
   final List<SummaryLine> lines;
   final double emphasisSize;
-  final Color borderColor;
+  final Color? _borderColor;
+  Color get borderColor => _borderColor ?? AppColors.divider;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: borderColor),
       ),
@@ -344,15 +343,17 @@ class InitialsAvatar extends StatelessWidget {
     super.key,
     this.size = 32,
     this.circle = true,
-    this.color = AppColors.avatarBg,
-    this.textColor = AppColors.textLabel,
+    this._color,
+    this._textColor,
   });
 
   final String text;
   final double size;
   final bool circle;
-  final Color color;
-  final Color textColor;
+  final Color? _color;
+  Color get color => _color ?? AppColors.avatarBg;
+  final Color? _textColor;
+  Color get textColor => _textColor ?? AppColors.textLabel;
 
   static String initialsOf(String name) {
     final words = name
@@ -390,15 +391,17 @@ class IconTile extends StatelessWidget {
     super.key,
     this.size = 44,
     this.iconSize = 22,
-    this.bg = AppColors.avatarBg,
-    this.fg = AppColors.textLabel,
+    this._bg,
+    this._fg,
   });
 
   final AppIcons icon;
   final double size;
   final double iconSize;
-  final Color bg;
-  final Color fg;
+  final Color? _bg;
+  Color get bg => _bg ?? AppColors.avatarBg;
+  final Color? _fg;
+  Color get fg => _fg ?? AppColors.textLabel;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -462,11 +465,7 @@ class NavRow extends StatelessWidget {
             if (trailing != null) ...[const SizedBox(width: 10), trailing!],
             if (showChevron) ...[
               const SizedBox(width: 8),
-              const AppIcon(
-                AppIcons.right,
-                size: 18,
-                color: AppColors.textSecondary,
-              ),
+              AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
             ],
           ],
         ),
@@ -477,8 +476,9 @@ class NavRow extends StatelessWidget {
 
 /// Đường kẻ ngang mảnh.
 class HDivider extends StatelessWidget {
-  const HDivider({super.key, this.color = AppColors.divider, this.indent = 0});
-  final Color color;
+  const HDivider({super.key, this._color, this.indent = 0});
+  final Color? _color;
+  Color get color => _color ?? AppColors.divider;
   final double indent;
 
   @override
@@ -527,7 +527,7 @@ class _SkeletonState extends State<Skeleton>
             gradient: LinearGradient(
               begin: Alignment(-1 - t, 0),
               end: Alignment(1 - t, 0),
-              colors: const [
+              colors: [
                 AppColors.skeleton,
                 AppColors.skeletonHighlight,
                 AppColors.skeleton,
@@ -549,16 +549,18 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.message,
     this.action,
-    this.iconBg = AppColors.primarySoft,
-    this.iconColor = AppColors.primaryText,
+    this._iconBg,
+    this._iconColor,
   });
 
   final AppIcons icon;
   final String title;
   final String? message;
   final Widget? action;
-  final Color iconBg;
-  final Color iconColor;
+  final Color? _iconBg;
+  Color get iconBg => _iconBg ?? AppColors.primarySoft;
+  final Color? _iconColor;
+  Color get iconColor => _iconColor ?? AppColors.primaryText;
 
   @override
   Widget build(BuildContext context) {
@@ -604,16 +606,13 @@ class EmptyState extends StatelessWidget {
 }
 
 /// Chữ trong ô bảng: cỡ 15, một dòng.
-Widget cellText(
-  String text, {
-  Color color = AppColors.text,
-  FontWeight w = AppText.regular,
-}) => Text(
-  text,
-  maxLines: 1,
-  overflow: TextOverflow.ellipsis,
-  style: AppText.s(15, w: w, c: color, lh: 22),
-);
+Widget cellText(String text, {Color? color, FontWeight w = AppText.regular}) =>
+    Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppText.s(15, w: w, c: color, lh: 22),
+    );
 
 /// Cột của bảng trên tablet.
 class TableCol {
@@ -712,7 +711,7 @@ class AppTable extends StatelessWidget {
                 ? AppColors.primaryTint
                 : attentionRows.contains(r)
                 ? AppColors.attentionRow
-                : Colors.white,
+                : AppColors.surface,
             child: InkWell(
               onTap: onRowTap == null ? null : () => onRowTap!(r),
               hoverColor: AppColors.rowHover,
@@ -751,7 +750,7 @@ class AppTable extends StatelessWidget {
     if (!bordered) return table;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -768,12 +767,13 @@ class StatTile extends StatelessWidget {
     required this.label,
     required this.value,
     this.caption,
-    this.valueColor = AppColors.text,
+    this._valueColor,
   });
   final String label;
   final String value;
   final String? caption;
-  final Color valueColor;
+  final Color? _valueColor;
+  Color get valueColor => _valueColor ?? AppColors.text;
 
   @override
   Widget build(BuildContext context) {

@@ -6,8 +6,8 @@ import '../../../widgets/app_icon.dart';
 import '../../../widgets/display.dart';
 
 /// Bóng của hộp thoại giữa màn: 0 24 32 rgba(16,41,31,.32).
-const kDialogShadow = BoxShadow(
-  color: Color(0x5210291F),
+BoxShadow get kDialogShadow => BoxShadow(
+  color: AppColors.shadowStrong,
   offset: Offset(0, 24),
   blurRadius: 32,
 );
@@ -37,8 +37,8 @@ class IconDialog extends StatelessWidget {
   const IconDialog({
     super.key,
     required this.icon,
-    this.iconBg = AppColors.primarySoft,
-    this.iconColor = AppColors.primaryText,
+    this._iconBg,
+    this._iconColor,
     required this.title,
     required this.message,
     this.lines = const [],
@@ -46,8 +46,10 @@ class IconDialog extends StatelessWidget {
   });
 
   final AppIcons icon;
-  final Color iconBg;
-  final Color iconColor;
+  final Color? _iconBg;
+  Color get iconBg => _iconBg ?? AppColors.primarySoft;
+  final Color? _iconColor;
+  Color get iconColor => _iconColor ?? AppColors.primaryText;
   final String title;
   final String message;
   final List<SummaryLine> lines;
@@ -118,9 +120,9 @@ class IconDialog extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: tablet ? 500 : 346),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(radius),
-            boxShadow: const [kDialogShadow],
+            boxShadow: [kDialogShadow],
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(

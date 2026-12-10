@@ -35,7 +35,7 @@ class OrderReviewScreen extends ConsumerWidget {
       subtitle: sellSubtitle(stallName: stallName, nextOrderNo: nextOrderNo),
       onBack: () => goBack(context, '/ban-hang'),
       tabletShowsBack: true,
-      background: Colors.white,
+      background: AppColors.surface,
       body: Column(
         children: [
           if (offline) const OfflineBanner(message: kOfflineSaveMessage),
@@ -75,7 +75,7 @@ class _LinesCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -102,7 +102,7 @@ class _LinesCard extends ConsumerWidget {
           ),
           if (draft.isEmpty)
             Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: AppColors.divider)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
@@ -150,11 +150,7 @@ class _AddProductButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const AppIcon(
-                AppIcons.plus,
-                size: 20,
-                color: AppColors.primaryText,
-              ),
+              AppIcon(AppIcons.plus, size: 20, color: AppColors.primaryText),
               const SizedBox(width: 8),
               Text(
                 'Thêm sản phẩm',
@@ -182,8 +178,8 @@ class _TotalBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(

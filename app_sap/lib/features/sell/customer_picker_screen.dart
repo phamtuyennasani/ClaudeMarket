@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/router_helpers.dart';
+import '../../core/theme.dart';
 import '../../widgets/app_page.dart';
 import 'widgets/customer_picker.dart';
 
@@ -18,7 +19,7 @@ class CustomerPickerScreen extends StatelessWidget {
       subtitle: kCustomerPickerSubtitle,
       onBack: back,
       tabletShowsBack: true,
-      background: Colors.white,
+      background: AppColors.surface,
       // Thân tự nghe đơn đang tạo (khách đang chọn) và tự tải trang sau khi khung này cuộn gần cuối.
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),

@@ -171,7 +171,7 @@ class _ToastCard extends StatelessWidget {
     final (bg, fg, icon) = switch (tone) {
       ToastTone.success => (
         AppColors.primarySoft,
-        AppColors.primary,
+        AppColors.successText,
         AppIcons.check,
       ),
       ToastTone.info => (
@@ -180,15 +180,11 @@ class _ToastCard extends StatelessWidget {
         AppIcons.info,
       ),
       ToastTone.warn => (
-        const Color(0xFFFFF4E0),
-        const Color(0xFFB45309),
+        AppColors.cautionBg,
+        AppColors.cautionStrong,
         AppIcons.alert,
       ),
-      ToastTone.error => (
-        const Color(0xFFFDECEC),
-        AppColors.danger,
-        AppIcons.alert,
-      ),
+      ToastTone.error => (AppColors.dangerBg, AppColors.danger, AppIcons.alert),
     };
     return Semantics(
       liveRegion: true,
@@ -201,7 +197,7 @@ class _ToastCard extends StatelessWidget {
             color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.card),
             border: Border.all(color: AppColors.border),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
                 color: AppColors.shadow,
                 blurRadius: 24,

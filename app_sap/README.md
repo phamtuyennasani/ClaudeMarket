@@ -129,7 +129,10 @@ Xem các trạng thái phụ của một màn bằng tham số `demo` trên đư
   `UISupportedInterfaceOrientations` trong `Info.plist`).
 - Trên tablet, chi tiết mở bằng `showSideSheet` (ngăn phải 520) và hộp nhập bằng `showAppModal` (hộp giữa 660);
   trên điện thoại `showAppModal` là ngăn trượt từ dưới.
-- Không viết mã màu hay cỡ chữ rời: dùng `AppColors`, `AppText.s(cỡ, w:, c:, lh:)`, `AppRadius`.
+- Không viết mã màu hay cỡ chữ rời: dùng `AppColors`, `AppText.s(cỡ, w:, c:, lh:)`, `AppRadius`. Không dùng
+  `Colors.white` cho nền: nền thẻ, ô nhập, hộp là `AppColors.surface` (đổi theo giao diện tối); trắng chỉ để
+  cho chữ, biểu tượng trên nền xanh hoặc đỏ đặc. Màu mới thì thêm vào cả hai bảng `AppPalette.light` và
+  `AppPalette.dark` (xem "Giao diện tối").
 - Biểu tượng: `AppIcon(AppIcons.tên)`. Khung "Biểu tượng/<tên>" trong Figma ứng với `AppIcons.<tên>`
   (`check-box` → `checkBox`, `wifi-off` → `wifiOff`).
 - Thanh trạng thái (13:42, sóng, pin) và vạch home ở đáy khung điện thoại là của máy, không dựng.
@@ -259,6 +262,26 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   (`ProductThumb.vue`), nên một sản phẩm cùng màu ở hai nơi. Hộp chọn lô ghi tồn của mọi lô ("Còn 22 thùng ở 2 lô, tổng 440 kg"); khi các lô khác quy cách
   hoặc bán theo ký thì ghi theo đơn vị gốc ("Còn 306 kg ở 2 lô"), có một lô thì bỏ dòng "Bán lô cũ trước".
   Bảng "Theo sản phẩm" của báo cáo trên tablet chưa có ảnh vì Figma chưa vẽ (điện thoại có).
+
+## Giao diện tối
+
+Màn Tài khoản có mục "Giao diện": Sáng, Tối hoặc Tự động (theo chế độ sáng, tối của máy). Lựa chọn lưu trong
+kho của máy (`TokenStore.writeAppearance`), đăng xuất không mất; mở app đọc trước khi vẽ màn đầu tiên nên không
+nháy sai màu.
+
+- Hai bảng màu `AppPalette.light` (màu Figma) và `AppPalette.dark` (cùng bộ với giao diện tối của CRM) ở
+  `lib/core/theme.dart`. `AppColors.x` là getter đọc bảng đang dùng, nên không đặt trong biểu thức `const`, và
+  tham số mặc định là màu thì nhận `Color?` rồi lấy màu mặc định trong getter (xem `AppCard`, `IconTile`).
+- `AppSap` (`lib/main.dart`) theo dõi `appearanceProvider` và chế độ của máy; bảng màu đổi thì gọi
+  `rebuildAllElements` cho cả cây widget vẽ lại, state giữ nguyên (chữ đang gõ, vị trí cuộn, ngăn đang mở).
+- Màn khởi động gốc (trước khi Flutter vẽ khung đầu) theo chế độ của máy, không theo lựa chọn trong app: iOS dùng
+  màu `LaunchBackground` (`ios/Runner/Assets.xcassets`, sáng `#F3F6F4`, tối `#0E1412`) trong `LaunchScreen.storyboard`;
+  Android dùng `?android:colorBackground` của theme sáng hoặc tối (`values`, `values-night`). Máy ảo iOS giữ ảnh
+  khởi động cũ: sau khi sửa, xóa thư mục `Library/SplashBoard` trong thư mục dữ liệu của app
+  (`xcrun simctl get_app_container booted vn.claudemarket.appSap data`) hoặc gỡ app rồi cài lại.
+- Giữ nguyên ở cả hai giao diện: thẻ ảnh chợ ở màn Đăng nhập, dải báo mất mạng đỏ đậm, núm công tắc trắng,
+  vòng trắng đếm số dòng trên thanh "Xem đơn".
+- Bài thử: `test/features/appearance_test.dart`. `FakeApi.install` trả bảng màu về bản sáng trước mỗi bài.
 
 ## Vân tay và khuôn mặt
 

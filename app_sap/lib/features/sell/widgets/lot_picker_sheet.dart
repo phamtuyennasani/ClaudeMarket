@@ -632,7 +632,7 @@ class _LotOption extends StatelessWidget {
     return AppCard(
       onTap: onTap,
       radius: AppRadius.lg,
-      color: selected ? AppColors.primaryTint : Colors.white,
+      color: selected ? AppColors.primaryTint : AppColors.surface,
       selected: selected,
       padding: EdgeInsets.fromLTRB(tablet ? 14 : 12, 12, 14, 12),
       child: Row(

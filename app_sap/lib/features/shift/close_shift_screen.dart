@@ -253,7 +253,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           ? 'App điền sẵn số trên sổ. Chỉ sửa những lô đếm thấy khác.'
           : 'App điền sẵn số trên sổ, chỉ sửa lô khác',
       onBack: () => goBack(context, '/ca'),
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: [
         AppButton(
           label: 'Quay lại',
@@ -427,7 +427,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const AppIcon(AppIcons.plus, size: 18, color: AppColors.primaryText),
+        AppIcon(AppIcons.plus, size: 18, color: AppColors.primaryText),
         const SizedBox(width: 8),
         Text(
           'Thêm khoản chi khác',
@@ -613,7 +613,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       ],
     );
     Widget line(Widget child, {Widget? below}) => Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.divider)),
       ),
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -630,7 +630,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     );
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -641,7 +641,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           _expensesHeader(tablet: true),
           const SizedBox(height: 12),
           Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
             padding: const EdgeInsets.only(bottom: 8),
@@ -782,7 +782,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
             ),
           ),
           for (final l in lots) ...[
-            const Divider(height: 1, thickness: 1, color: AppColors.divider),
+            Divider(height: 1, thickness: 1, color: AppColors.divider),
             _phoneLotRow(l),
           ],
         ],
@@ -816,7 +816,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     final hint = _lotHint(l);
     final flagged = l.hasLoss || l.isOver || l.needsRecount;
     return ColoredBox(
-      color: flagged ? AppColors.attentionRow : Colors.white,
+      color: flagged ? AppColors.attentionRow : AppColors.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
         child: Column(
@@ -943,7 +943,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(AppRadius.card),
                   ),
                   foregroundDecoration: cardBorder(),

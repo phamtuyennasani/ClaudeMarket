@@ -523,11 +523,7 @@ class _ProductRow extends StatelessWidget {
                 style: AppText.s(13.5, c: AppColors.textLabel, lh: 19.5),
               ),
             const SizedBox(width: 4),
-            const AppIcon(
-              AppIcons.right,
-              size: 18,
-              color: AppColors.textSecondary,
-            ),
+            AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
           ],
         ),
       ),
@@ -594,7 +590,7 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.primaryTint : Colors.white,
+      color: selected ? AppColors.primaryTint : AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         side: BorderSide(

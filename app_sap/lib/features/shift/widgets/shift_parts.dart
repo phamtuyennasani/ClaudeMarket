@@ -68,7 +68,7 @@ class ShiftStatGrid extends StatelessWidget {
 
   Widget _cell(ShiftStat s) {
     return ColoredBox(
-      color: Colors.white,
+      color: AppColors.surface,
       child: Padding(
         padding: tablet
             ? const EdgeInsets.fromLTRB(18, 13.5, 18, 14.5)
@@ -160,7 +160,7 @@ class ShiftStatGrid extends StatelessWidget {
                     const SizedBox(width: 1),
                     Expanded(
                       flex: columns - _spanOf(rows[r]),
-                      child: const ColoredBox(color: Colors.white),
+                      child: ColoredBox(color: AppColors.surface),
                     ),
                   ],
                 ],

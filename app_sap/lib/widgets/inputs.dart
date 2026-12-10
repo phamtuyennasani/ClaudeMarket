@@ -137,11 +137,11 @@ class _AppTextFieldState extends State<AppTextField> {
       duration: const Duration(milliseconds: 150),
       height: widget.maxLines == 1 ? widget.height : null,
       decoration: BoxDecoration(
-        color: widget.enabled ? Colors.white : AppColors.subtle,
+        color: widget.enabled ? AppColors.surface : AppColors.subtle,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: borderColor),
         boxShadow: active && !widget.error
-            ? const [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
+            ? [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
             : null,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -213,7 +213,7 @@ class SearchField extends StatelessWidget {
       height: 48,
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
-      prefix: const AppIcon(
+      prefix: AppIcon(
         AppIcons.search,
         size: 20,
         color: AppColors.textSecondary,
@@ -260,7 +260,7 @@ class AppCheckbox extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: value ? AppColors.primary : Colors.white,
+          color: value ? AppColors.primary : AppColors.surface,
           borderRadius: BorderRadius.circular(size / 3),
           border: Border.all(
             color: value ? AppColors.primary : AppColors.radioBorder,
@@ -320,7 +320,7 @@ class AppRadio extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         shape: BoxShape.circle,
         border: Border.all(
           color: selected ? AppColors.primary : AppColors.radioBorder,
@@ -331,7 +331,7 @@ class AppRadio extends StatelessWidget {
           ? Container(
               width: size / 3,
               height: size / 3,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.primary,
                 shape: BoxShape.circle,
               ),
@@ -385,11 +385,11 @@ class SegmentedTabs<T> extends StatelessWidget {
                   duration: const Duration(milliseconds: 150),
                   decoration: BoxDecoration(
                     color: options[i] == selected
-                        ? Colors.white
+                        ? AppColors.segmentOn
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                     boxShadow: options[i] == selected
-                        ? const [
+                        ? [
                             BoxShadow(
                               color: AppColors.shadow,
                               offset: Offset(0, 1),
@@ -494,10 +494,10 @@ class QuantityStepper extends StatelessWidget {
     Widget square(AppIcons icon, VoidCallback? onTap) => SizedBox.square(
       dimension: size,
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: const BorderSide(color: AppColors.borderStrong),
+          side: BorderSide(color: AppColors.borderStrong),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -529,10 +529,10 @@ class QuantityStepper extends StatelessWidget {
               width: fieldWidth,
               height: size,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(AppRadius.lg),
                 border: Border.all(color: AppColors.primary),
-                boxShadow: const [
+                boxShadow: [
                   BoxShadow(color: AppColors.primaryRing, spreadRadius: 3),
                 ],
               ),
@@ -605,10 +605,10 @@ class NumberPad extends StatelessWidget {
                 width: w,
                 height: keyHeight,
                 child: Material(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
-                    side: const BorderSide(color: AppColors.borderStrong),
+                    side: BorderSide(color: AppColors.borderStrong),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -692,8 +692,8 @@ class _QuantityDialogState extends State<_QuantityDialog> {
   Widget build(BuildContext context) {
     final max = widget.max;
     return Dialog(
-      backgroundColor: Colors.white,
-      surfaceTintColor: Colors.white,
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: AppColors.surface,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.dialog),

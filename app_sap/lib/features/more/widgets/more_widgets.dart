@@ -10,16 +10,16 @@ import '../../../widgets/buttons.dart';
 import '../../../widgets/modals.dart';
 import '../more_data.dart';
 
-/// Màu riêng của nhóm (chưa có trong AppColors).
+/// Màu riêng của nhóm, lấy từ bảng màu đang dùng (sáng hoặc tối).
 abstract final class MoreColors {
   /// Cột doanh thu của ca đang mở (#8FCDB1).
-  static const barOpen = Color(0xFF8FCDB1);
+  static Color get barOpen => AppColors.barOpen;
 
   /// Nền dòng thông báo chưa đọc trên điện thoại (#F7FBF9).
-  static const unreadPhone = Color(0xFFF7FBF9);
+  static Color get unreadPhone => AppColors.unreadPhone;
 
   /// Nền dòng thông báo chưa đọc trên tablet (#FBFDFC).
-  static const unreadTablet = Color(0xFFFBFDFC);
+  static Color get unreadTablet => AppColors.unreadTablet;
 
   /// Bóng núm công tắc: rgba(16,41,31,.3).
   static const knobShadow = Color(0x4D10291F);
@@ -166,7 +166,7 @@ class MoreEmptyState extends StatelessWidget {
             Container(
               width: circle,
               height: circle,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.avatarBg,
                 shape: BoxShape.circle,
               ),
@@ -325,7 +325,7 @@ class ReportBarChart extends StatelessWidget {
           children: [
             Container(
               height: plotHeight + 1,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 border: Border(
                   bottom: BorderSide(color: AppColors.borderStrong),
                 ),

@@ -78,7 +78,7 @@ class _HeroBackground extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const ColoredBox(color: AppColors.heroDark),
+        ColoredBox(color: AppColors.heroDark),
         DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
         _MarketPhoto(alignment: photoAlignment),
       ],
@@ -103,11 +103,7 @@ class _Brand extends StatelessWidget {
             borderRadius: BorderRadius.circular(13),
           ),
           alignment: Alignment.center,
-          child: const AppIcon(
-            AppIcons.leaf,
-            size: 24,
-            color: AppColors.primary,
-          ),
+          child: AppIcon(AppIcons.leaf, size: 24, color: AppColors.primary),
         ),
         const SizedBox(width: 12),
         Expanded(

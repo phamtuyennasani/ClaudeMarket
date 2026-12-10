@@ -361,6 +361,29 @@ Còn để ngỏ:
 - Có từ trước, chưa sửa: ở chế độ sáng, hai dòng chữ nhỏ ở đầu thanh bên ("2 sạp đang hoạt động", "Chủ đầu mối") màu `ink-4` trên nền `canvas` chỉ đạt 4,24:1.
 - Bóng đổ của bảng thả xuống, hộp thoại vẫn là màu xanh đen của bản sáng, trên nền tối gần như không thấy; các khối này có viền nên vẫn tách khỏi nền.
 
+### 2.17 Giao diện tối cho app sạp (10/12/2026)
+
+Yêu cầu: app Flutter (`app_sap/`) có giao diện tối như CRM, chọn trong phần cài đặt. Chỗ cài đặt là màn Tài khoản (điện thoại vào từ Thêm, tablet ở thanh bên).
+
+| Phần | Đã làm |
+|---|---|
+| `lib/core/theme.dart` | `AppPalette` có hai bảng `light` (màu Figma, giữ nguyên) và `dark` (cùng bộ với CRM mục 2.16). `AppColors.x` thành getter đọc bảng đang dùng, `AppColors.use()` đổi bảng. Thêm màu cho mọi mã màu trước đây viết cứng trong màn: cặp nền và chữ của nhãn (`warnBg`, `orangeText`, `blueBg`, `tealText`, `purpleBg`...), hộp ghi chú (`cautionBg`, `dangerInk`, `blueInk`, `primaryInk`), `segmentOn`, `selectedTint`, `dangerFill` (nền nút đỏ), `successText`, bóng đổ. `buildAppTheme()` theo bảng đang dùng (độ sáng, lịch chọn ngày). `rebuildAllElements()` cho cả cây widget vẽ lại mà giữ state |
+| Các màn và widget (60 tệp) | Bỏ `const` ở 90 biểu thức có màu; 17 tham số mặc định là màu (`AppCard`, `IconTile`, `AppIcon`, `HDivider`...) nhận `Color?` rồi lấy màu mặc định trong getter; 123 chỗ `Colors.white` làm nền thành `AppColors.surface` (21 chỗ còn lại là chữ, biểu tượng trên nền xanh hoặc đỏ đặc, núm công tắc, thẻ ảnh chợ ở màn Đăng nhập) |
+| `lib/data/appearance.dart` | `AppAppearance` (Sáng, Tối, Tự động) và `appearanceProvider`; lưu trong kho của máy (`TokenStore.readAppearance`, `writeAppearance`), đăng xuất không xóa |
+| `lib/main.dart` | Đọc lựa chọn và đặt bảng màu trước `runApp` (không nháy sai màu lúc mở). `AppSap` theo dõi lựa chọn và chế độ sáng, tối của máy (`didChangePlatformBrightness`); đổi thì dựng lại theme, cho cả app vẽ lại, đổi màu chữ thanh trạng thái |
+| Màn Tài khoản | Khối "Giao diện": biểu tượng theo chế độ (mặt trời, mặt trăng, màn hình; thêm 3 SVG vào `assets/icons/`), dòng giải thích, thanh ba nút Sáng, Tối, Tự động có nhãn cho trình đọc màn hình. Điện thoại là một thẻ riêng dưới vân tay; tablet nằm trong thẻ bên trái. Dòng Tài khoản ở màn Thêm ghi "Mật khẩu, vân tay, giao diện sáng hoặc tối" |
+| Test | `test/features/appearance_test.dart` (4 bài): chọn Tối thì thẻ đổi sang nền tối và lưu `dark`, Tự động theo chế độ của máy, đổi giao diện không mất chữ đang gõ, đọc lựa chọn đã lưu. `FakeApi.install` trả bảng màu về bản sáng trước mỗi bài |
+| Màn khởi động iOS | Trước đây nền trắng viết cứng, máy để tối thì mở app thấy trắng 1 đến 3 giây. Thêm màu `LaunchBackground` (sáng `#F3F6F4` như nền app, tối `#0E1412`) vào `ios/Runner/Assets.xcassets`, `LaunchScreen.storyboard` dùng màu này. Màn khởi động theo chế độ của máy, không đọc được lựa chọn trong app |
+| `app_sap/README.md` | Mục "Giao diện tối" và quy ước không dùng `Colors.white` làm nền |
+
+Đã xem bản web release (cổng 5312 vì 5310 đang do phiên khác dùng), đăng nhập bằng nhân viên sạp mẫu: tablet (Bán hàng, Đơn hàng, Nhận hàng, Tồn kho, Khách nợ, Ca, Báo cáo, Thông báo, Tài khoản) và điện thoại (Bán hàng, ngăn chọn lô, Thêm, hộp hỏi đăng xuất, Chốt ca) ở chế độ tối; đổi Sáng, Tối có hiệu lực ngay, giữ vị trí cuộn; tải lại vẫn giữ lựa chọn; Tự động theo chế độ của trình duyệt. Không lưu đơn, không chốt ca. Các cặp chữ và nền của bảng tối đạt từ 4,6:1 (tính theo mã màu, vì Flutter web vẽ lên canvas nên không quét được như CRM).
+
+Đã xem trên máy ảo iOS (bản debug): iPad Pro 11 chọn Tối thì đổi ngay, tắt hẳn app mở lại vẫn Tối; iPhone 17 Pro Max để Tự động theo máy, màn khởi động đo được `#0E1412` khi máy tối và `#F3F6F4` khi máy sáng. Máy ảo iPhone đã trả về chế độ tối như trước.
+
+Kiểm tra: `flutter analyze` sạch, `dart format` không đổi gì thêm, `flutter test` đạt hết (752 bài cũ và 4 bài mới).
+
+Còn để ngỏ: chữ phụ trên nền nút xanh (`onPrimaryMuted` trên `#0D8558`) chỉ đạt 3,84:1, có từ trước và như nhau ở hai giao diện.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

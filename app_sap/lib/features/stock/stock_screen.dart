@@ -171,7 +171,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       tab: NavTab.stock,
       title: 'Tồn kho',
       subtitle: 'Số trên sổ của $stallName, cập nhật sau mỗi đơn',
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.bell,
@@ -283,7 +283,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
       child: InkWell(
         onTap: () => _openLot(l.id),
         child: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.divider)),
           ),
           padding: const EdgeInsets.fromLTRB(40, 11, 12, 12),
@@ -325,11 +325,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                 style: AppText.s(15, w: AppText.semibold, lh: 22),
               ),
               const SizedBox(width: 12),
-              const AppIcon(
-                AppIcons.right,
-                size: 18,
-                color: AppColors.textSecondary,
-              ),
+              AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
             ],
           ),
         ),

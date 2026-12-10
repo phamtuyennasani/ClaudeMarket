@@ -76,7 +76,7 @@ class AppPage extends ConsumerWidget {
     this.phoneBottom,
     this.onBack,
     this.showPhoneNav,
-    this.background = AppColors.bg,
+    this._background,
     this.tabletShowsBack = false,
   });
 
@@ -97,7 +97,8 @@ class AppPage extends ConsumerWidget {
   /// Có giá trị thì đầu trang điện thoại hiện nút quay lại.
   final VoidCallback? onBack;
   final bool? showPhoneNav;
-  final Color background;
+  final Color? _background;
+  Color get background => _background ?? AppColors.bg;
 
   /// Hiện nút quay lại cả trên đầu trang tablet.
   final bool tabletShowsBack;
@@ -116,7 +117,7 @@ class AppPage extends ConsumerWidget {
       body: Column(
         children: [
           Container(
-            color: Colors.white,
+            color: AppColors.surface,
             child: SafeArea(
               bottom: false,
               child: PhoneHeader(
@@ -150,7 +151,7 @@ class AppPage extends ConsumerWidget {
             child: Column(
               children: [
                 Container(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   child: SafeArea(
                     bottom: false,
                     left: false,
@@ -193,8 +194,8 @@ class PhoneHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 58,
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       padding: EdgeInsets.only(left: onBack == null ? 16 : 4, right: 14),
@@ -259,8 +260,8 @@ class TabletHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 64,
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       padding: EdgeInsets.only(left: onBack == null ? 20 : 8, right: 20),
@@ -354,10 +355,10 @@ class StaffChip extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(sessionProvider);
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -394,8 +395,8 @@ class PhoneBottomNav extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(sessionProvider);
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(
@@ -493,8 +494,8 @@ class TabletRail extends ConsumerWidget {
     );
     return Container(
       width: 92,
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(right: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(
@@ -607,8 +608,8 @@ class PhoneActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(

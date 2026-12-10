@@ -68,7 +68,7 @@ String _lowerFirst(String s) =>
     s.isEmpty ? s : '${s[0].toLowerCase()}${s.substring(1)}';
 
 /// Bóng của hộp thoại giữa màn trong Figma: 0 24 32 rgba(16,41,31,.32).
-const kDialogShadow = Color(0x5210291F);
+Color get kDialogShadow => AppColors.shadowStrong;
 
 /// Bo góc hộp thoại xác nhận trên điện thoại (E04): 20.
 const kPhoneDialogRadius = 20.0;
@@ -115,7 +115,7 @@ class CompactButton extends StatelessWidget {
         AppText.semibold,
       ),
       CompactTone.outline => (
-        Colors.white,
+        AppColors.surface,
         AppColors.text,
         AppColors.borderStrong,
         AppText.medium,
@@ -127,7 +127,7 @@ class CompactButton extends StatelessWidget {
         AppText.semibold,
       ),
       CompactTone.dangerOutline => (
-        Colors.white,
+        AppColors.surface,
         AppColors.danger,
         AppColors.dangerBorder,
         AppText.medium,
@@ -189,7 +189,7 @@ class StatCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.white,
+      color: AppColors.surface,
       padding: tablet
           ? const EdgeInsets.fromLTRB(18, 13.5, 18, 13)
           : const EdgeInsets.fromLTRB(14, 10.5, 14, 11),
@@ -287,7 +287,7 @@ class CustomerEmptyState extends StatelessWidget {
               Container(
                 width: circle,
                 height: circle,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.avatarBg,
                   shape: BoxShape.circle,
                 ),

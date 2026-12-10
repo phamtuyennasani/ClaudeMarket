@@ -369,7 +369,7 @@ class _AdjustmentHistory extends StatelessWidget {
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.divider),
           ),
@@ -380,9 +380,7 @@ class _AdjustmentHistory extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: i == 0
                         ? null
-                        : const Border(
-                            top: BorderSide(color: AppColors.divider),
-                          ),
+                        : Border(top: BorderSide(color: AppColors.divider)),
                   ),
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
                   child: Builder(
@@ -499,7 +497,7 @@ class LotDetailScreen extends ConsumerWidget {
         title: 'Chi tiết lô',
         onBack: back,
         tabletShowsBack: true,
-        background: Colors.white,
+        background: AppColors.surface,
         body: body,
       );
     }
@@ -509,7 +507,7 @@ class LotDetailScreen extends ConsumerWidget {
       subtitle: lotSubtitle(d.lot),
       onBack: back,
       tabletShowsBack: true,
-      background: Colors.white,
+      background: AppColors.surface,
       phoneBottom: PhoneActionBar(
         children: [
           AppButton(

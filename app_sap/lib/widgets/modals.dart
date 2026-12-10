@@ -36,7 +36,7 @@ class ModalHeader extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: bordered
-            ? const Border(bottom: BorderSide(color: AppColors.divider))
+            ? Border(bottom: BorderSide(color: AppColors.divider))
             : null,
       ),
       padding: padding,
@@ -104,7 +104,7 @@ class ModalFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final expand = stretch ?? !isTablet(context);
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.divider)),
       ),
       padding: EdgeInsets.fromLTRB(
@@ -154,7 +154,7 @@ Future<T?> showAppModal<T>(
       barrierDismissible: dismissible,
       barrierColor: AppColors.scrim,
       builder: (context) => Dialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         // [tabletTop]: hộp sát trên (chừa chỗ cho ô chọn mở xuống), không giữa màn.
         alignment: tabletTop == null ? null : Alignment.topCenter,
         insetPadding: tabletTop == null
@@ -194,7 +194,7 @@ Future<T?> showAppModal<T>(
     isDismissible: dismissible,
     enableDrag: dismissible,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     barrierColor: AppColors.scrim,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
@@ -266,16 +266,16 @@ Future<T?> showSideSheet<T>(
     pageBuilder: (context, _, _) => Align(
       alignment: Alignment.centerRight,
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         elevation: 0,
         child: Container(
           width: width,
           height: double.infinity,
-          decoration: const BoxDecoration(
-            color: Colors.white,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
             boxShadow: [
               BoxShadow(
-                color: Color(0x3D10291F),
+                color: AppColors.shadowMid,
                 offset: Offset(-16, 0),
                 blurRadius: 24,
               ),

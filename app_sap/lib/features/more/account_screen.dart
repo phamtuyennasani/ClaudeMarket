@@ -7,6 +7,7 @@ import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/appearance.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -21,8 +22,9 @@ import 'more_data.dart';
 import 'widgets/more_widgets.dart';
 
 /// G03 Tài khoản: thông tin nhân viên và các máy đang đăng nhập (từ phiên, `GET /me`),
-/// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), đổi mật khẩu (`PUT /me/password`),
-/// đăng xuất máy khác (`DELETE /me/devices/{id}`), đăng xuất máy này.
+/// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), giao diện sáng, tối hoặc tự động (lưu
+/// trong máy), đổi mật khẩu (`PUT /me/password`), đăng xuất máy khác
+/// (`DELETE /me/devices/{id}`), đăng xuất máy này.
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
 
@@ -122,6 +124,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       value: s.biometricEnabled,
       onChanged: _setBiometric,
     );
+    final appearance = _AppearanceBox(tablet: tablet);
     final password = _PasswordCard(
       tablet: tablet,
       onChanged: _onPasswordChanged,
@@ -132,7 +135,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       subtitle: '${s.staffName}, nhân viên ${s.stallName}',
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       body: tablet
           ? SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -148,6 +151,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           profile,
                           const SizedBox(height: 14),
                           biometric,
+                          const SizedBox(height: 14),
+                          appearance,
                           const SizedBox(height: 14),
                           const LogoutButton(),
                         ],
@@ -165,6 +170,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 AppCard(padding: const EdgeInsets.all(14), child: profile),
                 const SizedBox(height: 12),
                 AppCard(padding: const EdgeInsets.all(14), child: biometric),
+                const SizedBox(height: 12),
+                AppCard(padding: const EdgeInsets.all(14), child: appearance),
                 const SizedBox(height: 12),
                 password,
                 const SizedBox(height: 12),
@@ -187,7 +194,7 @@ class _Avatar extends ConsumerWidget {
     return Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.primarySoft,
         shape: BoxShape.circle,
       ),
@@ -260,7 +267,7 @@ class _ProfileCard extends ConsumerWidget {
         SizedBox(height: tablet ? 14 : 12),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.divider),
           ),
@@ -433,6 +440,161 @@ class _BiometricBox extends StatelessWidget {
         border: Border.all(color: AppColors.divider),
       ),
       child: row,
+    );
+  }
+}
+
+/// Khối "Giao diện": chọn Sáng, Tối hoặc Tự động (theo chế độ sáng, tối của máy). Đổi là áp
+/// dụng ngay cho cả app và lưu trong máy; đăng xuất không làm mất lựa chọn.
+class _AppearanceBox extends ConsumerWidget {
+  const _AppearanceBox({required this.tablet});
+  final bool tablet;
+
+  static const _icons = {
+    AppAppearance.light: AppIcons.sun,
+    AppAppearance.dark: AppIcons.moon,
+    AppAppearance.system: AppIcons.monitor,
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(appearanceProvider);
+    final hint = switch (value) {
+      AppAppearance.light => 'Nền sáng, dễ đọc ngoài trời.',
+      AppAppearance.dark => 'Nền tối, đỡ chói khi trời tối hoặc trong sạp.',
+      AppAppearance.system =>
+        'Theo chế độ sáng, tối của máy, đang '
+            '${AppColors.isDark ? 'tối' : 'sáng'}.',
+    };
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconTile(
+              _icons[value]!,
+              size: 44,
+              bg: AppColors.primarySoft,
+              fg: AppColors.primaryText,
+            ),
+            SizedBox(width: tablet ? 14 : 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Giao diện',
+                    style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+                  ),
+                  Text(
+                    hint,
+                    style: AppText.s(
+                      12.5,
+                      c: AppColors.textSecondary,
+                      lh: 16.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _AppearancePicker(
+          value: value,
+          icons: _icons,
+          onChanged: (a) => ref.read(appearanceProvider.notifier).change(a),
+        ),
+      ],
+    );
+    if (!tablet) return content;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: content,
+    );
+  }
+}
+
+/// Ba nút liền nhau "Sáng | Tối | Tự động" cùng kiểu thanh phân đoạn của app, mỗi nút có
+/// biểu tượng; nút đang chọn nền nổi.
+class _AppearancePicker extends StatelessWidget {
+  const _AppearancePicker({
+    required this.value,
+    required this.icons,
+    required this.onChanged,
+  });
+
+  final AppAppearance value;
+  final Map<AppAppearance, AppIcons> icons;
+  final ValueChanged<AppAppearance> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.segmentBg,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        children: [
+          for (final a in AppAppearance.values) ...[
+            if (a != AppAppearance.values.first) const SizedBox(width: 3),
+            Expanded(child: _option(a)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _option(AppAppearance a) {
+    final selected = a == value;
+    final fg = selected ? AppColors.text : AppColors.textSecondary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Giao diện ${a.label}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => onChanged(a),
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          decoration: BoxDecoration(
+            color: selected ? AppColors.segmentOn : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: AppColors.shadow,
+                      offset: const Offset(0, 1),
+                      blurRadius: 1,
+                    ),
+                  ]
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIcon(icons[a]!, size: 17, color: fg),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  a.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.s(14.5, w: AppText.medium, c: fg, lh: 21),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

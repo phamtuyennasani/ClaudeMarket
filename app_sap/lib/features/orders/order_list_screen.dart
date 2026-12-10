@@ -745,7 +745,7 @@ class _OrderCard extends StatelessWidget {
         : sale.paymentNote;
     return AppCard(
       selected: selected,
-      color: selected ? OrderColors.selectedCardBg : Colors.white,
+      color: selected ? OrderColors.selectedCardBg : AppColors.surface,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
       onTap: onTap,
       child: Column(
@@ -793,7 +793,7 @@ class _OrderCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (sale.readOnly) ...[
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 2),
                   child: AppIcon(
                     AppIcons.lock,
@@ -918,7 +918,7 @@ class _TabletBody extends StatelessWidget {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  const AppIcon(
+                  AppIcon(
                     AppIcons.lock,
                     size: 15,
                     color: AppColors.textSecondary,
@@ -947,7 +947,7 @@ class _TabletBody extends StatelessWidget {
 
   /// Ô của một dòng theo tên cột đang dùng.
   List<Widget> _row(Sale o, List<TableCol> columns) {
-    const muted = AppColors.textSecondary;
+    final muted = AppColors.textSecondary;
     Widget cell(String name) => switch (name) {
       'Mã đơn' => cellText(
         o.code,
@@ -1022,7 +1022,7 @@ class _ShiftCell extends StatelessWidget {
     }
     return Row(
       children: [
-        const AppIcon(AppIcons.lock, size: 15, color: AppColors.textSecondary),
+        AppIcon(AppIcons.lock, size: 15, color: AppColors.textSecondary),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
@@ -1214,7 +1214,7 @@ class _EmptyCard extends StatelessWidget {
             Container(
               width: circle,
               height: circle,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.avatarBg,
                 shape: BoxShape.circle,
               ),

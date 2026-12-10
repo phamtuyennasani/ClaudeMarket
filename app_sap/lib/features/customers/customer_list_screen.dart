@@ -329,7 +329,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
       tab: NavTab.customers,
       title: 'Khách sỉ và công nợ',
       subtitle: subtitle,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.plus,
@@ -554,7 +554,7 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: AppColors.surface,
       borderRadius: BorderRadius.circular(AppRadius.card),
     ),
     foregroundDecoration: cardBorder(),
@@ -602,14 +602,14 @@ class _PhoneRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = customer;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       child: InkWell(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
             border: first
                 ? null
-                : const Border(top: BorderSide(color: AppColors.divider)),
+                : Border(top: BorderSide(color: AppColors.divider)),
           ),
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Row(
@@ -645,11 +645,7 @@ class _PhoneRow extends StatelessWidget {
                 style: AppText.s(15, w: AppText.semibold, lh: 22),
               ),
               const SizedBox(width: 12),
-              const AppIcon(
-                AppIcons.right,
-                size: 18,
-                color: AppColors.textSecondary,
-              ),
+              AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
             ],
           ),
         ),
@@ -677,7 +673,7 @@ class _PhoneSkeleton extends StatelessWidget {
                 decoration: BoxDecoration(
                   border: i == 0
                       ? null
-                      : const Border(top: BorderSide(color: AppColors.divider)),
+                      : Border(top: BorderSide(color: AppColors.divider)),
                 ),
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                 child: Row(

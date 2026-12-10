@@ -351,7 +351,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         tab: NavTab.orders,
         title: 'Sửa đơn',
         onBack: () => goBack(context, '/don'),
-        background: Colors.white,
+        background: AppColors.surface,
         body: widget.id == null
             ? OrderNotFound(onBack: () => goBack(context, '/don'))
             : SaleLoadView(
@@ -369,7 +369,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           ? '${sale.customerLabel}${_retail ? '' : ', khách sỉ'}. Sửa từng dòng trên đúng lô đã bán.'
           : '${sale.customerLabel}, sửa trên đúng lô đã bán',
       onBack: _back,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: [
         AppButton(
           label: 'Quay lại',
@@ -516,8 +516,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   Widget _phoneBottom() {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: SafeArea(

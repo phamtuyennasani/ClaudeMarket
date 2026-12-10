@@ -49,16 +49,16 @@ class AppButton extends StatelessWidget {
     final (bg, fg, border) = switch (variant) {
       ButtonVariant.primary => (AppColors.primary, Colors.white, null),
       ButtonVariant.secondary => (
-        Colors.white,
+        AppColors.surface,
         AppColors.text,
         AppColors.borderStrong,
       ),
       ButtonVariant.danger => (
-        Colors.white,
+        AppColors.surface,
         AppColors.danger,
         AppColors.dangerBorder,
       ),
-      ButtonVariant.dangerSolid => (AppColors.danger, Colors.white, null),
+      ButtonVariant.dangerSolid => (AppColors.dangerFill, Colors.white, null),
       ButtonVariant.ghost => (Colors.transparent, AppColors.primaryText, null),
     };
     final disabled = onPressed == null && !loading;
@@ -141,8 +141,9 @@ class _SpinnerState extends State<_Spinner>
 
 /// Biểu tượng quay tròn lúc đang lưu (dùng lại ngoài nút).
 class AppSpinner extends StatelessWidget {
-  const AppSpinner({super.key, this.color = AppColors.primary, this.size = 20});
-  final Color color;
+  const AppSpinner({super.key, this._color, this.size = 20});
+  final Color? _color;
+  Color get color => _color ?? AppColors.primary;
   final double size;
 
   @override
@@ -162,7 +163,7 @@ class IconSquareButton extends StatelessWidget {
     this.bordered = true,
     this.size = 44,
     this.iconSize = 20,
-    this.color = AppColors.text,
+    this._color,
     this.tooltip,
   });
 
@@ -172,7 +173,8 @@ class IconSquareButton extends StatelessWidget {
   final bool bordered;
   final double size;
   final double iconSize;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? AppColors.text;
   final String? tooltip;
 
   @override
@@ -180,11 +182,11 @@ class IconSquareButton extends StatelessWidget {
     final button = SizedBox.square(
       dimension: size,
       child: Material(
-        color: bordered ? Colors.white : Colors.transparent,
+        color: bordered ? AppColors.surface : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
           side: bordered
-              ? const BorderSide(color: AppColors.border)
+              ? BorderSide(color: AppColors.border)
               : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
@@ -262,7 +264,7 @@ class ChoiceChipButton extends StatelessWidget {
     return SizedBox(
       height: height,
       child: Material(
-        color: selected ? AppColors.primaryTint : Colors.white,
+        color: selected ? AppColors.primaryTint : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
           side: BorderSide(

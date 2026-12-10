@@ -50,7 +50,7 @@ class SkeletonListCard extends StatelessWidget {
     return Container(
       height: 92,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: AppColors.border),
       ),

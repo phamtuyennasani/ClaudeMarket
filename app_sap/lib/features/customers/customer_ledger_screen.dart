@@ -257,7 +257,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       title: title,
       subtitle: subtitle,
       onBack: () => goBack(context, '/khach'),
-      background: isTablet(context) ? AppColors.bg : Colors.white,
+      background: isTablet(context) ? AppColors.bg : AppColors.surface,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.edit,
@@ -404,7 +404,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       children: [
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.card),
             border: Border.all(color: AppColors.border),
           ),
@@ -433,7 +433,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           foregroundDecoration: cardBorder(),
@@ -520,7 +520,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             Container(
               padding: const EdgeInsets.all(28),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(AppRadius.card),
                 border: Border.all(color: AppColors.border),
               ),
@@ -597,14 +597,14 @@ class _PhoneEntry extends StatelessWidget {
     final e = entry;
     final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 18);
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       child: InkWell(
         onTap: e.sale != null ? onTap : null,
         child: Container(
           decoration: BoxDecoration(
             border: first
                 ? null
-                : const Border(top: BorderSide(color: AppColors.divider)),
+                : Border(top: BorderSide(color: AppColors.divider)),
           ),
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 13.5),
           child: Column(
@@ -661,7 +661,7 @@ class _PhoneLoading extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget card(Widget child) => Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -696,9 +696,7 @@ class _PhoneLoading extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: i == 0
                         ? null
-                        : const Border(
-                            top: BorderSide(color: AppColors.divider),
-                          ),
+                        : Border(top: BorderSide(color: AppColors.divider)),
                   ),
                   padding: const EdgeInsets.all(14),
                   child: const Column(
@@ -732,7 +730,7 @@ class _TabletLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget cell(String label) => Container(
-      color: Colors.white,
+      color: AppColors.surface,
       padding: const EdgeInsets.fromLTRB(18, 13.5, 18, 13),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

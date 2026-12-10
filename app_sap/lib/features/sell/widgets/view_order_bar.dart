@@ -26,8 +26,8 @@ class ViewOrderBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -73,10 +73,11 @@ class ViewOrderBar extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   '${draft.lineCount}',
+                  // Vòng trắng trên thanh xanh ở cả hai giao diện nên chữ giữ xanh đậm của bản sáng.
                   style: AppText.s(
                     13,
                     w: AppText.bold,
-                    c: AppColors.primaryText,
+                    c: AppPalette.light.primaryText,
                     lh: 19,
                   ),
                 ),

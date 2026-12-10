@@ -146,7 +146,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         tab: NavTab.orders,
         title: 'Chi tiết đơn',
         onBack: _back,
-        background: Colors.white,
+        background: AppColors.surface,
         body: SaleLoadView(
           error: orders.detailError(id),
           onRetry: () => _load(id),
@@ -159,7 +159,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       title: 'Đơn ${sale.code}',
       subtitle: sale.soldNote,
       onBack: _back,
-      background: Colors.white,
+      background: AppColors.surface,
       // B07: đơn của ca đã chốt chỉ xem, không có thanh nút.
       phoneBottom: sale.readOnly
           ? null
@@ -324,11 +324,7 @@ class _CustomerRow extends StatelessWidget {
         OrderTags(sale, gap: 4),
         if (tappable) ...[
           const SizedBox(width: 6),
-          const AppIcon(
-            AppIcons.right,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
+          AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
         ],
       ],
     );
@@ -401,7 +397,7 @@ class _LinesTable extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       foregroundDecoration: cardBorder(
@@ -481,7 +477,7 @@ class _ReturnCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.divider),
       ),

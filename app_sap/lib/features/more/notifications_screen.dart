@@ -146,7 +146,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       subtitle: subtitle,
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       phoneActions: [if (canReadAll) _ReadAllLink(onTap: _readAll)],
       tabletActions: [
         if (canReadAll) ...[
@@ -266,7 +266,7 @@ class _PhoneRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = notice;
     return Material(
-      color: n.read ? Colors.white : MoreColors.unreadPhone,
+      color: n.read ? AppColors.surface : MoreColors.unreadPhone,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -322,7 +322,7 @@ class _TabletRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = notice;
     return Material(
-      color: n.read ? Colors.white : MoreColors.unreadTablet,
+      color: n.read ? AppColors.surface : MoreColors.unreadTablet,
       child: InkWell(
         onTap: onTap,
         hoverColor: AppColors.rowHover,

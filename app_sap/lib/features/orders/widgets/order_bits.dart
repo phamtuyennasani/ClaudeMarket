@@ -148,7 +148,7 @@ class DetailSkeleton extends StatelessWidget {
     final tablet = isTablet(context);
     Widget box(List<Widget> rows) => Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.divider),
       ),

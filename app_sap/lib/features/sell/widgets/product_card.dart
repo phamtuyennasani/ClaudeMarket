@@ -30,7 +30,7 @@ class ProductCard extends StatelessWidget {
     final p = product;
     return AppCard(
       selected: inOrder,
-      color: inOrder ? _inOrderCardBg : Colors.white,
+      color: inOrder ? _inOrderCardBg : AppColors.surface,
       onTap: onTap,
       padding: const EdgeInsets.fromLTRB(11, 11, 15, 10),
       child: Row(
@@ -126,17 +126,17 @@ class ProductRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = product;
     return Material(
-      color: inOrder ? _inOrderRowBg : Colors.white,
+      color: inOrder ? _inOrderRowBg : AppColors.surface,
       child: InkWell(
         onTap: onTap,
         child: Container(
           decoration: BoxDecoration(
             border: Border(
               top: divider
-                  ? const BorderSide(color: AppColors.divider)
+                  ? BorderSide(color: AppColors.divider)
                   : BorderSide.none,
               left: inOrder
-                  ? const BorderSide(color: AppColors.primary, width: 3)
+                  ? BorderSide(color: AppColors.primary, width: 3)
                   : BorderSide.none,
             ),
           ),
@@ -250,8 +250,8 @@ class ProductList extends StatelessWidget {
   }
 }
 
-const _inOrderCardBg = Color(0xFFF7FBF9);
-const _inOrderRowBg = Color(0xFFF5FBF8);
+Color get _inOrderCardBg => AppColors.selectedTint;
+Color get _inOrderRowBg => AppColors.inOrderRow;
 
 String _price(SellProduct p) =>
     p.defaultSalePrice == null ? 'Chưa có giá' : money(p.defaultSalePrice!);
@@ -341,7 +341,7 @@ class ProductRowSkeleton extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: divider
-            ? const Border(top: BorderSide(color: AppColors.divider))
+            ? Border(top: BorderSide(color: AppColors.divider))
             : null,
       ),
       padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),

@@ -690,7 +690,7 @@ class _GridFrame extends StatelessWidget {
           for (var i = 0; i < cells.length; i++) ...[
             if (i > 0) const SizedBox(width: 1),
             Expanded(
-              child: ColoredBox(color: Colors.white, child: cells[i]),
+              child: ColoredBox(color: AppColors.surface, child: cells[i]),
             ),
           ],
         ],
@@ -1335,7 +1335,7 @@ class _ProductTableState extends State<_ProductTable> {
     final shown = grouped ? all.take(_topProducts).toList() : all;
     final rest = grouped ? all.skip(_topProducts).toList() : <ProductReport>[];
     final total = all.fold(0, (s, p) => s + p.revenue);
-    const muted = AppColors.textSecondary;
+    final muted = AppColors.textSecondary;
 
     final scale = [
       for (final p in all) p.revenueShare ?? 0,
@@ -1636,7 +1636,7 @@ class _CustomerTableState extends State<_CustomerTable> {
     final rest = grouped
         ? wholesale.skip(_topCustomers).toList()
         : <CustomerReport>[];
-    const muted = AppColors.textSecondary;
+    final muted = AppColors.textSecondary;
     Widget amount(int v, {bool bold = false}) => v == 0
         ? cellText('–', color: muted)
         : cellText(money(v), w: bold ? AppText.semibold : AppText.regular);

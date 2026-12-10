@@ -199,7 +199,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
       tab: NavTab.sell,
       title: 'Bán hàng',
       subtitle: _subtitle,
-      background: Colors.white,
+      background: AppColors.surface,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.history,

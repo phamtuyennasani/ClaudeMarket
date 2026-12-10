@@ -27,7 +27,7 @@ class MoreScreen extends ConsumerWidget {
       tab: NavTab.more,
       title: 'Thêm',
       subtitle: '${s.staffName}, nhân viên ${s.stallName}',
-      background: Colors.white,
+      background: AppColors.surface,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
         children: [
@@ -66,7 +66,7 @@ class MoreScreen extends ConsumerWidget {
                 _MenuRow(
                   icon: AppIcons.user,
                   title: 'Tài khoản',
-                  subtitle: 'Mật khẩu, vân tay hoặc khuôn mặt',
+                  subtitle: 'Mật khẩu, vân tay, giao diện sáng hoặc tối',
                   onTap: () => context.push(NavTab.account.path),
                 ),
               ],
@@ -132,11 +132,7 @@ class _ShiftCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          const AppIcon(
-            AppIcons.right,
-            size: 18,
-            color: AppColors.textSecondary,
-          ),
+          AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
         ],
       ),
     );
@@ -192,11 +188,7 @@ class _MenuRow extends StatelessWidget {
             ),
             if (trailing != null) ...[const SizedBox(width: 10), trailing!],
             const SizedBox(width: 12),
-            const AppIcon(
-              AppIcons.right,
-              size: 18,
-              color: AppColors.textSecondary,
-            ),
+            AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
           ],
         ),
       ),

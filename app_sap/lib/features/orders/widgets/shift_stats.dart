@@ -183,7 +183,7 @@ class _StatCell extends StatelessWidget {
             ),
           ];
     return Container(
-      color: Colors.white,
+      color: AppColors.surface,
       padding: tablet
           ? const EdgeInsets.fromLTRB(18, 13.5, 18, 14)
           : const EdgeInsets.fromLTRB(14, 10.5, 14, 11),

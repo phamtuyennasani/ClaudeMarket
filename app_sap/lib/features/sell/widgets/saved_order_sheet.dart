@@ -61,12 +61,12 @@ class _SavedBody extends StatelessWidget {
         Container(
           width: 60,
           height: 60,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.primarySoft,
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: const AppIcon(
+          child: AppIcon(
             AppIcons.check,
             size: 30,
             color: AppColors.primaryText,

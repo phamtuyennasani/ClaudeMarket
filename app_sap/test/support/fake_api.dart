@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/api/token_store.dart';
 import 'package:app_sap/core/riverpod.dart';
+import 'package:app_sap/core/theme.dart';
 import 'package:app_sap/data/session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -57,6 +58,8 @@ class FakeApi {
   /// bằng `test/fixtures/GET/me.json`. [signedIn] là false: máy vừa đăng xuất (màn Đăng nhập
   /// còn nhớ số điện thoại của lần trước).
   static void install({bool signedIn = true}) {
+    // Bảng màu là biến chung: bài trước đổi sang giao diện tối thì bài sau vẫn bắt đầu ở bản sáng.
+    AppColors.use(AppPalette.light);
     calls.clear();
     bodies.clear();
     overrides.clear();

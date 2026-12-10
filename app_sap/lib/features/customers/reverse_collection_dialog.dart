@@ -228,9 +228,9 @@ class _ReverseDialogState extends ConsumerState<_ReverseDialog> {
         constraints: BoxConstraints(maxWidth: tablet ? 500 : 346),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(radius),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
                 color: kDialogShadow,
                 offset: Offset(0, 24),

@@ -67,7 +67,7 @@ class FilterButton extends StatelessWidget {
     return SizedBox(
       height: compact ? 40 : 48,
       child: Material(
-        color: active ? AppColors.primaryTint : Colors.white,
+        color: active ? AppColors.primaryTint : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radius),
           side: BorderSide(
@@ -129,7 +129,7 @@ class PillButton extends StatelessWidget {
     return SizedBox(
       height: 40,
       child: Material(
-        color: selected ? AppColors.primaryTint : Colors.white,
+        color: selected ? AppColors.primaryTint : AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(
@@ -423,7 +423,7 @@ class _DateBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = value;
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         side: BorderSide(
@@ -475,7 +475,7 @@ Future<(DateTime, DateTime)?> showDateRangeCalendar(
     context: context,
     dialogSize: const Size(360, 420),
     borderRadius: BorderRadius.circular(AppRadius.dialog),
-    dialogBackgroundColor: Colors.white,
+    dialogBackgroundColor: AppColors.surface,
     barrierColor: AppColors.scrim,
     value: [?from, ?to],
     config: CalendarDatePicker2WithActionButtonsConfig(
@@ -588,7 +588,7 @@ class SelectBox extends StatelessWidget {
       );
     }
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         side: BorderSide(
@@ -650,7 +650,7 @@ class _SelectChip extends StatelessWidget {
           GestureDetector(
             onTap: onRemove,
             behavior: HitTestBehavior.opaque,
-            child: const Padding(
+            child: Padding(
               padding: EdgeInsets.all(2),
               child: AppIcon(
                 AppIcons.x,
@@ -764,7 +764,7 @@ class _MultiSelectListState<T> extends State<MultiSelectList<T>> {
           Flexible(
             child: Container(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(AppRadius.card),
               ),
               foregroundDecoration: cardBorder(),
@@ -903,22 +903,22 @@ Future<T?> showAnchoredPanel<T>(
             // Bóng đổ vẽ ngoài khung; nền trắng và viền vẽ trên phần đã cắt góc.
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surface,
                 borderRadius: BorderRadius.circular(AppRadius.lg),
-                boxShadow: const [
+                boxShadow: [
                   BoxShadow(
-                    color: Color(0x2910291F),
+                    color: AppColors.shadow,
                     offset: Offset(0, 12),
                     blurRadius: 28,
                   ),
                 ],
               ),
               child: Material(
-                color: Colors.white,
+                color: AppColors.surface,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadius.lg),
-                  side: const BorderSide(color: AppColors.border),
+                  side: BorderSide(color: AppColors.border),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: builder(context),
@@ -947,7 +947,7 @@ class SelectPanelFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.divider)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),

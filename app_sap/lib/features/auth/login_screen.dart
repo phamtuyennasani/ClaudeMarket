@@ -265,7 +265,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.surface,
         body: SingleChildScrollView(
           child: Stack(
             children: [
@@ -279,8 +279,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               Padding(
                 padding: EdgeInsets.only(top: heroHeight - 22),
                 child: Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.vertical(
                       top: Radius.circular(24),
                     ),
@@ -298,7 +298,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Widget _tabletLayout(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.surface,
       body: SafeArea(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -451,7 +451,7 @@ class _OrDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Expanded(child: HDivider(color: AppColors.border)),
+        Expanded(child: HDivider(color: AppColors.border)),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Text(
@@ -459,7 +459,7 @@ class _OrDivider extends StatelessWidget {
             style: AppText.s(13, c: AppColors.textMuted, lh: 19),
           ),
         ),
-        const Expanded(child: HDivider(color: AppColors.border)),
+        Expanded(child: HDivider(color: AppColors.border)),
       ],
     );
   }

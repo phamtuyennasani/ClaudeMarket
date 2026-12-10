@@ -64,11 +64,11 @@ class _CompactNumberFieldState extends State<CompactNumberField> {
       duration: const Duration(milliseconds: 150),
       height: widget.height,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: border),
         boxShadow: _focused
-            ? const [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
+            ? [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
             : null,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -135,10 +135,10 @@ class MediaButton extends StatelessWidget {
     return SizedBox(
       height: height,
       child: Material(
-        color: Colors.white,
+        color: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: const BorderSide(color: AppColors.borderStrong),
+          side: BorderSide(color: AppColors.borderStrong),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -214,7 +214,7 @@ class EmptyCardState extends StatelessWidget {
     final circle = tablet ? 72.0 : 68.0;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: AppColors.border),
       ),
@@ -229,7 +229,7 @@ class EmptyCardState extends StatelessWidget {
               Container(
                 width: circle,
                 height: circle,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.avatarBg,
                   shape: BoxShape.circle,
                 ),
@@ -348,7 +348,7 @@ class FlexTable extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -409,12 +409,13 @@ class FlexTable extends StatelessWidget {
 class FlexTableRow {
   const FlexTableRow({
     required this.cells,
-    this.color = Colors.white,
+    this._color,
     this.minHeight = 52,
     this.onTap,
   });
   final List<Widget> cells;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? AppColors.surface;
   final double minHeight;
   final VoidCallback? onTap;
 }
@@ -441,7 +442,7 @@ class KeyValueBox extends StatelessWidget {
               decoration: BoxDecoration(
                 border: i == 0
                     ? null
-                    : const Border(top: BorderSide(color: AppColors.divider)),
+                    : Border(top: BorderSide(color: AppColors.divider)),
               ),
               padding: const EdgeInsets.symmetric(
                 horizontal: 14,

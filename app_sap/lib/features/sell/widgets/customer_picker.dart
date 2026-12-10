@@ -304,7 +304,7 @@ class _CustomerRow extends StatelessWidget {
       onTap: onTap,
       radius: AppRadius.lg,
       selected: selected,
-      color: selected ? AppColors.primaryTint : Colors.white,
+      color: selected ? AppColors.primaryTint : AppColors.surface,
       padding: EdgeInsets.symmetric(horizontal: tablet ? 14 : 12),
       child: SizedBox(
         height: tablet ? 62 : 60,

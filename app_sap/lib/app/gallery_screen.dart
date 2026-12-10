@@ -147,13 +147,13 @@ class GalleryScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: AppColors.surface,
         title: Text(
           'Danh mục màn theo Figma',
           style: AppText.s(19, w: AppText.semibold),
         ),
-        bottom: const PreferredSize(
+        bottom: PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: HDivider(color: AppColors.border),
         ),
@@ -195,11 +195,7 @@ class GalleryScreen extends StatelessWidget {
           const SizedBox(height: 24),
           Row(
             children: [
-              const AppIcon(
-                AppIcons.info,
-                size: 16,
-                color: AppColors.textSecondary,
-              ),
+              AppIcon(AppIcons.info, size: 16, color: AppColors.textSecondary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

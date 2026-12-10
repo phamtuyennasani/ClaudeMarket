@@ -175,7 +175,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
       subtitle: tablet
           ? 'Phiếu nhập hàng đầu mối gửi cho $stall'
           : 'Phiếu đầu mối gửi cho $stall',
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.bell,
@@ -339,7 +339,7 @@ class _ReceiptCard extends ConsumerWidget {
                 ),
               ),
               if (done)
-                const AppIcon(
+                AppIcon(
                   AppIcons.right,
                   size: 18,
                   color: AppColors.textSecondary,

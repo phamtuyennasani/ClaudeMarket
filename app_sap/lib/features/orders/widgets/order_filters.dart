@@ -386,7 +386,7 @@ class _PeriodCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppColors.primaryTint : Colors.white,
+      color: selected ? AppColors.primaryTint : AppColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
         side: BorderSide(
@@ -706,7 +706,7 @@ class _ChosenCustomer extends StatelessWidget {
       color: AppColors.primaryTint,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: const BorderSide(color: AppColors.primary),
+        side: BorderSide(color: AppColors.primary),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -768,7 +768,7 @@ Future<CustomerFilter?> showCustomerPickSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Colors.white,
+    backgroundColor: AppColors.surface,
     barrierColor: AppColors.scrim,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(

@@ -26,13 +26,14 @@ class ProductPhoto extends StatelessWidget {
 
   /// Cặp nền và chữ của ô chữ cái, cùng bộ với CRM (`ProductThumb.vue`), bỏ màu đỏ để không lẫn
   /// với báo lỗi.
-  static const _tones = [
-    (Color(0xFFE6F4EC), Color(0xFF0B6B47)),
-    (Color(0xFFDDF4F1), Color(0xFF0F766E)),
-    (Color(0xFFE7EFFE), Color(0xFF1D4ED8)),
-    (Color(0xFFFFEFE2), Color(0xFF9A3412)),
-    (Color(0xFFFEF3C7), Color(0xFF92400E)),
-    (Color(0xFFEFEAFD), Color(0xFF5B34B8)),
+  /// Lấy từ bảng màu đang dùng nên giao diện tối có cặp màu tối.
+  static List<(Color, Color)> get _tones => [
+    (AppColors.primarySoft, AppColors.primaryText),
+    (AppColors.tealBg, AppColors.tealText),
+    (AppColors.blueBg, AppColors.blueText),
+    (AppColors.orangeBg, AppColors.orangeText),
+    (AppColors.warnBg, AppColors.warnText),
+    (AppColors.purpleBg, AppColors.purpleText),
   ];
 
   /// Màu chọn theo tổng mã các chữ của tên, như CRM, nên một sản phẩm cùng màu ở hai nơi.

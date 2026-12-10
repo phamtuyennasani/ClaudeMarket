@@ -67,9 +67,9 @@ class _BiometricConfirmDialogState
         constraints: BoxConstraints(maxWidth: tablet ? 420 : 334),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(22),
-            boxShadow: const [kDialogShadow],
+            boxShadow: [kDialogShadow],
           ),
           clipBehavior: Clip.antiAlias,
           child: SingleChildScrollView(
@@ -96,7 +96,7 @@ class _BiometricConfirmDialogState
                           dimension: circle,
                           child: Center(
                             child: _scanning
-                                ? const AppSpinner(
+                                ? AppSpinner(
                                     color: AppColors.primaryText,
                                     size: 34,
                                   )

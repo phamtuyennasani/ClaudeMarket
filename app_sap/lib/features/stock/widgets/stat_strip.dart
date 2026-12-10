@@ -91,7 +91,7 @@ class StatStrip extends StatelessWidget {
               if (i > 0) const SizedBox(width: 1),
               Expanded(
                 child: Container(
-                  color: Colors.white,
+                  color: AppColors.surface,
                   padding: pad,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

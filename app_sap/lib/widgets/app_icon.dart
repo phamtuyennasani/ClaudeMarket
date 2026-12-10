@@ -3,7 +3,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/theme.dart';
 
-/// Bộ biểu tượng ở trang "Biểu tượng" của file Figma (nét 24 × 24).
+/// Bộ biểu tượng ở trang "Biểu tượng" của file Figma (nét 24 × 24). `sun`, `moon`, `monitor`
+/// (mục Giao diện ở màn Tài khoản) vẽ thêm cùng nét 1,8.
 enum AppIcons {
   leaf,
   shield,
@@ -40,7 +41,10 @@ enum AppIcons {
   spinner,
   history,
   calendar,
-  menu;
+  menu,
+  sun,
+  moon,
+  monitor;
 
   const AppIcons([this._file]);
   final String? _file;
@@ -49,16 +53,12 @@ enum AppIcons {
 }
 
 class AppIcon extends StatelessWidget {
-  const AppIcon(
-    this.icon, {
-    super.key,
-    this.size = 20,
-    this.color = AppColors.text,
-  });
+  const AppIcon(this.icon, {super.key, this.size = 20, this._color});
 
   final AppIcons icon;
   final double size;
-  final Color color;
+  final Color? _color;
+  Color get color => _color ?? AppColors.text;
 
   @override
   Widget build(BuildContext context) {

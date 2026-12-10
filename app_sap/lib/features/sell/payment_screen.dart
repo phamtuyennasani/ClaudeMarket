@@ -53,7 +53,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       subtitle: paymentSubtitle(c.customer, c.lineCount, tablet: tablet),
       onBack: _back,
       tabletShowsBack: true,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       body: Column(
         children: [
           if (_offline) const OfflineBanner(message: kOfflineSaveMessage),
@@ -90,7 +90,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
       child: Container(
         constraints: const BoxConstraints(maxWidth: 760),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadius.dialog),
           border: Border.all(color: AppColors.border),
         ),

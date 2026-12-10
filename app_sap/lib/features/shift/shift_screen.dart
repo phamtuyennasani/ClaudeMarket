@@ -106,7 +106,7 @@ class ShiftScreen extends ConsumerWidget {
           : 'Ca tự mở sau khi chốt ca trước',
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
-      background: tablet ? AppColors.bg : Colors.white,
+      background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: const [ShiftChip(), SizedBox(width: 10), StaffChip()],
       body: body,
     );

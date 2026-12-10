@@ -65,11 +65,7 @@ class CustomerSelectTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            const AppIcon(
-              AppIcons.right,
-              size: 18,
-              color: AppColors.textSecondary,
-            ),
+            AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
           ],
         ),
       ),
@@ -101,11 +97,11 @@ class OrderLineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: AppColors.surface,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.divider)),
           ),
           padding: padding,
@@ -226,7 +222,7 @@ class OrderPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       foregroundDecoration: cardBorder(),
@@ -264,7 +260,7 @@ class OrderPanel extends StatelessWidget {
           const SizedBox(height: 12),
           Expanded(child: loading ? const _LinesSkeleton() : _lines()),
           Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(top: BorderSide(color: AppColors.border)),
             ),
             padding: const EdgeInsets.fromLTRB(16, 13, 16, 16),
@@ -342,12 +338,12 @@ class OrderEmptyHint extends StatelessWidget {
             Container(
               width: 56,
               height: 56,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.avatarBg,
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: const AppIcon(
+              child: AppIcon(
                 AppIcons.receipt,
                 size: 24,
                 color: AppColors.textLabel,
