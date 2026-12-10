@@ -332,9 +332,17 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           money(spent),
           m.expenseCount > 0 ? '${m.expenseCount} khoản chi' : 'chưa nhập',
         ),
-        ShiftStat('Tiền báo cáo', money(m.reportAmount), 'nộp về đầu mối'),
+        ShiftStat(
+          'Tiền báo cáo',
+          money(m.reportAmount),
+          'tổng doanh thu trừ tổng chi, nộp về đầu mối',
+          span: 2,
+          valueColor: AppColors.primaryText,
+        ),
       ];
-      return ShiftStatGrid(items: items, columns: items.length, tablet: true);
+      // Hai hàng 4 cột: hàng trên là tiền thu vào, hàng dưới là hình thức thu,
+      // khoản chi và tiền báo cáo (ô rộng gấp đôi vì là số cần nộp).
+      return ShiftStatGrid(items: items, columns: 4, tablet: true);
     }
     return SummaryBox(
       emphasisSize: 18,
@@ -395,31 +403,59 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     onChanged: (v) => _notifier.setOtherExpense(e.key, amount: parseMoney(v)),
   );
 
-  Widget _otherNote(OtherExpense e) => CountField(
+  Widget _otherNote(OtherExpense e, {bool compact = false}) => CountField(
     controller: _otherOf(e).note,
-    hint: 'Ghi chú (không bắt buộc)',
+    hint: 'Ghi chú, không bắt buộc',
+    compact: compact,
     textInputAction: TextInputAction.next,
     onChanged: (v) => _notifier.setOtherExpense(e.key, note: v),
   );
 
-  Widget _removeOtherButton(OtherExpense e) => IconSquareButton(
-    icon: AppIcons.x,
-    bordered: false,
-    size: 40,
-    color: AppColors.textSecondary,
-    tooltip: 'Bỏ khoản chi này',
-    onPressed: () => _removeOther(e.key),
-  );
+  Widget _removeOtherButton(OtherExpense e, {double size = 40}) =>
+      IconSquareButton(
+        icon: AppIcons.trash,
+        size: size,
+        iconSize: 18,
+        color: AppColors.textSecondary,
+        tooltip: 'Bỏ khoản chi này',
+        onPressed: () => _removeOther(e.key),
+      );
 
-  Widget _addOtherButton({bool expand = false}) => AppButton(
-    label: 'Thêm khoản chi khác',
-    icon: AppIcons.plus,
-    variant: ButtonVariant.secondary,
-    height: 46,
-    fontSize: 15,
-    expand: expand,
-    onPressed: _notifier.addOtherExpense,
-  );
+  /// Nút nền xanh nhạt, chữ xanh: thêm một dòng khoản chi khác.
+  Widget _addOtherButton({bool expand = false}) {
+    final label = Row(
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const AppIcon(AppIcons.plus, size: 18, color: AppColors.primaryText),
+        const SizedBox(width: 8),
+        Text(
+          'Thêm khoản chi khác',
+          style: AppText.s(
+            15,
+            w: AppText.semibold,
+            c: AppColors.primaryText,
+            lh: 20,
+          ),
+        ),
+      ],
+    );
+    return SizedBox(
+      height: 44,
+      child: Material(
+        color: AppColors.primaryTint,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _notifier.addOtherExpense,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: label,
+          ),
+        ),
+      ),
+    );
+  }
 
   /// Câu báo dưới dòng chi khác còn thiếu tên hoặc số tiền (sau khi đã bấm Chốt ca).
   Widget? _otherHint(OtherExpense e) {
@@ -467,8 +503,32 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     );
   }
 
+  /// Dòng "Khoản chi khác ... N khoản" trên các khoản chi khác.
+  Widget _otherExpensesLabel() => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    children: [
+      Expanded(
+        child: Text(
+          'Khoản chi khác',
+          style: AppText.s(
+            13,
+            w: AppText.semibold,
+            c: AppColors.textLabel,
+            lh: 18,
+          ),
+        ),
+      ),
+      Text(
+        '${_model.otherExpenses.length} khoản',
+        style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+      ),
+    ],
+  );
+
   Widget _phoneExpenses() {
     final label = AppText.s(15, lh: 22);
+    final others = _model.otherExpenses;
     return AppCard(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
       child: Column(
@@ -485,45 +545,88 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
               children: [
                 Expanded(child: Text(kind.label, style: label)),
                 const SizedBox(width: 8),
-                SizedBox(width: 160, child: _fixedField(kind)),
+                SizedBox(width: 150, child: _fixedField(kind)),
               ],
             ),
           ],
-          for (final e in _model.otherExpenses) ...[
-            const SizedBox(height: 10),
+          if (others.isNotEmpty) ...[
+            const SizedBox(height: 14),
             const HDivider(),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: _otherName(e)),
-                const SizedBox(width: 8),
-                SizedBox(width: 130, child: _otherAmount(e)),
-                const SizedBox(width: 2),
-                _removeOtherButton(e),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(right: 42),
-              child: _otherNote(e),
-            ),
-            ?_otherHint(e),
+            const SizedBox(height: 12),
+            _otherExpensesLabel(),
           ],
-          const SizedBox(height: 12),
+          // Mỗi khoản khác là một khối nền nhạt: tên và số tiền, dưới là ghi chú và nút bỏ.
+          for (final e in others) ...[
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.subtle,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(color: AppColors.segmentBg),
+              ),
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: _otherName(e)),
+                      const SizedBox(width: 8),
+                      SizedBox(width: 140, child: _otherAmount(e)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(child: _otherNote(e, compact: true)),
+                      const SizedBox(width: 8),
+                      _removeOtherButton(e),
+                    ],
+                  ),
+                  ?_otherHint(e),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           _addOtherButton(expand: true),
         ],
       ),
     );
   }
 
+  /// Tablet: một bảng chung cho mọi khoản chi, cột Khoản chi, Số tiền, Ghi chú
+  /// thẳng hàng giữa ba khoản cố định và các khoản khác.
   Widget _tabletExpenses() {
-    Widget labelled(String text, Widget field) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    const gap = SizedBox(width: 12);
+    const amountWidth = 220.0;
+    const actionWidth = 44.0;
+    Widget row(Widget name, Widget amount, Widget note, Widget action) => Row(
       children: [
-        Text(text, style: AppText.s(13, c: AppColors.textSecondary, lh: 19)),
-        const SizedBox(height: 4),
-        field,
+        Expanded(flex: 3, child: name),
+        gap,
+        SizedBox(width: amountWidth, child: amount),
+        gap,
+        Expanded(flex: 4, child: note),
+        gap,
+        SizedBox(width: actionWidth, child: action),
       ],
+    );
+    Widget line(Widget child, {Widget? below}) => Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [child, ?below],
+      ),
+    );
+    final head = AppText.s(
+      12.5,
+      w: AppText.medium,
+      c: AppColors.textSecondary,
+      lh: 18,
     );
     return Container(
       decoration: BoxDecoration(
@@ -536,32 +639,43 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _expensesHeader(tablet: true),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final kind in ExpenseKind.fixed) ...[
-                Expanded(child: labelled(kind.label, _fixedField(kind))),
-                const SizedBox(width: 12),
-              ],
-              _addOtherButton(),
-            ],
-          ),
-          for (final e in _model.otherExpenses) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(flex: 3, child: _otherName(e)),
-                const SizedBox(width: 12),
-                SizedBox(width: 190, child: _otherAmount(e)),
-                const SizedBox(width: 12),
-                Expanded(flex: 4, child: _otherNote(e)),
-                const SizedBox(width: 4),
-                _removeOtherButton(e),
-              ],
+          const SizedBox(height: 12),
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
-            ?_otherHint(e),
-          ],
+            padding: const EdgeInsets.only(bottom: 8),
+            child: row(
+              Text('Khoản chi', style: head),
+              Text('Số tiền', textAlign: TextAlign.end, style: head),
+              Text('Ghi chú', style: head),
+              const SizedBox.shrink(),
+            ),
+          ),
+          for (final kind in ExpenseKind.fixed)
+            line(
+              row(
+                Text(kind.label, style: AppText.s(15, lh: 22)),
+                _fixedField(kind),
+                Text(
+                  'Khoản cố định',
+                  style: AppText.s(13, c: AppColors.textMuted, lh: 18),
+                ),
+                const SizedBox.shrink(),
+              ),
+            ),
+          for (final e in _model.otherExpenses)
+            line(
+              row(
+                _otherName(e),
+                _otherAmount(e),
+                _otherNote(e),
+                _removeOtherButton(e, size: actionWidth),
+              ),
+              below: _otherHint(e),
+            ),
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerLeft, child: _addOtherButton()),
         ],
       ),
     );
@@ -579,9 +693,10 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       ? CountFieldTone.error
       : CountFieldTone.normal;
 
-  Widget _countField(LotCount l) => CountField(
+  Widget _countField(LotCount l, {String? unit}) => CountField(
     controller: _countOf(l),
     number: true,
+    unit: unit,
     tone: _countTone(l),
     textInputAction: TextInputAction.next,
     onChanged: (v) => _notifier.setCounted(l.lotId, CountField.parseQty(v)),
@@ -619,8 +734,12 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         _money(_model, tablet: false),
         const SizedBox(height: 10),
         _info,
-        if (lots.isEmpty) _noLots,
-        for (final l in lots) ...[const SizedBox(height: 10), _phoneLotCard(l)],
+        if (lots.isEmpty)
+          _noLots
+        else ...[
+          const SizedBox(height: 10),
+          _phoneLotList(lots),
+        ],
         if (_hiddenCount > 0) ...[
           const SizedBox(height: 10),
           AppButton(
@@ -637,15 +756,49 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     );
   }
 
-  Widget _phoneLotCard(LotCount l) {
+  /// Các lô trong một khối liền, mỗi lô một dòng: ảnh, tên, ngày nhận và số trên sổ,
+  /// ô đếm bên phải. Lô khớp sổ không cần chữ nào thêm; lô lệch hiện một dòng báo
+  /// ngay dưới (hao hụt kèm ô ghi lý do, quá số trên sổ, phải đếm lại).
+  Widget _phoneLotList(List<LotCount> lots) {
+    final head = AppText.s(
+      12,
+      w: AppText.medium,
+      c: AppColors.textSecondary,
+      lh: 16,
+    );
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: AppColors.subtle,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Sản phẩm, lô', style: head),
+                Text('Tồn đếm được', style: head),
+              ],
+            ),
+          ),
+          for (final l in lots) ...[
+            const Divider(height: 1, thickness: 1, color: AppColors.divider),
+            _phoneLotRow(l),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneLotRow(LotCount l) {
     final strong = AppText.s(
-      13.5,
+      13,
       w: AppText.semibold,
       c: AppColors.danger,
-      lh: 19.5,
+      lh: 18,
     );
-    final quiet = AppText.s(13, c: AppColors.textSecondary, lh: 19);
-    final Widget status;
+    final quiet = AppText.s(13, c: AppColors.textSecondary, lh: 18);
+    final Widget? status;
     if (l.needsRecount) {
       status = Text('Đếm lại', style: strong.copyWith(color: AppColors.badge));
     } else if (l.isEmpty) {
@@ -654,71 +807,73 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       status = Text('Quá số trên sổ', style: strong);
     } else if (l.hasLoss) {
       status = Text('Hao hụt ${qty(l.lossQty)} ${l.baseUnit}', style: strong);
+    } else if (l.recount) {
+      status = Text('Đã đếm lại', style: quiet);
     } else {
-      status = Text(l.recount ? 'Đã đếm lại' : 'Khớp sổ', style: quiet);
+      status = null;
     }
 
-    Widget labelled(String label, Widget field) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5)),
-        const SizedBox(height: 4),
-        field,
-      ],
-    );
-
     final hint = _lotHint(l);
-    return AppCard(
-      attention: l.hasLoss || l.isOver || l.recount,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: ThumbRow(
+    final flagged = l.hasLoss || l.isOver || l.needsRecount;
+    return ColoredBox(
+      color: flagged ? AppColors.attentionRow : Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                ProductThumb(
                   name: l.productName,
                   url: l.imageUrl,
+                  size: 32,
+                  radius: 8,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         l.productName,
-                        style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.s(14.5, w: AppText.semibold, lh: 18),
                       ),
                       Text(
-                        'Lô nhận ${dayMonth(l.receivedAt)}, trên sổ ${qty(l.bookQty)} ${l.baseUnit}',
+                        'Lô ${dayMonth(l.receivedAt)}, sổ ${qty(l.bookQty)} ${l.baseUnit}',
                         style: AppText.s(
                           12.5,
                           c: AppColors.textSecondary,
-                          lh: 16.5,
+                          lh: 16,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              status,
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 118,
-                child: labelled('Tồn đếm được, ${l.baseUnit}', _countField(l)),
-              ),
-              if (l.hasLoss) ...[
-                const SizedBox(width: 8),
-                Expanded(child: labelled('Ghi chú hao hụt', _noteField(l))),
+                const SizedBox(width: 10),
+                SizedBox(width: 104, child: _countField(l, unit: l.baseUnit)),
               ],
-            ],
-          ),
-          if (hint != null) FieldHint(hint, error: true),
-        ],
+            ),
+            if (status != null || hint != null)
+              Padding(
+                // Thẳng hàng với tên sản phẩm (ảnh 32 cộng khoảng cách 10).
+                padding: const EdgeInsets.fromLTRB(42, 6, 0, 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?status,
+                    if (l.hasLoss) ...[
+                      const SizedBox(height: 6),
+                      _noteField(l, hint: 'Ghi chú hao hụt: dập, héo...'),
+                    ],
+                    if (hint != null) FieldHint(hint, error: true),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

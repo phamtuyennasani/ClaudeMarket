@@ -313,6 +313,28 @@ Yêu cầu: khi chốt ca, sạp ghi các khoản đã chi trong ca. Ba khoản 
 
 Còn để ngỏ: tiền phải nộp có thể âm khi sạp chi nhiều hơn tiền thu được; hộp xác nhận ca của CRM chưa nhận số âm (thực nhận tối thiểu 0), nên trường hợp đó đầu mối ghi chú chênh lệch.
 
+### 2.14 Thẻ lô gọn ở màn chốt ca trên điện thoại (10/12/2026)
+
+Người dùng thấy mỗi lô là một thẻ cao (khoảng 160 điểm), lô cùng sản phẩm lặp ảnh và tên nên màn đếm quá dài. Thiết kế lại trên canvas Claude Design "Thẻ lô gọn ở màn chốt ca" (https://claude.ai/artifact/RcCo6yuf8yybcUkUjrxBFm), ba phương án: A mỗi lô một thẻ dòng, B gộp các lô theo sản phẩm, C danh sách liền một khối. Chọn C vì thấp nhất (khoảng 58 điểm một lô). B chỉ gọn hơn khi một sản phẩm có từ 5 lô trở lên, vì mỗi nhóm tốn thêm một dòng đầu.
+
+| Phần | Đã làm |
+|---|---|
+| `close_shift_screen.dart` | Điện thoại: thay `_phoneLotCard` bằng `_phoneLotList` và `_phoneLotRow`. Một khối trắng có dòng đầu "Sản phẩm, lô / Tồn đếm được", mỗi lô một dòng: ảnh 32, tên, "Lô 05/12, sổ 80 kg", ô đếm rộng 104 có đơn vị ở cuối. Lô khớp sổ không ghi chữ "Khớp sổ" nữa; lô lệch có nền kem và dòng báo ngay dưới (Hao hụt kèm ô ghi lý do, Quá số trên sổ, Đếm lại, Chưa đếm, Đã đếm lại). Tablet giữ nguyên bảng |
+| `count_field.dart` | Thêm `unit`: chữ đơn vị mờ ở cuối ô số lượng |
+| Test | Sửa 3 test theo chữ mới, thêm test "các lô là dòng gọn trong một khối" (hai lô liền nhau cách nhau không quá 60 điểm) |
+
+### 2.15 Vẽ lại khối Chi trong ca (10/12/2026)
+
+Thiết kế ở hai artboard "Chi trong ca, điện thoại" và "Chi trong ca, tablet" trên cùng canvas với mục 2.14.
+
+| Phần | Đã làm |
+|---|---|
+| Điện thoại | Các khoản khác có dòng tiêu đề "Khoản chi khác, N khoản". Mỗi khoản là một khối nền nhạt: tên và số tiền trên một hàng, ghi chú (ô thấp 40) và nút thùng rác có viền ở hàng dưới, thay nút × trơ trọi. Nút "Thêm khoản chi khác" nền xanh nhạt, chữ xanh |
+| Tablet | Một bảng chung cột Khoản chi, Số tiền, Ghi chú: ba khoản cố định ghi "Khoản cố định" ở cột ghi chú, khoản khác cùng cột nên ô số tiền thẳng hàng. Nút thêm nằm dưới các dòng (trước đây nằm cuối hàng khoản cố định, trên các dòng nó thêm ra) |
+| `count_field.dart` | Thêm `compact`: ô cao 40, chữ 14.5, bo 10 |
+| Test | Chữ gợi ý ghi chú đổi thành "Ghi chú, không bắt buộc"; thêm test tablet (ô tiền khoản khác thẳng cột với ô Lương, nút thêm ở dưới dòng mới) |
+| Ô tiền đầu màn (tablet) | Bảy ô một hàng bị cắt chữ ("Thu chuyển kho...") nên xếp lại thành 2 hàng 4 cột: Tổng doanh thu, Tiền đơn mới, Tiền thu nợ, Thu tiền mặt; rồi Thu chuyển khoản, Tổng chi, Tiền báo cáo (rộng 2 cột, số màu xanh, chú thích "tổng doanh thu trừ tổng chi, nộp về đầu mối"). `ShiftStat` có thêm `span` và `valueColor` |
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

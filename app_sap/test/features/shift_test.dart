@@ -128,12 +128,8 @@ Future<void> _closeAndConfirm(WidgetTester tester) async {
 /// Ô nhập của khoản chi cố định [label] (Bốc xếp, Cước xe, Lương). Điện thoại: nhãn và ô
 /// cùng một hàng; tablet: nhãn ở trên ô.
 Finder _fixedExpense(String label, {bool tablet = false}) => find.descendant(
-  of: find
-      .ancestor(
-        of: find.text(label),
-        matching: find.byType(tablet ? Column : Row),
-      )
-      .first,
+  // Điện thoại và tablet đều để tên khoản và ô tiền trên cùng một hàng.
+  of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
   matching: find.byType(TextField),
 );
 
@@ -149,6 +145,9 @@ List<Map<String, dynamic>> _sentExpenses() =>
 List<Map<String, dynamic>> _sentLines() =>
     ((FakeApi.bodies[_closeKey]! as Map)['lines'] as List)
         .cast<Map<String, dynamic>>();
+
+/// Chữ mờ trong ô ghi lý do hao hụt của dòng lô (điện thoại).
+const _lossNoteHint = 'Ghi chú hao hụt: dập, héo...';
 
 void main() {
   setUpAppTests();
@@ -433,12 +432,21 @@ void main() {
     expect(find.text('Tổng chi'), findsOneWidget);
     expect(find.text('chưa nhập'), findsOneWidget);
     expect(find.text('Tiền báo cáo'), findsOneWidget);
-    expect(find.text('nộp về đầu mối'), findsOneWidget);
-    // Bảy ô cùng một hàng.
     expect(
-      tester.getTopLeft(find.text('Tiền báo cáo')).dy,
-      tester.getTopLeft(find.text('Tổng doanh thu')).dy,
+      find.text('tổng doanh thu trừ tổng chi, nộp về đầu mối'),
+      findsOneWidget,
     );
+    // Hai hàng 4 cột: hàng trên bốn ô tiền thu, hàng dưới chuyển khoản, tổng chi
+    // và ô Tiền báo cáo rộng gấp đôi.
+    double top(String t) => tester.getTopLeft(find.text(t)).dy;
+    double left(String t) => tester.getTopLeft(find.text(t)).dx;
+    expect(top('Thu tiền mặt'), top('Tổng doanh thu'));
+    expect(top('Tiền báo cáo'), top('Thu chuyển khoản'));
+    expect(top('Tổng chi'), top('Thu chuyển khoản'));
+    expect(top('Thu chuyển khoản'), greaterThan(top('Tổng doanh thu')));
+    // Cột thẳng hàng giữa hai hàng.
+    expect(left('Thu chuyển khoản'), closeTo(left('Tổng doanh thu'), 1));
+    expect(left('Tiền báo cáo'), closeTo(left('Tiền thu nợ'), 1));
     await unmountApp(tester);
   });
 
@@ -562,6 +570,26 @@ void main() {
   });
 
   testWidgets(
+    'điện thoại: các lô là dòng gọn trong một khối, lô khớp sổ không ghi thêm chữ',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+
+      final first = find.text('Lô 05/12, sổ 80 kg');
+      await tester.scrollUntilVisible(first, 200, scrollable: _listScroll);
+      await _settle(tester);
+      expect(find.text('Sản phẩm, lô'), findsOneWidget);
+      expect(find.text('Khớp sổ'), findsNothing);
+      // Hai lô Cà tím liền nhau, mỗi dòng không quá 60 điểm (thẻ cũ cao khoảng 160).
+      final gap =
+          tester.getTopLeft(find.text('Lô 07/12, sổ 360 kg')).dy -
+          tester.getTopLeft(first).dy;
+      expect(gap, lessThanOrEqualTo(60));
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
     'F02, F03: chốt ca gửi đủ mọi lô kèm Idempotency-Key và đổi ca trong phiên',
     (tester) async {
       setScreenSize(tester, phoneSize);
@@ -578,14 +606,14 @@ void main() {
       await tester.enterText(cabbageField, '42');
       await _settle(tester);
       expect(find.text('Hao hụt 4 kg'), findsOneWidget);
-      expect(find.text('Ghi chú hao hụt'), findsOneWidget);
-      // Ô ghi chú là ô trống duy nhất: ô đếm nào cũng điền sẵn số trên sổ.
+      // Ô ghi lý do hiện ngay dưới dòng lô hao hụt, còn trống.
+      expect(find.text(_lossNoteHint), findsOneWidget);
       await tester.enterText(
         find.byWidgetPredicate(
           (w) =>
               w is TextField &&
               w.controller?.text == '' &&
-              w.decoration?.hintText == null,
+              w.decoration?.hintText == _lossNoteHint,
         ),
         'Bóc lá ngoài',
       );
@@ -670,7 +698,7 @@ void main() {
         scrollable: _listScroll,
       );
       expect(find.text('Đếm lại'), findsOneWidget);
-      expect(find.text('Lô nhận 06/12, trên sổ 36 kg'), findsOneWidget);
+      expect(find.text('Lô 06/12, sổ 36 kg'), findsOneWidget);
       expect(FakeApi.sessionState.shift!.id, 4);
 
       // Chưa đếm lại thì không gửi. Chờ thanh thông báo ẩn để bấm được nút ở chân màn.
@@ -735,7 +763,7 @@ void main() {
       await tester.enterText(_hinted('Tên khoản chi'), 'Đá lạnh');
       await tester.enterText(_hinted('0').last, '40000');
       await tester.enterText(
-        _hinted('Ghi chú (không bắt buộc)'),
+        _hinted('Ghi chú, không bắt buộc'),
         '2 bao giữ rau',
       );
       await _settle(tester);
@@ -806,6 +834,43 @@ void main() {
     expect(_sentExpenses(), isEmpty);
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'tablet: khoản chi khác thành dòng của bảng chi, nút thêm nằm dưới',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+      await _settle(tester);
+
+      final scroll = find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final add = find.text('Thêm khoản chi khác');
+      await tester.scrollUntilVisible(add, 300, scrollable: scroll);
+      await _settle(tester);
+      expect(find.text('Khoản cố định'), findsNWidgets(3));
+      await tester.tap(add);
+      await _settle(tester);
+
+      // Dòng mới cùng cột với ba khoản cố định: ô số tiền thẳng hàng với ô Lương.
+      final name = _hinted('Tên khoản chi');
+      expect(name, findsOneWidget);
+      final amount = _hinted('0').last;
+      expect(
+        tester.getTopRight(amount).dx,
+        closeTo(tester.getTopRight(_fixedExpense('Lương', tablet: true)).dx, 1),
+      );
+      expect(
+        tester.getTopLeft(add).dy,
+        greaterThan(tester.getTopLeft(name).dy),
+      );
+      expect(find.byTooltip('Bỏ khoản chi này'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets(
     'tablet: khối chi dưới bảng lô, ô Tổng chi và Tiền báo cáo đổi theo',
@@ -886,9 +951,9 @@ void main() {
 
     await _closeAndConfirm(tester);
 
-    // Một câu ở thông báo, một câu dưới thẻ lô Su su (cuộn tới thẻ đó, các thẻ có ảnh cao hơn).
+    // Một câu ở thông báo, một câu dưới thẻ lô Su su (cuộn tới dòng lô đó).
     await tester.scrollUntilVisible(
-      find.text('Lô nhận 07/12, trên sổ 210 kg'),
+      find.text('Lô 07/12, sổ 210 kg'),
       200,
       scrollable: _listScroll,
     );

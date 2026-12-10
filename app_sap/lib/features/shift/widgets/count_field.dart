@@ -25,6 +25,8 @@ class CountField extends StatefulWidget {
     this.hint,
     this.number = false,
     this.money = false,
+    this.unit,
+    this.compact = false,
     this.tone = CountFieldTone.normal,
     this.onChanged,
     this.textInputAction,
@@ -39,6 +41,12 @@ class CountField extends StatefulWidget {
   /// Ô số tiền: căn phải, bàn phím số, chèn dấu chấm nghìn khi gõ, có chữ "đ" ở cuối.
   /// Đọc lại bằng `parseMoney`.
   final bool money;
+
+  /// Đơn vị in mờ ở cuối ô số lượng ("kg", "bó").
+  final String? unit;
+
+  /// Ô phụ thấp hơn (40, chữ 14.5, bo 10), như ô ghi chú của khoản chi khác.
+  final bool compact;
   final CountFieldTone tone;
   final ValueChanged<String>? onChanged;
   final TextInputAction? textInputAction;
@@ -90,18 +98,19 @@ class _CountFieldState extends State<CountField> {
         _focused ? AppColors.primary : AppColors.borderStrong,
     };
     final ring = _focused && widget.tone == CountFieldTone.normal;
+    final fontSize = widget.compact ? 14.5 : 16.0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      height: 46,
+      height: widget.compact ? 40 : 46,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: BorderRadius.circular(widget.compact ? 10 : AppRadius.lg),
         border: Border.all(color: border),
         boxShadow: ring
             ? const [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
             : null,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: EdgeInsets.symmetric(horizontal: widget.compact ? 12 : 14),
       alignment: Alignment.center,
       child: TextField(
         controller: widget.controller,
@@ -121,14 +130,14 @@ class _CountFieldState extends State<CountField> {
             : null,
         textInputAction: widget.textInputAction,
         onChanged: widget.onChanged,
-        style: AppText.s(16, lh: 23),
+        style: AppText.s(fontSize, lh: 23),
         decoration: InputDecoration(
           isCollapsed: true,
           border: InputBorder.none,
           hintText: widget.hint,
-          hintStyle: AppText.s(16, c: AppColors.placeholder, lh: 23),
-          suffixText: widget.money ? 'đ' : null,
-          suffixStyle: AppText.s(16, c: AppColors.textSecondary, lh: 23),
+          hintStyle: AppText.s(fontSize, c: AppColors.placeholder, lh: 23),
+          suffixText: widget.money ? 'đ' : widget.unit,
+          suffixStyle: AppText.s(fontSize, c: AppColors.textSecondary, lh: 23),
         ),
       ),
     );

@@ -34,10 +34,22 @@ class ClockTile extends StatelessWidget {
 
 /// Một ô số liệu của ca ("Số đơn / 15 đơn / trong ca này").
 class ShiftStat {
-  const ShiftStat(this.label, this.value, this.caption);
+  const ShiftStat(
+    this.label,
+    this.value,
+    this.caption, {
+    this.span = 1,
+    this.valueColor,
+  });
   final String label;
   final String value;
   final String caption;
+
+  /// Số cột ô này chiếm (ô Tiền báo cáo trên tablet rộng gấp đôi).
+  final int span;
+
+  /// Màu số tiền; mặc định màu chữ thường.
+  final Color? valueColor;
 }
 
 /// Lưới số liệu ca: các ô trắng cách nhau 1 điểm trên nền #E6ECE8, viền ngoài, bo 14.
@@ -83,6 +95,7 @@ class ShiftStatGrid extends StatelessWidget {
                 style: AppText.s(
                   tablet ? 22 : 19,
                   w: AppText.semibold,
+                  c: s.valueColor ?? AppColors.text,
                   lh: tablet ? 29.5 : 25.5,
                 ),
               ),
@@ -103,12 +116,23 @@ class ShiftStatGrid extends StatelessWidget {
     );
   }
 
+  int _spanOf(List<ShiftStat> row) =>
+      row.fold(0, (sum, s) => sum + s.span.clamp(1, columns));
+
   @override
   Widget build(BuildContext context) {
-    final rows = <List<ShiftStat>>[
-      for (var i = 0; i < items.length; i += columns)
-        items.sublist(i, (i + columns).clamp(0, items.length)),
-    ];
+    // Xếp ô vào từng hàng theo số cột mỗi ô chiếm; hết chỗ thì sang hàng mới.
+    final rows = <List<ShiftStat>>[];
+    var used = columns;
+    for (final s in items) {
+      final span = s.span.clamp(1, columns);
+      if (used + span > columns) {
+        rows.add([]);
+        used = 0;
+      }
+      rows.last.add(s);
+      used += span;
+    }
     return Container(
       decoration: BoxDecoration(
         color: AppColors.segmentBg,
@@ -124,12 +148,19 @@ class ShiftStatGrid extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var c = 0; c < columns; c++) ...[
+                  for (var c = 0; c < rows[r].length; c++) ...[
                     if (c > 0) const SizedBox(width: 1),
                     Expanded(
-                      child: c < rows[r].length
-                          ? _cell(rows[r][c])
-                          : const ColoredBox(color: Colors.white),
+                      flex: rows[r][c].span.clamp(1, columns),
+                      child: _cell(rows[r][c]),
+                    ),
+                  ],
+                  // Hàng cuối chưa đủ cột: phần còn lại để trắng.
+                  if (_spanOf(rows[r]) < columns) ...[
+                    const SizedBox(width: 1),
+                    Expanded(
+                      flex: columns - _spanOf(rows[r]),
+                      child: const ColoredBox(color: Colors.white),
                     ),
                   ],
                 ],
