@@ -25,6 +25,12 @@ import StatStrip from '@/components/crm/StatStrip.vue';
 import type { Stat } from '@/components/crm/StatStrip.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { useCrumbs } from '@/composables/useCrumbs';
@@ -430,6 +436,10 @@ const show = computed(() => {
             props.receipt.lines.some((l) => l.received_qty === 0),
     };
 });
+
+/** Chú thích của cột "Bán bình quân" (rê chuột hoặc Tab vào tiêu đề cột). */
+const AVG_HINT =
+    'Giá sạp thực bán cho một đơn vị quy cách nhập (một thùng, một bao...), bình quân qua các đơn bán từ lô này, đã trừ hàng khách trả. "Chưa bán" là lô chưa có đơn nào.';
 
 const priceCols = computed(() => {
     const s = status.value;
@@ -1143,7 +1153,32 @@ function historyLine(row: ActivityRow): string {
                         <th v-if="show.received" class="r">Thực nhận</th>
                         <th v-if="show.result">Kết quả</th>
                         <th v-for="col in priceCols" :key="col.key" class="r">
-                            {{ col.label }}
+                            <TooltipProvider
+                                v-if="col.key === 'avg'"
+                                :delay-duration="150"
+                            >
+                                <Tooltip>
+                                    <TooltipTrigger as-child>
+                                        <span
+                                            class="inline-flex cursor-help items-center gap-1"
+                                            tabindex="0"
+                                            data-hint="avg"
+                                        >
+                                            {{ col.label }}
+                                            <IconInfo
+                                                class="size-3.5 text-ink-4"
+                                            />
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent
+                                        side="top"
+                                        class="max-w-72 text-left text-[13px] leading-5 font-normal"
+                                    >
+                                        {{ AVG_HINT }}
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
+                            <template v-else>{{ col.label }}</template>
                         </th>
                         <th v-if="show.profit" class="r">
                             {{
@@ -1243,12 +1278,18 @@ function historyLine(row: ActivityRow): string {
                             :data-cell="col.key"
                         >
                             <template v-if="col.key === 'avg'">
-                                {{
-                                    line.lot?.avg_sale_price === null ||
-                                    line.lot?.avg_sale_price === undefined
-                                        ? '–'
-                                        : money(line.lot.avg_sale_price)
-                                }}
+                                <span
+                                    v-if="
+                                        line.lot?.avg_sale_price === null ||
+                                        line.lot?.avg_sale_price === undefined
+                                    "
+                                    class="text-ink-4"
+                                >
+                                    Chưa bán
+                                </span>
+                                <template v-else>
+                                    {{ money(line.lot.avg_sale_price) }}
+                                </template>
                             </template>
                             <label
                                 v-else-if="canEdit(line, col.key)"
