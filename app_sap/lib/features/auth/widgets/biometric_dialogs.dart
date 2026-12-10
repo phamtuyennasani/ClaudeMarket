@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../api/api_client.dart';
 import '../../../core/layout.dart';
+import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
@@ -28,15 +30,16 @@ Future<BiometricResult?> showBiometricConfirm(BuildContext context) {
   );
 }
 
-class _BiometricConfirmDialog extends StatefulWidget {
+class _BiometricConfirmDialog extends ConsumerStatefulWidget {
   const _BiometricConfirmDialog();
 
   @override
-  State<_BiometricConfirmDialog> createState() =>
+  ConsumerState<_BiometricConfirmDialog> createState() =>
       _BiometricConfirmDialogState();
 }
 
-class _BiometricConfirmDialogState extends State<_BiometricConfirmDialog> {
+class _BiometricConfirmDialogState
+    extends ConsumerState<_BiometricConfirmDialog> {
   bool _scanning = false;
 
   Future<void> _scan(BiometricResult result) async {
@@ -50,7 +53,7 @@ class _BiometricConfirmDialogState extends State<_BiometricConfirmDialog> {
   @override
   Widget build(BuildContext context) {
     final tablet = isTablet(context);
-    final s = AppSession.instance;
+    final s = ref.watch(sessionProvider);
     final circle = tablet ? 96.0 : 92.0;
 
     return Dialog(
@@ -162,7 +165,7 @@ class _BiometricConfirmDialogState extends State<_BiometricConfirmDialog> {
 /// bằng mật khẩu đầu tiên. Trả về true nếu bấm "Bật".
 Future<bool> showBiometricOffer(BuildContext context) async {
   final tablet = isTablet(context);
-  final s = AppSession.instance;
+  final s = context.providers.read(sessionProvider);
   final device = !tablet
       ? 'Điện thoại này'
       : defaultTargetPlatform == TargetPlatform.iOS
@@ -208,7 +211,9 @@ Future<bool> showBiometricOffer(BuildContext context) async {
 Future<bool> enableBiometricWithFeedback(BuildContext context) async {
   final BiometricOutcome outcome;
   try {
-    outcome = await AppSession.instance.enableBiometric();
+    outcome = await context.providers
+        .read(sessionProvider.notifier)
+        .enableBiometric();
   } on ApiException catch (e) {
     if (context.mounted) showApiError(context, e);
     return false;

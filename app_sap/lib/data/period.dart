@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../core/format.dart';
+import '../core/paged.dart';
+import 'session.dart';
 
 // Bộ lọc dùng chung cho màn Đơn hàng (B01, B05, B06) và Báo cáo (G01):
 // khoảng thời gian, khách. Lệnh `GET /periods` và `GET /customers`,
@@ -305,23 +308,49 @@ class PeriodOptions {
 Future<PeriodOptions> fetchPeriods({int limit = 3}) async =>
     PeriodOptions.fromJson(await _api.get('/periods', query: {'limit': limit}));
 
-/// Giữ lần tải `GET /periods` gần nhất cho các hộp chọn thời gian.
-class PeriodOptionsStore extends ChangeNotifier {
-  PeriodOptionsStore._();
-  static final instance = PeriodOptionsStore._();
+/// Lần tải `GET /periods` gần nhất cho các hộp chọn thời gian.
+@immutable
+class PeriodOptionsState {
+  const PeriodOptionsState({this.options, this.error});
 
-  PeriodOptions? options;
-  Object? error;
+  final PeriodOptions? options;
 
-  /// Tải lại; lỗi giữ ở [error], bản cũ (nếu có) vẫn dùng được.
+  /// Lỗi của lần tải gần nhất; bản cũ ([options], nếu có) vẫn dùng được.
+  final Object? error;
+
+  /// Chưa có gì để hiện và lần tải gần nhất lỗi.
+  bool get failed => options == null && error != null;
+}
+
+/// Các khoảng thời gian để chọn (ba ca gần nhất, 7 ngày, 30 ngày...). Giữ lại giữa các lần
+/// mở hộp để hộp hiện ngay bản cũ trong lúc tải lại; đổi tài khoản thì bỏ.
+/// Hộp nào mở cũng gọi `load()` trước.
+final periodOptionsProvider =
+    NotifierProvider<PeriodOptionsNotifier, PeriodOptionsState>(
+      PeriodOptionsNotifier.new,
+    );
+
+class PeriodOptionsNotifier extends Notifier<PeriodOptionsState> {
+  int _ticket = 0;
+
+  @override
+  PeriodOptionsState build() {
+    ref.watch(accountProvider);
+    _ticket++;
+    return const PeriodOptionsState();
+  }
+
+  /// Tải lại; lỗi giữ ở [PeriodOptionsState.error], bản cũ (nếu có) vẫn dùng được.
   Future<void> load() async {
+    final ticket = ++_ticket;
     try {
-      options = await fetchPeriods();
-      error = null;
+      final options = await fetchPeriods();
+      if (!ref.mounted || ticket != _ticket) return;
+      state = PeriodOptionsState(options: options);
     } on Exception catch (e) {
-      error = e;
+      if (!ref.mounted || ticket != _ticket) return;
+      state = PeriodOptionsState(options: state.options, error: e);
     }
-    notifyListeners();
   }
 }
 
@@ -359,14 +388,81 @@ class FilterCustomer {
   int get hashCode => id.hashCode;
 }
 
-/// `GET /customers?filter=all&q=`: khách sỉ của sạp (trang đầu), tìm tên không dấu
+/// Khách sỉ để chọn trong bộ lọc, tải theo trang (`GET /customers`, mỗi trang 50 khách).
+@immutable
+class FilterCustomerPage implements PagedData<FilterCustomerPage> {
+  const FilterCustomerPage({
+    required this.customers,
+    required this.page,
+    required this.lastPage,
+  });
+
+  factory FilterCustomerPage.fromJson(Json j) {
+    final meta = j.objOrNull('meta') ?? const {};
+    return FilterCustomerPage(
+      customers: j.listOf('data', FilterCustomer.fromJson),
+      page: meta.integerOrNull('current_page') ?? 1,
+      lastPage: meta.integerOrNull('last_page') ?? 1,
+    );
+  }
+
+  /// Khách của các trang đã tải.
+  final List<FilterCustomer> customers;
+
+  @override
+  final int page;
+  final int lastPage;
+
+  @override
+  bool get hasMore => page < lastPage;
+
+  @override
+  FilterCustomerPage append(FilterCustomerPage next) {
+    final seen = {for (final c in customers) c.id};
+    return FilterCustomerPage(
+      customers: [
+        ...customers,
+        ...next.customers.where((c) => !seen.contains(c.id)),
+      ],
+      page: next.page,
+      lastPage: next.lastPage,
+    );
+  }
+}
+
+/// `GET /customers?filter=all&q=&page=`: khách sỉ của sạp, tìm tên không dấu
 /// hoặc số điện thoại.
-Future<List<FilterCustomer>> fetchFilterCustomers({String query = ''}) async {
+Future<FilterCustomerPage> fetchFilterCustomers({
+  String query = '',
+  int page = 1,
+}) async {
   final res = await _api.get(
     '/customers',
-    query: {'filter': 'all', 'q': query.trim()},
+    query: {'filter': 'all', 'q': query.trim(), if (page > 1) 'page': page},
   );
-  return res.listOf('data', FilterCustomer.fromJson);
+  return FilterCustomerPage.fromJson(res);
+}
+
+/// Khách sỉ khớp một từ tìm (rỗng là mọi khách), cho danh sách chọn khách trong bộ lọc.
+/// Sống theo danh sách đang mở; cuộn gần tới cuối thì tải trang sau.
+final filterCustomersProvider = NotifierProvider.autoDispose
+    .family<FilterCustomersNotifier, Paged<FilterCustomerPage>, String>(
+      FilterCustomersNotifier.new,
+    );
+
+class FilterCustomersNotifier extends Notifier<Paged<FilterCustomerPage>>
+    with PagedLoader<FilterCustomerPage> {
+  FilterCustomersNotifier(this.query);
+
+  /// Từ tìm (đã bỏ khoảng trắng hai đầu).
+  final String query;
+
+  @override
+  Paged<FilterCustomerPage> build() => firstLoad();
+
+  @override
+  Future<FilterCustomerPage> fetchPage(int page) =>
+      fetchFilterCustomers(query: query, page: page);
 }
 
 /// Bộ lọc khách của màn Đơn hàng: tất cả, khách lẻ, mọi khách sỉ, hoặc một khách sỉ.

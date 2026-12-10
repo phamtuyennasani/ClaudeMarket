@@ -19,7 +19,7 @@ import { date, dayMonth, money, number, qty, time } from '@/lib/format';
 import { IconAlert, IconClock } from '@/lib/icons';
 import type { Paged, ShiftRow, UnitQty } from '@/types';
 
-// T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay sạp.
+// T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay sạp. Ca đã chốt chờ đầu mối nhận tiền và xác nhận ở trang chi tiết ca.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -53,6 +53,8 @@ const props = defineProps<{
             shrink_qty: number;
             shrink_units: UnitQty[];
         };
+        /** Ca đã chốt, chờ đầu mối nhận tiền và xác nhận. */
+        pending: { count: number; due_amount: number; oldest: string | null };
     };
     /** Giờ CRM bắt đầu báo sạp chưa chốt ca, lấy từ Cài đặt. */
     alert_time: string;
@@ -113,12 +115,23 @@ const stats = computed<Stat[]>(() => {
             value: shrinkText(closed.shrink_units) || '0',
             sub: `ở ${closed.count} sạp đã chốt`,
         },
+        {
+            label: 'Chờ xác nhận',
+            value: `${s.pending.count} ca`,
+            sub:
+                s.pending.count > 0
+                    ? `tiền phải nộp ${money(s.pending.due_amount)}${s.pending.oldest ? `, cũ nhất ca ${dayMonth(s.pending.oldest)}` : ''}`
+                    : 'mọi ca đã chốt đều đã xác nhận',
+            tone: s.pending.count > 0 ? 'warn' : 'default',
+        },
     ];
 });
 
 function tone(shift: ShiftRow) {
     if (shift.status === 'closed') {
-        return 'ok' as const;
+        return shift.confirm_status === 'confirmed'
+            ? ('ok' as const)
+            : ('amber' as const);
     }
 
     return shift.is_due ? ('warn' as const) : ('info' as const);
@@ -126,10 +139,21 @@ function tone(shift: ShiftRow) {
 
 function label(shift: ShiftRow): string {
     if (shift.status === 'closed') {
-        return 'Đã chốt';
+        return shift.confirm_status === 'confirmed'
+            ? 'Đã xác nhận'
+            : 'Chờ xác nhận';
     }
 
     return shift.is_due ? 'Chưa chốt' : 'Đang mở';
+}
+
+/** "thiếu 50.000đ" hoặc "thừa 50.000đ" khi tiền thực nhận khác tiền phải nộp. */
+function diffText(diff: number | null): string {
+    if (!diff) {
+        return '';
+    }
+
+    return diff < 0 ? `thiếu ${money(-diff)}` : `thừa ${money(diff)}`;
 }
 
 // H11 Chốt ca thay
@@ -225,12 +249,12 @@ function reloadSheet() {
 
     <PageHeader
         title="Ca và chốt ca"
-        :description="`Ca tự mở sau khi chốt ca trước. Sạp chốt vào buổi sáng; từ ${alert_time} CRM báo sạp chưa chốt.`"
+        :description="`Ca tự mở sau khi chốt ca trước. Sạp chốt vào buổi sáng; từ ${alert_time} CRM báo sạp chưa chốt. Ca đã chốt chờ đầu mối nhận tiền và xác nhận.`"
     />
 
     <StatStrip :items="stats" />
 
-    <section class="crm-panel" style="--px: 12px; --py: 11px">
+    <section class="crm-panel" style="--px: 9px; --py: 11px">
         <div class="crm-filters">
             <FilterField label="Sạp" :basis="160" :max="200">
                 <StallSelect
@@ -254,6 +278,8 @@ function reloadSheet() {
                     <option value="">Tất cả</option>
                     <option value="open">Đang mở</option>
                     <option value="closed">Đã chốt</option>
+                    <option value="pending">Chờ xác nhận</option>
+                    <option value="confirmed">Đã xác nhận</option>
                 </select>
             </FilterField>
             <FilterField label="Khoảng ngày" :basis="160" :max="220">
@@ -293,6 +319,7 @@ function reloadSheet() {
                         <th>Người chốt</th>
                         <th class="r">Số đơn</th>
                         <th class="r">Doanh thu</th>
+                        <th class="r">Tiền nộp</th>
                         <th class="r">Hao hụt</th>
                         <th />
                     </tr>
@@ -341,6 +368,23 @@ function reloadSheet() {
                         <td class="r">{{ money(shift.revenue) }}</td>
                         <td class="r">
                             <template
+                                v-if="shift.confirm_status === 'confirmed'"
+                            >
+                                {{ money(shift.received_amount) }}
+                                <div
+                                    v-if="shift.confirm_diff"
+                                    class="text-xs font-medium text-danger-fg"
+                                >
+                                    {{ diffText(shift.confirm_diff) }}
+                                </div>
+                            </template>
+                            <template v-else-if="shift.status === 'closed'">
+                                {{ money(shift.due_amount) }}
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td class="r">
+                            <template
                                 v-if="
                                     shift.status === 'closed' &&
                                     (shift.shrink_qty ?? 0) > 0
@@ -363,6 +407,18 @@ function reloadSheet() {
                                 "
                             >
                                 Chốt thay
+                            </button>
+                            <button
+                                v-else-if="shift.can_confirm"
+                                type="button"
+                                class="crm-btn crm-btn-secondary crm-btn-sm"
+                                @click.stop="
+                                    router.visit(
+                                        `/shifts/${shift.id}?confirm=1`,
+                                    )
+                                "
+                            >
+                                Xác nhận
                             </button>
                         </td>
                     </tr>

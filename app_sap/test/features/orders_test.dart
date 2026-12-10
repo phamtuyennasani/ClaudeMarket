@@ -42,6 +42,44 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 /// Nút chính theo nhãn (AppButton).
 Finder _button(String label) => find.widgetWithText(AppButton, label);
 
+/// Một trang `GET /sales` có [count] đơn (id từ [firstId]), dựng từ đơn đầu của tệp mẫu,
+/// để thử danh sách dài hơn một trang.
+http.Response _salesPage({
+  required int page,
+  required int lastPage,
+  required int firstId,
+  int count = 20,
+}) {
+  final body = FakeApi.fixture('GET/sales@per_page=50&range=shift');
+  final sample = (body['data'] as List).first as Map<String, dynamic>;
+  body['data'] = [
+    for (var i = 0; i < count; i++)
+      {...sample, 'id': firstId + i, 'code': 'DB-THU-${firstId + i}'},
+  ];
+  body['meta'] = {
+    'current_page': page,
+    'last_page': lastPage,
+    'per_page': count,
+    'total': count * lastPage,
+  };
+  return http.Response(
+    jsonEncode(body),
+    200,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+/// Số lần đã gọi trang [page] của `GET /sales`.
+int _salesPageCalls(int page) => FakeApi.calls
+    .where((c) => RegExp('^GET /sales\\?.*[?&]page=$page(&|\$)').hasMatch(c))
+    .length;
+
+/// Cuộn danh sách đơn xuống cuối.
+Future<void> _scrollToEnd(WidgetTester tester) async {
+  await tester.drag(find.byType(Scrollable).first, const Offset(0, -6000));
+  await _settle(tester);
+}
+
 void main() {
   setUpAppTests();
 
@@ -148,7 +186,6 @@ void main() {
     tester,
   ) async {
     FakeApi.overrides['GET /sales'] = (_) => throw http.ClientException('x');
-    OrdersStore.instance.page = null;
     setScreenSize(tester, phoneSize);
     await pumpApp(tester, '/don', routes: _routes);
     await _settle(tester);
@@ -266,6 +303,66 @@ void main() {
     },
   );
 
+  testWidgets(
+    'B05: "Chọn ngày" mở lịch chọn ngày đầu rồi ngày cuối, không gõ tay',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don/loc', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Chọn ngày')); // nút trong hàng thời gian
+      await _settle(tester);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+      // Hai ô ngày chưa chọn đều ghi "Chọn ngày"; bấm ô đầu thì mở lịch.
+      expect(find.text('Chọn ngày'), findsNWidgets(3));
+      await tester.tap(find.text('Chọn ngày').at(1));
+      await _settle(tester);
+
+      final picker = find.byType(DatePickerDialog);
+      expect(picker, findsOneWidget);
+      expect(find.text('Từ ngày'), findsWidgets); // tiêu đề lịch
+      await tester.tap(
+        find.descendant(of: picker, matching: find.text('1')).first,
+      );
+      await tester.tap(find.text('OK'));
+      await _settle(tester);
+
+      // Chưa có ngày cuối: lịch ngày cuối tự mở, chọn ngày 1 luôn (một ngày).
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(DatePickerDialog),
+              matching: find.text('1'),
+            )
+            .first,
+      );
+      await tester.tap(find.text('OK'));
+      await _settle(tester);
+
+      final now = DateTime.now();
+      final first = DateTime(now.year, now.month);
+      String two(int v) => v.toString().padLeft(2, '0');
+      final shown = '${two(first.day)}/${two(first.month)}/${first.year}';
+      expect(find.text(shown), findsNWidgets(2)); // ô Từ ngày và Đến ngày
+      await tester.tap(find.textContaining(RegExp(r'^Xem( \d+)? đơn$')));
+      await _settle(tester);
+
+      final iso = '${first.year}-${two(first.month)}-01';
+      expect(
+        FakeApi.calls,
+        contains('GET /sales?from=$iso&to=$iso&per_page=50'),
+      );
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('B06: đơn 7 ngày của một khách, đơn ca đã chốt mở ra chỉ xem', (
     tester,
   ) async {
@@ -318,6 +415,97 @@ void main() {
     final receive = tester.getTopLeft(find.text('Nhận hàng').first);
     expect(orders.dy, greaterThan(sell.dy));
     expect(orders.dy, lessThan(receive.dy));
+    await unmountApp(tester);
+  });
+
+  // ------------------------------------------------- tự tải thêm khi cuộn
+
+  for (final (name, size) in [
+    ('điện thoại', phoneSize),
+    ('tablet', tabletSize),
+  ]) {
+    testWidgets('B01 $name: cuộn tới cuối thì tự tải trang sau, không cần bấm', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /sales'] = (req) {
+        final page = int.parse(req.url.queryParameters['page'] ?? '1');
+        return _salesPage(page: page, lastPage: 2, firstId: page * 100);
+      };
+      setScreenSize(tester, size);
+      await pumpApp(tester, '/don', routes: _routes);
+      await _settle(tester);
+
+      // Trang đầu đã đủ dài: chưa cuộn thì chưa gọi trang sau.
+      expect(_salesPageCalls(2), 0);
+      expect(find.text('Xem thêm'), findsNothing);
+
+      await _scrollToEnd(tester);
+      expect(_salesPageCalls(2), 1);
+      // Tải thêm không làm danh sách nhảy về đầu.
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      expect(position.pixels, greaterThan(500));
+
+      // Đơn cuối của trang 2 hiện ra; hết trang nên cuộn nữa cũng không gọi thêm.
+      await _scrollToEnd(tester);
+      expect(find.text('DB-THU-219'), findsOneWidget);
+      expect(_salesPageCalls(2), 1);
+      expect(_salesPageCalls(3), 0);
+      await unmountApp(tester);
+    });
+  }
+
+  testWidgets(
+    'B01: tải trang sau lỗi thì hiện "Thử lại" cuối danh sách, không tự gọi dồn',
+    (tester) async {
+      var offline = true;
+      FakeApi.overrides['GET /sales'] = (req) {
+        final page = int.parse(req.url.queryParameters['page'] ?? '1');
+        if (page > 1 && offline) throw http.ClientException('offline');
+        return _salesPage(page: page, lastPage: 2, firstId: page * 100);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don', routes: _routes);
+      await _settle(tester);
+
+      await _scrollToEnd(tester);
+      expect(_salesPageCalls(2), 1);
+      expect(_button('Thử lại'), findsOneWidget);
+      expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+
+      // Cuộn lên rồi xuống lại: vẫn chờ người dùng bấm, không gọi lại.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 800));
+      await _settle(tester);
+      await _scrollToEnd(tester);
+      expect(_salesPageCalls(2), 1);
+
+      offline = false;
+      await _tap(tester, _button('Thử lại'));
+      expect(_salesPageCalls(2), 2);
+      await _scrollToEnd(tester);
+      expect(find.text('DB-THU-219'), findsOneWidget);
+      expect(_button('Thử lại'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('B01: trang đầu chưa kín màn thì tự tải tiếp cho kín', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /sales'] = (req) {
+      final page = int.parse(req.url.queryParameters['page'] ?? '1');
+      return _salesPage(page: page, lastPage: 3, firstId: page * 100, count: 2);
+    };
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don', routes: _routes);
+    await _settle(tester);
+    await _settle(tester);
+
+    // Mỗi trang 2 đơn không kín màn tablet: tải lần lượt tới hết 3 trang.
+    expect(_salesPageCalls(2), 1);
+    expect(_salesPageCalls(3), 1);
+    expect(find.text('DB-THU-301'), findsOneWidget);
     await unmountApp(tester);
   });
 
@@ -424,7 +612,7 @@ void main() {
     expect(find.textContaining('Nợ của khách 2.028.000đ'), findsOneWidget);
     expect(router.routerDelegate.currentConfiguration.uri.path, '/don');
     expect(FakeApi.calls, contains('GET /me'));
-    expect(OrdersStore.instance.detail(9)!.total, 2028000);
+    expect(FakeApi.container.read(ordersProvider).detail(9)!.total, 2028000);
     await unmountApp(tester);
   });
 

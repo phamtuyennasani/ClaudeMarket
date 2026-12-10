@@ -1,13 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/paged.dart';
 import '../../data/session.dart';
 
 // Khách sỉ và công nợ (E01 đến E05): mô hình và lệnh gọi `/customers`, `/collections`.
 // Xem `backend/docs/api-app-sap.md`, phần "Khách sỉ và công nợ".
+//
+// Các hàm ở đây chỉ gọi máy chủ. Màn hình ghi qua `customerActionsProvider`
+// (`customers_data.dart`) để danh sách và sổ nợ đang mở tự tải lại sau lệnh ghi.
 
 /// Khách sỉ của sạp (dòng của `GET /customers`, `data` của `GET /customers/{id}`).
 @immutable
@@ -95,7 +97,7 @@ class WholesaleCustomer {
 
 /// Một trang của `GET /customers` kèm `summary` (cả sạp, không theo bộ lọc).
 @immutable
-class CustomerList {
+class CustomerList implements PagedData<CustomerList> {
   const CustomerList({
     required this.customers,
     required this.owingCount,
@@ -129,15 +131,18 @@ class CustomerList {
 
   /// Từ tìm đã gửi kèm (`q`), rỗng là không tìm.
   final String query;
+  @override
   final int page;
   final int lastPage;
 
+  @override
   bool get hasMore => page < lastPage;
 
   /// Đã tải hết danh sách không lọc: tìm tại chỗ được, khỏi gọi máy chủ.
   bool get complete => query.isEmpty && !hasMore;
 
   /// Nối trang kế tiếp.
+  @override
   CustomerList append(CustomerList next) => CustomerList(
     customers: [...customers, ...next.customers],
     owingCount: next.owingCount,
@@ -346,7 +351,7 @@ class ShiftDebtStats {
 
 /// Sổ nợ một khách (`GET /customers/{id}`), các dòng có phân trang.
 @immutable
-class CustomerLedger {
+class CustomerLedger implements PagedData<CustomerLedger> {
   const CustomerLedger({
     required this.customer,
     required this.shift,
@@ -380,11 +385,15 @@ class CustomerLedger {
 
   /// Mới nhất trước.
   final List<LedgerEntry> entries;
+  @override
   final int page;
   final int lastPage;
 
+  @override
   bool get hasMore => page < lastPage;
 
+  /// Nối trang kế tiếp (dòng cũ hơn); số dư và số liệu ca lấy theo trang mới nhất về.
+  @override
   CustomerLedger append(CustomerLedger next) => CustomerLedger(
     customer: next.customer,
     shift: next.shift,
@@ -419,19 +428,6 @@ class CollectionResult {
 
   final DebtCollection collection;
   final WholesaleCustomer customer;
-}
-
-/// Báo cho các màn khách sỉ đang mở tải lại sau mỗi lệnh ghi (thu nợ ở tablet
-/// từ danh sách, thu nợ ở sổ nợ rồi quay về danh sách...).
-class CustomerSync extends ChangeNotifier {
-  CustomerSync._();
-  static final instance = CustomerSync._();
-
-  /// Lựa chọn "Đang nợ / Tất cả" của danh sách, giữ khi đổi giữa `/khach/them` và `/khach`
-  /// (hai màn danh sách cùng nằm trong ngăn trang nên cả hai nghe giá trị này).
-  final showAll = ValueNotifier<bool>(false);
-
-  void changed() => notifyListeners();
 }
 
 ApiClient get _api => ApiClient.instance;
@@ -475,7 +471,6 @@ Future<WholesaleCustomer> createCustomer({
     body: _customerBody(name: name, phone: phone, note: note),
     idempotencyKey: idempotencyKey,
   );
-  _afterWrite();
   return WholesaleCustomer.fromJson(res.obj('data'));
 }
 
@@ -490,7 +485,6 @@ Future<WholesaleCustomer> updateCustomer(
     '/customers/$customerId',
     body: _customerBody(name: name, phone: phone, note: note),
   );
-  _afterWrite();
   return WholesaleCustomer.fromJson(res.obj('data'));
 }
 
@@ -505,7 +499,6 @@ Future<CollectionResult> collectDebt(
     body: {'amount': amount},
     idempotencyKey: idempotencyKey,
   );
-  _afterWrite();
   return CollectionResult.fromJson(res);
 }
 
@@ -522,7 +515,6 @@ Future<CollectionResult> editCollection(
     body: {'amount': amount},
     idempotencyKey: idempotencyKey,
   );
-  _afterWrite();
   return CollectionResult.fromJson(res);
 }
 
@@ -538,7 +530,6 @@ Future<CollectionResult> reverseCollection(
     body: {'reason': reason.trim()},
     idempotencyKey: idempotencyKey,
   );
-  _afterWrite();
   return CollectionResult.fromJson(res);
 }
 
@@ -548,16 +539,6 @@ bool isStaleLedgerError(ApiException e) =>
     e.isNotFound ||
     e.code == 'COLLECTION_EXCEEDS_DEBT' ||
     e.code == 'IDEMPOTENCY_KEY_REUSED';
-
-/// Sau lệnh ghi: các màn khách tải lại, chip ca và số đếm đầu trang lấy lại từ `GET /me`.
-void _afterWrite() {
-  CustomerSync.instance.changed();
-  unawaited(
-    AppSession.instance.refreshMe().catchError((Object _) {
-      // Mất mạng: chip ca cập nhật ở lần tải sau.
-    }),
-  );
-}
 
 Map<String, Object?> _customerBody({
   required String name,

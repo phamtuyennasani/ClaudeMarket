@@ -7,6 +7,7 @@ import PageHeader from '@/components/crm/PageHeader.vue';
 import ReportFilters from '@/components/crm/ReportFilters.vue';
 import StallCode from '@/components/crm/StallCode.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
+import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { useFilters } from '@/composables/useFilters';
 import {
     date,
@@ -32,7 +33,14 @@ defineOptions({
 type Sums = {
     orders_count: number;
     revenue: number;
+    /** Tiền đã thu: tiền bán hàng cộng thu nợ, trừ tiền trả lại khách. */
     collected: number;
+    /** Tiền khách trả cho đơn bán trong kỳ. */
+    sales_paid: number;
+    /** Tiền thu nợ cũ trong kỳ. */
+    debt_collected: number;
+    /** Tiền mặt trả lại khách khi khách trả hàng. */
+    cash_refunded: number;
     new_debt: number;
     profit: number;
     lots_missing_bao_price: number;
@@ -56,6 +64,10 @@ const props = defineProps<{
             work_date: string;
             status: string;
             closed_by: string | null;
+            confirm_status: 'pending' | 'confirmed' | null;
+            due_amount: number | null;
+            received_amount: number | null;
+            confirm_note: string | null;
         })[];
         by_product: {
             product_id: number;
@@ -111,10 +123,7 @@ const stats = computed(() => {
         {
             label: 'Tiền đã thu',
             value: moneyShort(t.collected),
-            sub:
-                t.revenue > 0
-                    ? `${Math.round((t.collected / t.revenue) * 100)}% doanh thu`
-                    : 'tiền bán, cộng thu nợ, trừ tiền trả lại',
+            sub: `bán hàng ${moneyShort(t.sales_paid)}, thu nợ ${moneyShort(t.debt_collected)}${t.cash_refunded > 0 ? `, trả lại khách ${moneyShort(t.cash_refunded)}` : ''}`,
         },
         {
             label: 'Lợi nhuận các sạp',
@@ -130,6 +139,50 @@ const stats = computed(() => {
 });
 
 const empty = computed(() => props.report.by_shift.length === 0);
+
+/** Ca đã chốt trong kỳ, mới nhất trước: tiền phải nộp về đầu mối và số đầu mối thực nhận. */
+const handIns = computed(() =>
+    props.report.by_shift
+        .filter((row) => row.confirm_status !== null)
+        .sort(
+            (a, b) =>
+                b.work_date.localeCompare(a.work_date) ||
+                a.stall_name.localeCompare(b.stall_name),
+        ),
+);
+
+const handInTotals = computed(() => {
+    const done = handIns.value.filter(
+        (row) => row.confirm_status === 'confirmed',
+    );
+    const received = done.reduce(
+        (sum, row) => sum + (row.received_amount ?? 0),
+        0,
+    );
+
+    return {
+        due: handIns.value.reduce((sum, row) => sum + (row.due_amount ?? 0), 0),
+        salesPaid: handIns.value.reduce((sum, row) => sum + row.sales_paid, 0),
+        debtCollected: handIns.value.reduce(
+            (sum, row) => sum + row.debt_collected,
+            0,
+        ),
+        received,
+        diff:
+            received -
+            done.reduce((sum, row) => sum + (row.due_amount ?? 0), 0),
+        pending: handIns.value.length - done.length,
+    };
+});
+
+/** "Khớp", "Thiếu 50.000đ" hoặc "Thừa 50.000đ" so với tiền phải nộp. */
+function diffText(diff: number): string {
+    if (diff === 0) {
+        return 'Khớp';
+    }
+
+    return diff < 0 ? `Thiếu ${money(-diff)}` : `Thừa ${money(diff)}`;
+}
 /** Bảng chỉ liệt kê ca ngày có phát sinh; biểu đồ vẫn vẽ đủ mọi ngày của kỳ. */
 const activeDays = computed(() =>
     props.report.by_day.filter(
@@ -247,6 +300,8 @@ const customerRows = computed(() => {
                             <th>Ca ngày</th>
                             <th class="r">Số đơn</th>
                             <th class="r">Doanh thu</th>
+                            <th class="r">Tiền bán hàng</th>
+                            <th class="r">Thu nợ</th>
                             <th class="r">Tiền đã thu</th>
                             <th class="r">Chưa thu</th>
                             <th class="r">Lợi nhuận sạp</th>
@@ -258,7 +313,18 @@ const customerRows = computed(() => {
                             <td>Ca {{ date(row.date) }}</td>
                             <td class="r">{{ number(row.orders_count) }}</td>
                             <td class="r">{{ money(row.revenue) }}</td>
-                            <td class="r">{{ money(row.collected) }}</td>
+                            <td class="r">{{ money(row.sales_paid) }}</td>
+                            <td class="r">{{ money(row.debt_collected) }}</td>
+                            <td class="r">
+                                {{ money(row.collected) }}
+                                <div
+                                    v-if="row.cash_refunded > 0"
+                                    class="text-xs text-ink-3"
+                                >
+                                    đã trừ {{ money(row.cash_refunded) }} trả
+                                    lại khách
+                                </div>
+                            </td>
                             <td class="r">{{ money(row.new_debt) }}</td>
                             <td class="r font-semibold">
                                 {{ money(row.profit) }}
@@ -272,6 +338,12 @@ const customerRows = computed(() => {
                             </td>
                             <td class="r">
                                 {{ money(report.totals.revenue) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.sales_paid) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.debt_collected) }}
                             </td>
                             <td class="r">
                                 {{ money(report.totals.collected) }}
@@ -304,6 +376,8 @@ const customerRows = computed(() => {
                             <th>Sạp</th>
                             <th class="r">Số đơn</th>
                             <th class="r">Doanh thu</th>
+                            <th class="r">Tiền bán hàng</th>
+                            <th class="r">Thu nợ</th>
                             <th class="r">Tiền đã thu</th>
                             <th class="r">Chưa thu</th>
                             <th class="r">Lợi nhuận sạp</th>
@@ -324,7 +398,18 @@ const customerRows = computed(() => {
                             </td>
                             <td class="r">{{ number(row.orders_count) }}</td>
                             <td class="r">{{ money(row.revenue) }}</td>
-                            <td class="r">{{ money(row.collected) }}</td>
+                            <td class="r">{{ money(row.sales_paid) }}</td>
+                            <td class="r">{{ money(row.debt_collected) }}</td>
+                            <td class="r">
+                                {{ money(row.collected) }}
+                                <div
+                                    v-if="row.cash_refunded > 0"
+                                    class="text-xs text-ink-3"
+                                >
+                                    đã trừ {{ money(row.cash_refunded) }} trả
+                                    lại khách
+                                </div>
+                            </td>
                             <td class="r">{{ money(row.new_debt) }}</td>
                             <td class="r">
                                 <span class="font-semibold">
@@ -339,6 +424,126 @@ const customerRows = computed(() => {
                                 </div>
                             </td>
                             <td class="r">{{ margin(row) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section
+            v-if="handIns.length > 0"
+            class="crm-panel overflow-hidden"
+            style="--px: 14px; --py: 11px"
+        >
+            <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+                <h2 class="crm-panel-title">Tiền nộp về đầu mối theo ca</h2>
+                <span class="text-xs text-ink-3">
+                    ca đã chốt trong kỳ; tiền phải nộp là tiền bán hàng cộng thu
+                    nợ của ca
+                    <template v-if="handInTotals.pending > 0">
+                        , còn {{ handInTotals.pending }} ca chờ xác nhận
+                    </template>
+                </span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Ca ngày</th>
+                            <th>Sạp</th>
+                            <th class="r">Từ bán hàng</th>
+                            <th class="r">Từ thu nợ</th>
+                            <th class="r">Phải nộp</th>
+                            <th class="r">Thực nhận</th>
+                            <th class="r">Chênh lệch</th>
+                            <th>Xác nhận</th>
+                            <th>Ghi chú</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in handIns" :key="row.shift_id">
+                            <td>
+                                <Link
+                                    :href="`/shifts/${row.shift_id}`"
+                                    class="crm-link"
+                                >
+                                    Ca {{ dayMonth(row.work_date) }}
+                                </Link>
+                            </td>
+                            <td>{{ row.stall_name }}</td>
+                            <td class="r">{{ money(row.sales_paid) }}</td>
+                            <td class="r">{{ money(row.debt_collected) }}</td>
+                            <td class="r">
+                                {{ money(row.due_amount) }}
+                                <div
+                                    v-if="row.cash_refunded > 0"
+                                    class="text-xs text-ink-3"
+                                >
+                                    đã trừ {{ money(row.cash_refunded) }} trả
+                                    lại khách
+                                </div>
+                            </td>
+                            <td class="r">
+                                <template
+                                    v-if="row.confirm_status === 'confirmed'"
+                                >
+                                    {{ money(row.received_amount) }}
+                                </template>
+                                <span v-else class="text-ink-3">–</span>
+                            </td>
+                            <td
+                                class="r"
+                                :class="{
+                                    'font-medium text-danger-fg':
+                                        row.confirm_status === 'confirmed' &&
+                                        row.received_amount !== row.due_amount,
+                                }"
+                            >
+                                <template
+                                    v-if="row.confirm_status === 'confirmed'"
+                                >
+                                    {{
+                                        diffText(
+                                            (row.received_amount ?? 0) -
+                                                (row.due_amount ?? 0),
+                                        )
+                                    }}
+                                </template>
+                                <span v-else class="text-ink-3">–</span>
+                            </td>
+                            <td>
+                                <StatusBadge
+                                    :tone="
+                                        row.confirm_status === 'confirmed'
+                                            ? 'ok'
+                                            : 'amber'
+                                    "
+                                >
+                                    {{
+                                        row.confirm_status === 'confirmed'
+                                            ? 'Đã xác nhận'
+                                            : 'Chờ xác nhận'
+                                    }}
+                                </StatusBadge>
+                            </td>
+                            <td class="wrap">{{ row.confirm_note ?? '' }}</td>
+                        </tr>
+                        <tr class="bg-subtle font-semibold">
+                            <td colspan="2">Cộng</td>
+                            <td class="r">
+                                {{ money(handInTotals.salesPaid) }}
+                            </td>
+                            <td class="r">
+                                {{ money(handInTotals.debtCollected) }}
+                            </td>
+                            <td class="r">{{ money(handInTotals.due) }}</td>
+                            <td class="r">
+                                {{ money(handInTotals.received) }}
+                            </td>
+                            <td class="r">
+                                {{ diffText(handInTotals.diff) }}
+                            </td>
+                            <td colspan="2" />
                         </tr>
                     </tbody>
                 </table>

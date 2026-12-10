@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/api/token_store.dart';
 import 'package:app_sap/data/biometrics.dart';
-import 'package:app_sap/data/session.dart';
 import 'package:app_sap/features/auth/routes.dart';
 import 'package:app_sap/features/more/routes.dart';
 import 'package:app_sap/features/more/widgets/more_widgets.dart';
@@ -32,14 +31,13 @@ http.Response _json(Object body, int status) => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
-MemoryTokenStore get _store => AppSession.instance.store as MemoryTokenStore;
+MemoryTokenStore get _store => FakeApi.tokenStore;
 
 /// Đăng nhập (không ghi nhớ), bật vân tay rồi khóa app.
 Future<void> _enableAndLock() async {
-  final s = AppSession.instance;
-  expect(await s.enableBiometric(), BiometricOutcome.success);
-  s.lock();
-  expect(s.locked, isTrue);
+  expect(await FakeApi.session.enableBiometric(), BiometricOutcome.success);
+  FakeApi.session.lock();
+  expect(FakeApi.sessionState.locked, isTrue);
   FakeApi.calls.clear();
   FakeApi.bodies.clear();
 }
@@ -51,11 +49,10 @@ Future<void> _coldStartWithBiometric({bool remember = false}) async {
     ..me = jsonEncode(FakeApi.fixture('GET/me'))
     ..remember = remember
     ..biometricPhone = '0935555447';
-  AppSession.instance
+  FakeApi.session
     ..signOutForTest()
-    ..phone = ''
-    ..biometricPhone = null;
-  await AppSession.instance.restore();
+    ..debugUpdate((s) => s.copyWith(phone: '', biometricPhone: () => null));
+  await FakeApi.session.restore();
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -70,14 +67,16 @@ void main() {
     test(
       'bật khi chưa ghi nhớ: hỏi vân tay, phiên không hết hạn, lưu token',
       () async {
-        final s = AppSession.instance;
-        expect(s.remembered, isFalse);
+        expect(FakeApi.sessionState.remembered, isFalse);
 
-        expect(await s.enableBiometric(), BiometricOutcome.success);
+        expect(
+          await FakeApi.session.enableBiometric(),
+          BiometricOutcome.success,
+        );
 
         expect(FakeApi.biometrics.reasons, hasLength(1));
         expect(FakeApi.bodies['PUT /auth/remember'], {'remember': true});
-        expect(s.biometricEnabled, isTrue);
+        expect(FakeApi.sessionState.biometricEnabled, isTrue);
         expect(_store.biometricPhone, '0935555447');
         expect(_store.token, 'test-token');
         expect(_store.remember, isFalse);
@@ -86,11 +85,8 @@ void main() {
     );
 
     test('đã ghi nhớ thì không cần đổi hạn phiên', () async {
-      AppSession.instance.remembered = true;
-      expect(
-        await AppSession.instance.enableBiometric(),
-        BiometricOutcome.success,
-      );
+      FakeApi.session.debugUpdate((s) => s.copyWith(remembered: true));
+      expect(await FakeApi.session.enableBiometric(), BiometricOutcome.success);
       expect(FakeApi.calls, isNot(contains('PUT /auth/remember')));
       expect(_store.remember, isTrue);
     });
@@ -98,16 +94,21 @@ void main() {
     test(
       'máy chưa cài vân tay hoặc hủy hộp: không bật, không gọi máy chủ',
       () async {
-        final s = AppSession.instance;
         FakeApi.biometrics.isAvailable = false;
-        expect(await s.enableBiometric(), BiometricOutcome.notAvailable);
+        expect(
+          await FakeApi.session.enableBiometric(),
+          BiometricOutcome.notAvailable,
+        );
 
         FakeApi.biometrics
           ..isAvailable = true
           ..outcomes.add(BiometricOutcome.cancelled);
-        expect(await s.enableBiometric(), BiometricOutcome.cancelled);
+        expect(
+          await FakeApi.session.enableBiometric(),
+          BiometricOutcome.cancelled,
+        );
 
-        expect(s.biometricEnabled, isFalse);
+        expect(FakeApi.sessionState.biometricEnabled, isFalse);
         expect(_store.token, isNull);
         expect(FakeApi.calls, isEmpty);
       },
@@ -116,32 +117,33 @@ void main() {
     test(
       'tắt khi chưa ghi nhớ: bỏ token, phiên hết hạn lại sau 16 giờ',
       () async {
-        final s = AppSession.instance;
-        await s.enableBiometric();
+        await FakeApi.session.enableBiometric();
 
-        await s.disableBiometric();
+        await FakeApi.session.disableBiometric();
 
-        expect(s.biometricEnabled, isFalse);
+        expect(FakeApi.sessionState.biometricEnabled, isFalse);
         expect(_store.biometricPhone, isNull);
         expect(_store.token, isNull);
         expect(FakeApi.bodies['PUT /auth/remember'], {'remember': false});
-        expect(s.loggedIn, isTrue);
+        expect(FakeApi.sessionState.loggedIn, isTrue);
       },
     );
   });
 
   group('khóa, mở bằng vân tay', () {
     test('khóa app rồi mở: dùng lại token cũ, không đăng nhập lại', () async {
-      final s = AppSession.instance;
       await _enableAndLock();
-      expect(s.loggedIn, isFalse);
+      expect(FakeApi.sessionState.loggedIn, isFalse);
       expect(ApiClient.instance.token, isNull);
       expect(_store.token, 'test-token');
 
-      expect(await s.unlockWithBiometric(), BiometricOutcome.success);
+      expect(
+        await FakeApi.session.unlockWithBiometric(),
+        BiometricOutcome.success,
+      );
 
-      expect(s.loggedIn, isTrue);
-      expect(s.locked, isFalse);
+      expect(FakeApi.sessionState.loggedIn, isTrue);
+      expect(FakeApi.sessionState.locked, isFalse);
       expect(ApiClient.instance.token, 'test-token');
       expect(FakeApi.calls, ['GET /me']);
     });
@@ -151,19 +153,18 @@ void main() {
         ..token = 'test-token'
         ..me = jsonEncode(FakeApi.fixture('GET/me'))
         ..remember = true;
-      AppSession.instance.signOutForTest();
-      await AppSession.instance.restore();
-      expect(AppSession.instance.loggedIn, isTrue);
-      expect(AppSession.instance.locked, isFalse);
+      FakeApi.session.signOutForTest();
+      await FakeApi.session.restore();
+      expect(FakeApi.sessionState.loggedIn, isTrue);
+      expect(FakeApi.sessionState.locked, isFalse);
     });
 
     testWidgets(
       'mở app đã bật vân tay: không vào thẳng, tự hỏi vân tay, đúng thì vào Bán hàng',
       (tester) async {
         await _coldStartWithBiometric();
-        final s = AppSession.instance;
-        expect(s.loggedIn, isFalse);
-        expect(s.locked, isTrue);
+        expect(FakeApi.sessionState.loggedIn, isFalse);
+        expect(FakeApi.sessionState.locked, isTrue);
         expect(FakeApi.calls, isEmpty);
 
         setScreenSize(tester, phoneSize);
@@ -171,7 +172,7 @@ void main() {
         await _settle(tester);
 
         expect(FakeApi.biometrics.reasons, hasLength(1));
-        expect(s.loggedIn, isTrue);
+        expect(FakeApi.sessionState.loggedIn, isTrue);
         expect(find.text('Màn Bán hàng'), findsOneWidget);
         await unmountApp(tester);
       },
@@ -188,7 +189,7 @@ void main() {
 
         expect(find.text('0935 555 447'), findsOneWidget);
         expect(find.text(_tabletButton), findsOneWidget);
-        expect(AppSession.instance.loggedIn, isFalse);
+        expect(FakeApi.sessionState.loggedIn, isFalse);
 
         await tester.tap(find.text(_tabletButton));
         await _settle(tester);
@@ -235,7 +236,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Thử lại vân tay hoặc khuôn mặt'), findsOneWidget);
-      expect(AppSession.instance.locked, isTrue);
+      expect(FakeApi.sessionState.locked, isTrue);
       expect(FakeApi.calls, isEmpty);
       await unmountApp(tester);
     });
@@ -278,7 +279,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(_phoneButton), findsNothing);
-        expect(AppSession.instance.loggedIn, isFalse);
+        expect(FakeApi.sessionState.loggedIn, isFalse);
         expect(_store.token, isNull);
         // Vân tay vẫn bật cho số này: đăng nhập mật khẩu lần sau lại mở được bằng vân tay.
         expect(_store.biometricPhone, '0935555447');
@@ -302,7 +303,7 @@ void main() {
           return _json({'message': 'Đã đăng xuất khỏi máy này.'}, 200);
         };
 
-        await AppSession.instance.signIn(
+        await FakeApi.session.signIn(
           phone: '0935 555 447',
           password: 'mat-khau-thu',
           remember: false,
@@ -317,8 +318,8 @@ void main() {
         expect(ApiClient.instance.token, 'new-token');
         expect(_store.token, 'new-token');
         expect(_store.remember, isFalse);
-        expect(AppSession.instance.biometricEnabled, isTrue);
-        expect(AppSession.instance.locked, isFalse);
+        expect(FakeApi.sessionState.biometricEnabled, isTrue);
+        expect(FakeApi.sessionState.locked, isFalse);
       },
     );
 
@@ -338,7 +339,7 @@ void main() {
           },
         }, 200);
 
-        await AppSession.instance.signIn(
+        await FakeApi.session.signIn(
           phone: '0908 555 214',
           password: 'mat-khau-thu',
           remember: false,
@@ -349,7 +350,7 @@ void main() {
           (FakeApi.bodies['POST /auth/login']! as Map)['remember'],
           isFalse,
         );
-        expect(AppSession.instance.biometricPhone, isNull);
+        expect(FakeApi.sessionState.biometricPhone, isNull);
         expect(_store.biometricPhone, isNull);
         expect(_store.token, isNull);
         expect(FakeApi.calls, contains('POST /auth/logout'));
@@ -399,7 +400,7 @@ void main() {
     testWidgets('đã bật vân tay: Khóa app giữ phiên, không gọi đăng xuất', (
       tester,
     ) async {
-      await AppSession.instance.enableBiometric();
+      await FakeApi.session.enableBiometric();
       FakeApi.calls.clear();
       final router = await openLogout(tester);
 
@@ -408,8 +409,8 @@ void main() {
       await tester.tap(find.widgetWithText(InkWell, 'Khóa app'));
       await _settle(tester);
 
-      expect(AppSession.instance.loggedIn, isFalse);
-      expect(AppSession.instance.locked, isTrue);
+      expect(FakeApi.sessionState.loggedIn, isFalse);
+      expect(FakeApi.sessionState.locked, isTrue);
       expect(FakeApi.calls, isNot(contains('POST /auth/logout')));
       router.go('/dang-nhap');
       await _settle(tester);
@@ -422,15 +423,15 @@ void main() {
     testWidgets(
       'đã bật vân tay: Đăng xuất hẳn hủy phiên, lần sau nhập mật khẩu',
       (tester) async {
-        await AppSession.instance.enableBiometric();
+        await FakeApi.session.enableBiometric();
         final router = await openLogout(tester);
 
         await tester.tap(find.widgetWithText(InkWell, 'Đăng xuất hẳn'));
         await _settle(tester);
 
         expect(FakeApi.calls, contains('POST /auth/logout'));
-        expect(AppSession.instance.loggedIn, isFalse);
-        expect(AppSession.instance.locked, isFalse);
+        expect(FakeApi.sessionState.loggedIn, isFalse);
+        expect(FakeApi.sessionState.locked, isFalse);
         expect(_store.token, isNull);
         router.go('/dang-nhap');
         await _settle(tester);
@@ -463,7 +464,7 @@ void main() {
           find.textContaining('chưa cài vân tay hoặc khuôn mặt'),
           findsOneWidget,
         );
-        expect(AppSession.instance.biometricEnabled, isFalse);
+        expect(FakeApi.sessionState.biometricEnabled, isFalse);
         await unmountApp(tester);
       },
     );

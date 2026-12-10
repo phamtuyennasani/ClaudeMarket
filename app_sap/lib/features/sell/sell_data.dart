@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
+import '../../core/paged.dart';
 import '../../data/order_draft.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart';
@@ -18,12 +20,10 @@ const kDemoEmptyStock = 'empty-stock';
 /// Từ khóa mẫu ở khung I02 "Tìm sản phẩm, không có kết quả".
 const kDemoNoResultQuery = 'dua leo';
 
-/// Dòng phụ đầu trang: "Sạp A1, đơn thứ 7 của ca".
-String sellSubtitle() {
-  final s = AppSession.instance;
-  final next = s.shift?.nextOrderNo;
-  return next == null ? s.stallName : '${s.stallName}, đơn thứ $next của ca';
-}
+/// Dòng phụ đầu trang: "Sạp A1, đơn thứ 7 của ca". [nextOrderNo] là số của đơn sắp lưu
+/// trong ca đang mở (`shift.next_order_no` của `GET /me`); chưa mở ca thì chỉ có tên sạp.
+String sellSubtitle({required String stallName, required int? nextOrderNo}) =>
+    nextOrderNo == null ? stallName : '$stallName, đơn thứ $nextOrderNo của ca';
 
 /// "Lô nhận 05/12, 2 thùng × 340.000đ"; bịch sửa hệ số thì kèm "(12 kg)".
 String lineCaption(DraftLine l) {
@@ -91,7 +91,108 @@ List<int> roundSuggestions(int total, {required bool retail}) {
   return out.toList();
 }
 
-abstract final class SellSession {
-  /// Đơn vừa lưu ở máy này, để `/ban-hang/da-luu` hiện đúng đơn đó (một lần).
-  static SavedSale? lastSale;
+/// Danh mục còn hàng của sạp (`GET /sell/products`), giữ bởi [SellCatalogNotifier].
+@immutable
+class SellCatalog {
+  const SellCatalog({this.products, this.error, this.loading = false});
+
+  /// `null` khi chưa tải lần nào (hiện khung xương).
+  final List<SellProduct>? products;
+
+  /// Lỗi của lần tải gần nhất khi chưa có [products].
+  final Object? error;
+  final bool loading;
+}
+
+/// Danh mục còn hàng của sạp. Giữ lại giữa các lần mở màn Bán hàng để không phải hiện khung
+/// xương mỗi lần quay lại; tải cả danh mục một lần (ô tìm lọc tại chỗ). Đổi tài khoản thì bỏ
+/// danh mục của người trước (xem [accountProvider]).
+///
+/// Provider không tự tải: màn Bán hàng gọi [SellCatalogNotifier.load] mỗi lần mở.
+final sellCatalogProvider = NotifierProvider<SellCatalogNotifier, SellCatalog>(
+  SellCatalogNotifier.new,
+);
+
+class SellCatalogNotifier extends Notifier<SellCatalog> {
+  int? _stallId;
+
+  /// Tăng mỗi lần tải và mỗi lần đổi tài khoản: kết quả của lần tải cũ về muộn thì bỏ.
+  int _seq = 0;
+
+  @override
+  SellCatalog build() {
+    ref.watch(accountProvider);
+    _seq++;
+    _stallId = null;
+    return const SellCatalog();
+  }
+
+  /// Tải lại danh mục. Lỗi khi chưa có danh mục thì giữ ở [SellCatalog.error] (màn hiện
+  /// "Không tải được"); đã có danh mục cũ thì giữ danh mục cũ và trả lỗi về để báo.
+  Future<Object?> load() async {
+    var products = state.products;
+    final stallId = ref.read(sessionProvider).stallId;
+    if (stallId != _stallId) {
+      _stallId = stallId;
+      products = null;
+    }
+    final seq = ++_seq;
+    state = SellCatalog(products: products, loading: true);
+    try {
+      final list = await fetchSellProducts();
+      if (ref.mounted && seq == _seq) state = SellCatalog(products: list);
+      return null;
+    } on Object catch (e) {
+      if (ref.mounted && seq == _seq) {
+        state = products == null
+            ? SellCatalog(error: e)
+            : SellCatalog(products: products);
+      }
+      return e;
+    }
+  }
+}
+
+/// Khách sỉ của sạp cho màn Chọn khách, tải theo trang: cuộn gần tới cuối thì tải trang sau.
+/// Khóa là từ tìm gửi máy chủ (`q`, đã bỏ khoảng trắng hai đầu); rỗng là mọi khách.
+/// Sống theo hộp chọn khách đang mở, nên mỗi lần mở là danh sách mới (nợ của khách luôn mới).
+final sellCustomersProvider = NotifierProvider.autoDispose
+    .family<SellCustomersNotifier, Paged<CustomerPage>, String>(
+      SellCustomersNotifier.new,
+    );
+
+class SellCustomersNotifier extends Notifier<Paged<CustomerPage>>
+    with PagedLoader<CustomerPage> {
+  SellCustomersNotifier(this.query);
+
+  final String query;
+
+  @override
+  Paged<CustomerPage> build() => firstLoad();
+
+  @override
+  Future<CustomerPage> fetchPage(int page) =>
+      fetchSellCustomers(q: query, page: page);
+}
+
+/// Đơn vừa lưu ở máy này, để `/ban-hang/da-luu` hiện đúng đơn đó (một lần, xem [take]).
+final lastSavedSaleProvider = NotifierProvider<LastSavedSale, SavedSale?>(
+  LastSavedSale.new,
+);
+
+class LastSavedSale extends Notifier<SavedSale?> {
+  @override
+  SavedSale? build() {
+    ref.watch(accountProvider);
+    return null;
+  }
+
+  void set(SavedSale sale) => state = sale;
+
+  /// Lấy đơn vừa lưu ra và quên luôn: mở lại đường dẫn thì hiện đơn mới nhất của ca.
+  SavedSale? take() {
+    final sale = state;
+    state = null;
+    return sale;
+  }
 }

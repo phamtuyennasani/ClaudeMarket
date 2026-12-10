@@ -20,7 +20,12 @@ use Illuminate\Database\Eloquent\Collection;
 class StallReportService
 {
     /** Các chỉ số cộng dồn được qua nhiều ca. */
-    private const SUMS = ['orders_count', 'revenue', 'collected', 'new_debt', 'profit', 'lots_missing_bao_price'];
+    private const SUMS = [
+        'orders_count', 'revenue',
+        // Tiền đã thu (collected) bằng tiền bán hàng (sales_paid) cộng thu nợ cũ (debt_collected), trừ tiền trả lại khách (cash_refunded).
+        'collected', 'sales_paid', 'debt_collected', 'cash_refunded',
+        'new_debt', 'profit', 'lots_missing_bao_price',
+    ];
 
     public function __construct(private readonly MetricsService $metrics) {}
 
@@ -88,6 +93,11 @@ class StallReportService
                 'work_date' => $date,
                 'status' => $shift->status->value,
                 'closed_by' => $shift->closer?->name,
+                // Đầu mối xác nhận ca: tiền phải nộp là tiền đã thu chụp lúc chốt.
+                'confirm_status' => $shift->isOpen() ? null : ($shift->confirmed_at === null ? 'pending' : 'confirmed'),
+                'due_amount' => $shift->isOpen() ? null : (int) $shift->collected,
+                'received_amount' => $shift->confirmed_at === null ? null : (int) $shift->received_amount,
+                'confirm_note' => $shift->confirm_note,
             ] + self::out($row);
         }
 

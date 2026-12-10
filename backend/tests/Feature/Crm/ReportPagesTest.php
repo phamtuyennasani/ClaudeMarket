@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Services\DebtService;
 use Inertia\Testing\AssertableInertia;
 
 /**
@@ -64,6 +65,24 @@ class ReportPagesTest extends CrmWebTestCase
             ->where('report.rows', [])
             ->where('report.summary.profit', null));
         $this->get('/reports/hub-profit?stall_id='.$this->stall->id)->assertNotFound();
+    }
+
+    public function test_stall_revenue_report_splits_money_from_sales_and_from_old_debt(): void
+    {
+        // Đơn 1.515.000đ, khách đưa 1.000.000đ, ghi nợ 515.000đ; sau đó khách trả 200.000đ nợ cũ.
+        $sale = $this->sell();
+        app(DebtService::class)->collect($this->stall, $this->staff, (int) $sale->customer_id, 200000);
+
+        $this->signIn($this->admin)->get('/reports/stall-revenue')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('report.totals.sales_paid', 1000000)
+            ->where('report.totals.debt_collected', 200000)
+            ->where('report.totals.cash_refunded', 0)
+            ->where('report.totals.collected', 1200000)
+            ->where('report.by_stall.0.stall_code', 'A1')
+            ->where('report.by_stall.0.sales_paid', 1000000)
+            ->where('report.by_stall.0.debt_collected', 200000)
+            ->where('report.by_shift.0.sales_paid', 1000000)
+            ->where('report.by_shift.0.debt_collected', 200000));
     }
 
     public function test_stall_revenue_report(): void

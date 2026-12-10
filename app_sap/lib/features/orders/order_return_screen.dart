@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
@@ -19,43 +20,53 @@ import 'orders_api.dart';
 import 'orders_data.dart';
 import 'widgets/order_bits.dart';
 
-/// Số trả lại của từng dòng trong một lần khách trả hàng (B04).
-///
-/// Mỗi lần đổi số, sau một nhịp ngắn gọi `POST /sales/{id}/returns/quote` để máy chủ tính
-/// phần trừ nợ và tiền trả lại. Bấm ghi nhận thì gửi `POST /sales/{id}/returns` kèm
-/// `Idempotency-Key`; mã giữ nguyên cho tới khi ghi được, để mất mạng bấm lại không ghi hai lần.
-class ReturnDraft extends ChangeNotifier {
+/// Số trả lại của từng dòng trong một lần khách trả hàng (B04), giữ bởi [ReturnDraftNotifier].
+@immutable
+class ReturnDraft {
   ReturnDraft(this.sale)
     : _qty = List<num?>.filled(sale.lines.length, 0),
-      _checked = List<bool>.filled(sale.lines.length, false);
+      _checked = List<bool>.filled(sale.lines.length, false),
+      _maxOverride = const {},
+      _lineErrors = const {},
+      quote = null,
+      quoting = false,
+      quoteError = null,
+      submitting = false,
+      submitError = null;
 
-  static const quoteDelay = Duration(milliseconds: 300);
+  const ReturnDraft._(
+    this.sale,
+    this._qty,
+    this._checked,
+    this._maxOverride,
+    this._lineErrors, {
+    required this.quote,
+    required this.quoting,
+    required this.quoteError,
+    required this.submitting,
+    required this.submitError,
+  });
 
   final Sale sale;
   final List<num?> _qty;
   final List<bool> _checked;
 
   /// Số còn trả được máy chủ báo lại (`RETURN_EXCEEDS_SOLD`), theo id dòng.
-  final _maxOverride = <int, double>{};
+  final Map<int, double> _maxOverride;
 
   /// Lỗi của từng dòng từ máy chủ, theo id dòng.
-  final _lineErrors = <int, String>{};
+  final Map<int, String> _lineErrors;
 
-  ReturnQuote? quote;
-  bool quoting = false;
+  final ReturnQuote? quote;
+  final bool quoting;
 
   /// Lỗi tính thử (mất mạng...): vẫn cho ghi nhận, máy chủ tính lại khi ghi.
-  Object? quoteError;
+  final Object? quoteError;
 
-  bool submitting = false;
+  final bool submitting;
 
   /// Lỗi của lần ghi nhận gần nhất, hiện trong khung nhập.
-  String? submitError;
-
-  String? _key;
-  Timer? _timer;
-  int _ticket = 0;
-  bool _disposed = false;
+  final String? submitError;
 
   List<SaleLine> get lines => sale.lines;
 
@@ -90,121 +101,163 @@ class ReturnDraft extends ChangeNotifier {
     for (var i = 0; i < lines.length; i++) valueOf(i),
   ].fold(0, (a, b) => a + b);
 
-  List<Json> get _body => [
+  /// Các dòng gửi máy chủ: dòng đã chọn, số đúng và lớn hơn 0.
+  List<Json> get body => [
     for (var i = 0; i < lines.length; i++)
       if (_checked[i] && !hasError(i) && _qty[i]! > 0)
         {'sale_line_id': lines[i].id, 'quantity': apiQty(_qty[i]!)},
   ];
 
-  bool get _anyError => [
+  bool get anyError => [
     for (var i = 0; i < lines.length; i++) _checked[i] && hasError(i),
   ].contains(true);
 
-  bool get canSubmit => !submitting && !_anyError && _body.isNotEmpty;
+  bool get canSubmit => !submitting && !anyError && body.isNotEmpty;
 
   /// Đã chọn hàng trả nhưng chưa có kết quả tính thử của máy chủ.
-  bool get awaitingQuote => _body.isNotEmpty && quote == null;
+  bool get awaitingQuote => body.isNotEmpty && quote == null;
+
+  static const _keep = Object();
+
+  ReturnDraft _copy({
+    List<num?>? qty,
+    List<bool>? checked,
+    Map<int, double>? maxOverride,
+    Map<int, String>? lineErrors,
+    Object? quote = _keep,
+    bool? quoting,
+    Object? quoteError = _keep,
+    bool? submitting,
+    Object? submitError = _keep,
+  }) => ReturnDraft._(
+    sale,
+    qty ?? _qty,
+    checked ?? _checked,
+    maxOverride ?? _maxOverride,
+    lineErrors ?? _lineErrors,
+    quote: identical(quote, _keep) ? this.quote : quote as ReturnQuote?,
+    quoting: quoting ?? this.quoting,
+    quoteError: identical(quoteError, _keep) ? this.quoteError : quoteError,
+    submitting: submitting ?? this.submitting,
+    submitError: identical(submitError, _keep)
+        ? this.submitError
+        : submitError as String?,
+  );
+
+  /// Bản mới với số trả lại và ô tích của dòng [i].
+  ReturnDraft _withLine(int i, num? qty, bool checked) =>
+      _copy(qty: [..._qty]..[i] = qty, checked: [..._checked]..[i] = checked);
+
+  /// Bản mới ghi lại dòng máy chủ báo trả quá số đã bán (`RETURN_EXCEEDS_SOLD`).
+  ReturnDraft _withServerError(Exception e) {
+    if (e is! ApiException || e.code != 'RETURN_EXCEEDS_SOLD') return this;
+    final id = e.meta['sale_line_id'];
+    final max = e.meta['max_quantity'];
+    if (id is! num) return this;
+    return _copy(
+      lineErrors: {..._lineErrors, id.toInt(): e.message},
+      maxOverride: max is num
+          ? {..._maxOverride, id.toInt(): max.toDouble()}
+          : null,
+    );
+  }
+}
+
+/// Bản nháp trả hàng của một đơn, sống theo hộp (tablet) hoặc màn (điện thoại) đang mở:
+/// đóng lại là bỏ. Đọc `ref.watch(returnDraftProvider(sale))`, ra lệnh qua `.notifier`.
+final returnDraftProvider = NotifierProvider.autoDispose
+    .family<ReturnDraftNotifier, ReturnDraft, Sale>(ReturnDraftNotifier.new);
+
+/// Mỗi lần đổi số, sau một nhịp ngắn gọi `POST /sales/{id}/returns/quote` để máy chủ tính
+/// phần trừ nợ và tiền trả lại. Bấm ghi nhận thì gửi `POST /sales/{id}/returns` kèm
+/// `Idempotency-Key`; mã giữ nguyên cho tới khi ghi được, để mất mạng bấm lại không ghi hai lần.
+class ReturnDraftNotifier extends Notifier<ReturnDraft> {
+  ReturnDraftNotifier(this.sale);
+
+  static const quoteDelay = Duration(milliseconds: 300);
+
+  final Sale sale;
+  String? _key;
+  Timer? _timer;
+  int _ticket = 0;
+
+  @override
+  ReturnDraft build() {
+    // Hộp đã đóng: hủy lần tính thử đang chờ.
+    ref.onDispose(() => _timer?.cancel());
+    return ReturnDraft(sale);
+  }
 
   /// Tích chọn dòng: số trả lại mặc định 1 (hoặc cả phần còn lại nếu chưa tới 1).
   num toggle(int i, bool checked) {
-    if (isDone(i)) return 0;
-    _checked[i] = checked;
-    final max = maxOf(i);
-    _qty[i] = checked ? (max < 1 ? max : 1) : 0;
-    _changed();
-    return _qty[i]!;
+    if (state.isDone(i)) return 0;
+    final max = state.maxOf(i);
+    final num q = checked ? (max < 1 ? max : 1) : 0;
+    _changed(state._withLine(i, q, checked));
+    return q;
   }
 
-  void setQty(int i, num? q) {
-    _qty[i] = q;
-    _checked[i] = q == null || q > 0;
-    _changed();
-  }
+  void setQty(int i, num? q) =>
+      _changed(state._withLine(i, q, q == null || q > 0));
 
-  void _changed() {
+  void _changed(ReturnDraft next) {
     _timer?.cancel();
     _ticket++;
-    quote = null;
-    quoteError = null;
-    quoting = false;
-    submitError = null;
-    _lineErrors.clear();
-    notifyListeners();
-    if (_body.isEmpty || _anyError) return;
+    state = next._copy(
+      quote: null,
+      quoteError: null,
+      quoting: false,
+      submitError: null,
+      lineErrors: const {},
+    );
+    if (state.body.isEmpty || state.anyError) return;
     _timer = Timer(quoteDelay, _runQuote);
   }
 
   Future<void> _runQuote() async {
     final ticket = ++_ticket;
-    quoting = true;
-    notifyListeners();
+    state = state._copy(quoting: true);
     try {
-      final q = await quoteReturn(sale.id, _body);
-      if (_disposed || ticket != _ticket) return;
-      quote = q;
+      final q = await quoteReturn(sale.id, state.body);
+      if (!ref.mounted || ticket != _ticket) return;
+      state = state._copy(quote: q, quoting: false);
     } on Exception catch (e) {
-      if (_disposed || ticket != _ticket) return;
-      quoteError = e;
-      _readError(e);
+      if (!ref.mounted || ticket != _ticket) return;
+      state = state._copy(quoteError: e, quoting: false)._withServerError(e);
     }
-    quoting = false;
-    notifyListeners();
   }
 
-  /// Ghi nhận trả hàng. Trả về kết quả, hoặc `null` khi lỗi (lỗi ở [submitError]).
+  /// Ghi nhận trả hàng. Trả về kết quả, hoặc `null` khi lỗi (lỗi ở [ReturnDraft.submitError]).
   Future<ReturnResult?> submit() async {
-    if (!canSubmit) return null;
+    if (!state.canSubmit) return null;
     _timer?.cancel();
-    _key ??= ApiClient.newIdempotencyKey();
-    submitting = true;
-    submitError = null;
-    notifyListeners();
+    final key = _key ??= ApiClient.newIdempotencyKey();
+    // Lấy trước khi chờ máy chủ: ghi xong vẫn báo được cho kho đơn dù hộp đã đóng.
+    final orders = ref.read(ordersProvider.notifier);
+    state = state._copy(submitting: true, submitError: null);
     try {
-      final res = await createReturn(sale.id, _body, idempotencyKey: _key!);
+      final res = await createReturn(sale.id, state.body, idempotencyKey: key);
       _key = null;
-      OrdersStore.instance.saleChanged(res.sale);
+      orders.saleChanged(res.sale);
+      if (ref.mounted) state = state._copy(submitting: false);
       return res;
     } on Exception catch (e) {
       if (e is ApiException && e.code == 'IDEMPOTENCY_KEY_REUSED') _key = null;
-      submitError = errorText(e);
-      _readError(e);
       if (e is ApiException &&
           (e.isConflict ||
               e.code == 'RETURN_EXCEEDS_SOLD' ||
               e.code == 'IDEMPOTENCY_KEY_REUSED')) {
         // Đơn đã đổi (máy khác, hoặc lần gửi trước đã ghi): tải lại đơn và danh sách.
-        unawaited(OrdersStore.instance.loadDetail(sale.id));
-        unawaited(OrdersStore.instance.load());
+        unawaited(orders.loadDetail(sale.id));
+        unawaited(orders.load());
+      }
+      if (ref.mounted) {
+        state = state
+            ._copy(submitting: false, submitError: errorText(e))
+            ._withServerError(e);
       }
       return null;
-    } finally {
-      if (!_disposed) {
-        submitting = false;
-        notifyListeners();
-      }
     }
-  }
-
-  void _readError(Exception e) {
-    if (e is! ApiException || e.code != 'RETURN_EXCEEDS_SOLD') return;
-    final id = e.meta['sale_line_id'];
-    final max = e.meta['max_quantity'];
-    if (id is num) {
-      _lineErrors[id.toInt()] = e.message;
-      if (max is num) _maxOverride[id.toInt()] = max.toDouble();
-    }
-  }
-
-  /// Thôi dùng bản nháp (hộp đã đóng): hủy lần tính thử đang chờ, không báo đổi nữa.
-  void close() {
-    _disposed = true;
-    _timer?.cancel();
-  }
-
-  @override
-  void dispose() {
-    close();
-    super.dispose();
   }
 }
 
@@ -221,14 +274,14 @@ String returnToast(SaleReturn r) {
 
 /// B04 trên tablet: hộp giữa rộng 720 nằm trên bảng B01. [sale] là chi tiết đơn (có dòng).
 Future<void> showReturnModal(BuildContext context, Sale sale) async {
-  final draft = ReturnDraft(sale);
+  final draftProvider = returnDraftProvider(sale);
   await showAppModal<void>(
     context,
     title: 'Khách trả hàng',
     subtitle:
         'Đơn ${sale.code} của ${sale.customerLabel}, ${sale.paymentLabel.toLowerCase()}',
     tabletWidth: 720,
-    builder: (context) => ReturnForm(draft: draft),
+    builder: (context) => ReturnForm(sale: sale),
     footer: (modalContext) => ModalFooter(
       actions: [
         AppButton(
@@ -236,44 +289,47 @@ Future<void> showReturnModal(BuildContext context, Sale sale) async {
           variant: ButtonVariant.secondary,
           onPressed: () => Navigator.of(modalContext).pop(),
         ),
-        ListenableBuilder(
-          listenable: draft,
-          builder: (_, _) => AppButton(
-            label: 'Ghi nhận trả hàng',
-            icon: AppIcons.check,
-            loading: draft.submitting,
-            onPressed: draft.canSubmit
-                ? () async {
-                    final res = await draft.submit();
-                    if (res == null || !modalContext.mounted) return;
-                    Navigator.of(modalContext).pop();
-                    if (context.mounted) {
-                      showToast(context, returnToast(res.saleReturn));
+        Consumer(
+          builder: (_, ref, _) {
+            final draft = ref.watch(draftProvider);
+            return AppButton(
+              label: 'Ghi nhận trả hàng',
+              icon: AppIcons.check,
+              loading: draft.submitting,
+              onPressed: draft.canSubmit
+                  ? () async {
+                      final res = await ref
+                          .read(draftProvider.notifier)
+                          .submit();
+                      if (res == null || !modalContext.mounted) return;
+                      Navigator.of(modalContext).pop();
+                      if (context.mounted) {
+                        showToast(context, returnToast(res.saleReturn));
+                      }
                     }
-                  }
-                : null,
-          ),
+                  : null,
+            );
+          },
         ),
       ],
     ),
   );
-  // Hộp còn chạy hiệu ứng đóng nên chỉ dừng bản nháp, không hủy hẳn.
-  draft.close();
 }
 
 /// B04 Khách trả hàng trên điện thoại (màn con của chi tiết đơn), tải `GET /sales/{id}`.
-class OrderReturnScreen extends StatefulWidget {
+class OrderReturnScreen extends ConsumerStatefulWidget {
   const OrderReturnScreen({super.key, required this.id});
 
   /// `null` khi đường dẫn không phải id số.
   final int? id;
 
   @override
-  State<OrderReturnScreen> createState() => _OrderReturnScreenState();
+  ConsumerState<OrderReturnScreen> createState() => _OrderReturnScreenState();
 }
 
-class _OrderReturnScreenState extends State<OrderReturnScreen> {
-  ReturnDraft? _draft;
+class _OrderReturnScreenState extends ConsumerState<OrderReturnScreen> {
+  /// Đơn đã tải; bản nháp trả hàng ([returnDraftProvider]) gắn theo đơn này.
+  Sale? _sale;
   Object? _error;
 
   @override
@@ -286,32 +342,25 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
     final id = widget.id;
     if (id == null || !mounted) return;
     setState(() => _error = null);
-    final store = OrdersStore.instance;
-    final sale = await store.loadDetail(id);
+    final sale = await ref.read(ordersProvider.notifier).loadDetail(id);
     if (!mounted) return;
     setState(() {
       if (sale == null) {
-        _error = store.detailError(id);
+        _error = ref.read(ordersProvider).detailError(id);
       } else {
-        _draft = ReturnDraft(sale);
+        _sale = sale;
       }
     });
-  }
-
-  @override
-  void dispose() {
-    _draft?.dispose();
-    super.dispose();
   }
 
   void _back() =>
       goBack(context, widget.id == null ? '/don' : '/don/${widget.id}');
 
-  Future<void> _submit(ReturnDraft draft) async {
-    final res = await draft.submit();
+  Future<void> _submit(Sale sale) async {
+    final res = await ref.read(returnDraftProvider(sale).notifier).submit();
     if (!mounted) return;
     if (res == null) {
-      final e = draft.submitError;
+      final e = ref.read(returnDraftProvider(sale)).submitError;
       if (e != null) showToast(context, e);
       return;
     }
@@ -321,8 +370,8 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final draft = _draft;
-    if (draft == null) {
+    final sale = _sale;
+    if (sale == null) {
       return AppPage(
         tab: NavTab.orders,
         title: 'Khách trả hàng',
@@ -337,7 +386,7 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
               ),
       );
     }
-    final sale = draft.sale;
+    final draft = ref.watch(returnDraftProvider(sale));
     return AppPage(
       tab: NavTab.orders,
       title: 'Khách trả hàng',
@@ -345,42 +394,47 @@ class _OrderReturnScreenState extends State<OrderReturnScreen> {
       onBack: _back,
       background: isTablet(context) ? AppColors.bg : Colors.white,
       tabletShowsBack: true,
-      phoneBottom: ListenableBuilder(
-        listenable: draft,
-        builder: (context, _) => PhoneActionBar(
-          children: [
-            AppButton(
-              label: 'Ghi nhận trả hàng',
-              icon: AppIcons.check,
-              height: 54,
-              loading: draft.submitting,
-              onPressed: draft.canSubmit ? () => _submit(draft) : null,
-            ),
-          ],
-        ),
+      phoneBottom: PhoneActionBar(
+        children: [
+          AppButton(
+            label: 'Ghi nhận trả hàng',
+            icon: AppIcons.check,
+            height: 54,
+            loading: draft.submitting,
+            onPressed: draft.canSubmit ? () => _submit(sale) : null,
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-        child: ReturnForm(draft: draft),
+        child: ReturnForm(sale: sale),
       ),
     );
   }
 }
 
 /// Phần nhập của B04: chọn dòng và số trả lại, khối "Xử lý tiền", ghi chú quy tắc.
-class ReturnForm extends StatefulWidget {
-  const ReturnForm({super.key, required this.draft});
-  final ReturnDraft draft;
+class ReturnForm extends ConsumerStatefulWidget {
+  const ReturnForm({super.key, required this.sale});
+
+  /// Đơn đang trả hàng (có dòng); bản nháp lấy ở [returnDraftProvider].
+  final Sale sale;
 
   @override
-  State<ReturnForm> createState() => _ReturnFormState();
+  ConsumerState<ReturnForm> createState() => _ReturnFormState();
 }
 
-class _ReturnFormState extends State<ReturnForm> {
+class _ReturnFormState extends ConsumerState<ReturnForm> {
   late final List<TextEditingController> _ctrls = [
-    for (var i = 0; i < widget.draft.lines.length; i++)
+    for (var i = 0; i < widget.sale.lines.length; i++)
       TextEditingController(text: '0'),
   ];
+
+  /// Bản nháp của lần dựng này (gán ở đầu [build]).
+  late ReturnDraft _d;
+
+  ReturnDraftNotifier get _draft =>
+      ref.read(returnDraftProvider(widget.sale).notifier);
 
   @override
   void dispose() {
@@ -391,8 +445,8 @@ class _ReturnFormState extends State<ReturnForm> {
   }
 
   void _toggle(int i, bool checked) {
-    if (widget.draft.isDone(i)) return;
-    final q = widget.draft.toggle(i, checked);
+    if (_d.isDone(i)) return;
+    final q = _draft.toggle(i, checked);
     _ctrls[i].text = qty(q);
   }
 
@@ -402,24 +456,22 @@ class _ReturnFormState extends State<ReturnForm> {
       controller: _ctrls[i],
       height: 44,
       textAlign: TextAlign.right,
-      enabled: !widget.draft.isDone(i),
+      enabled: !_d.isDone(i),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
-      error:
-          widget.draft.isChecked(i) &&
-          (widget.draft.hasError(i) || widget.draft.lineError(i) != null),
-      onChanged: (t) => widget.draft.setQty(i, parseQty(t)),
+      error: _d.isChecked(i) && (_d.hasError(i) || _d.lineError(i) != null),
+      onChanged: (t) => _draft.setQty(i, parseQty(t)),
     ),
   );
 
   Widget _unit(int i) => Text(
-    widget.draft.lines[i].unitName,
+    _d.lines[i].unitName,
     style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
   );
 
   /// "Đã mua 6 bịch" hoặc "Đã mua 6 bịch, đã trả 2".
   String _boughtLabel(int i) {
-    final l = widget.draft.lines[i];
+    final l = _d.lines[i];
     final returned = l.returnedQuantity > 0
         ? ', đã trả ${qty(l.returnedQuantity)}'
         : '';
@@ -429,34 +481,31 @@ class _ReturnFormState extends State<ReturnForm> {
   @override
   Widget build(BuildContext context) {
     final tablet = isTablet(context);
-    final d = widget.draft;
-    return ListenableBuilder(
-      listenable: d,
-      builder: (context, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          tablet ? _table() : _cards(),
+    final d = _d = ref.watch(returnDraftProvider(widget.sale));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tablet ? _table() : _cards(),
+        SizedBox(height: tablet ? 14 : 12),
+        if (d.submitError != null) ...[
+          Callout(d.submitError!, tone: CalloutTone.danger),
           SizedBox(height: tablet ? 14 : 12),
-          if (d.submitError != null) ...[
-            Callout(d.submitError!, tone: CalloutTone.danger),
-            SizedBox(height: tablet ? 14 : 12),
-          ],
-          _MoneyBox(draft: d),
-          if (d.quoteError != null && d.submitError == null)
-            FieldHint(errorText(d.quoteError!), error: true),
-          SizedBox(height: tablet ? 14 : 12),
-          const Callout(
-            'Hàng trả nhập lại đúng lô cũ và ghi vào ca đang mở. Đơn trả một phần hoặc ghi nợ thì trừ '
-            'vào nợ trước; đơn đã trả đủ bằng tiền thì trả lại tiền, nợ để nguyên.',
-          ),
         ],
-      ),
+        _MoneyBox(draft: d),
+        if (d.quoteError != null && d.submitError == null)
+          FieldHint(errorText(d.quoteError!), error: true),
+        SizedBox(height: tablet ? 14 : 12),
+        const Callout(
+          'Hàng trả nhập lại đúng lô cũ và ghi vào ca đang mở. Đơn trả một phần hoặc ghi nợ thì trừ '
+          'vào nợ trước; đơn đã trả đủ bằng tiền thì trả lại tiền, nợ để nguyên.',
+        ),
+      ],
     );
   }
 
   /// Điện thoại: thẻ nhiều hàng, mỗi hàng [ô tích] tên / lô / đã mua ... [ô số] đơn vị.
   Widget _cards() {
-    final d = widget.draft;
+    final d = _d;
     final lines = d.lines;
     return AppCard(
       child: Column(
@@ -517,7 +566,7 @@ class _ReturnFormState extends State<ReturnForm> {
 
   /// "Trả 340.000đ" / "Không trả" / lỗi số lượng dưới ô số (điện thoại).
   Widget _rowNote(int i) {
-    final d = widget.draft;
+    final d = _d;
     if (d.isDone(i)) {
       return Text(
         'Đã trả hết',
@@ -544,7 +593,7 @@ class _ReturnFormState extends State<ReturnForm> {
 
   /// Tablet: bảng [ô tích] Sản phẩm và lô / Đã mua / Số trả lại / Giá trị trả.
   Widget _table() {
-    final d = widget.draft;
+    final d = _d;
     final lines = d.lines;
     return Container(
       decoration: BoxDecoration(

@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ProductPackaging;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
+use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\Supplier;
 use App\Models\User;
@@ -148,10 +149,14 @@ class MarketDemoSeeder extends Seeder
 
             // Hôm qua.
             $this->at(-1, '06:05');
-            $this->closeShift($shifts, $a1, $hung, []);
+            $firstShift = $this->closeShift($shifts, $a1, $hung, []);
             $this->at(-1, '08:15');
             $this->bao($a1, $mai, $r2, ['Bắp cải' => 9500, 'Xà lách' => 240000], cost: true);
             $adminReceipts->complete($admin, $r2);
+
+            // Đầu mối nhận đủ tiền ca đầu tiên và xác nhận. Ca chốt sáng nay còn chờ xác nhận.
+            $this->at(-1, '09:40');
+            $shifts->confirm($firstShift, $admin, (int) $firstShift->collected, null);
 
             // Đầu mối trả tiền một nhà cung cấp của phiếu đầu tiên; nhà cung cấp còn lại chưa trả.
             $this->at(-1, '09:00');
@@ -468,7 +473,7 @@ class MarketDemoSeeder extends Seeder
     /**
      * @param  array<string, array{0: int, 1: string}>  $shrink  Tên sản phẩm => [kg hao hụt, ghi chú] của lô cũ nhất.
      */
-    private function closeShift(ShiftService $shifts, Stall $stall, User $user, array $shrink): void
+    private function closeShift(ShiftService $shifts, Stall $stall, User $user, array $shrink): Shift
     {
         $lots = Lot::query()
             ->where('stall_id', $stall->id)
@@ -498,6 +503,6 @@ class MarketDemoSeeder extends Seeder
             ];
         }
 
-        $shifts->close($stall, $user, $lines);
+        return $shifts->close($stall, $user, $lines)['closed'];
     }
 }

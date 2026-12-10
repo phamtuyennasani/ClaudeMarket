@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
@@ -11,6 +12,7 @@ import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'customers_api.dart';
+import 'customers_data.dart';
 
 /// E03 Thu nợ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 760 có bàn phím số (tablet).
 /// Truyền [edit] để sửa số tiền một lần thu trong ca đang mở (`PUT /collections/{id}`);
@@ -66,7 +68,7 @@ Future<CollectionResult?> showCollectDebt(
   return result;
 }
 
-class _CollectBody extends StatefulWidget {
+class _CollectBody extends ConsumerStatefulWidget {
   const _CollectBody({
     super.key,
     required this.customer,
@@ -82,10 +84,10 @@ class _CollectBody extends StatefulWidget {
   final VoidCallback? onReverse;
 
   @override
-  State<_CollectBody> createState() => _CollectBodyState();
+  ConsumerState<_CollectBody> createState() => _CollectBodyState();
 }
 
-class _CollectBodyState extends State<_CollectBody> {
+class _CollectBodyState extends ConsumerState<_CollectBody> {
   late final _amount = TextEditingController(
     text: widget.edit == null ? '' : number(widget.edit!.amount),
   );
@@ -154,18 +156,23 @@ class _CollectBodyState extends State<_CollectBody> {
     final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
     widget.saving.value = true;
     setState(() => _serverError = null);
+    final actions = ref.read(customerActionsProvider);
     try {
       final edit = widget.edit;
       final result = edit == null
-          ? await collectDebt(widget.customer.id, value, idempotencyKey: key)
-          : await editCollection(edit.id, value, idempotencyKey: key);
+          ? await actions.collectDebt(
+              widget.customer.id,
+              value,
+              idempotencyKey: key,
+            )
+          : await actions.editCollection(edit.id, value, idempotencyKey: key);
       if (!mounted) return;
       Navigator.of(context).pop(result);
     } on ApiException catch (e) {
       if (!mounted) return;
       widget.saving.value = false;
       // Nợ hoặc lần thu đã đổi ở máy khác: tải lại sổ và danh sách phía sau.
-      if (isStaleLedgerError(e)) CustomerSync.instance.changed();
+      if (isStaleLedgerError(e)) actions.ledgerChanged();
       if (e.code == 'IDEMPOTENCY_KEY_REUSED') {
         // Lần bấm trước (mất phản hồi) đã lưu với số khác: đóng hộp, xem lại sổ.
         showToast(

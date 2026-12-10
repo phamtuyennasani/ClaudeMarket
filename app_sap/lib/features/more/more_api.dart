@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/paged.dart';
 import '../../data/period.dart';
 
 // ---------------------------------------------------------------------------
@@ -518,8 +521,9 @@ class AppNotice {
         );
 }
 
-/// Một trang hộp thư và số chưa đọc.
-class NoticePage {
+/// Hộp thư đã tải (một hoặc nhiều trang gộp lại) và số chưa đọc.
+@immutable
+class NoticePage implements PagedData<NoticePage> {
   const NoticePage({
     required this.items,
     required this.unreadCount,
@@ -529,10 +533,41 @@ class NoticePage {
 
   final List<AppNotice> items;
   final int unreadCount;
+  @override
   final int page;
   final int lastPage;
 
+  @override
   bool get hasMore => page < lastPage;
+
+  /// Gộp trang sau. Có thông báo mới tới giữa hai lần tải thì trang sau lặp lại vài dòng
+  /// của trang trước: bỏ dòng đã có.
+  @override
+  NoticePage append(NoticePage next) {
+    final seen = {for (final n in items) n.id};
+    return NoticePage(
+      items: [...items, ...next.items.where((n) => !seen.contains(n.id))],
+      unreadCount: next.unreadCount,
+      page: next.page,
+      lastPage: next.lastPage,
+    );
+  }
+
+  /// Thông báo [id] thành đã đọc, số chưa đọc bớt một.
+  NoticePage withRead(String id) => NoticePage(
+    items: [for (final n in items) n.id == id ? n.markedRead() : n],
+    unreadCount: math.max(0, unreadCount - 1),
+    page: page,
+    lastPage: lastPage,
+  );
+
+  /// Mọi thông báo thành đã đọc.
+  NoticePage allRead() => NoticePage(
+    items: [for (final n in items) n.markedRead()],
+    unreadCount: 0,
+    page: page,
+    lastPage: lastPage,
+  );
 }
 
 /// `GET /notifications`: hộp thư, mới nhất trước.

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
@@ -22,14 +23,16 @@ import 'widgets/more_widgets.dart';
 /// G03 Tài khoản: thông tin nhân viên và các máy đang đăng nhập (từ phiên, `GET /me`),
 /// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), đổi mật khẩu (`PUT /me/password`),
 /// đăng xuất máy khác (`DELETE /me/devices/{id}`), đăng xuất máy này.
-class AccountScreen extends StatefulWidget {
+class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
 
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class _AccountScreenState extends ConsumerState<AccountScreen> {
+  SessionNotifier get _session => ref.read(sessionProvider.notifier);
+
   /// Máy khác đang được đăng xuất (nút đang quay).
   int? _signingOut;
 
@@ -43,7 +46,7 @@ class _AccountScreenState extends State<AccountScreen> {
       if (value) {
         await enableBiometricWithFeedback(context);
       } else {
-        await AppSession.instance.disableBiometric();
+        await _session.disableBiometric();
         if (mounted) {
           showToast(context, 'Đã tắt đăng nhập bằng vân tay hoặc khuôn mặt.');
         }
@@ -55,7 +58,8 @@ class _AccountScreenState extends State<AccountScreen> {
 
   /// Đổi mật khẩu xong: máy chủ đã đăng xuất các máy khác, vân tay/khuôn mặt phải bật lại.
   Future<void> _onPasswordChanged(int revoked) async {
-    unawaited(AppSession.instance.disableBiometric());
+    final session = _session;
+    unawaited(session.disableBiometric());
     showToast(
       context,
       revoked > 0
@@ -64,13 +68,14 @@ class _AccountScreenState extends State<AccountScreen> {
           : 'Đã đổi mật khẩu. Các máy khác đã bị đăng xuất. '
                 'Muốn đăng nhập bằng vân tay thì bật lại.',
     );
-    await _refreshMe();
+    await _refreshMe(session);
   }
 
   /// Tải lại danh sách máy đang đăng nhập; lỗi thì giữ bản cũ.
-  Future<void> _refreshMe() async {
+  /// Nhận [session] lấy từ trước khi chờ máy chủ: màn có thể đã đóng lúc gọi hàm này.
+  static Future<void> _refreshMe(SessionNotifier session) async {
     try {
-      await AppSession.instance.refreshMe();
+      await session.refreshMe();
     } on ApiException {
       // Mất mạng: lần mở app sau sẽ tải lại.
     }
@@ -87,14 +92,15 @@ class _AccountScreenState extends State<AccountScreen> {
       danger: true,
     );
     if (!ok || !mounted) return;
+    final session = _session;
     setState(() => _signingOut = d.id);
     try {
       await signOutDevice(d.id);
-      await _refreshMe();
+      await _refreshMe(session);
       if (mounted) showToast(context, 'Đã đăng xuất ${d.name}.');
     } on ApiException catch (e) {
       // Máy đó đã tự đăng xuất (DEVICE_NOT_FOUND): tải lại danh sách.
-      if (e.isNotFound) await _refreshMe();
+      if (e.isNotFound) await _refreshMe(session);
       if (mounted) showApiError(context, e);
     } finally {
       if (mounted) setState(() => _signingOut = null);
@@ -103,87 +109,80 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSession.instance;
+    final s = ref.watch(sessionProvider);
     final tablet = isTablet(context);
 
-    return ListenableBuilder(
-      listenable: s,
-      builder: (context, _) {
-        final profile = _ProfileCard(
-          tablet: tablet,
-          signingOut: _signingOut,
-          onSignOut: _signOutDevice,
-        );
-        final biometric = _BiometricBox(
-          tablet: tablet,
-          value: s.biometricEnabled,
-          onChanged: _setBiometric,
-        );
-        final password = _PasswordCard(
-          tablet: tablet,
-          onChanged: _onPasswordChanged,
-        );
-        return AppPage(
-          tab: NavTab.account,
-          title: 'Tài khoản',
-          subtitle: '${s.staffName}, nhân viên ${s.stallName}',
-          onBack: () => goBack(context, NavTab.more.path),
-          showPhoneNav: true,
-          background: tablet ? AppColors.bg : Colors.white,
-          body: tablet
-              ? SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: AppCard(
-                          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              profile,
-                              const SizedBox(height: 14),
-                              biometric,
-                              const SizedBox(height: 14),
-                              const LogoutButton(),
-                            ],
-                          ),
-                        ),
+    final profile = _ProfileCard(
+      tablet: tablet,
+      signingOut: _signingOut,
+      onSignOut: _signOutDevice,
+    );
+    final biometric = _BiometricBox(
+      tablet: tablet,
+      value: s.biometricEnabled,
+      onChanged: _setBiometric,
+    );
+    final password = _PasswordCard(
+      tablet: tablet,
+      onChanged: _onPasswordChanged,
+    );
+    return AppPage(
+      tab: NavTab.account,
+      title: 'Tài khoản',
+      subtitle: '${s.staffName}, nhân viên ${s.stallName}',
+      onBack: () => goBack(context, NavTab.more.path),
+      showPhoneNav: true,
+      background: tablet ? AppColors.bg : Colors.white,
+      body: tablet
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: AppCard(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          profile,
+                          const SizedBox(height: 14),
+                          biometric,
+                          const SizedBox(height: 14),
+                          const LogoutButton(),
+                        ],
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(child: password),
-                    ],
-                  ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                  children: [
-                    AppCard(padding: const EdgeInsets.all(14), child: profile),
-                    const SizedBox(height: 12),
-                    AppCard(
-                      padding: const EdgeInsets.all(14),
-                      child: biometric,
                     ),
-                    const SizedBox(height: 12),
-                    password,
-                    const SizedBox(height: 12),
-                    const LogoutButton(),
-                  ],
-                ),
-        );
-      },
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(child: password),
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+              children: [
+                AppCard(padding: const EdgeInsets.all(14), child: profile),
+                const SizedBox(height: 12),
+                AppCard(padding: const EdgeInsets.all(14), child: biometric),
+                const SizedBox(height: 12),
+                password,
+                const SizedBox(height: 12),
+                const LogoutButton(),
+              ],
+            ),
     );
   }
 }
 
 /// Ảnh đại diện chữ "TM" tròn nền xanh nhạt.
-class _Avatar extends StatelessWidget {
+class _Avatar extends ConsumerWidget {
   const _Avatar({required this.tablet});
   final bool tablet;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final staffName = ref.watch(sessionProvider.select((s) => s.staffName));
     final size = tablet ? 56.0 : 52.0;
     return Container(
       width: size,
@@ -194,7 +193,7 @@ class _Avatar extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: Text(
-        InitialsAvatar.initialsOf(AppSession.instance.staffName),
+        InitialsAvatar.initialsOf(staffName),
         style: tablet
             ? AppText.s(
                 18,
@@ -214,7 +213,7 @@ class _Avatar extends StatelessWidget {
 }
 
 /// Tên, số đăng nhập và bảng Sạp / Máy này / Máy khác, mỗi máy khác có nút đăng xuất.
-class _ProfileCard extends StatelessWidget {
+class _ProfileCard extends ConsumerWidget {
   const _ProfileCard({
     required this.tablet,
     required this.signingOut,
@@ -227,8 +226,8 @@ class _ProfileCard extends StatelessWidget {
   final ValueChanged<SessionDevice> onSignOut;
 
   @override
-  Widget build(BuildContext context) {
-    final s = AppSession.instance;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(sessionProvider);
     final others = s.otherDevices;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

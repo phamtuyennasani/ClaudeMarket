@@ -1,17 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/layout.dart';
+import '../../../core/paged.dart';
 import '../../../core/theme.dart';
 import '../../../data/order_draft.dart';
-import '../../../data/session.dart';
+import '../../../data/session.dart' show formatPhone;
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/inputs.dart';
+import '../../../widgets/load_more.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../sell_api.dart';
@@ -44,35 +47,28 @@ Future<void> showCustomerPicker(BuildContext context) {
   );
 }
 
-/// Ô tìm khách, dòng "Khách lẻ", các khách sỉ (`GET /customers?filter=all`) và nút "Thêm khách sỉ".
-/// Bấm một dòng thì đặt khách cho [OrderDraft] rồi gọi [onPicked].
+/// Ô tìm khách, dòng "Khách lẻ", các khách sỉ (`GET /customers?filter=all`, tải theo trang)
+/// và nút "Thêm khách sỉ". Bấm một dòng thì đặt khách cho đơn đang tạo rồi gọi [onPicked].
 ///
-/// Tìm tại chỗ trên danh sách đã tải (tên không dấu, số điện thoại). Sạp có nhiều khách hơn
-/// một trang thì tìm thêm trên máy chủ bằng `q`.
-class CustomerPickerBody extends StatefulWidget {
+/// Cuộn gần tới cuối thì tải trang sau ([sellCustomersProvider]). Tìm tại chỗ trên các trang
+/// đã tải (tên không dấu, số điện thoại); sạp còn khách chưa tải về thì tìm thêm trên máy chủ
+/// bằng `q` sau khi ngừng gõ 300 ms, kết quả đó cũng tải theo trang.
+///
+/// Đặt trong một khung cuộn dọc (thân hộp thoại của `showAppModal`, hoặc màn Chọn khách).
+class CustomerPickerBody extends ConsumerStatefulWidget {
   const CustomerPickerBody({super.key, required this.onPicked});
   final VoidCallback onPicked;
 
   @override
-  State<CustomerPickerBody> createState() => _CustomerPickerBodyState();
+  ConsumerState<CustomerPickerBody> createState() => _CustomerPickerBodyState();
 }
 
-class _CustomerPickerBodyState extends State<CustomerPickerBody> {
+class _CustomerPickerBodyState extends ConsumerState<CustomerPickerBody> {
   final _search = TextEditingController();
-  CustomerPage? _page;
-  Object? _error;
 
-  /// Kết quả tìm trên máy chủ cho [_remoteQuery] (chỉ khi danh sách chưa đủ).
-  List<DraftCustomer>? _remote;
-  String _remoteQuery = '';
+  /// Từ đang hỏi máy chủ (chỉ khi danh sách chưa tải hết); rỗng là không hỏi.
+  String _asked = '';
   Timer? _debounce;
-  int _seq = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
 
   @override
   void dispose() {
@@ -81,61 +77,18 @@ class _CustomerPickerBodyState extends State<CustomerPickerBody> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    if (_error != null) setState(() => _error = null);
-    try {
-      final page = await fetchSellCustomers();
-      if (!mounted) return;
-      setState(() => _page = page);
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e);
-    }
-  }
-
   void _onSearch(String _) {
     setState(() {});
-    if (!(_page?.partial ?? false)) return;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), _searchRemote);
-  }
-
-  Future<void> _searchRemote() async {
-    final q = _search.text.trim();
-    if (q.isEmpty) return;
-    final seq = ++_seq;
-    try {
-      final page = await fetchSellCustomers(q: q);
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _remote = page.customers;
-        _remoteQuery = q;
-      });
-    } on Object {
-      // Giữ kết quả lọc tại chỗ.
-    }
-  }
-
-  List<DraftCustomer> get _matches {
-    final text = _search.text.trim();
-    final q = foldVietnamese(text);
-    final digits = text.replaceAll(RegExp(r'[^0-9]'), '');
-    bool match(DraftCustomer c) =>
-        foldVietnamese(c.name).contains(q) ||
-        (digits.isNotEmpty &&
-            (c.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '').contains(digits));
-    final loaded = _page?.customers ?? const <DraftCustomer>[];
-    if (q.isEmpty) return [DraftCustomer.retail, ...loaded];
-    final remote = _remoteQuery == text ? _remote : null;
-    return [
-      if (match(DraftCustomer.retail)) DraftCustomer.retail,
-      ...?remote,
-      if (remote == null) ...loaded.where(match),
-    ];
+    final all = ref.read(sellCustomersProvider('')).data;
+    if (!(all?.hasMore ?? false)) return;
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _asked = _search.text.trim());
+    });
   }
 
   void _pick(DraftCustomer c) {
-    OrderDraft.instance.setCustomer(c);
+    ref.read(orderDraftProvider.notifier).setCustomer(c);
     widget.onPicked();
   }
 
@@ -148,9 +101,41 @@ class _CustomerPickerBodyState extends State<CustomerPickerBody> {
   @override
   Widget build(BuildContext context) {
     final tablet = isTablet(context);
-    final selectedId = OrderDraft.instance.customer.id;
-    final matches = _matches;
-    final loading = _page == null && _error == null;
+    final selectedId = ref.watch(
+      orderDraftProvider.select((d) => d.customer.id),
+    );
+    final text = _search.text.trim();
+    final all = ref.watch(sellCustomersProvider(''));
+    // Kết quả tìm trên máy chủ cho đúng chữ đang gõ; chưa về (hoặc lỗi) thì giữ kết quả lọc tại chỗ.
+    final remote = _asked.isNotEmpty && _asked == text
+        ? ref.watch(sellCustomersProvider(_asked))
+        : null;
+    final found = remote?.data?.customers;
+
+    final q = foldVietnamese(text);
+    final digits = text.replaceAll(RegExp(r'[^0-9]'), '');
+    bool match(DraftCustomer c) =>
+        foldVietnamese(c.name).contains(q) ||
+        (digits.isNotEmpty &&
+            (c.phone ?? '').replaceAll(RegExp(r'[^0-9]'), '').contains(digits));
+    final loaded = all.data?.customers ?? const <DraftCustomer>[];
+    final matches = q.isEmpty
+        ? [DraftCustomer.retail, ...loaded]
+        : [
+            if (match(DraftCustomer.retail)) DraftCustomer.retail,
+            ...?found,
+            if (found == null) ...loaded.where(match),
+          ];
+
+    // Danh sách đang hiện tới cuối: mọi khách (không tìm) hoặc kết quả tìm của máy chủ.
+    // Đang lọc tại chỗ thì không có trang sau để tải.
+    final String? pagedQuery = q.isEmpty ? '' : (found != null ? _asked : null);
+    final paged = pagedQuery == null ? null : (found != null ? remote : all);
+    void loadMore() {
+      if (pagedQuery == null) return;
+      ref.read(sellCustomersProvider(pagedQuery).notifier).loadMore();
+    }
+
     final search = SearchField(
       controller: _search,
       hint: 'Tìm tên hoặc số điện thoại',
@@ -164,51 +149,137 @@ class _CustomerPickerBodyState extends State<CustomerPickerBody> {
       onPressed: _addCustomer,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (tablet)
-          Row(
-            children: [
-              Expanded(child: search),
-              const SizedBox(width: 10),
-              addButton,
-            ],
-          )
-        else
-          search,
-        SizedBox(height: tablet ? 14 : 12),
-        if (matches.isEmpty && !loading && _error == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Text(
-              'Không thấy khách nào khớp “${_search.text.trim()}”.',
-              textAlign: TextAlign.center,
-              style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+    return _LoadMoreInScrollable(
+      enabled: paged != null && _canLoadMore(paged),
+      onLoadMore: loadMore,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (tablet)
+            Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: 10),
+                addButton,
+              ],
+            )
+          else
+            search,
+          SizedBox(height: tablet ? 14 : 12),
+          if (matches.isEmpty && !all.isFirstLoad && all.error == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Text(
+                'Không thấy khách nào khớp “$text”.',
+                textAlign: TextAlign.center,
+                style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
+              ),
             ),
-          ),
-        for (var i = 0; i < matches.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          _CustomerRow(
-            customer: matches[i],
-            selected: matches[i].id == selectedId,
-            tablet: tablet,
-            onTap: () => _pick(matches[i]),
-          ),
-        ],
-        if (loading)
-          for (var i = 0; i < 3; i++) ...[
-            const SizedBox(height: 8),
-            Skeleton(height: tablet ? 62 : 60, radius: AppRadius.lg),
+          for (var i = 0; i < matches.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _CustomerRow(
+              customer: matches[i],
+              selected: matches[i].id == selectedId,
+              tablet: tablet,
+              onTap: () => _pick(matches[i]),
+            ),
           ],
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: LoadErrorView(error: error, onRetry: _load),
-          ),
-        if (!tablet) ...[const SizedBox(height: 12), addButton],
-      ],
+          if (all.isFirstLoad)
+            for (var i = 0; i < 3; i++) ...[
+              const SizedBox(height: 8),
+              Skeleton(height: tablet ? 62 : 60, radius: AppRadius.lg),
+            ],
+          if (all.error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: LoadErrorView(
+                error: error,
+                onRetry: ref.read(sellCustomersProvider('').notifier).load,
+              ),
+            ),
+          if (paged != null)
+            LoadMoreFooter.paged(
+              state: paged,
+              onRetry: loadMore,
+              padding: const EdgeInsets.only(top: 12),
+            ),
+          if (!tablet) ...[const SizedBox(height: 12), addButton],
+        ],
+      ),
     );
+  }
+}
+
+/// Cùng điều kiện với `LoadMoreOnScroll.paged`: còn trang sau, không đang tải, và lần tải
+/// trang sau gần nhất không lỗi (lỗi thì chờ người dùng bấm "Thử lại").
+bool _canLoadMore(Paged<CustomerPage> state) =>
+    (state.data?.hasMore ?? false) &&
+    !state.loading &&
+    !state.loadingMore &&
+    state.moreError == null;
+
+/// Việc của `LoadMoreOnScroll`, nhưng cho khung cuộn bọc NGOÀI [child]: gọi [onLoadMore] khi
+/// khung cuộn đó còn dưới 400 điểm là tới cuối, và cả khi các trang đã tải chưa đủ cao để cuộn.
+///
+/// Thân hộp "Chọn khách" nằm sẵn trong khung cuộn của `showAppModal`, không bọc khung đó
+/// bằng `LoadMoreOnScroll` từ bên trong được (báo cuộn chỉ đi lên các lớp bọc ngoài).
+class _LoadMoreInScrollable extends StatefulWidget {
+  const _LoadMoreInScrollable({
+    required this.enabled,
+    required this.onLoadMore,
+    required this.child,
+  });
+
+  final bool enabled;
+  final VoidCallback onLoadMore;
+  final Widget child;
+
+  @override
+  State<_LoadMoreInScrollable> createState() => _LoadMoreInScrollableState();
+}
+
+class _LoadMoreInScrollableState extends State<_LoadMoreInScrollable> {
+  static const _threshold = 400.0;
+
+  ScrollPosition? _position;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    if (position == _position) return;
+    _position?.removeListener(_check);
+    _position = position?..addListener(_check);
+  }
+
+  @override
+  void dispose() {
+    _position?.removeListener(_check);
+    super.dispose();
+  }
+
+  void _check() {
+    final position = _position;
+    if (!mounted ||
+        !widget.enabled ||
+        position == null ||
+        !position.hasContentDimensions ||
+        position.extentAfter >= _threshold) {
+      return;
+    }
+    // Báo cuộn có thể tới giữa lúc dựng khung: đợi xong mới đổi dữ liệu.
+    final onLoadMore = widget.onLoadMore;
+    scheduleMicrotask(onLoadMore);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Danh sách vừa dài thêm (hoặc vừa tải xong trang đầu) mà vẫn gần cuối: xét lại sau khi
+    // bố cục xong, như `ScrollMetricsNotification` của `LoadMoreOnScroll`.
+    if (widget.enabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    }
+    return widget.child;
   }
 }
 

@@ -1,4 +1,4 @@
-/// Trạng thái của nhóm Đăng nhập (A01). Vân tay thật nằm ở `AppSession` (gói `local_auth`);
+/// Trạng thái của nhóm Đăng nhập (A01). Vân tay thật nằm ở `SessionNotifier` (gói `local_auth`);
 /// [scanDelay] chỉ dùng cho hộp giả lập của các chế độ xem mẫu.
 abstract final class AuthDemo {
   /// Đã mời bật vân tay hoặc khuôn mặt trên máy này chưa.

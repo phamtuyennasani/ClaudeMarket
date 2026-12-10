@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
+import '../../core/riverpod.dart';
 import '../../core/theme.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -19,79 +21,142 @@ import 'widgets/stat_strip.dart';
 const _changeHint =
     'Đổi được bất cứ lúc nào khi lô còn hàng. Bán thấp hơn giá báo thì sạp lỗ trên phần đó.';
 
-/// Tải chi tiết lô và đổi giá bán mặc định (`GET /lots/{id}`, `PUT /lots/{id}/default-price`).
-/// Dùng chung cho màn điện thoại và ngăn phải tablet.
-class LotEditor extends ChangeNotifier {
-  LotEditor(String lotId) : id = int.tryParse(lotId) {
-    ready = load();
-  }
+/// Chi tiết một lô đang mở ở D02 và giá đang nhập. Giữ bởi [LotEditorNotifier],
+/// dùng chung cho màn điện thoại và ngăn phải tablet.
+@immutable
+class LotEditor {
+  const LotEditor({
+    required this.id,
+    this.lot,
+    this.error,
+    this.saving = false,
+    this.fieldError,
+    this.priceText = '',
+  });
 
   /// `null` khi đường dẫn không phải id số.
   final int? id;
 
-  /// Xong lần tải đầu.
-  late final Future<void> ready;
-  final controller = TextEditingController();
-
-  LotDetail? lot;
-  Object? error;
-  bool saving = false;
+  final LotDetail? lot;
+  final Object? error;
+  final bool saving;
 
   /// Lỗi hiện dưới ô giá.
-  String? fieldError;
+  final String? fieldError;
 
-  /// Tạo khi bấm Lưu, giữ tới khi lưu xong để gửi lại khi mất mạng.
-  String? _idempotencyKey;
-  bool _disposed = false;
+  /// Chữ trong ô "Giá bán mặc định".
+  final String priceText;
 
   bool get loading => id != null && lot == null && error == null;
 
+  static const _keep = Object();
+
+  LotEditor _copy({
+    LotDetail? lot,
+    Object? error = _keep,
+    bool? saving,
+    Object? fieldError = _keep,
+    String? priceText,
+  }) => LotEditor(
+    id: id,
+    lot: lot ?? this.lot,
+    error: identical(error, _keep) ? this.error : error,
+    saving: saving ?? this.saving,
+    fieldError: identical(fieldError, _keep)
+        ? this.fieldError
+        : fieldError as String?,
+    priceText: priceText ?? this.priceText,
+  );
+}
+
+/// Câu báo sau khi lưu giá: màn hiện câu này rồi đóng.
+typedef LotSaved = ({String message, ToastTone? tone});
+
+/// Lô đang mở ở D02, theo id lô trên đường dẫn (`/ton-kho/:lotId`). Đóng màn là bỏ.
+final lotEditorProvider = NotifierProvider.autoDispose
+    .family<LotEditorNotifier, LotEditor, String>(LotEditorNotifier.new);
+
+/// Tải chi tiết lô và đổi giá bán mặc định (`GET /lots/{id}`, `PUT /lots/{id}/default-price`).
+class LotEditorNotifier extends Notifier<LotEditor> {
+  LotEditorNotifier(this.lotId);
+
+  /// Id lô lấy từ đường dẫn.
+  final String lotId;
+
+  /// Xong lần tải đầu.
+  late Future<void> ready;
+
+  /// Tạo khi bấm Lưu, giữ tới khi lưu xong để gửi lại khi mất mạng.
+  String? _idempotencyKey;
+
+  /// Tăng mỗi lần dựng lại từ đầu: kết quả của lần trước về muộn thì bỏ.
+  int _epoch = 0;
+
+  @override
+  LotEditor build() {
+    _epoch++;
+    _idempotencyKey = null;
+    final id = int.tryParse(lotId);
+    ready = id == null ? Future<void>.value() : Future.microtask(load);
+    return LotEditor(id: id);
+  }
+
   Future<void> load() async {
-    final lotId = id;
-    if (lotId == null) return;
+    if (!ref.mounted) return;
+    final id = state.id;
+    if (id == null) return;
+    final epoch = _epoch;
     try {
-      final fresh = await fetchLot(lotId);
-      if (_disposed) return;
-      final before = lot?.lot.defaultSalePrice;
+      final fresh = await fetchLot(id);
+      if (!ref.mounted || epoch != _epoch) return;
+      final before = state.lot?.lot.defaultSalePrice;
       // Ô chưa sửa (hoặc mới mở) thì điền giá hiện tại của lô.
-      if (lot == null || parseMoney(controller.text) == (before ?? 0)) {
-        final p = fresh.lot.defaultSalePrice;
-        controller.text = p == null ? '' : number(p);
-      }
-      lot = fresh;
-      error = null;
+      final untouched =
+          state.lot == null || parseMoney(state.priceText) == (before ?? 0);
+      final p = fresh.lot.defaultSalePrice;
+      state = state._copy(
+        lot: fresh,
+        error: null,
+        priceText: untouched ? (p == null ? '' : number(p)) : null,
+      );
     } catch (e) {
-      if (_disposed) return;
-      error = e;
+      if (!ref.mounted || epoch != _epoch) return;
+      state = state._copy(error: e);
     }
-    notifyListeners();
   }
 
   void retry() {
-    error = null;
-    notifyListeners();
+    state = state._copy(error: null);
     load();
   }
 
-  /// Lưu giá mới. Trả về true khi đóng được màn.
-  Future<bool> save(BuildContext context) async {
-    final d = lot;
-    if (d == null || saving) return false;
+  /// Người dùng gõ ô giá.
+  void setPrice(String text) {
+    if (text != state.priceText) state = state._copy(priceText: text);
+  }
+
+  /// Lưu giá mới. Trả về câu báo khi đóng được màn, `null` khi còn phải sửa
+  /// (lỗi ở [LotEditor.fieldError]).
+  Future<LotSaved?> save() async {
+    final d = state.lot;
+    if (d == null || state.saving) return null;
     final l = d.lot;
-    final price = parseMoney(controller.text);
+    final price = parseMoney(state.priceText);
     if (price <= 0) {
-      fieldError = 'Nhập giá bán mặc định lớn hơn 0đ';
-      notifyListeners();
-      return false;
+      state = state._copy(fieldError: 'Nhập giá bán mặc định lớn hơn 0đ');
+      return null;
     }
     if (price == l.defaultSalePrice) {
-      showToast(context, 'Giá bán mặc định giữ nguyên ${money(price)}');
-      return true;
+      return (
+        message: 'Giá bán mặc định giữ nguyên ${money(price)}',
+        tone: null,
+      );
     }
     final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
-    saving = true;
-    fieldError = null;
-    notifyListeners();
+    final epoch = _epoch;
+    // Lấy trước khi chờ máy chủ: lưu xong vẫn báo được cho màn tồn kho dù màn này đã đóng.
+    final stock = ref.read(stockRevisionProvider.notifier);
+    state = state._copy(saving: true, fieldError: null);
     try {
       final (fresh, belowBao) = await updateLotDefaultPrice(
         l.id,
@@ -99,55 +164,78 @@ class LotEditor extends ChangeNotifier {
         idempotencyKey: key,
       );
       _idempotencyKey = null;
-      lot = fresh;
-      stockChanged();
-      if (context.mounted) {
-        final what =
-            '${l.productName} lô ${dayMonth(l.receivedAt)} thành ${money(price)}';
-        showToast(
-          context,
-          belowBao && l.baoPrice != null
-              ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá báo ${money(l.baoPrice!)}, sạp lỗ trên phần bán theo giá này.'
-              : 'Đã đổi giá bán mặc định $what',
-          tone: belowBao && l.baoPrice != null
-              ? ToastTone.warn
-              : ToastTone.success,
-        );
+      stock.bump();
+      if (ref.mounted && epoch == _epoch) {
+        state = state._copy(lot: fresh, saving: false);
       }
-      return true;
+      final what =
+          '${l.productName} lô ${dayMonth(l.receivedAt)} thành ${money(price)}';
+      final warn = belowBao && l.baoPrice != null;
+      return (
+        message: warn
+            ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá báo ${money(l.baoPrice!)}, sạp lỗ trên phần bán theo giá này.'
+            : 'Đã đổi giá bán mặc định $what',
+        tone: warn ? ToastTone.warn : ToastTone.success,
+      );
     } on ApiException catch (e) {
       if (!e.isNetwork) _idempotencyKey = null;
-      fieldError = e.fieldError('default_sale_price') ?? e.message;
+      if (!ref.mounted || epoch != _epoch) return null;
+      state = state._copy(
+        fieldError: e.fieldError('default_sale_price') ?? e.message,
+      );
       // Lô vừa bán hết (LOT_EMPTY): tải lại để thấy lô không đổi giá được nữa.
       if (e.isConflict) await load();
-      return false;
+      if (ref.mounted && epoch == _epoch) state = state._copy(saving: false);
+      return null;
     } catch (e) {
-      fieldError = errorText(e);
-      return false;
-    } finally {
-      saving = false;
-      if (!_disposed) notifyListeners();
+      if (ref.mounted && epoch == _epoch) {
+        state = state._copy(saving: false, fieldError: errorText(e));
+      }
+      return null;
     }
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    controller.dispose();
-    super.dispose();
   }
 }
 
 /// Phần thân D02 dùng chung cho màn điện thoại và ngăn phải tablet.
-class LotDetailBody extends StatelessWidget {
-  const LotDetailBody({super.key, required this.editor, required this.tablet});
+class LotDetailBody extends ConsumerStatefulWidget {
+  const LotDetailBody({super.key, required this.lotId, required this.tablet});
 
-  final LotEditor editor;
+  /// Khóa của [lotEditorProvider].
+  final String lotId;
   final bool tablet;
 
   @override
+  ConsumerState<LotDetailBody> createState() => _LotDetailBodyState();
+}
+
+class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: ref.read(lotEditorProvider(widget.lotId)).priceText,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final d = editor.lot!;
+    final provider = lotEditorProvider(widget.lotId);
+    // Tải lại lô mà ô chưa sửa thì ô lấy giá hiện tại của lô.
+    ref.listen(provider.select((s) => s.priceText), (_, next) {
+      if (_controller.text != next) _controller.text = next;
+    });
+    final editor = ref.watch(provider);
+    final tablet = widget.tablet;
+    final d = editor.lot;
+    if (d == null) return const SizedBox.shrink();
     final l = d.lot;
     final per = 'một ${l.unitName}';
     final profit = d.profit;
@@ -189,47 +277,43 @@ class LotDetailBody extends StatelessWidget {
         ),
       ],
     );
-    final field = ListenableBuilder(
-      listenable: editor.controller,
-      builder: (context, _) {
-        final price = parseMoney(editor.controller.text);
-        final bao = l.baoPrice;
-        final below = bao != null && price > 0 && price < bao;
-        final current = l.defaultSalePrice == null
-            ? 'Lô chưa có giá bán mặc định.'
-            : 'Đang là ${money(l.defaultSalePrice!)}.';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FieldLabel('Giá bán mặc định $per'),
-            AppTextField(
-              controller: editor.controller,
-              height: tablet ? 54 : 56,
-              fontSize: tablet ? 22 : 24,
-              fontWeight: AppText.semibold,
-              textAlign: TextAlign.right,
-              keyboardType: TextInputType.number,
-              inputFormatters: [MoneyInputFormatter()],
-              autofocus: d.canChangeDefaultPrice,
-              enabled: d.canChangeDefaultPrice && !editor.saving,
-            ),
-            if (editor.fieldError != null)
-              FieldHint(editor.fieldError!, error: true)
-            else if (!d.canChangeDefaultPrice)
-              const FieldHint(
-                'Lô đã hết hàng nên không đổi giá bán mặc định nữa.',
-                error: true,
-              )
-            else if (below)
-              FieldHint(
-                'Thấp hơn giá báo ${money(bao)}: bán theo giá này thì sạp lỗ.',
-                error: true,
-              )
-            else
-              FieldHint('$current Giá mới chỉ áp dụng cho đơn tạo sau.'),
-          ],
-        );
-      },
+    final price = parseMoney(editor.priceText);
+    final bao = l.baoPrice;
+    final below = bao != null && price > 0 && price < bao;
+    final current = l.defaultSalePrice == null
+        ? 'Lô chưa có giá bán mặc định.'
+        : 'Đang là ${money(l.defaultSalePrice!)}.';
+    final field = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel('Giá bán mặc định $per'),
+        AppTextField(
+          controller: _controller,
+          height: tablet ? 54 : 56,
+          fontSize: tablet ? 22 : 24,
+          fontWeight: AppText.semibold,
+          textAlign: TextAlign.right,
+          keyboardType: TextInputType.number,
+          inputFormatters: [MoneyInputFormatter()],
+          autofocus: d.canChangeDefaultPrice,
+          enabled: d.canChangeDefaultPrice && !editor.saving,
+          onChanged: ref.read(provider.notifier).setPrice,
+        ),
+        if (editor.fieldError != null)
+          FieldHint(editor.fieldError!, error: true)
+        else if (!d.canChangeDefaultPrice)
+          const FieldHint(
+            'Lô đã hết hàng nên không đổi giá bán mặc định nữa.',
+            error: true,
+          )
+        else if (below)
+          FieldHint(
+            'Thấp hơn giá báo ${money(bao)}: bán theo giá này thì sạp lỗ.',
+            error: true,
+          )
+        else
+          FieldHint('$current Giá mới chỉ áp dụng cho đơn tạo sau.'),
+      ],
     );
     final history = d.adjustments.isEmpty
         ? null
@@ -381,89 +465,76 @@ class _LotSkeleton extends StatelessWidget {
 }
 
 /// D02 trên điện thoại: màn riêng `/ton-kho/:lotId`.
-class LotDetailScreen extends StatefulWidget {
+class LotDetailScreen extends ConsumerWidget {
   const LotDetailScreen({super.key, required this.lotId});
   final String lotId;
 
   @override
-  State<LotDetailScreen> createState() => _LotDetailScreenState();
-}
-
-class _LotDetailScreenState extends State<LotDetailScreen> {
-  late final _editor = LotEditor(widget.lotId);
-
-  @override
-  void dispose() {
-    _editor.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     void back() => goBack(context, '/ton-kho');
-    return ListenableBuilder(
-      listenable: _editor,
-      builder: (context, _) {
-        final d = _editor.lot;
-        if (d == null) {
-          final Widget body;
-          if (_editor.id == null) {
-            body = const EmptyState(
-              icon: AppIcons.package,
-              title: 'Không tìm thấy lô',
-              message:
-                  'Lô này đã bán hết hoặc không còn trong tồn kho của sạp.',
-            );
-          } else if (_editor.error != null) {
-            body = LoadErrorView(error: _editor.error!, onRetry: _editor.retry);
-          } else {
-            body = const SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: _LotSkeleton(),
-            );
-          }
-          return AppPage(
-            tab: NavTab.stock,
-            title: 'Chi tiết lô',
-            onBack: back,
-            tabletShowsBack: true,
-            background: Colors.white,
-            body: body,
-          );
-        }
-        return AppPage(
-          tab: NavTab.stock,
-          title: lotTitle(d.lot),
-          subtitle: lotSubtitle(d.lot),
-          onBack: back,
-          tabletShowsBack: true,
-          background: Colors.white,
-          phoneBottom: PhoneActionBar(
-            children: [
-              AppButton(
-                label: 'Hủy',
-                variant: ButtonVariant.secondary,
-                onPressed: back,
-              ),
-              AppButton(
-                label: 'Lưu giá mới',
-                loading: _editor.saving,
-                onPressed: d.canChangeDefaultPrice
-                    ? () async {
-                        if (await _editor.save(context) && context.mounted) {
-                          back();
-                        }
-                      }
-                    : null,
-              ),
-            ],
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: LotDetailBody(editor: _editor, tablet: false),
-          ),
+    final provider = lotEditorProvider(lotId);
+    final editor = ref.watch(provider);
+    final d = editor.lot;
+    if (d == null) {
+      final Widget body;
+      if (editor.id == null) {
+        body = const EmptyState(
+          icon: AppIcons.package,
+          title: 'Không tìm thấy lô',
+          message: 'Lô này đã bán hết hoặc không còn trong tồn kho của sạp.',
         );
-      },
+      } else if (editor.error != null) {
+        body = LoadErrorView(
+          error: editor.error!,
+          onRetry: ref.read(provider.notifier).retry,
+        );
+      } else {
+        body = const SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: _LotSkeleton(),
+        );
+      }
+      return AppPage(
+        tab: NavTab.stock,
+        title: 'Chi tiết lô',
+        onBack: back,
+        tabletShowsBack: true,
+        background: Colors.white,
+        body: body,
+      );
+    }
+    return AppPage(
+      tab: NavTab.stock,
+      title: lotTitle(d.lot),
+      subtitle: lotSubtitle(d.lot),
+      onBack: back,
+      tabletShowsBack: true,
+      background: Colors.white,
+      phoneBottom: PhoneActionBar(
+        children: [
+          AppButton(
+            label: 'Hủy',
+            variant: ButtonVariant.secondary,
+            onPressed: back,
+          ),
+          AppButton(
+            label: 'Lưu giá mới',
+            loading: editor.saving,
+            onPressed: d.canChangeDefaultPrice
+                ? () async {
+                    final saved = await ref.read(provider.notifier).save();
+                    if (saved == null || !context.mounted) return;
+                    showToast(context, saved.message, tone: saved.tone);
+                    back();
+                  }
+                : null,
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: LotDetailBody(lotId: lotId, tablet: false),
+      ),
     );
   }
 }
@@ -476,68 +547,75 @@ bool _sheetOpening = false;
 Future<void> showLotSheet(BuildContext context, String lotId) async {
   if (_sheetOpening) return;
   _sheetOpening = true;
-  final editor = LotEditor(lotId);
+  final provider = lotEditorProvider(lotId);
+  final providers = context.providers;
+  // Giữ lô trong lúc tải và suốt lúc ngăn mở; đóng ngăn là bỏ.
+  final keep = providers.listen(provider, (_, _) {});
   try {
-    await editor.ready;
-  } finally {
-    _sheetOpening = false;
-  }
-  final d = editor.lot;
-  if (!context.mounted || d == null) {
-    if (context.mounted) {
-      final e = editor.error;
-      e == null
-          ? showToast(context, 'Không tìm thấy lô')
-          : showApiError(context, e);
+    try {
+      await providers.read(provider.notifier).ready;
+    } finally {
+      _sheetOpening = false;
     }
-    editor.dispose();
-    return;
-  }
-  await showSideSheet<void>(
-    context,
-    title: lotTitle(d.lot),
-    subtitle: lotSubtitle(d.lot),
-    width: 480,
-    builder: (ctx) => ListenableBuilder(
-      listenable: editor,
-      builder: (ctx, _) => LotDetailBody(editor: editor, tablet: true),
-    ),
-    footer: (ctx) => ListenableBuilder(
-      listenable: editor,
-      builder: (ctx, _) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(22, 0, 22, 16),
-            child: Callout(_changeHint, tone: CalloutTone.warn),
-          ),
-          ModalFooter(
-            stretch: true,
-            actions: [
-              AppButton(
-                label: 'Hủy',
-                variant: ButtonVariant.secondary,
-                onPressed: () => Navigator.of(ctx).pop(),
+    final loaded = providers.read(provider);
+    final d = loaded.lot;
+    if (!context.mounted || d == null) {
+      if (context.mounted) {
+        final e = loaded.error;
+        e == null
+            ? showToast(context, 'Không tìm thấy lô')
+            : showApiError(context, e);
+      }
+      return;
+    }
+    await showSideSheet<void>(
+      context,
+      title: lotTitle(d.lot),
+      subtitle: lotSubtitle(d.lot),
+      width: 480,
+      builder: (ctx) => LotDetailBody(lotId: lotId, tablet: true),
+      footer: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final editor = ref.watch(provider);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(22, 0, 22, 16),
+                child: Callout(_changeHint, tone: CalloutTone.warn),
               ),
-              AppButton(
-                label: 'Lưu giá mới',
-                icon: AppIcons.check,
-                loading: editor.saving,
-                onPressed: editor.lot!.canChangeDefaultPrice
-                    ? () async {
-                        if (await editor.save(ctx) && ctx.mounted) {
-                          Navigator.of(ctx).pop();
-                        }
-                      }
-                    : null,
+              ModalFooter(
+                stretch: true,
+                actions: [
+                  AppButton(
+                    label: 'Hủy',
+                    variant: ButtonVariant.secondary,
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                  AppButton(
+                    label: 'Lưu giá mới',
+                    icon: AppIcons.check,
+                    loading: editor.saving,
+                    onPressed: editor.lot?.canChangeDefaultPrice ?? false
+                        ? () async {
+                            final saved = await ref
+                                .read(provider.notifier)
+                                .save();
+                            if (saved == null || !ctx.mounted) return;
+                            showToast(ctx, saved.message, tone: saved.tone);
+                            Navigator.of(ctx).pop();
+                          }
+                        : null,
+                  ),
+                ],
               ),
             ],
-          ),
-        ],
+          );
+        },
       ),
-    ),
-  );
-  // Đợi ngăn trượt ra hẳn rồi mới hủy ô nhập.
-  Future.delayed(const Duration(milliseconds: 400), editor.dispose);
+    );
+  } finally {
+    keep.close();
+  }
 }

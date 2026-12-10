@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
@@ -15,68 +16,65 @@ import 'widgets/more_widgets.dart';
 /// đăng xuất.
 /// Thẻ ca và số thông báo chưa đọc lấy từ phiên đăng nhập (`GET /me`).
 /// Trên tablet các mục này nằm ở thanh bên nên đường dẫn này hiện màn Báo cáo.
-class MoreScreen extends StatelessWidget {
+class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (isTablet(context)) return const ReportsScreen();
-    final s = AppSession.instance;
-    return ListenableBuilder(
-      listenable: s,
-      builder: (context, _) => AppPage(
-        tab: NavTab.more,
-        title: 'Thêm',
-        subtitle: '${s.staffName}, nhân viên ${s.stallName}',
-        background: Colors.white,
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-          children: [
-            _ShiftCard(shift: s.shift),
-            const SizedBox(height: 12),
-            AppCard(
-              child: Column(
-                children: [
-                  _MenuRow(
-                    icon: AppIcons.history,
-                    title: 'Đơn hàng',
-                    subtitle: 'Xem lại đơn đã bán, lọc theo ca và khách',
-                    onTap: () => context.push(NavTab.orders.path),
-                  ),
-                  const HDivider(),
-                  _MenuRow(
-                    icon: AppIcons.chart,
-                    title: 'Báo cáo của sạp',
-                    subtitle: 'Doanh thu và lợi nhuận của sạp',
-                    onTap: () => context.push(NavTab.reports.path),
-                  ),
-                  const HDivider(),
-                  _MenuRow(
-                    icon: AppIcons.bell,
-                    title: 'Thông báo',
-                    subtitle: 'Phiếu mới, nhắc việc',
-                    trailing: s.unreadNotifications > 0
-                        ? StatusTag(
-                            '${s.unreadNotifications} chưa đọc',
-                            tone: TagTone.orange,
-                          )
-                        : null,
-                    onTap: () => context.push(NavTab.notifications.path),
-                  ),
-                  const HDivider(),
-                  _MenuRow(
-                    icon: AppIcons.user,
-                    title: 'Tài khoản',
-                    subtitle: 'Mật khẩu, vân tay hoặc khuôn mặt',
-                    onTap: () => context.push(NavTab.account.path),
-                  ),
-                ],
-              ),
+    final s = ref.watch(sessionProvider);
+    return AppPage(
+      tab: NavTab.more,
+      title: 'Thêm',
+      subtitle: '${s.staffName}, nhân viên ${s.stallName}',
+      background: Colors.white,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        children: [
+          _ShiftCard(shift: s.shift),
+          const SizedBox(height: 12),
+          AppCard(
+            child: Column(
+              children: [
+                _MenuRow(
+                  icon: AppIcons.history,
+                  title: 'Đơn hàng',
+                  subtitle: 'Xem lại đơn đã bán, lọc theo ca và khách',
+                  onTap: () => context.push(NavTab.orders.path),
+                ),
+                const HDivider(),
+                _MenuRow(
+                  icon: AppIcons.chart,
+                  title: 'Báo cáo của sạp',
+                  subtitle: 'Doanh thu và lợi nhuận của sạp',
+                  onTap: () => context.push(NavTab.reports.path),
+                ),
+                const HDivider(),
+                _MenuRow(
+                  icon: AppIcons.bell,
+                  title: 'Thông báo',
+                  subtitle: 'Phiếu mới, nhắc việc',
+                  trailing: s.unreadNotifications > 0
+                      ? StatusTag(
+                          '${s.unreadNotifications} chưa đọc',
+                          tone: TagTone.orange,
+                        )
+                      : null,
+                  onTap: () => context.push(NavTab.notifications.path),
+                ),
+                const HDivider(),
+                _MenuRow(
+                  icon: AppIcons.user,
+                  title: 'Tài khoản',
+                  subtitle: 'Mật khẩu, vân tay hoặc khuôn mặt',
+                  onTap: () => context.push(NavTab.account.path),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            const LogoutButton(),
-          ],
-        ),
+          ),
+          const SizedBox(height: 12),
+          const LogoutButton(),
+        ],
       ),
     );
   }

@@ -16,7 +16,10 @@
  "stats": {
   "orders_count": 6,
   "revenue": 13069800,
-  "collected": 11273800
+  "collected": 11273800,
+  "sales_paid": 10773800,
+  "debt_collected": 500000,
+  "cash_refunded": 0
  },
  "lines": [
   {

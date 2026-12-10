@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
+import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/period.dart';
 import '../../../data/session.dart';
@@ -20,10 +22,14 @@ const closedShiftNote =
 
 /// Nhãn nút thời gian trên thanh lọc tablet: "Ca 08/12, đang mở",
 /// "7 ngày, 02/12 đến 08/12", "Tháng 11/2026". [info] là khoảng máy chủ trả về.
-String tabletPeriodLabel(Period p, PeriodInfo? info) {
-  final open = AppSession.instance.shiftDate;
+/// [openShiftDate] là ngày của ca đang mở ([Session.shiftDate]).
+String tabletPeriodLabel(
+  Period p,
+  PeriodInfo? info, {
+  required DateTime? openShiftDate,
+}) {
   return switch (p.kind) {
-    PeriodKind.current => p.label(openShiftDate: open),
+    PeriodKind.current => p.label(openShiftDate: openShiftDate),
     PeriodKind.shift => 'Ca ${dayMonth(p.date!)}, đã chốt',
     PeriodKind.days7 || PeriodKind.days30 =>
       info == null || info.isShift
@@ -34,9 +40,10 @@ String tabletPeriodLabel(Period p, PeriodInfo? info) {
 }
 
 /// Nhãn nút thời gian trên điện thoại: "Ca 08/12, đang mở", "7 ngày", "Ca 07/12".
-String phonePeriodLabel(Period p) => p.kind == PeriodKind.shift
+String phonePeriodLabel(Period p, {required DateTime? openShiftDate}) =>
+    p.kind == PeriodKind.shift
     ? 'Ca ${dayMonth(p.date!)}'
-    : p.label(openShiftDate: AppSession.instance.shiftDate, shortMonth: true);
+    : p.label(openShiftDate: openShiftDate, shortMonth: true);
 
 CustomerFilter _filterOf(CustomerPick p) => switch (p.key) {
   'all' => const CustomerFilter.all(),
@@ -57,7 +64,7 @@ String _keyOf(CustomerFilter f) => switch (f.kind) {
 /// Thanh lọc của tablet (B01, B06, I09): hàng trên là ô tìm mã đơn, nút thời gian,
 /// nút khách; hàng dưới là hai thanh chọn "Thanh toán" (cách trả) và "Hình thức"
 /// (tiền mặt, chuyển khoản), thiếu chỗ thì thanh thứ hai xuống dòng.
-class OrderFilterBar extends StatefulWidget {
+class OrderFilterBar extends ConsumerStatefulWidget {
   const OrderFilterBar({
     super.key,
     required this.query,
@@ -70,10 +77,10 @@ class OrderFilterBar extends StatefulWidget {
   final ValueChanged<SalesQuery> onChanged;
 
   @override
-  State<OrderFilterBar> createState() => _OrderFilterBarState();
+  ConsumerState<OrderFilterBar> createState() => _OrderFilterBarState();
 }
 
-class _OrderFilterBarState extends State<OrderFilterBar> {
+class _OrderFilterBarState extends ConsumerState<OrderFilterBar> {
   late final _code = TextEditingController(text: widget.query.code);
   Timer? _debounce;
 
@@ -135,7 +142,11 @@ class _OrderFilterBarState extends State<OrderFilterBar> {
     );
     final period = FilterButton(
       icon: AppIcons.calendar,
-      label: tabletPeriodLabel(q.period, widget.info),
+      label: tabletPeriodLabel(
+        q.period,
+        widget.info,
+        openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+      ),
       active: q.period.kind != PeriodKind.current,
       maxLabelWidth: 210,
       onTap: _pickPeriod,
@@ -220,8 +231,7 @@ class _LabeledSegment extends StatelessWidget {
 /// B05 tablet "Chọn thời gian": ca gần nhất, 7 và 30 ngày (kèm số đơn, doanh thu),
 /// hoặc gõ khoảng ngày. Trả về khoảng đã chọn, `null` khi hủy.
 Future<Period?> showPeriodDialog(BuildContext context, Period current) {
-  final store = PeriodOptionsStore.instance;
-  unawaited(store.load());
+  unawaited(context.providers.read(periodOptionsProvider.notifier).load());
   final pending = ValueNotifier<Period>(current);
   return showAppModal<Period>(
     context,
@@ -230,14 +240,19 @@ Future<Period?> showPeriodDialog(BuildContext context, Period current) {
     tabletWidth: 620,
     builder: (context) => DisposeOnUnmount(
       notifiers: [pending],
-      child: ListenableBuilder(
-        listenable: Listenable.merge([store, pending]),
-        builder: (context, _) => _PeriodDialogBody(
-          options: store.options,
-          failed: store.options == null && store.error != null,
-          value: pending.value,
-          onChanged: (p) => pending.value = p,
-        ),
+      child: Consumer(
+        builder: (context, ref, _) {
+          final periods = ref.watch(periodOptionsProvider);
+          return ValueListenableBuilder(
+            valueListenable: pending,
+            builder: (context, value, _) => _PeriodDialogBody(
+              options: periods.options,
+              failed: periods.failed,
+              value: value,
+              onChanged: (p) => pending.value = p,
+            ),
+          );
+        },
       ),
     ),
     footer: (context) => ModalFooter(
@@ -448,7 +463,7 @@ class _PeriodCard extends StatelessWidget {
 
 /// Hàng nút lọc của điện thoại (B01, B06, I09): thời gian, khách, thanh toán
 /// (nút thứ ba ghi cả cách trả và hình thức trả đang lọc). Bấm nút nào cũng mở ngăn "Lọc đơn".
-class OrderFilterChips extends StatelessWidget {
+class OrderFilterChips extends ConsumerWidget {
   const OrderFilterChips({
     super.key,
     required this.query,
@@ -467,7 +482,7 @@ class OrderFilterChips extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final q = query;
     final pay = _paymentLabel(q);
     return SingleChildScrollView(
@@ -478,7 +493,12 @@ class OrderFilterChips extends StatelessWidget {
           FilterButton(
             compact: true,
             icon: AppIcons.calendar,
-            label: phonePeriodLabel(q.period),
+            label: phonePeriodLabel(
+              q.period,
+              openShiftDate: ref.watch(
+                sessionProvider.select((s) => s.shiftDate),
+              ),
+            ),
             active: q.period.kind != PeriodKind.current,
             onTap: onOpen,
           ),
@@ -510,8 +530,7 @@ Future<SalesQuery?> showOrderFilterSheet(
   BuildContext context,
   SalesQuery current,
 ) {
-  final store = PeriodOptionsStore.instance;
-  unawaited(store.load());
+  unawaited(context.providers.read(periodOptionsProvider.notifier).load());
   final pending = ValueNotifier<SalesQuery>(current);
   final count = ValueNotifier<int?>(null);
   Timer? debounce;
@@ -540,13 +559,23 @@ Future<SalesQuery?> showOrderFilterSheet(
     subtitle: 'Chọn thời gian, khách, thanh toán và hình thức trả',
     builder: (context) => DisposeOnUnmount(
       notifiers: [pending, count],
-      child: ListenableBuilder(
-        listenable: Listenable.merge([store, pending]),
-        builder: (context, _) => _OrderFilterBody(
-          options: store.options,
-          value: pending.value,
-          onChanged: (q) => pending.value = q,
-        ),
+      child: Consumer(
+        builder: (context, ref, _) {
+          final options = ref.watch(
+            periodOptionsProvider.select((s) => s.options),
+          );
+          return ValueListenableBuilder(
+            valueListenable: pending,
+            builder: (context, value, _) => _OrderFilterBody(
+              options: options,
+              openShiftDate: ref.watch(
+                sessionProvider.select((s) => s.shiftDate),
+              ),
+              value: value,
+              onChanged: (q) => pending.value = q,
+            ),
+          );
+        },
       ),
     ),
     footer: (context) => ListenableBuilder(
@@ -577,11 +606,13 @@ Future<SalesQuery?> showOrderFilterSheet(
 class _OrderFilterBody extends StatelessWidget {
   const _OrderFilterBody({
     required this.options,
+    required this.openShiftDate,
     required this.value,
     required this.onChanged,
   });
 
   final PeriodOptions? options;
+  final DateTime? openShiftDate;
   final SalesQuery value;
   final ValueChanged<SalesQuery> onChanged;
 
@@ -600,7 +631,7 @@ class _OrderFilterBody extends StatelessWidget {
         PeriodPills(
           options: options,
           value: value.period,
-          openShiftDate: AppSession.instance.shiftDate,
+          openShiftDate: openShiftDate,
           shortMonth: true,
           onChanged: (p) => onChanged(value.copyWith(period: p)),
         ),

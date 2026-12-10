@@ -9,6 +9,7 @@ import {
     dateTime,
     dayMonth,
     delta,
+    money,
     moneyShort,
     number,
     qty,
@@ -77,6 +78,13 @@ const props = defineProps<{
             stall: StallRef;
             work_date: string;
             age_days: number;
+        }[];
+        unconfirmed_shifts?: {
+            id: number;
+            stall: StallRef;
+            work_date: string;
+            due_amount: number;
+            closed_at: string | null;
         }[];
     };
     sales: {
@@ -563,6 +571,18 @@ const todoRows = computed(() => {
             href: `/shifts?stall_id=${shift.stall.id}`,
             icon: IconStore,
             box: 'bg-[#ffefe2] text-[#c2410c]',
+        });
+    }
+
+    for (const shift of props.todo.unconfirmed_shifts ?? []) {
+        rows.push({
+            key: `confirm-${shift.id}`,
+            label: `${shift.stall.name} đã chốt ca ${dayMonth(shift.work_date)}, chờ xác nhận`,
+            detail: `Tiền nộp về đầu mối ${money(shift.due_amount)}`,
+            count: 1,
+            href: `/shifts/${shift.id}`,
+            icon: IconClock,
+            box: 'bg-[#fef3c7] text-[#92400e]',
         });
     }
 

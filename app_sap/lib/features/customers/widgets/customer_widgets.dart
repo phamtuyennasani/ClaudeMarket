@@ -2,22 +2,24 @@ import 'package:flutter/material.dart';
 
 import '../../../core/format.dart';
 import '../../../core/theme.dart';
-import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/display.dart';
 import '../customers_api.dart';
 
-/// Hôm nay theo giờ máy chủ lúc gọi `GET /me` gần nhất (giờ của máy nếu chưa có).
-bool isToday(DateTime d) {
-  final today = AppSession.instance.serverTime ?? DateTime.now();
+/// [d] có phải hôm nay không. [serverTime] là giờ máy chủ lúc gọi `GET /me` gần nhất
+/// (`Session.serverTime`, màn lấy bằng `ref.watch`); chưa có thì theo giờ của máy.
+bool isToday(DateTime d, DateTime? serverTime) {
+  final today = serverTime ?? DateTime.now();
   return d.year == today.year && d.month == today.month && d.day == today.day;
 }
 
 /// "Hôm nay" hoặc "04/12".
-String dayLabel(DateTime d) => isToday(d) ? 'Hôm nay' : dayMonth(d);
+String dayLabel(DateTime d, DateTime? serverTime) =>
+    isToday(d, serverTime) ? 'Hôm nay' : dayMonth(d);
 
 /// "Hôm nay 13:42" hoặc "07/12 20:35".
-String dayTimeLabel(DateTime d) => '${dayLabel(d)} ${time(d)}';
+String dayTimeLabel(DateTime d, DateTime? serverTime) =>
+    '${dayLabel(d, serverTime)} ${time(d)}';
 
 /// Cột "Chứng từ" của một dòng sổ nợ: "DB-A1-071226-002, trả một phần",
 /// "Nguyễn Văn Hùng thu tiền mặt", "Trần Thị Mai đảo lần thu ngày 07/12, ghi nhầm khách".

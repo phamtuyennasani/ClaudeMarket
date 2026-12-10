@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
 import '../../../core/theme.dart';
@@ -41,73 +44,64 @@ class NewSaleLine {
 /// Thêm một dòng vào đơn đang sửa (B03): chọn sản phẩm (`GET /sell/products`), rồi lô,
 /// cách bán, số lượng và giá (`GET /sell/products/{id}`). Trả về dòng đã chọn.
 Future<NewSaleLine?> showAddLineSheet(BuildContext context) {
-  final controller = AddLineController()..loadProducts();
   return showAppModal<NewSaleLine>(
     context,
     title: 'Thêm dòng vào đơn',
     subtitle: 'Chọn sản phẩm, lô và số lượng',
-    builder: (context) => _AddLineBody(controller: controller),
-    footer: (context) => ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => ModalFooter(
-        actions: [
-          AppButton(
-            label: 'Hủy',
-            variant: ButtonVariant.secondary,
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          AppButton(
-            label: 'Thêm vào đơn',
-            icon: AppIcons.plus,
-            onPressed: controller.canAdd
-                ? () => Navigator.of(context).pop(controller.result)
-                : null,
-          ),
-        ],
-      ),
+    builder: (context) => const _AddLineBody(),
+    footer: (context) => Consumer(
+      builder: (context, ref, _) {
+        final c = ref.watch(addLineProvider);
+        return ModalFooter(
+          actions: [
+            AppButton(
+              label: 'Hủy',
+              variant: ButtonVariant.secondary,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            AppButton(
+              label: 'Thêm vào đơn',
+              icon: AppIcons.plus,
+              onPressed: c.canAdd
+                  ? () => Navigator.of(context).pop(c.result)
+                  : null,
+            ),
+          ],
+        );
+      },
     ),
   );
 }
 
-/// Trạng thái chọn dòng mới, dùng chung cho thân và chân hộp.
-/// Thân hộp ([_AddLineBody]) giữ và hủy đối tượng này.
-class AddLineController extends ChangeNotifier {
-  List<PickProduct>? products;
-  Object? productsError;
-  String query = '';
+/// Trạng thái chọn dòng mới, dùng chung cho thân và chân hộp. Giữ bởi [AddLineNotifier].
+@immutable
+class AddLineState {
+  const AddLineState({
+    this.products,
+    this.productsError,
+    this.query = '',
+    this.product,
+    this.detail,
+    this.detailError,
+    this.lot,
+    this.option,
+    this.qtyText = '1',
+    this.priceText = '',
+  });
 
-  PickProduct? product;
-  PickProductDetail? detail;
-  Object? detailError;
-  PickLot? lot;
-  SaleOption? option;
+  final List<PickProduct>? products;
+  final Object? productsError;
+  final String query;
 
-  final qtyCtrl = TextEditingController(text: '1');
-  final priceCtrl = TextEditingController();
-  bool _closed = false;
+  final PickProduct? product;
+  final PickProductDetail? detail;
+  final Object? detailError;
+  final PickLot? lot;
+  final SaleOption? option;
 
-  void _notify() {
-    if (!_closed) notifyListeners();
-  }
-
-  Future<void> loadProducts() async {
-    productsError = null;
-    _notify();
-    try {
-      final list = await fetchPickProducts();
-      if (_closed) return;
-      products = list;
-    } on Exception catch (e) {
-      if (_closed) return;
-      productsError = e;
-    }
-    _notify();
-  }
-
-  void setQuery(String q) {
-    query = q;
-    _notify();
-  }
+  /// Chữ trong ô "Số lượng" và ô "Giá".
+  final String qtyText;
+  final String priceText;
 
   /// Sản phẩm khớp ô tìm (gõ không dấu cũng được).
   List<PickProduct> get visible {
@@ -117,67 +111,8 @@ class AddLineController extends ChangeNotifier {
     return all.where((p) => foldVietnamese(p.name).contains(q)).toList();
   }
 
-  Future<void> pickProduct(PickProduct p) async {
-    product = p;
-    detail = null;
-    detailError = null;
-    lot = null;
-    option = null;
-    _notify();
-    try {
-      final d = await fetchPickProduct(p.id);
-      if (_closed || product != p) return;
-      detail = d;
-      if (d.lots.isNotEmpty) _setLot(d.lots.first);
-    } on Exception catch (e) {
-      if (_closed || product != p) return;
-      detailError = e;
-    }
-    _notify();
-  }
-
-  /// Quay lại danh sách sản phẩm.
-  void clearProduct() {
-    product = null;
-    detail = null;
-    detailError = null;
-    lot = null;
-    option = null;
-    _notify();
-  }
-
-  void pickLot(PickLot l) {
-    _setLot(l);
-    _notify();
-  }
-
-  void pickOption(SaleOption o) {
-    option = o;
-    _resetPrice();
-    _notify();
-  }
-
-  /// Chọn lô: cách bán mặc định là quy cách của lô.
-  void _setLot(PickLot l) {
-    lot = l;
-    option = l.options.isEmpty
-        ? null
-        : l.options.firstWhere(
-            (o) => o.isLotPackaging,
-            orElse: () => l.options.first,
-          );
-    _resetPrice();
-  }
-
-  void _resetPrice() {
-    final p = option?.suggestedPrice;
-    priceCtrl.text = p == null ? '' : number(p);
-  }
-
-  void edited() => _notify();
-
-  num? get quantity => parseQty(qtyCtrl.text);
-  int get price => parseMoney(priceCtrl.text);
+  num? get quantity => parseQty(qtyText);
+  int get price => parseMoney(priceText);
 
   String? get qtyError {
     final o = option;
@@ -206,39 +141,156 @@ class AddLineController extends ChangeNotifier {
     price: price,
   );
 
-  @override
-  void dispose() {
-    _closed = true;
-    qtyCtrl.dispose();
-    priceCtrl.dispose();
-    super.dispose();
+  static const _keep = Object();
+
+  AddLineState _copy({
+    Object? products = _keep,
+    Object? productsError = _keep,
+    String? query,
+    Object? product = _keep,
+    Object? detail = _keep,
+    Object? detailError = _keep,
+    Object? lot = _keep,
+    Object? option = _keep,
+    String? qtyText,
+    String? priceText,
+  }) => AddLineState(
+    products: identical(products, _keep)
+        ? this.products
+        : products as List<PickProduct>?,
+    productsError: identical(productsError, _keep)
+        ? this.productsError
+        : productsError,
+    query: query ?? this.query,
+    product: identical(product, _keep) ? this.product : product as PickProduct?,
+    detail: identical(detail, _keep)
+        ? this.detail
+        : detail as PickProductDetail?,
+    detailError: identical(detailError, _keep) ? this.detailError : detailError,
+    lot: identical(lot, _keep) ? this.lot : lot as PickLot?,
+    option: identical(option, _keep) ? this.option : option as SaleOption?,
+    qtyText: qtyText ?? this.qtyText,
+    priceText: priceText ?? this.priceText,
+  );
+
+  /// Chọn lô: cách bán mặc định là quy cách của lô, giá theo cách bán đó.
+  AddLineState _withLot(PickLot l) => _withOption(
+    l.options.isEmpty
+        ? null
+        : l.options.firstWhere(
+            (o) => o.isLotPackaging,
+            orElse: () => l.options.first,
+          ),
+    lot: l,
+  );
+
+  /// Đổi cách bán: ô giá lấy lại giá gợi ý.
+  AddLineState _withOption(SaleOption? o, {PickLot? lot}) {
+    final p = o?.suggestedPrice;
+    return _copy(
+      lot: lot ?? this.lot,
+      option: o,
+      priceText: p == null ? '' : number(p),
+    );
   }
 }
 
-class _AddLineBody extends StatefulWidget {
-  const _AddLineBody({required this.controller});
-  final AddLineController controller;
+/// Hộp "Thêm dòng vào đơn" đang mở; đóng hộp là bỏ. Thân và chân hộp cùng đọc ở đây.
+final addLineProvider =
+    NotifierProvider.autoDispose<AddLineNotifier, AddLineState>(
+      AddLineNotifier.new,
+    );
 
+class AddLineNotifier extends Notifier<AddLineState> {
   @override
-  State<_AddLineBody> createState() => _AddLineBodyState();
+  AddLineState build() {
+    unawaited(Future.microtask(loadProducts));
+    return const AddLineState();
+  }
+
+  Future<void> loadProducts() async {
+    if (!ref.mounted) return;
+    state = state._copy(productsError: null);
+    try {
+      final list = await fetchPickProducts();
+      if (!ref.mounted) return;
+      state = state._copy(products: list);
+    } on Exception catch (e) {
+      if (!ref.mounted) return;
+      state = state._copy(productsError: e);
+    }
+  }
+
+  void setQuery(String q) => state = state._copy(query: q);
+
+  Future<void> pickProduct(PickProduct p) async {
+    state = state._copy(
+      product: p,
+      detail: null,
+      detailError: null,
+      lot: null,
+      option: null,
+    );
+    try {
+      final d = await fetchPickProduct(p.id);
+      if (!ref.mounted || state.product != p) return;
+      final next = state._copy(detail: d);
+      state = d.lots.isEmpty ? next : next._withLot(d.lots.first);
+    } on Exception catch (e) {
+      if (!ref.mounted || state.product != p) return;
+      state = state._copy(detailError: e);
+    }
+  }
+
+  /// Quay lại danh sách sản phẩm.
+  void clearProduct() => state = state._copy(
+    product: null,
+    detail: null,
+    detailError: null,
+    lot: null,
+    option: null,
+  );
+
+  void pickLot(PickLot l) => state = state._withLot(l);
+
+  void pickOption(SaleOption o) => state = state._withOption(o);
+
+  /// Người dùng gõ ô "Số lượng", ô "Giá".
+  void setQty(String text) => state = state._copy(qtyText: text);
+  void setPrice(String text) => state = state._copy(priceText: text);
 }
 
-class _AddLineBodyState extends State<_AddLineBody> {
-  AddLineController get c => widget.controller;
+class _AddLineBody extends ConsumerStatefulWidget {
+  const _AddLineBody();
+
+  @override
+  ConsumerState<_AddLineBody> createState() => _AddLineBodyState();
+}
+
+class _AddLineBodyState extends ConsumerState<_AddLineBody> {
+  final _qtyCtrl = TextEditingController(text: '1');
+  final _priceCtrl = TextEditingController();
+
+  /// Trạng thái của lần dựng này (gán ở đầu [build]).
+  late AddLineState c;
+
+  AddLineNotifier get n => ref.read(addLineProvider.notifier);
 
   @override
   void dispose() {
-    c.dispose();
+    _qtyCtrl.dispose();
+    _priceCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) =>
-          c.product == null ? _products() : _lotAndQuantity(),
-    );
+    // Chọn lô hoặc đổi cách bán thì ô giá lấy lại giá gợi ý.
+    ref.listen(addLineProvider.select((s) => s.priceText), (_, next) {
+      if (_priceCtrl.text != next) _priceCtrl.text = next;
+    });
+    c = ref.watch(addLineProvider);
+    return c.product == null ? _products() : _lotAndQuantity();
   }
 
   // ---------------------------------------------------------------- bước 1
@@ -247,7 +299,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
     final list = c.visible;
     final Widget content;
     if (c.productsError != null) {
-      content = LoadErrorView(error: c.productsError!, onRetry: c.loadProducts);
+      content = LoadErrorView(error: c.productsError!, onRetry: n.loadProducts);
     } else if (c.products == null) {
       content = const _RowsSkeleton();
     } else if (list.isEmpty) {
@@ -269,7 +321,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
               if (i > 0) const HDivider(),
               _ProductRow(
                 product: list[i],
-                onTap: () => c.pickProduct(list[i]),
+                onTap: () => n.pickProduct(list[i]),
               ),
             ],
           ],
@@ -279,7 +331,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SearchField(onChanged: c.setQuery),
+        SearchField(onChanged: n.setQuery),
         const SizedBox(height: 12),
         content,
       ],
@@ -305,7 +357,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
           height: 40,
           fontSize: 14,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          onPressed: c.clearProduct,
+          onPressed: n.clearProduct,
         ),
       ],
     );
@@ -313,7 +365,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
     if (c.detailError != null) {
       content = LoadErrorView(
         error: c.detailError!,
-        onRetry: () => c.pickProduct(p),
+        onRetry: () => n.pickProduct(p),
       );
     } else if (d == null) {
       content = const _RowsSkeleton(count: 2);
@@ -349,7 +401,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
           _LotCard(
             lot: d.lots[i],
             selected: c.lot?.id == d.lots[i].id,
-            onTap: () => c.pickLot(d.lots[i]),
+            onTap: () => n.pickLot(d.lots[i]),
           ),
         ],
         if (c.lot != null && c.lot!.options.isNotEmpty) ...[
@@ -363,7 +415,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
                 _Choice(
                   label: opt.label,
                   selected: identical(opt, o),
-                  onTap: () => c.pickOption(opt),
+                  onTap: () => n.pickOption(opt),
                 ),
             ],
           ),
@@ -379,7 +431,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
                   children: [
                     FieldLabel('Số lượng, ${o.unitName}'),
                     AppTextField(
-                      controller: c.qtyCtrl,
+                      controller: _qtyCtrl,
                       height: 48,
                       textAlign: TextAlign.right,
                       keyboardType: const TextInputType.numberWithOptions(
@@ -389,7 +441,7 @@ class _AddLineBodyState extends State<_AddLineBody> {
                         FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
                       ],
                       error: err != null,
-                      onChanged: (_) => c.edited(),
+                      onChanged: n.setQty,
                     ),
                     FieldHint(
                       err ?? 'Tối đa ${qty(o.maxQuantity)} ${o.unitName}',
@@ -405,13 +457,13 @@ class _AddLineBodyState extends State<_AddLineBody> {
                   children: [
                     FieldLabel('Giá một ${o.unitName}'),
                     AppTextField(
-                      controller: c.priceCtrl,
+                      controller: _priceCtrl,
                       height: 48,
                       textAlign: TextAlign.right,
                       keyboardType: TextInputType.number,
                       inputFormatters: [MoneyInputFormatter()],
                       error: c.price <= 0,
-                      onChanged: (_) => c.edited(),
+                      onChanged: n.setPrice,
                     ),
                     FieldHint(
                       c.price <= 0

@@ -1,0 +1,220 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/paged.dart';
+import '../../core/riverpod.dart';
+import '../../data/session.dart';
+import 'customers_api.dart';
+import 'customers_api.dart' as api;
+
+// Khách sỉ và công nợ (E01 đến E05): các provider giữ dữ liệu của nhóm màn này.
+//
+// - Danh sách khách và sổ nợ là provider tự hủy khi không còn màn nào dùng; mỗi provider tải
+//   theo trang ([PagedLoader]) và tự tải lại sau mỗi lệnh ghi ([customersRevisionProvider]).
+// - Lệnh ghi đi qua [customerActionsProvider].
+
+/// Tăng sau mỗi lệnh ghi của nhóm khách sỉ (thêm, sửa khách; thu, sửa, đảo thu nợ), và khi
+/// máy chủ báo sổ nợ đã đổi ở máy khác. Danh sách khách và sổ nợ đang mở nghe để tải lại
+/// (thu nợ ở tablet từ danh sách, thu nợ ở sổ nợ rồi quay về danh sách...).
+final customersRevisionProvider = NotifierProvider<Revision, int>(Revision.new);
+
+/// Lựa chọn "Đang nợ | Tất cả" của danh sách khách (true: tất cả). Giữ khi đổi giữa
+/// `/khach/them` và `/khach` (hai màn danh sách cùng nằm trong ngăn trang nên cả hai dùng
+/// giá trị này), và khi rời mục Khách sỉ rồi quay lại.
+final customerShowAllProvider = NotifierProvider<CustomerShowAll, bool>(
+  CustomerShowAll.new,
+);
+
+class CustomerShowAll extends Notifier<bool> {
+  @override
+  bool build() {
+    // Đổi tài khoản thì về "Đang nợ".
+    ref.watch(accountProvider);
+    return false;
+  }
+
+  void set(bool showAll) => state = showAll;
+}
+
+/// Lỗi của một lần tải lại ngầm sau lệnh ghi, trong khi dữ liệu cũ vẫn đang hiện. Các màn
+/// khách sỉ đang mở nghe để báo bằng thanh thông báo.
+///
+/// Giá trị chỉ có trong lúc báo rồi về null ngay: lỗi giống hệt lần trước vẫn báo lại, và màn
+/// mở sau không báo lỗi cũ.
+final customerReloadErrorProvider =
+    NotifierProvider.autoDispose<CustomerReloadError, Object?>(
+      CustomerReloadError.new,
+    );
+
+class CustomerReloadError extends Notifier<Object?> {
+  @override
+  Object? build() => null;
+
+  void report(Object error) {
+    state = error;
+    state = null;
+  }
+}
+
+/// Gọi trong `build` của provider giữ danh sách: sau mỗi lệnh ghi thì tải lại trang đầu, giữ
+/// dữ liệu đang hiện. Lỗi thì báo qua [customerReloadErrorProvider].
+void _reloadAfterWrite(Ref ref, Future<Object?> Function() load) {
+  ref.listen(customersRevisionProvider, (_, _) async {
+    final error = await load();
+    if (error != null && ref.mounted) {
+      ref.read(customerReloadErrorProvider.notifier).report(error);
+    }
+  });
+}
+
+/// Một danh sách khách của `GET /customers`: bộ lọc "Đang nợ | Tất cả" ([showAll]) và từ tìm
+/// gửi kèm ([query], rỗng là không tìm).
+typedef CustomerQuery = ({bool showAll, String query});
+
+/// Danh sách khách theo [CustomerQuery], tải theo trang.
+///
+/// - `query` rỗng: danh sách của bộ lọc. Màn E01 lọc tại chỗ trên danh sách này khi nó đã tải
+///   hết ([CustomerList.complete]).
+/// - `query` có chữ: kết quả tìm trên máy chủ, dùng khi danh sách của bộ lọc còn trang chưa tải.
+final customerListProvider = NotifierProvider.autoDispose
+    .family<CustomerListNotifier, Paged<CustomerList>, CustomerQuery>(
+      CustomerListNotifier.new,
+    );
+
+class CustomerListNotifier extends Notifier<Paged<CustomerList>>
+    with PagedLoader<CustomerList> {
+  CustomerListNotifier(this.query);
+  final CustomerQuery query;
+
+  @override
+  Paged<CustomerList> build() {
+    _reloadAfterWrite(ref, load);
+    return firstLoad();
+  }
+
+  @override
+  Future<CustomerList> fetchPage(int page) =>
+      fetchCustomers(owingOnly: !query.showAll, query: query.query, page: page);
+}
+
+/// Sổ nợ một khách (`GET /customers/{id}`) theo id khách, các dòng sổ tải theo trang.
+/// Màn sổ nợ và màn sổ nợ mở sẵn hộp (`/khach/:id/thu-no`...) của cùng một khách dùng chung.
+final customerLedgerProvider = NotifierProvider.autoDispose
+    .family<CustomerLedgerNotifier, Paged<CustomerLedger>, int>(
+      CustomerLedgerNotifier.new,
+    );
+
+class CustomerLedgerNotifier extends Notifier<Paged<CustomerLedger>>
+    with PagedLoader<CustomerLedger> {
+  CustomerLedgerNotifier(this.customerId);
+  final int customerId;
+
+  @override
+  Paged<CustomerLedger> build() {
+    _reloadAfterWrite(ref, load);
+    return firstLoad();
+  }
+
+  @override
+  Future<CustomerLedger> fetchPage(int page) =>
+      fetchLedger(customerId, page: page);
+}
+
+/// Lệnh ghi của nhóm khách sỉ. Mỗi lệnh ghi xong thì các màn khách sỉ tải lại
+/// ([customersRevisionProvider]), chip ca và số đếm đầu trang lấy lại từ `GET /me`.
+final customerActionsProvider = Provider<CustomerActions>(CustomerActions.new);
+
+class CustomerActions {
+  CustomerActions(this._ref);
+  final Ref _ref;
+
+  /// `POST /customers`. Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`.
+  Future<WholesaleCustomer> createCustomer({
+    required String name,
+    String? phone,
+    String? note,
+    required String idempotencyKey,
+  }) async {
+    final saved = await api.createCustomer(
+      name: name,
+      phone: phone,
+      note: note,
+      idempotencyKey: idempotencyKey,
+    );
+    _afterWrite();
+    return saved;
+  }
+
+  /// `PATCH /customers/{id}`: sửa tên, điện thoại, ghi chú.
+  Future<WholesaleCustomer> updateCustomer(
+    int customerId, {
+    required String name,
+    String? phone,
+    String? note,
+  }) async {
+    final saved = await api.updateCustomer(
+      customerId,
+      name: name,
+      phone: phone,
+      note: note,
+    );
+    _afterWrite();
+    return saved;
+  }
+
+  /// `POST /customers/{id}/collections`. Lỗi: `COLLECTION_EXCEEDS_DEBT`.
+  Future<CollectionResult> collectDebt(
+    int customerId,
+    int amount, {
+    required String idempotencyKey,
+  }) async {
+    final result = await api.collectDebt(
+      customerId,
+      amount,
+      idempotencyKey: idempotencyKey,
+    );
+    _afterWrite();
+    return result;
+  }
+
+  /// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở.
+  Future<CollectionResult> editCollection(
+    int collectionId,
+    int amount, {
+    required String idempotencyKey,
+  }) async {
+    final result = await api.editCollection(
+      collectionId,
+      amount,
+      idempotencyKey: idempotencyKey,
+    );
+    _afterWrite();
+    return result;
+  }
+
+  /// `POST /collections/{id}/reverse`: đảo thu nợ, [reason] bắt buộc.
+  Future<CollectionResult> reverseCollection(
+    int collectionId,
+    String reason, {
+    required String idempotencyKey,
+  }) async {
+    final result = await api.reverseCollection(
+      collectionId,
+      reason,
+      idempotencyKey: idempotencyKey,
+    );
+    _afterWrite();
+    return result;
+  }
+
+  /// Máy chủ báo nợ hoặc lần thu đã đổi ở máy khác ([isStaleLedgerError]): tải lại sổ và
+  /// danh sách phía sau cho đúng.
+  void ledgerChanged() {
+    if (_ref.mounted) _ref.read(customersRevisionProvider.notifier).bump();
+  }
+
+  void _afterWrite() {
+    if (!_ref.mounted) return;
+    _ref.read(customersRevisionProvider.notifier).bump();
+    _ref.read(sessionProvider.notifier).refreshMeQuietly();
+  }
+}

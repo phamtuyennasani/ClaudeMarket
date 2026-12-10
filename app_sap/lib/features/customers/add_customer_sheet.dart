@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/layout.dart';
+import '../../core/riverpod.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -11,6 +13,7 @@ import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'customers_api.dart';
+import 'customers_data.dart';
 
 /// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
 /// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
@@ -26,7 +29,7 @@ Future<WholesaleCustomer?> showAddCustomer(
     context,
     title: edit == null ? 'Thêm khách sỉ' : 'Sửa thông tin khách',
     subtitle: edit == null
-        ? 'Khách của ${AppSession.instance.stallName}, được mua nợ'
+        ? 'Khách của ${context.providers.read(sessionProvider).stallName}, được mua nợ'
         : edit.name,
     tabletWidth: 600,
     builder: (_) => _AddCustomerBody(key: key, edit: edit, saving: saving),
@@ -51,16 +54,16 @@ Future<WholesaleCustomer?> showAddCustomer(
   );
 }
 
-class _AddCustomerBody extends StatefulWidget {
+class _AddCustomerBody extends ConsumerStatefulWidget {
   const _AddCustomerBody({super.key, required this.saving, this.edit});
   final WholesaleCustomer? edit;
   final ValueNotifier<bool> saving;
 
   @override
-  State<_AddCustomerBody> createState() => _AddCustomerBodyState();
+  ConsumerState<_AddCustomerBody> createState() => _AddCustomerBodyState();
 }
 
-class _AddCustomerBodyState extends State<_AddCustomerBody> {
+class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
   late final _name = TextEditingController(text: widget.edit?.name ?? '');
   late final _phone = TextEditingController(
     text: widget.edit?.phoneLabel ?? '',
@@ -98,16 +101,17 @@ class _AddCustomerBodyState extends State<_AddCustomerBody> {
     setState(() {
       _nameError = _phoneError = _noteError = _formError = null;
     });
+    final actions = ref.read(customerActionsProvider);
     try {
       final edit = widget.edit;
       final saved = edit == null
-          ? await createCustomer(
+          ? await actions.createCustomer(
               name: name,
               phone: _phone.text,
               note: _note.text,
               idempotencyKey: _idempotencyKey ??= ApiClient.newIdempotencyKey(),
             )
-          : await updateCustomer(
+          : await actions.updateCustomer(
               edit.id,
               name: name,
               phone: _phone.text,

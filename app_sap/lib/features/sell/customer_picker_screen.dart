@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app/router_helpers.dart';
-import '../../data/order_draft.dart';
 import '../../widgets/app_page.dart';
 import 'widgets/customer_picker.dart';
 
@@ -20,15 +19,13 @@ class CustomerPickerScreen extends StatelessWidget {
       onBack: back,
       tabletShowsBack: true,
       background: Colors.white,
-      body: ListenableBuilder(
-        listenable: OrderDraft.instance,
-        builder: (context, _) => SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: CustomerPickerBody(onPicked: back),
-            ),
+      // Thân tự nghe đơn đang tạo (khách đang chọn) và tự tải trang sau khi khung này cuộn gần cuối.
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: CustomerPickerBody(onPicked: back),
           ),
         ),
       ),

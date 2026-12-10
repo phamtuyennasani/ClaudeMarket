@@ -43,7 +43,7 @@ class SharedPropsTest extends CrmWebTestCase
                 ['id' => $this->stall->id, 'code' => 'A1', 'name' => 'Sạp A1', 'is_active' => true],
                 ['id' => $this->stallB->id, 'code' => 'A2', 'name' => 'Sạp A2', 'is_active' => true],
             ])
-            ->where('nav.todo', ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'missing_cost' => 0, 'unclosed_shifts' => 0])
+            ->where('nav.todo', ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'missing_cost' => 0, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0])
             ->where('nav.unread_notifications', 0));
     }
 
@@ -75,7 +75,7 @@ class SharedPropsTest extends CrmWebTestCase
                 ['id' => $this->stallB->id, 'code' => 'A2', 'name' => 'Sạp A2', 'is_active' => true],
             ])
             // Nhóm "thiếu giá vốn" chỉ dành cho người được xem giá vốn.
-            ->where('nav.todo', ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'unclosed_shifts' => 0]));
+            ->where('nav.todo', ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0]));
     }
 
     public function test_custom_permissions_fall_back_to_a_generic_role_label(): void

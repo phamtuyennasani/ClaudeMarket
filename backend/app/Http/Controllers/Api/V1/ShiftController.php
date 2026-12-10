@@ -71,7 +71,11 @@ class ShiftController extends ApiController
             'stats' => [
                 'orders_count' => $stats['orders_count'],
                 'revenue' => $stats['revenue'],
+                // Tiền đã thu là số sạp nộp về đầu mối: tiền bán hàng cộng thu nợ cũ, trừ tiền trả lại khách.
                 'collected' => $stats['collected'],
+                'sales_paid' => $stats['sales_paid'],
+                'debt_collected' => $stats['debt_collected'],
+                'cash_refunded' => $stats['cash_refunded'],
             ],
             'lines' => $lots->map(fn (Lot $lot): array => [
                 'lot_id' => $lot->id,

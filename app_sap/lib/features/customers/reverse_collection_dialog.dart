@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
@@ -10,6 +11,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import 'customers_api.dart';
+import 'customers_data.dart';
 import 'widgets/customer_widgets.dart';
 
 /// E04 Đảo thu nợ: hộp giữa màn (điện thoại 346, tablet 500), bắt buộc nhập lý do.
@@ -33,7 +35,7 @@ Future<CollectionResult?> showReverseCollection(
   );
 }
 
-class _ReverseDialog extends StatefulWidget {
+class _ReverseDialog extends ConsumerStatefulWidget {
   const _ReverseDialog({
     required this.customer,
     required this.collection,
@@ -44,10 +46,10 @@ class _ReverseDialog extends StatefulWidget {
   final int? openShiftId;
 
   @override
-  State<_ReverseDialog> createState() => _ReverseDialogState();
+  ConsumerState<_ReverseDialog> createState() => _ReverseDialogState();
 }
 
-class _ReverseDialogState extends State<_ReverseDialog> {
+class _ReverseDialogState extends ConsumerState<_ReverseDialog> {
   final _reason = TextEditingController();
 
   /// Lỗi dưới ô lý do: chưa nhập, hoặc lỗi máy chủ trả về.
@@ -74,8 +76,9 @@ class _ReverseDialogState extends State<_ReverseDialog> {
       _saving = true;
       _error = null;
     });
+    final actions = ref.read(customerActionsProvider);
     try {
-      final result = await reverseCollection(
+      final result = await actions.reverseCollection(
         widget.collection.id,
         _reason.text,
         idempotencyKey: key,
@@ -85,7 +88,7 @@ class _ReverseDialogState extends State<_ReverseDialog> {
     } on ApiException catch (e) {
       if (!mounted) return;
       // Lần thu đã đảo ở máy khác: tải lại sổ phía sau.
-      if (isStaleLedgerError(e)) CustomerSync.instance.changed();
+      if (isStaleLedgerError(e)) actions.ledgerChanged();
       setState(() {
         _saving = false;
         _error = e.fieldError('reason') ?? e.message;

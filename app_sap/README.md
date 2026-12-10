@@ -106,9 +106,9 @@ Xem các trạng thái phụ của một màn bằng tham số `demo` trên đư
 | Thư mục | Nội dung |
 |---|---|
 | `lib/api/` | `api_client.dart` (gọi API, lỗi `ApiException`, `Idempotency-Key`), `json.dart` (đọc JSON), `api_config.dart` (địa chỉ), `token_store.dart` (lưu token) |
-| `lib/core/` | `theme.dart` (màu, chữ Inter, bo góc), `format.dart` (tiền `1.515.000đ`, ngày giờ, bỏ dấu), `layout.dart` (điểm chuyển tablet, `Adaptive`, `DemoState`) |
-| `lib/widgets/` | Thành phần dùng chung: `AppPage` (khung màn, thanh điều hướng dưới / thanh bên), nút, ô nhập, thẻ, nhãn trạng thái, hộp ghi chú, bảng, hộp thoại |
-| `lib/data/` | Phiên đăng nhập (`session.dart`: tài khoản, sạp, ca đang mở, số trên thanh điều hướng), đơn đang tạo (`order_draft.dart`) |
+| `lib/core/` | `theme.dart` (màu, chữ Inter, bo góc), `format.dart` (tiền `1.515.000đ`, ngày giờ, bỏ dấu), `layout.dart` (điểm chuyển tablet, `Adaptive`, `DemoState`), `riverpod.dart` và `paged.dart` (xem "Quản lý state") |
+| `lib/widgets/` | Thành phần dùng chung: `AppPage` (khung màn, thanh điều hướng dưới / thanh bên), nút, ô nhập, thẻ, nhãn trạng thái, hộp ghi chú, bảng, hộp thoại, `load_more.dart` (tự tải thêm khi cuộn) |
+| `lib/data/` | Phiên đăng nhập (`session.dart`: tài khoản, sạp, ca đang mở, số trên thanh điều hướng), đơn đang tạo (`order_draft.dart`), khoảng thời gian và khách để lọc (`period.dart`) |
 | `lib/app/` | `router.dart` gộp đường dẫn của mọi nhóm màn, `gallery_screen.dart` là màn `/mau` (danh mục khung Figma) |
 | `lib/features/<nhóm>/` | Màn của từng nhóm, `<nhóm>_api.dart` (mô hình và lệnh gọi API của nhóm), `routes.dart` |
 | `assets/app_icon/`, `tool/app_icon.py` | Ảnh nguồn của icon app và script tạo icon cho iOS, Android (xem "Icon và tên app") |
@@ -130,11 +130,46 @@ Xem các trạng thái phụ của một màn bằng tham số `demo` trên đư
 - Biểu tượng: `AppIcon(AppIcons.tên)`. Khung "Biểu tượng/<tên>" trong Figma ứng với `AppIcons.<tên>`
   (`check-box` → `checkBox`, `wifi-off` → `wifiOff`).
 - Thanh trạng thái (13:42, sóng, pin) và vạch home ở đáy khung điện thoại là của máy, không dựng.
-- Dữ liệu lấy qua `<nhóm>_api.dart` bằng `ApiClient.instance`. Đang tải dùng khung xương của màn, lỗi dùng
-  `LoadErrorView` (tự đổi sang "Mất kết nối" khi mất mạng), lỗi khi ghi dùng `showApiError` hoặc hiện dưới ô nhập.
+- Dữ liệu lấy qua `<nhóm>_api.dart` bằng `ApiClient.instance`; hàm API chỉ gọi máy chủ và đọc kết quả, không
+  đụng tới state. State nằm trong provider của Riverpod (xem "Quản lý state"). Đang tải dùng khung xương của
+  màn, lỗi dùng `LoadErrorView` (tự đổi sang "Mất kết nối" khi mất mạng), lỗi khi ghi dùng `showApiError` hoặc
+  hiện dưới ô nhập.
 - Lệnh ghi (lưu đơn, thu nợ, nhận hàng, chốt ca...) tạo `ApiClient.newIdempotencyKey()` một lần khi bấm và giữ
   tới khi thành công, để mất mạng bấm lại không ghi hai lần.
 - Tham số `?demo=` chỉ ép giao diện để soát khung Figma, không đổi dữ liệu.
+
+## Quản lý state
+
+Dùng Riverpod 3 (`flutter_riverpod`). Cả app có một kho provider (`ProviderContainer` tạo trong `lib/main.dart`,
+mỗi bài thử một kho mới trong `test/support/fake_api.dart`).
+
+- Phiên đăng nhập: `sessionProvider` (`lib/data/session.dart`). Màn đọc `ref.watch(sessionProvider.select((s) => s.shiftDate))`,
+  ra lệnh qua `ref.read(sessionProvider.notifier)` (`signIn`, `signOut`, `refreshMe`, `setBadges`...).
+- Dữ liệu dùng chung giữa nhiều màn (đơn đang tạo, kho đơn, danh mục bán, bản kiểm hàng dở, các khoảng thời gian)
+  là provider sống suốt phiên. `build()` của chúng gọi `ref.watch(accountProvider)` trước tiên: đăng xuất hẳn,
+  phiên hết hạn, hoặc người khác (sạp khác) đăng nhập thì tự làm lại từ đầu, người sau không thấy dữ liệu của
+  người trước. "Khóa app" rồi mở bằng vân tay thì giữ nguyên. Bài thử ở `test/features/account_change_test.dart`.
+- Dữ liệu của riêng một màn hay một hộp (sổ nợ một khách, bản nháp trả hàng, hộp chọn lô...) là provider
+  `autoDispose`, thường kèm `.family` theo id: đóng màn là bỏ.
+- Sau một lệnh ghi, nhóm màn liên quan tải lại qua một provider `Revision` (`customersRevisionProvider`,
+  `receiptsRevisionProvider`, `stockRevisionProvider`): lệnh ghi gọi `.bump()`, provider giữ danh sách nghe
+  `ref.listen(...Revision..., (_, _) => load())`.
+- Hàm trong `<nhóm>_api.dart` chỉ gọi máy chủ và đọc kết quả. Ô nhập (`TextEditingController`), tab đang chọn,
+  giá trị tạm trong một hộp vẫn để ở widget.
+- Riverpod không tự gọi lại khi tải lỗi (`noRetry` trong `lib/core/riverpod.dart`): màn hiện "Thử lại".
+
+### Danh sách dài: tự tải thêm khi cuộn
+
+Danh sách máy chủ trả theo trang (đơn hàng, khách sỉ, sổ nợ, phiếu nhập, thông báo, các ca trước, chọn khách)
+tải trang đầu khi mở, cuộn còn cách cuối khoảng 400 điểm thì tự tải trang sau, không có nút "Xem thêm".
+
+- Dữ liệu: lớp mô hình cài `PagedData` (`page`, `hasMore`, `append`), provider là
+  `Notifier<Paged<T>> with PagedLoader<T>` (`lib/core/paged.dart`), chỉ cần viết `fetchPage(page)`.
+- Giao diện: bọc khung cuộn dọc trong `LoadMoreOnScroll.paged(...)` và đặt `LoadMoreFooter.paged(...)` cuối danh sách
+  (`lib/widgets/load_more.dart`). Trang đầu chưa kín màn thì tải tiếp cho kín.
+- Tải trang sau lỗi: cuối danh sách hiện câu lỗi và nút "Thử lại", không tự gọi lại tới khi người dùng bấm.
+- Tồn kho, bảng đếm chốt ca, danh mục bán và các bảng báo cáo vẫn tải một lần: đó là số liệu đang dùng của sạp,
+  cần đủ để cộng tổng, lọc tại chỗ hoặc gửi chốt ca.
 
 ## Icon và tên app
 

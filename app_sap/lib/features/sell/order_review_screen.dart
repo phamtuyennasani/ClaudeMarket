@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
@@ -16,61 +17,62 @@ import 'widgets/sell_states.dart';
 
 /// A02 Đơn đang tạo (chỉ điện thoại): khách, các dòng (bấm để sửa, nút xóa),
 /// "Thêm sản phẩm", tổng tiền và nút "Thanh toán". Trên tablet đường dẫn này chuyển về `/ban-hang`.
-class OrderReviewScreen extends StatelessWidget {
+class OrderReviewScreen extends ConsumerWidget {
   const OrderReviewScreen({super.key, this.offline = false});
 
   final bool offline;
 
   @override
-  Widget build(BuildContext context) {
-    final draft = OrderDraft.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge([draft, AppSession.instance]),
-      builder: (context, _) => AppPage(
-        tab: NavTab.sell,
-        title: 'Đơn đang tạo',
-        subtitle: sellSubtitle(),
-        onBack: () => goBack(context, '/ban-hang'),
-        tabletShowsBack: true,
-        background: Colors.white,
-        body: Column(
-          children: [
-            if (offline) const OfflineBanner(message: kOfflineSaveMessage),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                children: [
-                  CustomerSelectTile(
-                    customer: draft.customer,
-                    large: true,
-                    onTap: () => showCustomerPicker(context),
-                  ),
-                  const SizedBox(height: 12),
-                  _LinesCard(draft: draft),
-                  const SizedBox(height: 12),
-                  _AddProductButton(onTap: () => goBack(context, '/ban-hang')),
-                ],
-              ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final draft = ref.watch(orderDraftProvider);
+    final stallName = ref.watch(sessionProvider.select((s) => s.stallName));
+    final nextOrderNo = ref.watch(
+      sessionProvider.select((s) => s.shift?.nextOrderNo),
+    );
+    return AppPage(
+      tab: NavTab.sell,
+      title: 'Đơn đang tạo',
+      subtitle: sellSubtitle(stallName: stallName, nextOrderNo: nextOrderNo),
+      onBack: () => goBack(context, '/ban-hang'),
+      tabletShowsBack: true,
+      background: Colors.white,
+      body: Column(
+        children: [
+          if (offline) const OfflineBanner(message: kOfflineSaveMessage),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              children: [
+                CustomerSelectTile(
+                  customer: draft.customer,
+                  large: true,
+                  onTap: () => showCustomerPicker(context),
+                ),
+                const SizedBox(height: 12),
+                _LinesCard(draft: draft),
+                const SizedBox(height: 12),
+                _AddProductButton(onTap: () => goBack(context, '/ban-hang')),
+              ],
             ),
-          ],
-        ),
-        phoneBottom: _TotalBar(
-          total: draft.total,
-          onPay: draft.isEmpty
-              ? null
-              : () => openPayment(context, offline: offline),
-        ),
+          ),
+        ],
+      ),
+      phoneBottom: _TotalBar(
+        total: draft.total,
+        onPay: draft.isEmpty
+            ? null
+            : () => openPayment(context, offline: offline),
       ),
     );
   }
 }
 
-class _LinesCard extends StatelessWidget {
+class _LinesCard extends ConsumerWidget {
   const _LinesCard({required this.draft});
   final OrderDraft draft;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -120,7 +122,8 @@ class _LinesCard extends StatelessWidget {
                 productName: draft.lines[i].productName,
                 editIndex: i,
               ),
-              onDelete: () => draft.removeLine(i),
+              onDelete: () =>
+                  ref.read(orderDraftProvider.notifier).removeLine(i),
             ),
         ],
       ),

@@ -69,4 +69,9 @@ export const TODO_GROUPS: Record<
         tone: 'warn',
         href: '/shifts?status=open',
     },
+    unconfirmed_shifts: {
+        label: 'Ca chờ xác nhận',
+        tone: 'amber',
+        href: '/shifts?status=pending',
+    },
 };

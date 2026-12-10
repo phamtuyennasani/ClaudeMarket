@@ -8,8 +8,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/paged.dart';
 import '../../data/order_draft.dart';
-import '../../data/session.dart';
 
 ApiClient get _api => ApiClient.instance;
 
@@ -326,15 +326,46 @@ class SavedSale {
       math.max(0, cashGiven - paidAmount - changeAmount);
 }
 
-/// Một trang khách cho màn Chọn khách và tổng số khách khớp.
+/// Khách sỉ của sạp cho màn Chọn khách (`GET /customers?filter=all`): các trang đã tải gộp lại.
 @immutable
-class CustomerPage {
-  const CustomerPage(this.customers, this.total);
-  final List<DraftCustomer> customers;
-  final int total;
+class CustomerPage implements PagedData<CustomerPage> {
+  const CustomerPage({
+    required this.customers,
+    required this.page,
+    required this.lastPage,
+  });
 
-  /// Máy chủ còn khách chưa gửi về (phải tìm bằng `q`).
-  bool get partial => total > customers.length;
+  factory CustomerPage.fromJson(Json j) {
+    final meta = j.objOrNull('meta');
+    return CustomerPage(
+      customers: j.listOf('data', DraftCustomer.fromJson),
+      page: meta?.integerOrNull('current_page') ?? 1,
+      lastPage: meta?.integerOrNull('last_page') ?? 1,
+    );
+  }
+
+  final List<DraftCustomer> customers;
+
+  @override
+  final int page;
+  final int lastPage;
+
+  /// Máy chủ còn khách chưa gửi về: cuộn tới cuối thì tải trang sau, tìm thì hỏi máy chủ bằng `q`.
+  @override
+  bool get hasMore => page < lastPage;
+
+  @override
+  CustomerPage append(CustomerPage next) {
+    final seen = {for (final c in customers) c.id};
+    return CustomerPage(
+      customers: [
+        ...customers,
+        ...next.customers.where((c) => !seen.contains(c.id)),
+      ],
+      page: next.page,
+      lastPage: next.lastPage,
+    );
+  }
 }
 
 /// `GET /sell/products`: sản phẩm còn hàng tại sạp.
@@ -368,12 +399,13 @@ Future<SavedSale> createSale(
   );
 }
 
-/// `GET /customers?filter=all&q=`: khách đang hoạt động của sạp.
-Future<CustomerPage> fetchSellCustomers({String? q}) async {
-  final res = await _api.get('/customers', query: {'filter': 'all', 'q': q});
-  final customers = res.listOf('data', DraftCustomer.fromJson);
-  final total = res.objOrNull('meta')?.integerOrNull('total');
-  return CustomerPage(customers, total ?? customers.length);
+/// `GET /customers?filter=all&q=&page=`: khách đang hoạt động của sạp, mỗi lần một trang.
+Future<CustomerPage> fetchSellCustomers({String? q, int page = 1}) async {
+  final res = await _api.get(
+    '/customers',
+    query: {'filter': 'all', 'q': q, if (page > 1) 'page': page},
+  );
+  return CustomerPage.fromJson(res);
 }
 
 /// Đơn mới nhất của ca đang mở (`GET /sales`, phần tử đầu); ca chưa có đơn thì `null`.
@@ -381,47 +413,4 @@ Future<SavedSale?> fetchLatestSale() async {
   final res = await _api.get('/sales', query: {'per_page': 1});
   final list = res.objList('data');
   return list.isEmpty ? null : SavedSale.fromJson(list.first, justSaved: false);
-}
-
-/// Danh mục còn hàng của sạp. Giữ lại giữa các lần mở màn Bán hàng
-/// để không phải hiện khung xương mỗi lần quay lại.
-class SellCatalog extends ChangeNotifier {
-  SellCatalog._();
-  static final instance = SellCatalog._();
-
-  /// `null` khi chưa tải lần nào (hiện khung xương).
-  List<SellProduct>? products;
-
-  /// Lỗi của lần tải gần nhất khi chưa có [products].
-  Object? error;
-  bool loading = false;
-  int? _stallId;
-  int _seq = 0;
-
-  /// Tải lại danh mục. Lỗi khi chưa có danh mục thì giữ ở [error] (màn hiện
-  /// "Không tải được"); đã có danh mục cũ thì giữ danh mục cũ và trả lỗi về để báo.
-  Future<Object?> load() async {
-    final stallId = AppSession.instance.stallId;
-    if (stallId != _stallId) {
-      _stallId = stallId;
-      products = null;
-    }
-    final seq = ++_seq;
-    loading = true;
-    error = null;
-    notifyListeners();
-    Object? failure;
-    try {
-      final list = await fetchSellProducts();
-      if (seq == _seq) products = list;
-    } on Object catch (e) {
-      if (seq == _seq && products == null) error = e;
-      failure = e;
-    }
-    if (seq == _seq) {
-      loading = false;
-      notifyListeners();
-    }
-    return failure;
-  }
 }

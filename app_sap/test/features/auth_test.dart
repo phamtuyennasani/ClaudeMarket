@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:app_sap/data/session.dart';
 import 'package:app_sap/features/auth/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,8 +36,8 @@ void main() {
     final body = FakeApi.bodies['POST /auth/login']! as Map;
     expect(body['phone'], '0935555447');
     expect(body['device_type'], 'phone');
-    expect(AppSession.instance.loggedIn, isTrue);
-    expect(AppSession.instance.staffName, 'Trần Thị Mai');
+    expect(FakeApi.sessionState.loggedIn, isTrue);
+    expect(FakeApi.sessionState.staffName, 'Trần Thị Mai');
     expect(find.text('Màn Bán hàng'), findsOneWidget);
     await unmountApp(tester);
   });
@@ -64,7 +63,7 @@ void main() {
       find.text('Số điện thoại hoặc mật khẩu không đúng.'),
       findsOneWidget,
     );
-    expect(AppSession.instance.loggedIn, isFalse);
+    expect(FakeApi.sessionState.loggedIn, isFalse);
     expect(find.text('Màn Bán hàng'), findsNothing);
     await unmountApp(tester);
   });
@@ -104,7 +103,7 @@ void main() {
       tester,
     ) async {
       FakeApi.install(signedIn: false);
-      AppSession.instance.phone = '';
+      FakeApi.session.debugUpdate((s) => s.copyWith(phone: ''));
       setScreenSize(tester, phoneSize);
       await pumpApp(tester, '/dang-nhap', routes: _routes);
 

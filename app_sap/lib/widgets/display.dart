@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
@@ -242,35 +244,72 @@ class SummaryBox extends StatelessWidget {
                 horizontal: 14,
                 vertical: lines[i].emphasis ? 11 : 11.5,
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: Text(
-                      lines[i].label,
-                      style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Giá trị dài (tên khách, tên máy) xuống dòng thay vì tràn.
-                  Flexible(
-                    flex: 2,
-                    child: Text(
-                      lines[i].value,
-                      textAlign: TextAlign.right,
-                      style: AppText.s(
-                        lines[i].emphasis ? emphasisSize : 15,
-                        w: AppText.semibold,
-                        c: lines[i].valueColor ?? AppColors.text,
-                        lh: lines[i].emphasis ? emphasisSize * 1.45 : 22,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: _SummaryRow(line: lines[i], emphasisSize: emphasisSize),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Một dòng của [SummaryBox]. Nhãn và giá trị đủ chỗ thì mỗi bên một dòng
+/// ("Ghi nợ từ đơn này   2.790.000đ"). Thiếu chỗ thì giá trị giữ nguyên một dòng
+/// nếu nhãn vẫn còn ít nhất 1/3 bề ngang; giá trị dài (tên khách, tên máy)
+/// thì xuống dòng ở phần còn lại thay vì tràn.
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.line, required this.emphasisSize});
+  final SummaryLine line;
+  final double emphasisSize;
+
+  static const _gap = 12.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelStyle = AppText.s(15, c: AppColors.textSecondary, lh: 22);
+    final valueStyle = AppText.s(
+      line.emphasis ? emphasisSize : 15,
+      w: AppText.semibold,
+      c: line.valueColor ?? AppColors.text,
+      lh: line.emphasis ? emphasisSize * 1.45 : 22,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    // Đo như Text vẽ: gộp kiểu chữ mặc định (khoảng cách chữ của theme...).
+    final base = DefaultTextStyle.of(context).style;
+    double natural(String text, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: base.merge(style)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final w = painter.width.ceilToDouble();
+      painter.dispose();
+      return w;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final avail = constraints.maxWidth - _gap;
+        final labelW = natural(line.label, labelStyle);
+        final valueW = natural(line.value, valueStyle);
+        final width = math.min(labelW, math.max(avail - valueW, avail / 3));
+        return Row(
+          children: [
+            SizedBox(
+              width: width,
+              child: Text(line.label, style: labelStyle),
+            ),
+            const SizedBox(width: _gap),
+            Expanded(
+              child: Text(
+                line.value,
+                textAlign: TextAlign.right,
+                style: valueStyle,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

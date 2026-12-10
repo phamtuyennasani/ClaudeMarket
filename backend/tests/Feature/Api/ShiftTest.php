@@ -99,6 +99,11 @@ class ShiftTest extends MarketTestCase
         $this->getJson('/api/v1/shifts/current/count-sheet')->assertOk()
             ->assertJsonPath('shift.revenue', 1515000)
             ->assertJsonPath('shift.collected', 1000000)
+            // Tiền sẽ nộp về đầu mối, tách theo nguồn: bán hàng trong ca và thu nợ cũ.
+            ->assertJsonPath('stats.collected', 1000000)
+            ->assertJsonPath('stats.sales_paid', 1000000)
+            ->assertJsonPath('stats.debt_collected', 0)
+            ->assertJsonPath('stats.cash_refunded', 0)
             ->assertJsonPath('shift.shrink_by_unit', null);
 
         Date::setTestNow(CarbonImmutable::parse('2026-12-09 06:12:00', 'Asia/Ho_Chi_Minh'));

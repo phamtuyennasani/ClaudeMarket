@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -20,30 +22,30 @@ import 'widgets/receive_widgets.dart';
 /// Chữ cam đậm "Thiếu 20 kg so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
 const _shortText = Color(0xFF9A3412);
 
-String _checkHint() =>
+String _checkHint(int videoMaxMb) =>
     'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
     'Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Ảnh và video không bắt buộc, video tối đa $videoMaxMb MB.';
 
 /// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem.
 ///
-/// Dữ liệu từ `GET /receipts/{id}`; số đã kiểm giữ trong [ReceiptChecks] để hộp
-/// xác nhận C03 dùng và để quay lại màn vẫn còn.
-class ReceiptCheckScreen extends StatefulWidget {
+/// Phiếu lấy từ [receiptDetailProvider] (`GET /receipts/{id}`); số đã kiểm giữ trong
+/// [receiptChecksProvider] để hộp xác nhận C03 dùng và để quay lại màn vẫn còn.
+class ReceiptCheckScreen extends ConsumerStatefulWidget {
   const ReceiptCheckScreen({super.key, required this.id});
 
   /// Id phiếu trên đường dẫn.
   final String id;
 
   @override
-  State<ReceiptCheckScreen> createState() => _ReceiptCheckScreenState();
+  ConsumerState<ReceiptCheckScreen> createState() => _ReceiptCheckScreenState();
 }
 
-class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
+class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   late final int? _id = int.tryParse(widget.id);
 
-  Receipt? _receipt;
-  ReceiptCheck? _check;
-  Object? _error;
+  /// Bản kiểm đang hiện. Giữ lại để màn không nháy sang chỉ xem trong nhịp đóng lại sau khi
+  /// nhận hàng xong (lúc đó bản kiểm đã bỏ mà phiếu trên màn còn là bản chờ nhận).
+  ReceiptCheck? _last;
 
   /// Ô nhập theo id dòng.
   final _received = <int, TextEditingController>{};
@@ -52,75 +54,68 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
   @override
   void initState() {
     super.initState();
-    receiptsRevision.addListener(_load);
-    _load();
+    final id = _id;
+    if (id == null) return;
+    // Số đổi từ nơi khác (tích Đủ, bản mới của máy chủ) thì cập nhật chữ trong ô nhập.
+    ref.listenManual(
+      receiptChecksProvider.select((checks) => checks[id]),
+      (_, check) => _syncControllers(check),
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
-    receiptsRevision.removeListener(_load);
-    _check?.removeListener(_syncControllers);
     for (final c in [..._received.values, ..._prices.values]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  ReceiptChecksNotifier get _checks => ref.read(receiptChecksProvider.notifier);
+
   Future<void> _load() async {
     final id = _id;
-    if (id == null) return;
-    try {
-      final r = await fetchReceipt(id);
-      if (!mounted) return;
-      final checks = ReceiptChecks.instance;
-      ReceiptCheck? check;
-      if (r.state == ReceiptState.needsReceive) {
-        check = checks.attach(r);
-      } else {
-        checks.discard(id);
-      }
-      if (!identical(check, _check)) {
-        _check?.removeListener(_syncControllers);
-        check?.addListener(_syncControllers);
-      }
-      setState(() {
-        _receipt = r;
-        _check = check;
-        _error = null;
-      });
-      _syncControllers();
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
+    if (id != null) await ref.read(receiptDetailProvider(id).notifier).load();
   }
 
+  static String _priceText(LineCheck l) =>
+      l.price == null || l.price! <= 0 ? '' : number(l.price!);
+
+  TextEditingController _receivedOf(LineCheck l) => _received.putIfAbsent(
+    l.line.id,
+    () => TextEditingController(text: qtyInput(l.received)),
+  );
+
+  TextEditingController _priceOf(LineCheck l) => _prices.putIfAbsent(
+    l.line.id,
+    () => TextEditingController(text: _priceText(l)),
+  );
+
   /// Tạo ô nhập cho dòng mới và cập nhật chữ khi số đổi từ nơi khác (tích Đủ, máy chủ).
-  void _syncControllers() {
-    final c = _check;
+  void _syncControllers(ReceiptCheck? c) {
     if (c == null) return;
     for (final l in c.lines) {
-      final id = l.line.id;
-      final rec = _received.putIfAbsent(id, TextEditingController.new);
+      final rec = _receivedOf(l);
       if (parseQtyInput(rec.text) != l.received) {
         rec.text = qtyInput(l.received);
       }
-      final price = _prices.putIfAbsent(id, TextEditingController.new);
-      final shown = parseMoney(price.text);
-      if (shown != (l.price ?? 0)) {
-        price.text = l.price == null || l.price! <= 0 ? '' : number(l.price!);
+      final price = _priceOf(l);
+      if (parseMoney(price.text) != (l.price ?? 0)) {
+        price.text = _priceText(l);
       }
     }
   }
 
-  void _toggleFull(LineCheck l, bool full) =>
-      _check?.setReceived(l, full ? l.line.expectedQty : null);
+  void _toggleFull(ReceiptCheck c, LineCheck l, bool full) => _checks
+      .setReceived(c.receipt.id, l.line.id, full ? l.line.expectedQty : null);
 
-  void _onReceived(LineCheck l, String text) =>
-      _check?.setReceived(l, parseQtyInput(text));
+  void _onReceived(ReceiptCheck c, LineCheck l, String text) =>
+      _checks.setReceived(c.receipt.id, l.line.id, parseQtyInput(text));
 
-  void _onPrice(LineCheck l, String text) {
+  void _onPrice(ReceiptCheck c, LineCheck l, String text) {
     final p = parseMoney(text);
-    _check?.setPrice(l, p > 0 ? p : null);
+    _checks.setPrice(c.receipt.id, l.line.id, p > 0 ? p : null);
   }
 
   void _submit(ReceiptCheck c) {
@@ -135,8 +130,7 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
     }
     final noPrice = c.lines.where((l) => l.missingPrice).toList();
     if (noPrice.isNotEmpty) {
-      c.priceErrorLineId = noPrice.first.line.id;
-      c.touch();
+      _checks.setPriceError(c.receipt.id, noPrice.first.line.id);
       showToast(
         context,
         '${noPrice.map((l) => l.line.productName).join(', ')}: chưa có giá bán mặc định.',
@@ -158,24 +152,28 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
       const SizedBox(width: 10),
       const StaffChip(),
     ];
-    final r = _receipt;
+    final id = _id;
+    final detail = id == null
+        ? const ReceiptDetailState()
+        : ref.watch(receiptDetailProvider(id));
+    final r = detail.receipt;
+    if (id != null) {
+      // Phiếu đổi trên máy chủ (hộp xác nhận gặp lỗi 409, tệp tải lên bị từ chối): tải lại.
+      // Nghe ở màn chứ không ở provider: màn đóng rồi thì thôi, không tải lại rồi tạo lại
+      // bản kiểm của phiếu vừa nhận xong.
+      ref.listen(receiptsRevisionProvider, (_, _) => _load());
+    }
 
-    if (_id == null || r == null) {
+    if (id == null || r == null) {
       final Widget body;
-      if (_id == null) {
+      if (id == null) {
         body = const EmptyState(
           icon: AppIcons.truck,
           title: 'Không tìm thấy phiếu',
           message: 'Phiếu này không có trong danh sách phiếu nhập của sạp.',
         );
-      } else if (_error != null) {
-        body = LoadErrorView(
-          error: _error!,
-          onRetry: () {
-            setState(() => _error = null);
-            _load();
-          },
-        );
+      } else if (detail.error case final error?) {
+        body = LoadErrorView(error: error, onRetry: _load);
       } else {
         body = ListView(
           padding: EdgeInsets.fromLTRB(
@@ -202,22 +200,23 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
       );
     }
 
-    final c = _check;
+    final current = ref.watch(
+      receiptChecksProvider.select((checks) => checks[id]),
+    );
+    if (current != null) _last = current;
+    final c = r.state == ReceiptState.needsReceive ? current ?? _last : null;
     if (c == null) return _readOnly(r, tablet, back, tabletActions);
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) => AppPage(
-        tab: NavTab.receive,
-        title: 'Nhận hàng ${r.code}',
-        subtitle: tablet
-            ? 'Kiểm từng dòng rồi cập nhật một lần. Tồn kho tăng ngay khi cập nhật.'
-            : 'Kiểm từng dòng rồi cập nhật một lần',
-        onBack: back,
-        background: tablet ? AppColors.bg : Colors.white,
-        tabletActions: tabletActions,
-        phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
-        body: tablet ? _tabletBody(c) : _phoneBody(c),
-      ),
+    return AppPage(
+      tab: NavTab.receive,
+      title: 'Nhận hàng ${r.code}',
+      subtitle: tablet
+          ? 'Kiểm từng dòng rồi cập nhật một lần. Tồn kho tăng ngay khi cập nhật.'
+          : 'Kiểm từng dòng rồi cập nhật một lần',
+      onBack: back,
+      background: tablet ? AppColors.bg : Colors.white,
+      tabletActions: tabletActions,
+      phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
+      body: tablet ? _tabletBody(c) : _phoneBody(c),
     );
   }
 
@@ -292,7 +291,10 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
     return AppPage(
       tab: NavTab.receive,
       title: 'Phiếu ${r.code}',
-      subtitle: receiptSummaryLine(r),
+      subtitle: receiptSummaryLine(
+        r,
+        shiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+      ),
       onBack: back,
       background: tablet ? AppColors.bg : Colors.white,
       tabletActions: tabletActions,
@@ -433,7 +435,7 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
           _phoneLineCard(c, c.lines[i]),
         ],
         const SizedBox(height: 14),
-        Callout(_checkHint()),
+        Callout(_checkHint(ref.watch(videoMaxMbProvider))),
       ],
     );
   }
@@ -462,7 +464,7 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
               _FullCheck(
                 value: l.isFull,
                 size: 28,
-                onChanged: (v) => _toggleFull(l, v),
+                onChanged: (v) => _toggleFull(c, l, v),
               ),
             ],
           ),
@@ -477,11 +479,11 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
                   children: [
                     fieldLabel('Thực nhận'),
                     CompactNumberField(
-                      controller: _received[l.line.id]!,
+                      controller: _receivedOf(l),
                       hint: 'Nhập số',
                       warn: l.isShort,
                       decimal: true,
-                      onChanged: (t) => _onReceived(l, t),
+                      onChanged: (t) => _onReceived(c, l, t),
                     ),
                   ],
                 ),
@@ -494,11 +496,11 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
                   children: [
                     fieldLabel('Giá bán mặc định'),
                     CompactNumberField(
-                      controller: _prices[l.line.id]!,
+                      controller: _priceOf(l),
                       hint: 'Nhập giá',
                       warn: priceWarn,
                       inputFormatters: [MoneyInputFormatter()],
-                      onChanged: (t) => _onPrice(l, t),
+                      onChanged: (t) => _onPrice(c, l, t),
                     ),
                   ],
                 ),
@@ -507,7 +509,7 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
               MediaButton(
                 label: l.mediaLabel,
                 busy: l.uploading > 0,
-                onTap: () => showLineMediaSheet(context, c, l),
+                onTap: () => showLineMediaSheet(context, c.receipt, l.line),
               ),
             ],
           ),
@@ -542,7 +544,7 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
               children: [
                 _tabletTable(c),
                 const SizedBox(height: 14),
-                Callout(_checkHint()),
+                Callout(_checkHint(ref.watch(videoMaxMbProvider))),
               ],
             ),
           ),
@@ -594,32 +596,32 @@ class _ReceiptCheckScreenState extends State<ReceiptCheckScreen> {
               AppCheckbox(
                 value: l.isFull,
                 size: 30,
-                onChanged: (v) => _toggleFull(l, v),
+                onChanged: (v) => _toggleFull(c, l, v),
               ),
               SizedBox(
                 width: 100,
                 child: CompactNumberField(
-                  controller: _received[l.line.id]!,
+                  controller: _receivedOf(l),
                   hint: 'Nhập số',
                   warn: l.isShort,
                   decimal: true,
-                  onChanged: (t) => _onReceived(l, t),
+                  onChanged: (t) => _onReceived(c, l, t),
                 ),
               ),
               SizedBox(
                 width: 130,
                 child: CompactNumberField(
-                  controller: _prices[l.line.id]!,
+                  controller: _priceOf(l),
                   hint: 'Nhập giá',
                   warn: l.missingPrice || c.priceErrorLineId == l.line.id,
                   inputFormatters: [MoneyInputFormatter()],
-                  onChanged: (t) => _onPrice(l, t),
+                  onChanged: (t) => _onPrice(c, l, t),
                 ),
               ),
               MediaButton(
                 label: l.mediaLabel,
                 busy: l.uploading > 0,
-                onTap: () => showLineMediaSheet(context, c, l),
+                onTap: () => showLineMediaSheet(context, c.receipt, l.line),
               ),
             ],
           ),

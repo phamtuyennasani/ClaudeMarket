@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:app_sap/api/api_client.dart';
 import 'package:app_sap/api/token_store.dart';
+import 'package:app_sap/core/riverpod.dart';
 import 'package:app_sap/data/session.dart';
-import 'package:app_sap/features/orders/orders_data.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -31,12 +32,30 @@ class FakeApi {
   /// Trả lời riêng cho một lệnh, ví dụ `overrides['POST /sales'] = (req) => ...`.
   static final overrides = <String, http.Response Function(http.Request)>{};
 
-  /// Vân tay giả của [AppSession] (mặc định máy có vân tay và lần nào cũng khớp).
-  static FakeBiometrics get biometrics =>
-      AppSession.instance.biometrics as FakeBiometrics;
+  static ProviderContainer? _container;
 
-  /// Thay [ApiClient.instance] bằng bản đọc tệp mẫu và đăng nhập sẵn bằng
-  /// `test/fixtures/GET/me.json`.
+  /// Kho provider của bài thử đang chạy. Mỗi bài một kho mới ([install]), nên không bài nào
+  /// thấy state của bài trước. `pumpApp` dựng app trên kho này.
+  static ProviderContainer get container => _container!;
+
+  /// Ra lệnh cho phiên đăng nhập: `FakeApi.session.signOut()`.
+  static SessionNotifier get session =>
+      container.read(sessionProvider.notifier);
+
+  /// Phiên đăng nhập hiện tại: `FakeApi.sessionState.loggedIn`.
+  static Session get sessionState => container.read(sessionProvider);
+
+  /// Vân tay giả của máy (mặc định máy có vân tay và lần nào cũng khớp).
+  static FakeBiometrics get biometrics =>
+      container.read(biometricsProvider) as FakeBiometrics;
+
+  /// Kho bảo mật giả của máy.
+  static MemoryTokenStore get tokenStore =>
+      container.read(tokenStoreProvider) as MemoryTokenStore;
+
+  /// Thay [ApiClient.instance] bằng bản đọc tệp mẫu, mở kho provider mới và đăng nhập sẵn
+  /// bằng `test/fixtures/GET/me.json`. [signedIn] là false: máy vừa đăng xuất (màn Đăng nhập
+  /// còn nhớ số điện thoại của lần trước).
   static void install({bool signedIn = true}) {
     calls.clear();
     bodies.clear();
@@ -45,19 +64,23 @@ class FakeApi {
       client: MockClient(_handle),
       baseUrl: 'http://test/api/v1',
     );
-    final session = AppSession.instance
-      ..store = MemoryTokenStore()
-      ..biometrics = FakeBiometrics()
-      ..biometricPhone = null
-      ..remembered = false
-      ..promptOnLogin = false;
+    dispose();
+    _container = ProviderContainer(
+      retry: noRetry,
+      overrides: [
+        tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
+        biometricsProvider.overrideWithValue(FakeBiometrics()),
+      ],
+    );
     ApiClient.instance.token = signedIn ? 'test-token' : null;
-    OrdersStore.instance.reset();
-    if (signedIn) {
-      session.signInForTest(fixture('GET/me'));
-    } else {
-      session.signOutForTest();
-    }
+    session.signInForTest(fixture('GET/me'));
+    if (!signedIn) session.signOutForTest();
+  }
+
+  /// Đóng kho provider của bài thử vừa xong.
+  static void dispose() {
+    _container?.dispose();
+    _container = null;
   }
 
   /// Đọc một tệp mẫu, ví dụ `fixture('GET/sales/10')`.

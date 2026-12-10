@@ -139,9 +139,9 @@ class DemoSeederTest extends TestCase
         $this->assertTrue(CrmAccess::seesCost($staff['accountant']));
         $this->assertFalse(CrmAccess::seesCost($staff['warehouse']));
 
-        // Tổng quan của chủ có đủ bốn nhóm việc, không lỗi với dữ liệu mẫu.
+        // Tổng quan của chủ có đủ các nhóm việc, không lỗi với dữ liệu mẫu.
         $counts = app(TodoService::class)->counts($admin);
-        $this->assertSame(['waiting', 'short', 'bao_overdue', 'missing_cost', 'unclosed_shifts'], array_keys($counts));
+        $this->assertSame(['waiting', 'short', 'bao_overdue', 'missing_cost', 'unclosed_shifts', 'unconfirmed_shifts'], array_keys($counts));
         $this->assertGreaterThanOrEqual(1, $counts['waiting']);
         $this->assertGreaterThanOrEqual(1, $counts['short']);
 

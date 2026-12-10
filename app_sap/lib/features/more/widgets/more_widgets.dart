@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/session.dart';
 import '../../../widgets/app_icon.dart';
@@ -26,10 +27,12 @@ abstract final class MoreColors {
 
 /// Hỏi lại rồi đăng xuất, về màn đăng nhập.
 Future<void> confirmLogout(BuildContext context) async {
-  final session = AppSession.instance;
-  if (session.biometricEnabled) {
+  // Lấy trước khi mở hộp: lúc bấm xong, màn gọi hàm này có thể đã đóng.
+  final providers = context.providers;
+  if (providers.read(sessionProvider).biometricEnabled) {
     final lock = await _askLockOrSignOut(context);
     if (lock == null || !context.mounted) return;
+    final session = providers.read(sessionProvider.notifier);
     if (lock) {
       session.lock();
     } else {
@@ -49,7 +52,7 @@ Future<void> confirmLogout(BuildContext context) async {
   );
   if (!ok || !context.mounted) return;
   // Router tự đưa về màn đăng nhập khi phiên kết thúc.
-  await AppSession.instance.signOut();
+  await providers.read(sessionProvider.notifier).signOut();
 }
 
 /// Đã bật vân tay: hỏi "Khóa app" (true, mở lại bằng vân tay) hay "Đăng xuất hẳn" (false).

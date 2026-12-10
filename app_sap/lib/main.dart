@@ -1,13 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'app/router.dart';
 import 'core/layout.dart';
+import 'core/riverpod.dart';
 import 'core/theme.dart';
 import 'data/session.dart';
 
@@ -18,23 +18,29 @@ Future<void> main() async {
   await lockOrientationForDevice();
   // Có token đã lưu thì vào thẳng Bán hàng (đã bật vân tay thì ở màn Đăng nhập chờ
   // mở bằng vân tay); chờ tối đa vài giây khi mạng chậm.
-  await AppSession.instance.restore().timeout(
-    const Duration(seconds: 6),
-    onTimeout: () {},
+  final container = ProviderContainer(retry: noRetry);
+  await container
+      .read(sessionProvider.notifier)
+      .restore()
+      .timeout(const Duration(seconds: 6), onTimeout: () {});
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: AppSap(router: createAppRouter(container)),
+    ),
   );
-  runApp(AppSap(router: createAppRouter()));
 }
 
-class AppSap extends StatefulWidget {
+class AppSap extends ConsumerStatefulWidget {
   const AppSap({super.key, required this.router});
 
   final GoRouter router;
 
   @override
-  State<AppSap> createState() => _AppSapState();
+  ConsumerState<AppSap> createState() => _AppSapState();
 }
 
-class _AppSapState extends State<AppSap> {
+class _AppSapState extends ConsumerState<AppSap> {
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -43,8 +49,8 @@ class _AppSapState extends State<AppSap> {
     // Quay lại app: tải lại ca đang mở và các con số trên thanh điều hướng.
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        if (AppSession.instance.loggedIn) {
-          unawaited(AppSession.instance.refreshMe().catchError((_) {}));
+        if (ref.read(sessionProvider).loggedIn) {
+          ref.read(sessionProvider.notifier).refreshMeQuietly();
         }
       },
     );

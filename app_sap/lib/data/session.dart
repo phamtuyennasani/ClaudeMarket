@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
 import '../api/token_store.dart';
@@ -79,73 +80,80 @@ class SessionDevice {
 
 /// Phiên đăng nhập: tài khoản, sạp, ca đang mở và các con số trên thanh điều hướng.
 ///
-/// Lấy từ `POST /auth/login` và `GET /me`. Token giữ trong kho bảo mật của máy khi
-/// người dùng tích "Ghi nhớ đăng nhập" hoặc đã bật vân tay, không thì chỉ giữ tới khi tắt app.
-///
-/// Vân tay hoặc khuôn mặt ([biometrics]) không thay mật khẩu trên máy chủ: nó mở khóa token
-/// đã lưu trên máy. Đã bật vân tay thì mở app hoặc bấm "Khóa app" đều về màn Đăng nhập với
-/// phiên khóa ([locked]); máy xác nhận đúng người thì dùng lại phiên đó ([unlockWithBiometric]).
-class AppSession extends ChangeNotifier {
-  AppSession._();
-  static final instance = AppSession._();
+/// Là một bản chụp không đổi; [SessionNotifier] thay bản mới mỗi lần phiên đổi.
+/// Màn đọc bằng `ref.watch(sessionProvider)` (hoặc `.select` một trường) để tự vẽ lại.
+@immutable
+class Session {
+  const Session({
+    this.loggedIn = false,
+    this.locked = false,
+    this.promptOnLogin = false,
+    this.remembered = false,
+    this.biometricPhone,
+    this.userId,
+    this.staffName = '',
+    this.staffInitials = '',
+    this.phone = '',
+    this.role = '',
+    this.stallId,
+    this.stallCode = '',
+    this.stallName = '',
+    this.shift,
+    this.device,
+    this.otherDevices = const [],
+    this.pendingReceipts = 0,
+    this.unreadNotifications = 0,
+    this.serverTime,
+    this.accountEpoch = 0,
+  });
 
-  /// Thay bằng [MemoryTokenStore] trong bài thử.
-  TokenStore store = SecureTokenStore();
+  /// Đang đăng nhập; router nghe cái này để đưa về màn Đăng nhập.
+  final bool loggedIn;
 
-  /// Vân tay hoặc khuôn mặt của máy; bài thử thay bằng bản giả.
-  Biometrics biometrics = DeviceBiometrics();
+  /// Máy giữ một phiên đã khóa (mở app khi đã bật vân tay, hoặc vừa bấm "Khóa app"),
+  /// chờ mở bằng vân tay hoặc khuôn mặt.
+  final bool locked;
 
-  ApiClient get _api => ApiClient.instance;
-
-  /// Đổi giá trị khi đăng nhập hoặc đăng xuất; router nghe cái này để đưa về màn Đăng nhập.
-  final authState = ValueNotifier<bool>(false);
-  bool get loggedIn => authState.value;
+  /// Mở app vào phiên đã khóa: màn Đăng nhập tự hỏi vân tay một lần
+  /// ([SessionNotifier.consumeLoginPrompt]).
+  final bool promptOnLogin;
 
   /// Lúc đăng nhập có tích "Ghi nhớ đăng nhập": token lưu vào kho bảo mật và không hết hạn.
-  bool remembered = false;
-
-  /// Token của phiên đang khóa, chờ mở bằng vân tay hoặc khuôn mặt.
-  String? _lockedToken;
-
-  /// Máy giữ một phiên đã khóa (mở app khi đã bật vân tay, hoặc vừa bấm "Khóa app").
-  bool get locked => _lockedToken != null;
-
-  /// Mở app vào phiên đã khóa: màn Đăng nhập tự hỏi vân tay một lần rồi đặt lại false.
-  bool promptOnLogin = false;
-
-  /// Bản `GET /me` gần nhất (bỏ token), để lưu khi bật vân tay.
-  String? _meJson;
-
-  int? userId;
-  String staffName = '';
-  String staffInitials = '';
-
-  /// Số điện thoại hiển thị, dạng `0935 555 447`.
-  String phone = '';
-  String role = '';
-
-  int? stallId;
-  String stallCode = '';
-  String stallName = '';
-
-  /// Ca đang mở; `null` nếu sạp chưa có ca mở.
-  SessionShift? shift;
-  SessionDevice? device;
-  List<SessionDevice> otherDevices = const [];
-
-  /// Số phiếu nhập cần làm (trên nút Nhận hàng).
-  int pendingReceipts = 0;
-
-  /// Số thông báo chưa đọc (trên nút Thêm).
-  int unreadNotifications = 0;
-
-  /// Giờ máy chủ lúc gọi `GET /me` gần nhất.
-  DateTime? serverTime;
+  final bool remembered;
 
   /// Số (chỉ chữ số) của tài khoản đã bật vân tay hoặc khuôn mặt trên máy này; `null` là chưa bật.
-  /// Là cài đặt của máy (lưu ở [store]): đăng xuất hẳn vẫn giữ, lần đăng nhập bằng mật khẩu
+  /// Là cài đặt của máy (lưu ở kho bảo mật): đăng xuất hẳn vẫn giữ, lần đăng nhập bằng mật khẩu
   /// sau của chính số đó lại lưu phiên để mở bằng vân tay. Tài khoản khác đăng nhập thì xóa.
-  String? biometricPhone;
+  final String? biometricPhone;
+
+  final int? userId;
+  final String staffName;
+  final String staffInitials;
+
+  /// Số điện thoại hiển thị, dạng `0935 555 447`. Đăng xuất vẫn giữ để điền sẵn ô đăng nhập.
+  final String phone;
+  final String role;
+
+  final int? stallId;
+  final String stallCode;
+  final String stallName;
+
+  /// Ca đang mở; `null` nếu sạp chưa có ca mở.
+  final SessionShift? shift;
+  final SessionDevice? device;
+  final List<SessionDevice> otherDevices;
+
+  /// Số phiếu nhập cần làm (trên nút Nhận hàng).
+  final int pendingReceipts;
+
+  /// Số thông báo chưa đọc (trên nút Thêm).
+  final int unreadNotifications;
+
+  /// Giờ máy chủ lúc gọi `GET /me` gần nhất.
+  final DateTime? serverTime;
+
+  /// Tăng mỗi khi máy thôi giữ dữ liệu của tài khoản đang dùng, xem [accountProvider].
+  final int accountEpoch;
 
   /// Tài khoản đang đăng nhập đã bật vân tay hoặc khuôn mặt trên máy này.
   bool get biometricEnabled =>
@@ -158,41 +166,170 @@ class AppSession extends ChangeNotifier {
       phoneDigits(phoneText) == biometricPhone;
 
   /// Token đang nằm trong kho bảo mật.
-  bool get _persisted => remembered || biometricEnabled;
+  bool get persisted => remembered || biometricEnabled;
+
+  DateTime? get shiftDate => shift?.workDate;
+  int get shiftOrderCount => shift?.ordersCount ?? 0;
+  int get shiftRevenue => shift?.revenue ?? 0;
+
+  /// Bản mới với các trường đổi. [shift], [device], [biometricPhone] nhận hàm để đặt được `null`.
+  Session copyWith({
+    bool? loggedIn,
+    bool? locked,
+    bool? promptOnLogin,
+    bool? remembered,
+    ValueGetter<String?>? biometricPhone,
+    String? phone,
+    ValueGetter<SessionShift?>? shift,
+    ValueGetter<SessionDevice?>? device,
+    List<SessionDevice>? otherDevices,
+    int? pendingReceipts,
+    int? unreadNotifications,
+    int? accountEpoch,
+  }) => Session(
+    loggedIn: loggedIn ?? this.loggedIn,
+    locked: locked ?? this.locked,
+    promptOnLogin: promptOnLogin ?? this.promptOnLogin,
+    remembered: remembered ?? this.remembered,
+    biometricPhone: biometricPhone == null
+        ? this.biometricPhone
+        : biometricPhone(),
+    userId: userId,
+    staffName: staffName,
+    staffInitials: staffInitials,
+    phone: phone ?? this.phone,
+    role: role,
+    stallId: stallId,
+    stallCode: stallCode,
+    stallName: stallName,
+    shift: shift == null ? this.shift : shift(),
+    device: device == null ? this.device : device(),
+    otherDevices: otherDevices ?? this.otherDevices,
+    pendingReceipts: pendingReceipts ?? this.pendingReceipts,
+    unreadNotifications: unreadNotifications ?? this.unreadNotifications,
+    serverTime: serverTime,
+    accountEpoch: accountEpoch ?? this.accountEpoch,
+  );
+
+  /// Bản mới theo một bản `GET /me` (hoặc kết quả `POST /auth/login`).
+  Session withMe(Json me) {
+    final user = me.obj('user');
+    final stall = me.objOrNull('stall');
+    final stallCode = stall?.strOrNull('code') ?? '';
+    final s = me.objOrNull('shift');
+    final d = me.objOrNull('device');
+    final badges = me.objOrNull('badges');
+    return Session(
+      loggedIn: loggedIn,
+      locked: locked,
+      promptOnLogin: promptOnLogin,
+      remembered: remembered,
+      biometricPhone: biometricPhone,
+      userId: user.integer('id'),
+      staffName: user.str('name'),
+      staffInitials: user.strOrNull('initials') ?? '',
+      phone: formatPhone(user.strOrNull('phone') ?? ''),
+      role: user.strOrNull('role') ?? '',
+      stallId: stall?.integer('id'),
+      stallCode: stallCode,
+      stallName: stall?.strOrNull('name') ?? 'Sạp $stallCode',
+      shift: s == null ? null : SessionShift.fromJson(s),
+      device: d == null ? null : SessionDevice.fromJson(d),
+      otherDevices: me.listOf('other_devices', SessionDevice.fromJson),
+      pendingReceipts: badges == null
+          ? pendingReceipts
+          : badges.integerOrNull('receipts_todo') ?? 0,
+      unreadNotifications: badges == null
+          ? unreadNotifications
+          : badges.integerOrNull('notifications_unread') ?? 0,
+      serverTime: me.dateOrNull('server_time'),
+      accountEpoch: accountEpoch,
+    );
+  }
+}
+
+/// Kho bảo mật giữ token của máy; bài thử thay bằng [MemoryTokenStore].
+final tokenStoreProvider = Provider<TokenStore>((ref) => SecureTokenStore());
+
+/// Vân tay hoặc khuôn mặt của máy; bài thử thay bằng bản giả.
+final biometricsProvider = Provider<Biometrics>((ref) => DeviceBiometrics());
+
+/// Phiên đăng nhập của app. Đọc: `ref.watch(sessionProvider)`.
+/// Ra lệnh (đăng nhập, đăng xuất, tải lại...): `ref.read(sessionProvider.notifier)`.
+final sessionProvider = NotifierProvider<SessionNotifier, Session>(
+  SessionNotifier.new,
+);
+
+/// Đổi giá trị mỗi khi máy thôi giữ dữ liệu của tài khoản đang dùng: đăng xuất hẳn, phiên hết
+/// hạn, hoặc tài khoản khác (sạp khác) đăng nhập. "Khóa app" không tính: mở lại bằng vân tay
+/// là đúng người đó.
+///
+/// Provider giữ dữ liệu của tài khoản (đơn đang tạo, danh sách đơn, bản kiểm hàng dở...) gọi
+/// `ref.watch(accountProvider)` ở đầu `build` để tự làm lại từ đầu, cho người sau không thấy
+/// dữ liệu của người trước.
+final accountProvider = Provider<int>(
+  (ref) => ref.watch(sessionProvider.select((s) => s.accountEpoch)),
+);
+
+/// Giữ và đổi [Session]: lấy từ `POST /auth/login` và `GET /me`. Token giữ trong kho bảo mật
+/// của máy khi người dùng tích "Ghi nhớ đăng nhập" hoặc đã bật vân tay, không thì chỉ giữ tới
+/// khi tắt app.
+///
+/// Vân tay hoặc khuôn mặt không thay mật khẩu trên máy chủ: nó mở khóa token đã lưu trên máy.
+/// Đã bật vân tay thì mở app hoặc bấm "Khóa app" đều về màn Đăng nhập với phiên khóa
+/// ([Session.locked]); máy xác nhận đúng người thì dùng lại phiên đó ([unlockWithBiometric]).
+class SessionNotifier extends Notifier<Session> {
+  /// Token của phiên đang khóa, chờ mở bằng vân tay hoặc khuôn mặt.
+  String? _lockedToken;
+
+  /// Bản `GET /me` gần nhất (bỏ token), để lưu khi bật vân tay.
+  String? _meJson;
+
+  ApiClient get _api => ApiClient.instance;
+  TokenStore get _store => ref.read(tokenStoreProvider);
+  Biometrics get _biometrics => ref.read(biometricsProvider);
+
+  @override
+  Session build() {
+    // Máy chủ trả 401 (token hết hạn, bị thu hồi) thì về màn Đăng nhập.
+    final api = _api..onUnauthorized = _expire;
+    ref.onDispose(() {
+      if (api.onUnauthorized == _expire) api.onUnauthorized = null;
+    });
+    return const Session();
+  }
 
   /// Bật vân tay hoặc khuôn mặt cho tài khoản đang đăng nhập: hỏi máy một lần cho chắc
   /// người dùng dùng được, cho phiên không hết hạn (`PUT /auth/remember` khi chưa ghi nhớ),
   /// rồi lưu token vào kho bảo mật. Ném [ApiException] khi không gọi được máy chủ.
   Future<BiometricOutcome> enableBiometric() async {
-    if (!await biometrics.available()) return BiometricOutcome.notAvailable;
-    final outcome = await biometrics.authenticate(
+    if (!await _biometrics.available()) return BiometricOutcome.notAvailable;
+    final outcome = await _biometrics.authenticate(
       'Xác nhận để bật đăng nhập bằng vân tay hoặc khuôn mặt',
     );
     if (outcome != BiometricOutcome.success) return outcome;
     final token = _api.token;
     if (token == null) return BiometricOutcome.sessionEnded;
-    if (!remembered) {
+    if (!state.remembered) {
       await _api.put('/auth/remember', body: {'remember': true});
     }
-    await store.save(
+    await _store.save(
       token: token,
       meJson: _meJson ?? '{}',
-      remember: remembered,
+      remember: state.remembered,
     );
-    await _writeBiometricPhone(phoneDigits(phone));
-    notifyListeners();
+    await _writeBiometricPhone(phoneDigits(state.phone));
     return BiometricOutcome.success;
   }
 
   /// Tắt vân tay hoặc khuôn mặt. Lúc đăng nhập không tích "Ghi nhớ đăng nhập" thì bỏ token
   /// khỏi kho bảo mật và cho phiên hết hạn lại sau 16 giờ như lúc đăng nhập.
   Future<void> disableBiometric() async {
-    if (!biometricEnabled) return;
+    if (!state.biometricEnabled) return;
     await _writeBiometricPhone(null);
-    notifyListeners();
-    if (remembered) return;
+    if (state.remembered) return;
     try {
-      await store.clear();
+      await _store.clear();
     } on Exception {
       // Kho bảo mật lỗi: lần mở app sau không còn vân tay nên token cũ không được dùng.
     }
@@ -204,15 +341,13 @@ class AppSession extends ChangeNotifier {
   }
 
   /// "Khóa app": giữ phiên trên máy và về màn Đăng nhập; mở lại bằng vân tay hoặc khuôn mặt.
-  /// Chỉ dùng khi [biometricEnabled] (token đã nằm trong kho bảo mật).
+  /// Chỉ dùng khi [Session.biometricEnabled] (token đã nằm trong kho bảo mật).
   void lock() {
     final token = _api.token;
-    if (!biometricEnabled || token == null) return;
+    if (!state.biometricEnabled || token == null) return;
     _lockedToken = token;
-    promptOnLogin = false;
     _api.token = null;
-    authState.value = false;
-    notifyListeners();
+    state = state.copyWith(locked: true, promptOnLogin: false, loggedIn: false);
   }
 
   /// Mở phiên đã khóa: hỏi vân tay hoặc khuôn mặt, đúng người thì dùng lại token đã lưu.
@@ -222,11 +357,10 @@ class AppSession extends ChangeNotifier {
   Future<BiometricOutcome> unlockWithBiometric() async {
     final token = _lockedToken;
     if (token == null) return BiometricOutcome.sessionEnded;
-    final outcome = await biometrics.authenticate(
+    final outcome = await _biometrics.authenticate(
       'Mở Sạp Rau Củ bằng vân tay hoặc khuôn mặt',
     );
     if (outcome != BiometricOutcome.success) return outcome;
-    _api.onUnauthorized = _expire;
     _api.token = token;
     try {
       await refreshMe();
@@ -237,54 +371,54 @@ class AppSession extends ChangeNotifier {
       }
     }
     _lockedToken = null;
-    promptOnLogin = false;
-    authState.value = true;
-    notifyListeners();
+    state = state.copyWith(locked: false, promptOnLogin: false, loggedIn: true);
     return BiometricOutcome.success;
   }
 
+  /// Màn Đăng nhập đã tự hỏi vân tay cho lần mở app này: không hỏi lại.
+  void consumeLoginPrompt() {
+    if (state.promptOnLogin) state = state.copyWith(promptOnLogin: false);
+  }
+
   Future<void> _writeBiometricPhone(String? value) async {
-    biometricPhone = value;
+    state = state.copyWith(biometricPhone: () => value);
     try {
-      await store.writeBiometricPhone(value);
+      await _store.writeBiometricPhone(value);
     } on Exception {
       // Kho bảo mật lỗi: lần mở app sau sẽ phải bật lại.
     }
   }
 
-  DateTime? get shiftDate => shift?.workDate;
-  int get shiftOrderCount => shift?.ordersCount ?? 0;
-  int get shiftRevenue => shift?.revenue ?? 0;
-
   /// Mở app: lấy token đã lưu, hiện ngay bản `GET /me` đã lưu rồi tải lại.
   /// Mất mạng thì vẫn vào app bằng bản đã lưu. Đã bật vân tay cho tài khoản đó thì
   /// không vào thẳng: giữ phiên khóa để màn Đăng nhập hỏi vân tay.
   Future<void> restore() async {
-    _api.onUnauthorized = _expire;
     final String? token;
     final String? cached;
     final bool remember;
     try {
-      biometricPhone = await store.readBiometricPhone();
-      token = await store.readToken();
-      cached = await store.readMe();
-      remember = await store.readRemember();
+      final bio = await _store.readBiometricPhone();
+      state = state.copyWith(biometricPhone: () => bio);
+      token = await _store.readToken();
+      cached = await _store.readMe();
+      remember = await _store.readRemember();
     } on Exception {
       return;
     }
     if (token == null) return;
     if (cached != null) {
       try {
-        _applyMe(jsonDecode(cached) as Json);
+        state = _applyMe(state, jsonDecode(cached) as Json);
       } on Object {
         // Bản lưu hỏng: bỏ qua, tải lại từ máy chủ.
       }
     }
-    remembered = remember;
+    state = state.copyWith(remembered: remember);
     // Bản lưu hỏng thì không biết số nào: có vân tay là khóa, cho chắc.
-    if (biometricPhone != null && (phone.isEmpty || biometricEnabled)) {
+    if (state.biometricPhone != null &&
+        (state.phone.isEmpty || state.biometricEnabled)) {
       _lockedToken = token;
-      promptOnLogin = true;
+      state = state.copyWith(locked: true, promptOnLogin: true);
       return;
     }
     if (!remember) {
@@ -293,7 +427,7 @@ class AppSession extends ChangeNotifier {
       return;
     }
     _api.token = token;
-    authState.value = true;
+    state = state.copyWith(loggedIn: true);
     try {
       await refreshMe();
     } on ApiException catch (e) {
@@ -313,9 +447,9 @@ class AppSession extends ChangeNotifier {
     required bool remember,
     required bool tablet,
   }) async {
-    _api.onUnauthorized = _expire;
     final keepForBiometric =
-        biometricPhone != null && biometricPhone == phoneDigits(phone);
+        state.biometricPhone != null &&
+        state.biometricPhone == phoneDigits(phone);
     final res = await _api.post(
       '/auth/login',
       body: {
@@ -329,24 +463,31 @@ class AppSession extends ChangeNotifier {
     );
     final token = res.str('token');
     final oldToken = _lockedToken;
+    final before = state;
     _lockedToken = null;
-    promptOnLogin = false;
     _api.token = token;
-    remembered = remember;
-    _applyMe(res);
-    if (biometricPhone != null && !biometricEnabled) {
+    var next = _applyMe(
+      state.copyWith(locked: false, promptOnLogin: false, remembered: remember),
+      res,
+    );
+    // Người khác đăng nhập trên máy đang khóa: bỏ dữ liệu của người trước.
+    if (before.userId != null &&
+        (before.userId != next.userId || before.stallId != next.stallId)) {
+      next = next.copyWith(accountEpoch: next.accountEpoch + 1);
+    }
+    state = next;
+    if (state.biometricPhone != null && !state.biometricEnabled) {
       await _writeBiometricPhone(null);
     }
-    if (_persisted) {
-      await store.save(token: token, meJson: _meJson!, remember: remember);
+    if (state.persisted) {
+      await _store.save(token: token, meJson: _meJson!, remember: remember);
     } else {
-      await store.clear();
+      await _store.clear();
     }
     if (oldToken != null && oldToken != token) {
       await _revoke(oldToken, current: token);
     }
-    authState.value = true;
-    notifyListeners();
+    state = state.copyWith(loggedIn: true);
   }
 
   /// Đăng xuất phiên khóa cũ khỏi máy chủ (đăng nhập lại bằng mật khẩu thay cho vân tay).
@@ -362,7 +503,7 @@ class AppSession extends ChangeNotifier {
   }
 
   /// Đăng xuất hẳn: `POST /auth/logout`, rồi xóa token trên máy dù máy chủ có trả lời hay không.
-  /// Cài đặt vân tay của máy ([biometricPhone]) vẫn giữ.
+  /// Cài đặt vân tay của máy ([Session.biometricPhone]) vẫn giữ.
   Future<void> signOut() async {
     try {
       await _api.post('/auth/logout');
@@ -375,14 +516,21 @@ class AppSession extends ChangeNotifier {
   /// `GET /me`: gọi khi mở app, khi quay lại app, và sau khi chốt ca.
   Future<void> refreshMe() async {
     final res = await _api.get('/me');
-    _applyMe(res);
-    if (_persisted) await store.saveMe(_meJson!);
-    notifyListeners();
+    if (!ref.mounted) return;
+    state = _applyMe(state, res);
+    if (state.persisted) await _store.saveMe(_meJson!);
+  }
+
+  /// [refreshMe] sau một lệnh ghi (lưu đơn, thu nợ...), không chờ và bỏ qua lỗi mạng:
+  /// chip ca và các con số đầu trang cập nhật ở lần tải sau.
+  void refreshMeQuietly() {
+    refreshMe().catchError((Object _) {});
   }
 
   /// `GET /me/badges`: gọi sau khi nhận hàng, đọc thông báo.
   Future<void> refreshBadges() async {
     final res = await _api.get('/me/badges');
+    if (!ref.mounted) return;
     setBadges(
       receiptsTodo: res.integerOrNull('receipts_todo'),
       notificationsUnread: res.integerOrNull('notifications_unread'),
@@ -390,27 +538,27 @@ class AppSession extends ChangeNotifier {
   }
 
   void setBadges({int? receiptsTodo, int? notificationsUnread}) {
-    if (receiptsTodo != null) pendingReceipts = receiptsTodo;
-    if (notificationsUnread != null) unreadNotifications = notificationsUnread;
-    notifyListeners();
+    state = state.copyWith(
+      pendingReceipts: receiptsTodo,
+      unreadNotifications: notificationsUnread,
+    );
   }
 
   void markNotificationsRead() => setBadges(notificationsUnread: 0);
 
   /// Thay ca đang mở (sau khi chốt ca, ca mới tự mở).
   void setShift(SessionShift? value) {
-    shift = value;
-    notifyListeners();
+    state = state.copyWith(shift: () => value);
   }
 
   /// Dùng trong bài thử: vào thẳng trạng thái đã đăng nhập với một bản `GET /me`.
   @visibleForTesting
   void signInForTest(Json me) {
     _lockedToken = null;
-    promptOnLogin = false;
-    _applyMe(me);
-    authState.value = true;
-    notifyListeners();
+    state = _applyMe(
+      state.copyWith(locked: false, promptOnLogin: false),
+      me,
+    ).copyWith(loggedIn: true);
   }
 
   /// Dùng trong bài thử: về trạng thái chưa đăng nhập, không gọi máy chủ.
@@ -418,34 +566,20 @@ class AppSession extends ChangeNotifier {
   void signOutForTest() {
     _api.token = null;
     _lockedToken = null;
-    promptOnLogin = false;
-    authState.value = false;
-    notifyListeners();
+    state = state.copyWith(
+      locked: false,
+      promptOnLogin: false,
+      loggedIn: false,
+    );
   }
 
-  void _applyMe(Json me) {
+  /// Dùng trong bài thử: đặt thẳng một vài trường của phiên.
+  @visibleForTesting
+  void debugUpdate(Session Function(Session s) change) => state = change(state);
+
+  Session _applyMe(Session s, Json me) {
     _meJson = jsonEncode(_meOnly(me));
-    final user = me.obj('user');
-    userId = user.integer('id');
-    staffName = user.str('name');
-    staffInitials = user.strOrNull('initials') ?? '';
-    phone = formatPhone(user.strOrNull('phone') ?? '');
-    role = user.strOrNull('role') ?? '';
-    final stall = me.objOrNull('stall');
-    stallId = stall?.integer('id');
-    stallCode = stall?.strOrNull('code') ?? '';
-    stallName = stall?.strOrNull('name') ?? 'Sạp $stallCode';
-    final s = me.objOrNull('shift');
-    shift = s == null ? null : SessionShift.fromJson(s);
-    final d = me.objOrNull('device');
-    device = d == null ? null : SessionDevice.fromJson(d);
-    otherDevices = me.listOf('other_devices', SessionDevice.fromJson);
-    final badges = me.objOrNull('badges');
-    if (badges != null) {
-      pendingReceipts = badges.integerOrNull('receipts_todo') ?? 0;
-      unreadNotifications = badges.integerOrNull('notifications_unread') ?? 0;
-    }
-    serverTime = me.dateOrNull('server_time');
+    return s.withMe(me);
   }
 
   /// Phần ngữ cảnh của kết quả đăng nhập (bỏ token) để lưu như `GET /me`.
@@ -456,24 +590,29 @@ class AppSession extends ChangeNotifier {
   };
 
   void _expire() {
-    if (!loggedIn) return;
+    if (!ref.mounted || !state.loggedIn) return;
     _clearLocal();
   }
 
+  /// Bỏ phiên trên máy: đăng xuất hẳn, hoặc máy chủ không còn nhận token.
+  /// Dữ liệu của tài khoản trong app cũng bỏ theo ([accountProvider]).
   Future<void> _clearLocal() async {
     _api.token = null;
     _lockedToken = null;
-    promptOnLogin = false;
-    remembered = false;
-    shift = null;
-    device = null;
-    otherDevices = const [];
-    pendingReceipts = 0;
-    unreadNotifications = 0;
-    authState.value = false;
-    notifyListeners();
+    state = state.copyWith(
+      loggedIn: false,
+      locked: false,
+      promptOnLogin: false,
+      remembered: false,
+      shift: () => null,
+      device: () => null,
+      otherDevices: const [],
+      pendingReceipts: 0,
+      unreadNotifications: 0,
+      accountEpoch: state.accountEpoch + 1,
+    );
     try {
-      await store.clear();
+      await _store.clear();
     } on Exception {
       // Kho bảo mật lỗi: token cũ sẽ bị máy chủ từ chối ở lần mở sau.
     }

@@ -18,7 +18,14 @@
      "unit": "kg",
      "qty": 6
     }
-   ]
+   ],
+   "confirm_status": "pending",
+   "due_amount": 4800000,
+   "received_amount": null,
+   "confirm_diff": null,
+   "confirm_note": null,
+   "confirmed_at": null,
+   "confirmed_by": null
   },
   {
    "id": 1,
@@ -33,7 +40,14 @@
    "revenue": 4090000,
    "collected": 2320000,
    "shrink_qty": 0,
-   "shrink_by_unit": []
+   "shrink_by_unit": [],
+   "confirm_status": "confirmed",
+   "due_amount": 2320000,
+   "received_amount": 2300000,
+   "confirm_diff": -20000,
+   "confirm_note": "Sạp giữ lại tiền xe",
+   "confirmed_at": "2026-12-07T09:40:00+07:00",
+   "confirmed_by": null
   }
  ],
  "meta": {

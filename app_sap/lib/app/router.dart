@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/session.dart';
@@ -18,14 +20,24 @@ const loginPath = '/dang-nhap';
 ///
 /// Chưa đăng nhập (hoặc token hết hạn, máy chủ trả 401) thì mọi đường dẫn
 /// đưa về [loginPath]. Màn Đăng nhập tự chuyển sang Bán hàng khi đăng nhập xong.
-GoRouter createAppRouter({String? initialLocation}) {
-  final session = AppSession.instance;
+///
+/// [container] là kho provider của app: router đọc phiên đăng nhập ở đó.
+GoRouter createAppRouter(
+  ProviderContainer container, {
+  String? initialLocation,
+}) {
+  bool loggedIn() => container.read(sessionProvider).loggedIn;
+  // Đăng nhập hoặc đăng xuất thì router xét lại đường dẫn đang đứng.
+  final auth = ValueNotifier<bool>(loggedIn());
+  container.listen<bool>(
+    sessionProvider.select((s) => s.loggedIn),
+    (_, next) => auth.value = next,
+  );
   return GoRouter(
-    initialLocation:
-        initialLocation ?? (session.loggedIn ? '/ban-hang' : loginPath),
-    refreshListenable: session.authState,
+    initialLocation: initialLocation ?? (loggedIn() ? '/ban-hang' : loginPath),
+    refreshListenable: auth,
     redirect: (context, state) {
-      if (session.loggedIn || state.matchedLocation == loginPath) return null;
+      if (loggedIn() || state.matchedLocation == loginPath) return null;
       return loginPath;
     },
     routes: [

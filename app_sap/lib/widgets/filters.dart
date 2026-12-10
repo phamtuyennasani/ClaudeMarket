@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
@@ -9,6 +11,7 @@ import 'app_icon.dart';
 import 'buttons.dart';
 import 'display.dart' show HDivider;
 import 'inputs.dart';
+import 'load_more.dart';
 
 // Phần dựng dùng chung cho bộ lọc của màn Đơn hàng (B01, B05, B06) và Báo cáo (G01):
 // nút lọc trên thanh lọc, nút chọn tròn, ô chọn có tìm kiếm và ô tích, ô nhập ngày.
@@ -296,7 +299,7 @@ class _PeriodPillsState extends State<PeriodPills> {
     if (_custom) {
       return v.kind == PeriodKind.range
           ? '${rangeLabel(v.from!, v.to!)}/${v.to!.year}'
-          : 'Gõ ngày đầu và ngày cuối, tính cả hai ngày.';
+          : 'Chọn ngày đầu và ngày cuối trên lịch, tính cả hai ngày.';
     }
     final o = widget.options;
     if (o == null) return null;
@@ -311,7 +314,9 @@ class _PeriodPillsState extends State<PeriodPills> {
   }
 }
 
-/// Hai ô "Từ ngày" / "Đến ngày" dạng dd/mm/yyyy. Gõ đủ và hợp lệ thì báo khoảng mới.
+/// Hai ô "Từ ngày" / "Đến ngày": bấm để chọn ngày trên lịch, không gõ tay.
+/// Chọn đủ hai ngày thì báo khoảng mới. Lịch không cho chọn ngày sau hôm nay,
+/// ngày đầu sau ngày cuối, hay khoảng dài hơn một năm.
 class DateRangeFields extends StatefulWidget {
   const DateRangeFields({
     super.key,
@@ -331,104 +336,148 @@ class DateRangeFields extends StatefulWidget {
 }
 
 class _DateRangeFieldsState extends State<DateRangeFields> {
-  late final _from = TextEditingController(
-    text: widget.initial == null ? '' : date(widget.initial!.from!),
-  );
-  late final _to = TextEditingController(
-    text: widget.initial == null ? '' : date(widget.initial!.to!),
-  );
-  String? _error;
+  late DateTime? _from = widget.initial?.from;
+  late DateTime? _to = widget.initial?.to;
 
-  @override
-  void dispose() {
-    _from.dispose();
-    _to.dispose();
-    super.dispose();
+  /// Khoảng dài nhất (ngày), như máy chủ cho phép.
+  static const _maxDays = 366;
+
+  DateTime get _today => DateUtils.dateOnly(DateTime.now());
+
+  /// Ngày sớm nhất có trên lịch.
+  DateTime get _earliest => DateTime(_today.year - 3);
+
+  static DateTime _clamp(DateTime d, DateTime first, DateTime last) =>
+      d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
+
+  Future<DateTime?> _pick({
+    required String help,
+    required DateTime? current,
+    required DateTime first,
+    required DateTime last,
+  }) => showDatePicker(
+    context: context,
+    helpText: help,
+    initialDate: _clamp(current ?? last, first, last),
+    firstDate: first,
+    lastDate: last,
+    initialEntryMode: DatePickerEntryMode.calendarOnly,
+  );
+
+  Future<void> _pickFrom() async {
+    final to = _to;
+    final last = to ?? _today;
+    var first = _earliest;
+    if (to != null) {
+      final limit = DateUtils.addDaysToDate(to, -_maxDays);
+      if (limit.isAfter(first)) first = limit;
+    }
+    final picked = await _pick(
+      help: widget.fromLabel,
+      current: _from,
+      first: first,
+      last: last,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _from = picked);
+    // Chưa có ngày cuối thì mở luôn lịch chọn ngày cuối.
+    if (_to == null) return _pickTo();
+    _emit();
   }
 
-  void _changed(String _) {
-    final from = parseDayMonthYear(_from.text);
-    final to = parseDayMonthYear(_to.text);
-    String? error;
-    if (_from.text.length == 10 && from == null ||
-        _to.text.length == 10 && to == null) {
-      error = 'Ngày chưa đúng, gõ theo dạng 02/12/2026.';
-    } else if (from != null && to != null) {
-      if (from.isAfter(to)) {
-        error = 'Ngày đầu phải trước ngày cuối.';
-      } else if (to.difference(from).inDays > 366) {
-        error = 'Chọn tối đa một năm.';
-      } else {
-        widget.onChanged(Period.range(from, to));
-      }
+  Future<void> _pickTo() async {
+    final from = _from;
+    final first = from ?? _earliest;
+    var last = _today;
+    if (from != null) {
+      final limit = DateUtils.addDaysToDate(from, _maxDays);
+      if (limit.isBefore(last)) last = limit;
     }
-    if (error != _error) setState(() => _error = error);
+    final picked = await _pick(
+      help: widget.toLabel,
+      current: _to,
+      first: first,
+      last: last,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _to = picked);
+    _emit();
+  }
+
+  void _emit() {
+    final from = _from;
+    final to = _to;
+    if (from != null && to != null) widget.onChanged(Period.range(from, to));
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget field(String label, TextEditingController c) => Expanded(
+    Widget field(String label, DateTime? value, VoidCallback onTap) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           FieldLabel(label),
-          AppTextField(
-            controller: c,
-            hint: 'dd/mm/yyyy',
-            height: 48,
-            keyboardType: TextInputType.number,
-            inputFormatters: [DateInputFormatter()],
-            onChanged: _changed,
-            error: _error != null,
-          ),
+          _DateBox(value: value, onTap: onTap),
         ],
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        Row(
-          children: [
-            field(widget.fromLabel, _from),
-            const SizedBox(width: 12),
-            field(widget.toLabel, _to),
-          ],
-        ),
-        if (_error != null) FieldHint(_error!, error: true),
+        field(widget.fromLabel, _from, _pickFrom),
+        const SizedBox(width: 12),
+        field(widget.toLabel, _to, _pickTo),
       ],
     );
   }
 }
 
-/// Ngày gõ dạng "02/12/2026"; sai hoặc chưa đủ thì `null`.
-DateTime? parseDayMonthYear(String text) {
-  final m = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(text.trim());
-  if (m == null) return null;
-  final d = int.parse(m.group(1)!);
-  final mo = int.parse(m.group(2)!);
-  final y = int.parse(m.group(3)!);
-  final v = DateTime(y, mo, d);
-  return v.year == y && v.month == mo && v.day == d ? v : null;
-}
+/// Ô ngày bấm được: "02/12/2026" hoặc chữ mờ "Chọn ngày", biểu tượng lịch bên phải.
+class _DateBox extends StatelessWidget {
+  const _DateBox({required this.value, required this.onTap});
+  final DateTime? value;
+  final VoidCallback onTap;
 
-/// Gõ ngày chỉ bằng số, tự chèn dấu "/": 02122026 -> 02/12/2026.
-class DateInputFormatter extends TextInputFormatter {
   @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    var digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length > 8) digits = digits.substring(0, 8);
-    final b = StringBuffer();
-    for (var i = 0; i < digits.length; i++) {
-      if (i == 2 || i == 4) b.write('/');
-      b.write(digits[i]);
-    }
-    final text = b.toString();
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+  Widget build(BuildContext context) {
+    final v = value;
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: const BorderSide(color: AppColors.borderStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 48,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    v == null ? 'Chọn ngày' : date(v),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.s(
+                      16,
+                      c: v == null ? AppColors.textSecondary : AppColors.text,
+                      lh: 23,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const AppIcon(
+                  AppIcons.calendar,
+                  size: 18,
+                  color: AppColors.textLabel,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -908,9 +957,10 @@ class CustomerPick {
 }
 
 /// Danh sách chọn khách có ô tìm (tìm ở máy chủ, gõ không dấu hoặc số điện thoại).
+/// Khách sỉ tải theo trang ([filterCustomersProvider]): cuộn gần tới cuối thì tải trang sau.
 ///
 /// [multi]: ô tích, chọn nhiều (báo cáo); không thì chấm tròn, chọn một (đơn hàng).
-class CustomerPickList extends StatefulWidget {
+class CustomerPickList extends ConsumerStatefulWidget {
   const CustomerPickList({
     super.key,
     required this.selected,
@@ -932,43 +982,48 @@ class CustomerPickList extends StatefulWidget {
   final bool shrinkWrap;
 
   @override
-  State<CustomerPickList> createState() => _CustomerPickListState();
+  ConsumerState<CustomerPickList> createState() => _CustomerPickListState();
 }
 
-class _CustomerPickListState extends State<CustomerPickList> {
-  List<FilterCustomer>? _customers;
-  Object? _error;
+class _CustomerPickListState extends ConsumerState<CustomerPickList> {
+  /// Chữ đang gõ trong ô tìm.
   String _query = '';
-  int _ticket = 0;
+
+  /// Từ đang hỏi máy chủ: đổi sau khi người dùng ngừng gõ 300 ms.
+  String _asked = '';
+  Timer? _debounce;
+
+  /// Danh sách hiện gần nhất: giữ lại trong lúc chờ kết quả của từ tìm mới.
+  List<FilterCustomer>? _shown;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
   }
 
-  Future<void> _load() async {
-    final ticket = ++_ticket;
-    final q = _query;
-    if (q.isNotEmpty) {
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      if (ticket != _ticket) return;
+  void _typed(String v) {
+    setState(() => _query = v);
+    _debounce?.cancel();
+    final q = v.trim();
+    if (q == _asked) return;
+    if (q.isEmpty) {
+      setState(() => _asked = q);
+      return;
     }
-    try {
-      final list = await fetchFilterCustomers(query: q);
-      if (!mounted || ticket != _ticket) return;
-      setState(() {
-        _customers = list;
-        _error = null;
-      });
-    } on Exception catch (e) {
-      if (!mounted || ticket != _ticket) return;
-      setState(() => _error = e);
-    }
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _asked = q);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final provider = filterCustomersProvider(_asked);
+    final state = ref.watch(provider);
+    final loaded = state.data?.customers;
+    if (loaded != null) _shown = loaded;
+    final customers = loaded ?? (state.error == null ? _shown : null);
+
     final q = foldVietnamese(_query.trim());
     bool matches(String label) =>
         q.isEmpty || foldVietnamese(label).contains(q);
@@ -979,35 +1034,39 @@ class _CustomerPickListState extends State<CustomerPickList> {
     ].where((p) => matches(p.label));
     final rows = <Widget>[
       for (final p in fixed) _row(p),
-      if (_customers case final list?)
-        for (final c in list) _row(CustomerPick.one(c), subtitle: c.phone)
-      else if (_error != null)
+      if (customers != null)
+        for (final c in customers) _row(CustomerPick.one(c), subtitle: c.phone)
+      else if (state.error != null)
         _note('Chưa tải được danh sách khách sỉ. Kiểm tra mạng rồi mở lại.')
       else
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 16),
           child: Center(child: AppSpinner()),
         ),
-      if (_customers != null && _customers!.isEmpty && q.isNotEmpty)
+      if (loaded != null && loaded.isEmpty && q.isNotEmpty)
         _note('Không có khách sỉ nào khớp.'),
+      if (loaded != null)
+        LoadMoreFooter.paged(
+          state: state,
+          onRetry: ref.read(provider.notifier).loadMore,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+        ),
     ];
     return Column(
       mainAxisSize: widget.shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SearchField(
-          hint: 'Tìm khách, gõ không dấu',
-          onChanged: (v) {
-            setState(() => _query = v);
-            _load();
-          },
-        ),
+        SearchField(hint: 'Tìm khách, gõ không dấu', onChanged: _typed),
         const SizedBox(height: 8),
         Flexible(
-          child: ListView(
-            shrinkWrap: widget.shrinkWrap,
-            padding: EdgeInsets.zero,
-            children: rows,
+          child: LoadMoreOnScroll.paged(
+            state: state,
+            onLoadMore: ref.read(provider.notifier).loadMore,
+            child: ListView(
+              shrinkWrap: widget.shrinkWrap,
+              padding: EdgeInsets.zero,
+              children: rows,
+            ),
           ),
         ),
       ],

@@ -76,6 +76,7 @@ final class CrmPresent
         'sale.returned' => 'Khách trả hàng',
         'shift.closed' => 'Chốt ca',
         'shift.closed_on_behalf' => 'Chốt ca thay sạp',
+        'shift.confirmed' => 'Xác nhận ca',
         'stock.adjusted' => 'Điều chỉnh tồn',
         'stall.created' => 'Thêm sạp',
         'stall.updated' => 'Sửa sạp',

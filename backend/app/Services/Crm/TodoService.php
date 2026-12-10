@@ -95,6 +95,22 @@ class TodoService
         return CrmAccess::canView($user, 'shifts') ? CrmAccess::scope($query, $user) : $query->whereRaw('1 = 0');
     }
 
+    /**
+     * Ca đã chốt, chờ đầu mối nhận tiền và xác nhận. Không truyền $user thì lấy mọi sạp.
+     *
+     * @return Builder<Shift>
+     */
+    public function unconfirmedShifts(?User $user = null): Builder
+    {
+        $query = Shift::query()->where('status', ShiftStatus::Closed)->whereNull('confirmed_at');
+
+        if ($user === null) {
+            return $query;
+        }
+
+        return CrmAccess::canView($user, 'shifts') ? CrmAccess::scope($query, $user) : $query->whereRaw('1 = 0');
+    }
+
     /** Giờ nghiệp vụ hiện tại đã tới giờ ghi trong một cài đặt dạng HH:MM chưa. */
     public function reachedTime(string $setting): bool
     {
@@ -118,6 +134,7 @@ class TodoService
 
         if (CrmAccess::canView($user, 'shifts')) {
             $counts['unclosed_shifts'] = $this->dueShifts('close_alert_time', $user)->count();
+            $counts['unconfirmed_shifts'] = $this->unconfirmedShifts($user)->count();
         }
 
         return $counts;
@@ -159,6 +176,19 @@ class TodoService
                     'stall' => $shift->stall->only(['id', 'code', 'name']),
                     'work_date' => $shift->work_date->format('Y-m-d'),
                     'age_days' => MarketTime::ageDays($shift->work_date),
+                ])->all();
+
+            $groups['unconfirmed_shifts'] = $this->unconfirmedShifts($user)
+                ->with('stall:id,code,name')
+                ->orderBy('work_date')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Shift $shift): array => [
+                    'id' => $shift->id,
+                    'stall' => $shift->stall->only(['id', 'code', 'name']),
+                    'work_date' => $shift->work_date->format('Y-m-d'),
+                    'due_amount' => (int) $shift->collected,
+                    'closed_at' => MarketTime::iso($shift->closed_at),
                 ])->all();
         }
 

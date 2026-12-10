@@ -50,7 +50,7 @@ class TodoServiceTest extends CrmTestCase
         $receipts = $this->oneReceiptPerGroup();
 
         $this->assertSame(
-            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 1, 'unclosed_shifts' => 0],
+            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($this->admin),
         );
 
@@ -130,7 +130,7 @@ class TodoServiceTest extends CrmTestCase
 
         $counts = $this->todos->counts($warehouse);
 
-        $this->assertSame(['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'unclosed_shifts' => 0], $counts);
+        $this->assertSame(['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0], $counts);
         $this->assertArrayNotHasKey('missing_cost', $this->todos->lists($warehouse));
         $this->assertSame(0, $this->todos->receiptQuery('missing_cost', $warehouse)->count());
 
@@ -145,11 +145,11 @@ class TodoServiceTest extends CrmTestCase
         $onlyA = $this->makeWholesale('accountant', [$this->stall]);
 
         $this->assertSame(
-            ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'missing_cost' => 1, 'unclosed_shifts' => 0],
+            ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($onlyB),
         );
         $this->assertSame(
-            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 0, 'unclosed_shifts' => 0],
+            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 0, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($onlyA),
         );
     }
@@ -159,7 +159,7 @@ class TodoServiceTest extends CrmTestCase
         $this->oneReceiptPerGroup();
 
         $noReceipts = $this->makeWholesale('viewer', levels: ['receipts' => 0]);
-        $this->assertSame(['unclosed_shifts' => 0], $this->todos->counts($noReceipts));
+        $this->assertSame(['unclosed_shifts' => 0, 'unconfirmed_shifts' => 0], $this->todos->counts($noReceipts));
         $this->assertSame(0, $this->todos->receiptQuery('waiting', $noReceipts)->count());
 
         $noShifts = $this->makeWholesale('viewer', levels: ['shifts' => 0]);

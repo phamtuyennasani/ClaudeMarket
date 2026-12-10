@@ -4,6 +4,8 @@ import 'package:app_sap/app/router.dart';
 import 'package:app_sap/core/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -26,6 +28,7 @@ void setUpAppTests() {
     await loadTestFonts();
   });
   setUp(FakeApi.install);
+  tearDown(FakeApi.dispose);
 }
 
 /// Máy thử không có Inter: nạp Arial (bề ngang gần Inter) dưới tên họ chữ của GoogleFonts.
@@ -64,10 +67,24 @@ Future<GoRouter> pumpApp(
   List<RouteBase>? routes,
 }) async {
   final router = routes == null
-      ? createAppRouter(initialLocation: path)
+      ? createAppRouter(FakeApi.container, initialLocation: path)
       : GoRouter(initialLocation: path, routes: routes);
   await tester.pumpWidget(
-    MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+    UncontrolledProviderScope(
+      container: FakeApi.container,
+      // Cùng ngôn ngữ với app thật (lib/main.dart): lịch chọn ngày, nút hộp thoại bằng tiếng Việt.
+      child: MaterialApp.router(
+        theme: buildAppTheme(),
+        routerConfig: router,
+        locale: const Locale('vi'),
+        supportedLocales: const [Locale('vi')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+      ),
+    ),
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));

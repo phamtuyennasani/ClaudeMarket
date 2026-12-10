@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
@@ -12,6 +13,7 @@ import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import 'order_detail_screen.dart';
 import 'order_return_screen.dart';
@@ -98,7 +100,7 @@ enum _TableMode {
   rangeCustomers,
 }
 
-/// B01 Đơn hàng, dữ liệu từ `GET /sales` theo bộ lọc của [OrdersStore]:
+/// B01 Đơn hàng, dữ liệu từ `GET /sales` theo bộ lọc của [ordersProvider]:
 /// mặc định ca đang mở; xem được cả ca đã chốt và khoảng nhiều ngày (B05, B06).
 /// Kèm H02 `?demo=loading`, I03 `?demo=empty`, I09 `?demo=no-result`.
 ///
@@ -106,7 +108,7 @@ enum _TableMode {
 /// [openId] mở sẵn ngăn đó (đường dẫn `/don/:id`), thêm [openReturn] thì mở sẵn hộp B04
 /// (`/don/:id/tra-hang`). [openFilter] mở sẵn hộp chọn thời gian (tablet) hoặc
 /// ngăn "Lọc đơn" (điện thoại), đường dẫn `/don/loc`.
-class OrderListScreen extends StatefulWidget {
+class OrderListScreen extends ConsumerStatefulWidget {
   const OrderListScreen({
     super.key,
     this.openId,
@@ -119,10 +121,12 @@ class OrderListScreen extends StatefulWidget {
   final bool openFilter;
 
   @override
-  State<OrderListScreen> createState() => _OrderListScreenState();
+  ConsumerState<OrderListScreen> createState() => _OrderListScreenState();
 }
 
-class _OrderListScreenState extends State<OrderListScreen> {
+class _OrderListScreenState extends ConsumerState<OrderListScreen> {
+  OrdersNotifier get _orders => ref.read(ordersProvider.notifier);
+
   /// Dòng đang mở ở ngăn phải (tablet).
   int? _selected;
 
@@ -136,9 +140,9 @@ class _OrderListScreenState extends State<OrderListScreen> {
       if (demoStateOf(uri) == DemoState.normal) {
         final fromUrl = salesQueryFromUri(uri);
         if (fromUrl != null) {
-          OrdersStore.instance.setQuery(fromUrl);
+          _orders.setQuery(fromUrl);
         } else {
-          OrdersStore.instance.load();
+          _orders.load();
         }
       }
       final id = widget.openId;
@@ -156,12 +160,12 @@ class _OrderListScreenState extends State<OrderListScreen> {
   Future<void> _openFromRoute(int id) async {
     if (!mounted || !isTablet(context)) return;
     final openedAt = currentPath(context);
-    final store = OrdersStore.instance;
-    final sale = await store.loadDetail(id) ?? store.detail(id);
+    final loaded = await _orders.loadDetail(id);
     // Người dùng đã chuyển trang trong lúc tải: không mở gì nữa.
     if (!mounted || currentPath(context) != openedAt) return;
+    final sale = loaded ?? ref.read(ordersProvider).detail(id);
     if (sale == null) {
-      final e = store.detailError(id);
+      final e = ref.read(ordersProvider).detailError(id);
       if (e != null) showApiError(context, e);
       context.go('/don');
       return;
@@ -191,7 +195,7 @@ class _OrderListScreenState extends State<OrderListScreen> {
       case OrderSheetAction.edit:
         context.push('/don/${sale.id}/sua');
       case OrderSheetAction.returnGoods:
-        final detail = OrdersStore.instance.detail(sale.id);
+        final detail = ref.read(ordersProvider).detail(sale.id);
         if (detail != null) await showReturnModal(context, detail);
       case OrderSheetAction.customer:
         final customer = sale.customer;
@@ -211,25 +215,26 @@ class _OrderListScreenState extends State<OrderListScreen> {
   }
 
   Future<void> _refresh() async {
-    final store = OrdersStore.instance;
-    await store.load();
-    if (mounted && store.error != null && store.page != null) {
-      showApiError(context, store.error!);
+    await _orders.load();
+    if (!mounted) return;
+    final orders = ref.read(ordersProvider);
+    if (orders.error != null && orders.page != null) {
+      showApiError(context, orders.error!);
     }
   }
 
-  void _setQuery(SalesQuery q) => OrdersStore.instance.setQuery(q);
+  void _setQuery(SalesQuery q) => _orders.setQuery(q);
 
   void _clearFilters() => _setQuery(const SalesQuery());
 
   /// Tablet: hộp "Chọn thời gian"; điện thoại: ngăn "Lọc đơn".
   Future<void> _openFilter() async {
-    final store = OrdersStore.instance;
+    final query = ref.read(ordersProvider).query;
     if (isTablet(context)) {
-      final p = await showPeriodDialog(context, store.query.period);
-      if (p != null) _setQuery(store.query.copyWith(period: p));
+      final p = await showPeriodDialog(context, query.period);
+      if (p != null) _setQuery(query.copyWith(period: p));
     } else {
-      final q = await showOrderFilterSheet(context, store.query);
+      final q = await showOrderFilterSheet(context, query);
       if (q != null) _setQuery(q);
     }
   }
@@ -237,193 +242,194 @@ class _OrderListScreenState extends State<OrderListScreen> {
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
-    return ListenableBuilder(
-      listenable: OrdersStore.instance,
-      builder: (context, _) {
-        final store = OrdersStore.instance;
-        final tablet = isTablet(context);
-        final query = switch (demo) {
-          DemoState.noResult => const SalesQuery(
-            period: Period.days30(),
-            code: '071226-099',
+    final store = ref.watch(ordersProvider);
+    final openShiftDate = ref.watch(sessionProvider.select((s) => s.shiftDate));
+    final tablet = isTablet(context);
+    final query = switch (demo) {
+      DemoState.noResult => const SalesQuery(
+        period: Period.days30(),
+        code: '071226-099',
+      ),
+      DemoState.normal => store.query,
+      _ => const SalesQuery(),
+    };
+    final page = demo == DemoState.normal && store.pageQuery == query
+        ? store.page
+        : null;
+    final failed = demo == DemoState.normal && page == null
+        ? store.error
+        : null;
+    final loading =
+        demo == DemoState.loading ||
+        (demo == DemoState.normal && page == null && failed == null);
+    final sales = page?.sales ?? const <Sale>[];
+    final empty =
+        demo == DemoState.empty ||
+        demo == DemoState.noResult ||
+        (!loading && failed == null && sales.isEmpty);
+    final multiShift = !(page?.period?.isShift ?? query.period.isShift);
+    final noResult = empty && query.isFiltered;
+
+    final subtitle = _subtitle(
+      query: query,
+      page: page,
+      tablet: tablet,
+      empty: empty,
+      openShiftDate: openShiftDate,
+    );
+    final stats = loading
+        ? const ShiftStatsGrid(
+            items: ShiftStatsGrid.loadingItems,
+            loading: true,
+          )
+        : page == null
+        ? const ShiftStatsGrid(items: ShiftStatsGrid.emptyItems)
+        : query.narrowsOrders
+        ? ShiftStatsGrid(items: _filteredStats(page, query, tablet))
+        : ShiftStatsGrid.of(page.summary);
+
+    final highlight =
+        store.highlightId ??
+        (sales.isEmpty || multiShift || query.isFiltered
+            ? null
+            : sales.first.id);
+
+    final Widget filters = tablet
+        ? OrderFilterBar(
+            query: query,
+            info: page?.period,
+            onChanged: demo == DemoState.normal ? _setQuery : (_) {},
+          )
+        : _PhoneFilters(
+            query: query,
+            onCode: demo == DemoState.normal
+                ? (code) => _setQuery(query.copyWith(code: code))
+                : (_) {},
+            onOpen: demo == DemoState.normal ? _openFilter : () {},
+          );
+
+    final Widget body;
+    if (failed != null) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: tablet
+                ? const EdgeInsets.fromLTRB(20, 16, 20, 0)
+                : const EdgeInsets.only(top: 14),
+            child: filters,
           ),
-          DemoState.normal => store.query,
-          _ => const SalesQuery(),
-        };
-        final page = demo == DemoState.normal && store.pageQuery == query
-            ? store.page
-            : null;
-        final failed = demo == DemoState.normal && page == null
-            ? store.error
-            : null;
-        final loading =
-            demo == DemoState.loading ||
-            (demo == DemoState.normal && page == null && failed == null);
-        final sales = page?.sales ?? const <Sale>[];
-        final empty =
-            demo == DemoState.empty ||
-            demo == DemoState.noResult ||
-            (!loading && failed == null && sales.isEmpty);
-        final multiShift = !(page?.period?.isShift ?? query.period.isShift);
-        final noResult = empty && query.isFiltered;
+          Expanded(
+            child: LoadErrorView(error: failed, onRetry: _orders.load),
+          ),
+        ],
+      );
+    } else if (noResult) {
+      body = _NoResultBody(
+        filters: filters,
+        tablet: tablet,
+        code: query.code.trim(),
+        onClear: _clearFilters,
+      );
+    } else if (empty) {
+      body = _EmptyBody(
+        filters: filters,
+        stats: stats,
+        tablet: tablet,
+        shift: _shiftName(page, openShiftDate),
+        onRefresh: demo == DemoState.normal ? _refresh : null,
+      );
+    } else if (tablet) {
+      body = _TabletBody(
+        filters: filters,
+        stats: stats,
+        loading: loading,
+        sales: sales,
+        mode: !multiShift
+            ? _TableMode.shift
+            : query.customer.kind == CustomerFilterKind.one ||
+                  query.customer.kind == CustomerFilterKind.retail
+            ? _TableMode.range
+            : _TableMode.rangeCustomers,
+        highlight: _selected ?? highlight,
+        loadingMore: store.loadingMore,
+        moreError: store.moreError,
+        canLoadMore: store.canLoadMore,
+        onOpen: _openOrder,
+        onRefresh: _refresh,
+        onLoadMore: _orders.loadMore,
+      );
+    } else {
+      body = _PhoneBody(
+        filters: filters,
+        stats: stats,
+        loading: loading,
+        sales: sales,
+        multiShift: multiShift,
+        oneCustomer: query.customer.kind == CustomerFilterKind.one,
+        highlight: highlight,
+        loadingMore: store.loadingMore,
+        moreError: store.moreError,
+        canLoadMore: store.canLoadMore,
+        onOpen: _openOrder,
+        onRefresh: _refresh,
+        onLoadMore: _orders.loadMore,
+      );
+    }
 
-        final subtitle = _subtitle(
-          query: query,
-          page: page,
-          tablet: tablet,
-          empty: empty,
-        );
-        final stats = loading
-            ? const ShiftStatsGrid(
-                items: ShiftStatsGrid.loadingItems,
-                loading: true,
-              )
-            : page == null
-            ? const ShiftStatsGrid(items: ShiftStatsGrid.emptyItems)
-            : query.narrowsOrders
-            ? ShiftStatsGrid(items: _filteredStats(page, query, tablet))
-            : ShiftStatsGrid.of(page.summary);
-
-        final highlight =
-            store.highlightId ??
-            (sales.isEmpty || multiShift || query.isFiltered
-                ? null
-                : sales.first.id);
-
-        final Widget filters = tablet
-            ? OrderFilterBar(
-                query: query,
-                info: page?.period,
-                onChanged: demo == DemoState.normal ? _setQuery : (_) {},
-              )
-            : _PhoneFilters(
-                query: query,
-                onCode: demo == DemoState.normal
-                    ? (code) => _setQuery(query.copyWith(code: code))
-                    : (_) {},
-                onOpen: demo == DemoState.normal ? _openFilter : () {},
-              );
-
-        final Widget body;
-        if (failed != null) {
-          body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: tablet
-                    ? const EdgeInsets.fromLTRB(20, 16, 20, 0)
-                    : const EdgeInsets.only(top: 14),
-                child: filters,
-              ),
-              Expanded(
-                child: LoadErrorView(error: failed, onRetry: store.load),
-              ),
-            ],
-          );
-        } else if (noResult) {
-          body = _NoResultBody(
-            filters: filters,
-            tablet: tablet,
-            code: query.code.trim(),
-            onClear: _clearFilters,
-          );
-        } else if (empty) {
-          body = _EmptyBody(
-            filters: filters,
-            stats: stats,
-            tablet: tablet,
-            shift: _shiftName(page),
-            onRefresh: demo == DemoState.normal ? _refresh : null,
-          );
-        } else if (tablet) {
-          body = _TabletBody(
-            filters: filters,
-            stats: stats,
-            loading: loading,
-            sales: sales,
-            mode: !multiShift
-                ? _TableMode.shift
-                : query.customer.kind == CustomerFilterKind.one ||
-                      query.customer.kind == CustomerFilterKind.retail
-                ? _TableMode.range
-                : _TableMode.rangeCustomers,
-            highlight: _selected ?? highlight,
-            loadingMore: store.loadingMore,
-            onOpen: _openOrder,
-            onRefresh: _refresh,
-            onLoadMore: store.loadMore,
-          );
-        } else {
-          body = _PhoneBody(
-            filters: filters,
-            stats: stats,
-            loading: loading,
-            sales: sales,
-            multiShift: multiShift,
-            oneCustomer: query.customer.kind == CustomerFilterKind.one,
-            highlight: highlight,
-            loadingMore: store.loadingMore,
-            onOpen: _openOrder,
-            onRefresh: _refresh,
-            onLoadMore: store.loadMore,
-          );
-        }
-
-        return AppPage(
-          tab: NavTab.orders,
-          title: 'Đơn hàng',
-          subtitle: subtitle,
-          onBack: () => goBack(context, NavTab.more.path),
-          showPhoneNav: true,
-          background: AppColors.bg,
-          // I09: nút "Xóa bộ lọc" nằm giữa khung trống nên đầu trang không lặp lại.
-          phoneActions: [
-            if (query.isFiltered && !noResult)
-              AppButton(
-                label: 'Xóa lọc',
-                variant: ButtonVariant.ghost,
-                height: 40,
-                fontSize: 15,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                onPressed: _clearFilters,
-              ),
-          ],
-          tabletActions: [
-            if (!noResult) ...[
-              if (query.isFiltered)
-                AppButton(
-                  label: 'Xóa bộ lọc',
-                  icon: AppIcons.x,
-                  variant: ButtonVariant.secondary,
-                  height: 44,
-                  fontSize: 14,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  onPressed: _clearFilters,
-                )
-              else
-                AppButton(
-                  label: 'Bán hàng',
-                  icon: AppIcons.plus,
-                  height: 44,
-                  fontSize: 14,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  onPressed: () => context.go(NavTab.sell.path),
-                ),
-              const SizedBox(width: 10),
-            ],
-            const ShiftChip(),
-            const SizedBox(width: 10),
-            const StaffChip(),
-          ],
-          body: body,
-        );
-      },
+    return AppPage(
+      tab: NavTab.orders,
+      title: 'Đơn hàng',
+      subtitle: subtitle,
+      onBack: () => goBack(context, NavTab.more.path),
+      showPhoneNav: true,
+      background: AppColors.bg,
+      // I09: nút "Xóa bộ lọc" nằm giữa khung trống nên đầu trang không lặp lại.
+      phoneActions: [
+        if (query.isFiltered && !noResult)
+          AppButton(
+            label: 'Xóa lọc',
+            variant: ButtonVariant.ghost,
+            height: 40,
+            fontSize: 15,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            onPressed: _clearFilters,
+          ),
+      ],
+      tabletActions: [
+        if (!noResult) ...[
+          if (query.isFiltered)
+            AppButton(
+              label: 'Xóa bộ lọc',
+              icon: AppIcons.x,
+              variant: ButtonVariant.secondary,
+              height: 44,
+              fontSize: 14,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              onPressed: _clearFilters,
+            )
+          else
+            AppButton(
+              label: 'Bán hàng',
+              icon: AppIcons.plus,
+              height: 44,
+              fontSize: 14,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              onPressed: () => context.go(NavTab.sell.path),
+            ),
+          const SizedBox(width: 10),
+        ],
+        const ShiftChip(),
+        const SizedBox(width: 10),
+        const StaffChip(),
+      ],
+      body: body,
     );
   }
 
   /// "Ca 08/12" của ca đang xem.
-  static String _shiftName(SalesPage? page) {
-    final d = page?.shiftDate ?? AppSession.instance.shiftDate;
+  static String _shiftName(SalesPage? page, DateTime? openShiftDate) {
+    final d = page?.shiftDate ?? openShiftDate;
     return d == null ? 'Ca đang mở' : 'Ca ${dayMonth(d)}';
   }
 
@@ -435,9 +441,10 @@ class _OrderListScreenState extends State<OrderListScreen> {
     required SalesPage? page,
     required bool tablet,
     required bool empty,
+    required DateTime? openShiftDate,
   }) {
     final p = query.period;
-    final open = page?.shiftDate ?? AppSession.instance.shiftDate;
+    final open = page?.shiftDate ?? openShiftDate;
     final when = switch (p.kind) {
       PeriodKind.current =>
         open == null ? 'Ca đang mở' : 'Ca ${dayMonth(open)} đang mở',
@@ -519,7 +526,7 @@ SalesQuery? salesQueryFromUri(Uri uri) {
       'le' => const CustomerFilter.retail(),
       'si' => const CustomerFilter.wholesale(),
       final String id when int.tryParse(id) != null => CustomerFilter.one(
-        // Tên thật lấy từ đơn đầu tiên khi tải xong (OrdersStore.load).
+        // Tên thật lấy từ đơn đầu tiên khi tải xong (OrdersNotifier.load).
         FilterCustomer(id: int.parse(id), name: 'Khách #$id', initials: ''),
       ),
       _ => const CustomerFilter.all(),
@@ -614,6 +621,8 @@ class _PhoneBody extends StatelessWidget {
     required this.oneCustomer,
     required this.highlight,
     required this.loadingMore,
+    required this.moreError,
+    required this.canLoadMore,
     required this.onOpen,
     required this.onRefresh,
     required this.onLoadMore,
@@ -627,6 +636,12 @@ class _PhoneBody extends StatelessWidget {
   final bool oneCustomer;
   final int? highlight;
   final bool loadingMore;
+
+  /// Lần tải trang sau gần nhất bị lỗi: cuối danh sách hiện nút "Thử lại".
+  final Object? moreError;
+
+  /// Còn trang sau và không đang tải: cuộn gần tới cuối thì tự tải.
+  final bool canLoadMore;
   final ValueChanged<Sale> onOpen;
   final Future<void> Function() onRefresh;
   final VoidCallback onLoadMore;
@@ -646,37 +661,48 @@ class _PhoneBody extends StatelessWidget {
         ],
       );
     }
-    // Đầu danh sách: ô lọc, số liệu; sau đó từng đơn, cuối là vòng tải trang sau.
-    final count = sales.length + 2 + (loadingMore ? 1 : 0);
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 14, bottom: 20),
-        itemCount: count,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, i) {
-          if (i == 0) return filters;
-          if (i == 1) return Padding(padding: pad, child: stats);
-          final index = i - 2;
-          if (index >= sales.length) {
-            return const Center(child: AppSpinner());
-          }
-          if (index >= sales.length - 5) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => onLoadMore());
-          }
-          final sale = sales[index];
-          return Padding(
-            padding: pad,
-            child: _OrderCard(
-              sale: sale,
-              multiShift: multiShift,
-              oneCustomer: oneCustomer,
-              selected: sale.id == highlight,
-              onTap: () => onOpen(sale),
-            ),
-          );
-        },
+    // Đầu danh sách: ô lọc, số liệu; sau đó từng đơn, cuối là vòng tải trang sau
+    // (hoặc nút "Thử lại" khi tải trang sau bị lỗi).
+    final hasFooter = loadingMore || moreError != null;
+    final count = sales.length + 2 + (hasFooter ? 1 : 0);
+    return LoadMoreOnScroll(
+      enabled: canLoadMore,
+      onLoadMore: onLoadMore,
+      child: RefreshIndicator(
+        onRefresh: onRefresh,
+        child: ListView.separated(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: 14, bottom: 20),
+          itemCount: count,
+          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          itemBuilder: (context, i) {
+            if (i == 0) return filters;
+            if (i == 1) return Padding(padding: pad, child: stats);
+            final index = i - 2;
+            if (index >= sales.length) {
+              return Padding(
+                padding: pad,
+                child: LoadMoreFooter(
+                  loading: loadingMore,
+                  error: moreError,
+                  onRetry: onLoadMore,
+                  padding: EdgeInsets.zero,
+                ),
+              );
+            }
+            final sale = sales[index];
+            return Padding(
+              padding: pad,
+              child: _OrderCard(
+                sale: sale,
+                multiShift: multiShift,
+                oneCustomer: oneCustomer,
+                selected: sale.id == highlight,
+                onTap: () => onOpen(sale),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -803,6 +829,8 @@ class _TabletBody extends StatelessWidget {
     required this.mode,
     required this.highlight,
     required this.loadingMore,
+    required this.moreError,
+    required this.canLoadMore,
     required this.onOpen,
     required this.onRefresh,
     required this.onLoadMore,
@@ -815,6 +843,12 @@ class _TabletBody extends StatelessWidget {
   final _TableMode mode;
   final int? highlight;
   final bool loadingMore;
+
+  /// Lần tải trang sau gần nhất bị lỗi: cuối danh sách hiện nút "Thử lại".
+  final Object? moreError;
+
+  /// Còn trang sau và không đang tải: cuộn gần tới cuối thì tự tải.
+  final bool canLoadMore;
   final ValueChanged<Sale> onOpen;
   final Future<void> Function() onRefresh;
   final VoidCallback onLoadMore;
@@ -874,11 +908,11 @@ class _TabletBody extends StatelessWidget {
                 );
               },
             ),
-            if (loadingMore)
-              const Padding(
-                padding: EdgeInsets.only(top: 14),
-                child: Center(child: AppSpinner()),
-              ),
+            LoadMoreFooter(
+              loading: loadingMore,
+              error: moreError,
+              onRetry: onLoadMore,
+            ),
             if (anyClosed) ...[
               const SizedBox(height: 14),
               Row(
@@ -903,11 +937,9 @@ class _TabletBody extends StatelessWidget {
       ),
     );
     if (loading) return content;
-    return NotificationListener<ScrollNotification>(
-      onNotification: (n) {
-        if (n.metrics.extentAfter < 400) onLoadMore();
-        return false;
-      },
+    return LoadMoreOnScroll(
+      enabled: canLoadMore,
+      onLoadMore: onLoadMore,
       child: RefreshIndicator(onRefresh: onRefresh, child: content),
     );
   }

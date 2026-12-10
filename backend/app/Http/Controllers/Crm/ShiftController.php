@@ -22,7 +22,7 @@ use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** T10 Ca và chốt ca, H11 Chốt ca thay, T11 Chi tiết ca. */
+/** T10 Ca và chốt ca, H11 Chốt ca thay, T11 Chi tiết ca và đầu mối xác nhận ca. */
 class ShiftController extends CrmController
 {
     public function __construct(
@@ -36,14 +36,19 @@ class ShiftController extends CrmController
         $stallId = $this->stallFilter($request);
         $from = $this->day($request, 'from');
         $to = $this->day($request, 'to');
-        $status = ShiftStatus::tryFrom($request->string('status')->toString());
+        // Ô lọc trạng thái gộp cả trạng thái ca lẫn việc xác nhận: pending và confirmed là ca đã chốt.
+        $filter = $request->string('status')->toString();
+        $confirm = in_array($filter, ['pending', 'confirmed'], true) ? $filter : null;
+        $status = $confirm !== null ? ShiftStatus::Closed : ShiftStatus::tryFrom($filter);
 
         $page = CrmAccess::scope(Shift::query(), $user)
             ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
             ->when($status !== null, fn ($b) => $b->where('status', $status))
+            ->when($confirm === 'pending', fn ($b) => $b->whereNull('confirmed_at'))
+            ->when($confirm === 'confirmed', fn ($b) => $b->whereNotNull('confirmed_at'))
             ->when($from !== null, fn ($b) => $b->whereDate('work_date', '>=', $from->toDateString()))
             ->when($to !== null, fn ($b) => $b->whereDate('work_date', '<=', $to->toDateString()))
-            ->with(['stall', 'closer'])
+            ->with(['stall', 'closer', 'confirmer'])
             ->orderByDesc('work_date')
             ->orderBy('stall_id')
             ->paginate($this->perPage($request))
@@ -60,6 +65,9 @@ class ShiftController extends CrmController
         $open = $scoped()->where('status', ShiftStatus::Open)->with('stall')->orderByDesc('work_date')->orderBy('stall_id')->get();
         $due = $open->filter(fn (Shift $s): bool => $s->work_date->toDateString() < $today->toDateString())->values();
         $closedToday = $scoped()->where('status', ShiftStatus::Closed)->where('closed_at', '>=', $today->utc())->orderBy('closed_at')->get();
+
+        $pending = $scoped()->where('status', ShiftStatus::Closed)->whereNull('confirmed_at');
+        $pendingOldest = (clone $pending)->min('work_date');
 
         $closedIds = $closedToday->map(fn (Shift $s): int => $s->id)->all();
         $shrink = $this->shrinkCounts(array_values(array_unique([...array_map(fn (Shift $s): int => $s->id, $page->items()), ...$closedIds])));
@@ -80,6 +88,12 @@ class ShiftController extends CrmController
                     'shrink_qty' => Qty::num((int) $closedToday->sum('shrink_qty')),
                     'shrink_units' => self::unitTotals($shrink->whereIn('shift_id', $closedIds)),
                 ],
+                // Ca đã chốt, chờ đầu mối nhận tiền và xác nhận.
+                'pending' => [
+                    'count' => (clone $pending)->count(),
+                    'due_amount' => (int) (clone $pending)->sum('collected'),
+                    'oldest' => $pendingOldest === null ? null : substr((string) $pendingOldest, 0, 10),
+                ],
             ],
             'shifts' => $this->paged($page, fn (Shift $shift): array => $this->row($shift, $live[$shift->id] ?? null, $canClose)
                 + ['shrink_units' => self::unitTotals($shrink->where('shift_id', $shift->id))]),
@@ -92,7 +106,7 @@ class ShiftController extends CrmController
     {
         $user = $this->user($request);
         CrmAccess::assertStall($user, $shift->stall_id);
-        $shift->load(['stall', 'closer', 'counts.lot.product']);
+        $shift->load(['stall', 'closer', 'confirmer', 'counts.lot.product']);
 
         $stats = $this->metrics->forShift($shift);
 
@@ -159,10 +173,34 @@ class ShiftController extends CrmController
     }
 
     /**
+     * Đầu mối xác nhận ca đã chốt: nhập tiền thực nhận, khác tiền phải nộp thì bắt buộc ghi chú.
+     * Số liệu của ca không đổi; tồn lệch thì lập phiếu điều chỉnh tồn riêng.
+     */
+    public function confirm(Request $request, Shift $shift): RedirectResponse
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $shift->stall_id);
+
+        /** @var array{received_amount: int, note?: string|null} $data */
+        $data = $request->validate([
+            'received_amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $shift = $this->shifts->confirm($shift, $user, (int) $data['received_amount'], $data['note'] ?? null);
+
+        return back()->with('success', sprintf(
+            'Đã xác nhận ca ngày %s của %s.',
+            $shift->work_date->format('d/m'),
+            $shift->stall()->value('name') ?? 'sạp',
+        ));
+    }
+
+    /**
      * @param  array<string, int>|null  $live  Số liệu tới lúc này của ca đang mở.
      * @return array<string, mixed>
      */
-    private function row(Shift $shift, ?array $live, bool $canClose): array
+    private function row(Shift $shift, ?array $live, bool $canAct): array
     {
         $data = Present::shift($shift);
         if ($live !== null) {
@@ -177,7 +215,8 @@ class ShiftController extends CrmController
         return $data + [
             'stall' => CrmPresent::stallRef($shift->stall),
             'is_due' => $due,
-            'can_close' => $canClose && $due,
+            'can_close' => $canAct && $due,
+            'can_confirm' => $canAct && $shift->isPendingConfirm(),
         ];
     }
 

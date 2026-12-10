@@ -71,6 +71,7 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');
         Route::get('/shifts/{shift}', [ShiftController::class, 'show'])->name('shifts.show');
         Route::post('/shifts/{shift}/close', [ShiftController::class, 'close'])->middleware('crm.can:shifts,act')->name('shifts.close');
+        Route::post('/shifts/{shift}/confirm', [ShiftController::class, 'confirm'])->middleware('crm.can:shifts,act')->name('shifts.confirm');
     });
 
     // Công nợ

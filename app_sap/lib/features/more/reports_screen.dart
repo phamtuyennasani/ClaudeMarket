@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
@@ -17,6 +17,7 @@ import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import 'more_api.dart';
 import 'more_data.dart';
+import 'more_providers.dart';
 import 'widgets/more_widgets.dart';
 import 'widgets/report_filters.dart';
 
@@ -45,24 +46,22 @@ const _topCustomers = 4;
 /// Đường dẫn đọc được bộ lọc và thẻ: `/bao-cao?xem=san-pham|khach`, `ky=shift|7d|30d`,
 /// `sp=<id sản phẩm>` (lặp được), `khach=le|si|<id>`. `/bao-cao/loc` mở sẵn hộp lọc.
 /// Điện thoại: màn con của Thêm. Tablet: mục "Báo cáo" ở thanh bên.
-class ReportsScreen extends StatefulWidget {
+class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key, this.openFilter = false});
 
   final bool openFilter;
 
   @override
-  State<ReportsScreen> createState() => _ReportsScreenState();
+  ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
 }
 
-class _ReportsScreenState extends State<ReportsScreen> {
-  ReportQuery _query = const ReportQuery();
+class _ReportsScreenState extends ConsumerState<ReportsScreen> {
+  /// Bộ lọc đọc từ đường dẫn lúc mở màn: khóa của [reportsProvider] cho màn này.
+  late final ReportsArgs _args;
   ReportTab _tab = ReportTab.overview;
-
-  /// Báo cáo đã tải theo từng bộ lọc.
-  final _reports = <ReportQuery, StallReport>{};
-  final _errors = <ReportQuery, Object>{};
-  final _loading = <ReportQuery>{};
   bool _started = false;
+
+  ReportsNotifier get _reports => ref.read(reportsProvider(_args).notifier);
 
   @override
   void didChangeDependencies() {
@@ -70,15 +69,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
     if (_started) return;
     _started = true;
     final uri = GoRouterState.of(context).uri;
-    _readUri(uri);
-    // Khung "đang tải" chỉ là giao diện, không gọi API.
-    if (demoStateOf(uri) != DemoState.loading) _load(_query);
+    _args = ReportsArgs(
+      query: _readUri(uri),
+      // Khung "đang tải" chỉ là giao diện, không gọi API.
+      fetch: demoStateOf(uri) != DemoState.loading,
+    );
     if (widget.openFilter) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _openFilterOnce());
     }
   }
 
-  void _readUri(Uri uri) {
+  /// Đọc thẻ đang xem và bộ lọc từ đường dẫn.
+  ReportQuery _readUri(Uri uri) {
     final p = uri.queryParametersAll;
     String? one(String k) => p[k]?.isNotEmpty == true ? p[k]!.first : null;
     _tab = switch (one('xem')) {
@@ -106,7 +108,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           _ => 'Khách #$v',
         },
     };
-    _query = ReportQuery(
+    return ReportQuery(
       period: period,
       products: products,
       customers: customers,
@@ -114,6 +116,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _openFilterOnce() async {
+    if (!mounted) return;
     final openedAt = currentPath(context);
     await _openFilter();
     if (mounted && currentPath(context) == openedAt) {
@@ -121,83 +124,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  Future<void> _load(ReportQuery q) async {
-    setState(() {
-      _loading.add(q);
-      _errors.remove(q);
-    });
-    try {
-      final report = await fetchReport(q);
-      _reports[q] = report;
-      _productOptions[q.period] = SynchronousFuture(report.productOptions);
-      _nameFilters(q, report);
-    } on Object catch (e) {
-      _errors[q] = e;
-      // Đã có số cũ (kéo để tải lại): giữ số cũ, chỉ báo lỗi.
-      if (_reports.containsKey(q) && mounted) showApiError(context, e);
-    }
-    if (mounted) setState(() => _loading.remove(q));
-  }
-
-  /// Bộ lọc mở từ đường dẫn chỉ biết id: lấy tên sản phẩm, khách từ báo cáo.
-  void _nameFilters(ReportQuery q, StallReport r) {
-    if (q != _query) return;
-    final products = {
-      for (final e in _query.products.entries)
-        e.key: r.filterProducts[e.key] ?? e.value,
-    };
-    final customers = {
-      for (final e in _query.customers.entries)
-        e.key:
-            [
-              for (final c in r.byCustomer)
-                if (c.key == e.key) c.name,
-            ].firstOrNull ??
-            e.value,
-    };
-    _query = _query.copyWith(products: products, customers: customers);
-  }
-
-  void _setQuery(ReportQuery q) {
-    setState(() => _query = q);
-    final demo = demoStateOf(GoRouterState.of(context).uri);
-    if (demo != DemoState.loading &&
-        !_reports.containsKey(q) &&
-        !_loading.contains(q)) {
-      _load(q);
-    }
-  }
-
-  /// Sản phẩm có bán trong khoảng [p] (không theo lọc), cho ô chọn sản phẩm.
-  /// Lấy từ báo cáo đã tải cùng khoảng; chưa có thì tải riêng một lần.
-  final _productOptions = <Period, Future<List<ProductOption>>>{};
-
-  Future<List<ProductOption>> _loadProducts(Period p) {
-    if (_productOptions[p] case final known?) return known;
-    for (final e in _reports.entries) {
-      if (e.key.period == p) {
-        return _productOptions[p] = SynchronousFuture(e.value.productOptions);
-      }
-    }
-    return _productOptions[p] = fetchReport(ReportQuery(period: p))
-        .then((r) => r.productOptions)
-        .catchError((Object e) {
-          _productOptions.remove(p);
-          throw e;
-        });
+  /// Kéo xuống để tải lại: lỗi thì giữ số đang hiện, chỉ báo lỗi.
+  Future<void> _refresh() async {
+    final error = await _reports.load();
+    if (error != null && mounted) showApiError(context, error);
   }
 
   Future<void> _openFilter() async {
-    final q = await showReportFilter(context, _query, _loadProducts);
-    if (q != null && mounted) _setQuery(q);
+    final reports = _reports;
+    final q = await showReportFilter(
+      context,
+      ref.read(reportsProvider(_args)).query,
+      reports.productOptions,
+    );
+    if (q != null && mounted) reports.setQuery(q);
   }
 
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
-    final base = _reports[_query];
-    final error = base == null ? _errors[_query] : null;
+    final reports = ref.watch(reportsProvider(_args));
+    final query = reports.query;
+    final base = reports.report;
+    final error = reports.error;
     final report = base == null || demo != DemoState.empty
         ? base
         : base.toEmpty();
@@ -207,8 +157,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
       report: report,
       loading: loading,
       error: error,
-      onRetry: () => _load(_query),
-      query: _query,
+      onRetry: () => _reports.load(),
+      query: query,
+      openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
       tab: _tab,
       onTab: (t) => setState(() => _tab = t),
       onFilter: demo == DemoState.normal || demo == DemoState.empty
@@ -219,23 +170,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return AppPage(
       tab: NavTab.reports,
       title: 'Báo cáo của sạp',
-      subtitle: _subtitle(report, tablet),
+      subtitle: _subtitle(query, report, tablet),
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
       background: AppColors.bg,
       phoneActions: [
-        if (_query.isFiltered)
+        if (query.isFiltered)
           AppButton(
             label: 'Xóa lọc',
             variant: ButtonVariant.ghost,
             height: 40,
             fontSize: 15,
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            onPressed: () => _setQuery(const ReportQuery()),
+            onPressed: () => _reports.setQuery(const ReportQuery()),
           ),
       ],
       tabletActions: [
-        if (_query.isFiltered) ...[
+        if (query.isFiltered) ...[
           AppButton(
             label: 'Xóa bộ lọc',
             icon: AppIcons.x,
@@ -243,7 +194,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             height: 44,
             fontSize: 14,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            onPressed: () => _setQuery(const ReportQuery()),
+            onPressed: () => _reports.setQuery(const ReportQuery()),
           ),
           const SizedBox(width: 10),
         ],
@@ -254,7 +205,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       body: tablet
           ? _TabletBody(state: state)
           : RefreshIndicator(
-              onRefresh: () => _load(_query),
+              onRefresh: _refresh,
               child: _PhoneBody(state: state),
             ),
     );
@@ -262,8 +213,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   /// Không lọc: "02/12 đến 08/12/2026, 7 ca" (tablet thêm câu về lợi nhuận).
   /// Lọc: "Cà tím, khách sỉ, 02/12 đến 08/12/2026" (điện thoại "..., 7 ngày").
-  String _subtitle(StallReport? report, bool tablet) {
-    final q = _query;
+  String _subtitle(ReportQuery q, StallReport? report, bool tablet) {
     if (q.narrows) {
       final parts = [
         ?q.productsLabel,
@@ -291,6 +241,7 @@ class _ReportState {
     required this.error,
     required this.onRetry,
     required this.query,
+    required this.openShiftDate,
     required this.tab,
     required this.onTab,
     required this.onFilter,
@@ -301,6 +252,9 @@ class _ReportState {
   final Object? error;
   final VoidCallback onRetry;
   final ReportQuery query;
+
+  /// Ngày của ca đang mở trong phiên (nhãn "Ca 08/12, đang mở"); null khi chưa mở ca.
+  final DateTime? openShiftDate;
   final ReportTab tab;
   final ValueChanged<ReportTab> onTab;
   final VoidCallback onFilter;
@@ -312,10 +266,7 @@ class _ReportState {
     final p = query.period;
     return p.kind == PeriodKind.shift
         ? 'Ca ${dayMonth(p.date!)}'
-        : p.label(
-            openShiftDate: AppSession.instance.shiftDate,
-            shortMonth: !tablet,
-          );
+        : p.label(openShiftDate: openShiftDate, shortMonth: !tablet);
   }
 }
 

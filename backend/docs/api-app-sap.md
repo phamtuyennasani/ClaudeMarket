@@ -254,6 +254,17 @@ Mã lỗi: `COLLECTION_EXCEEDS_DEBT`, `COLLECTION_SHIFT_CLOSED`, `COLLECTION_REV
 | `GET /shifts/current/count-sheet` | Bảng đếm: mọi lô còn hàng kèm `book_qty` (số trên sổ, đơn vị gốc). |
 | `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`. Trả `closed` và `current` (ca mới). |
 
+Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). Sạp không gửi gì: sau khi chốt, sạp nộp tiền đã thu của ca về đầu mối, đầu mối nhận tiền rồi xác nhận trên CRM.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `confirm_status` | `null` khi ca còn mở, `pending` khi đã chốt và chờ đầu mối xác nhận, `confirmed` khi đã xác nhận. |
+| `due_amount` | Tiền phải nộp về đầu mối: tiền đã thu của ca (tiền bán cộng thu nợ, trừ tiền trả lại khách), chụp lúc chốt. `null` khi ca còn mở. |
+| `received_amount`, `confirm_diff` | Tiền đầu mối thực nhận và phần chênh so với `due_amount` (âm là thiếu). `null` khi chưa xác nhận. |
+| `confirm_note`, `confirmed_at` | Ghi chú của đầu mối (bắt buộc khi có chênh lệch) và thời điểm xác nhận. |
+
+`stats` của `GET /shifts/current/count-sheet` có `collected` là số tiền sẽ phải nộp nếu chốt ngay lúc đó, tách thành `sales_paid` (tiền bán hàng trong ca), `debt_collected` (tiền thu nợ cũ) và `cash_refunded` (tiền mặt trả lại khách, đã trừ trong `collected`). Khi đầu mối xác nhận, sạp nhận thông báo loại `shift.confirmed`; `data.diff` là tiền thực nhận trừ tiền phải nộp (âm là thiếu, 0 là khớp).
+
 - Mỗi sạp mỗi ngày chốt một lần: ca của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`).
 - Gửi đủ mọi lô trong bảng đếm. `book_qty` là số trên sổ app đã thấy lúc đếm.
 - Số trên sổ đã đổi (có đơn hoặc phiếu mới trong lúc đếm) hay thiếu lô: 409 `STOCK_CHANGED`. Mỗi mục của `meta.lots` có `lot_id`, `product_name`, `book_qty` (số trên sổ lúc này) và `seen_book_qty` (số app đã gửi, `null` nếu app thiếu lô đó). Máy chủ kiểm `STOCK_CHANGED` trên mọi lô trước, rồi mới kiểm số đếm.

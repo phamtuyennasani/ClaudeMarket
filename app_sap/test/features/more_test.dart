@@ -1,7 +1,10 @@
 import 'dart:convert';
 
-import 'package:app_sap/data/session.dart';
+import 'package:app_sap/features/more/more_api.dart';
+import 'package:app_sap/features/more/more_data.dart';
 import 'package:app_sap/features/more/routes.dart';
+import 'package:app_sap/widgets/app_icon.dart';
+import 'package:app_sap/widgets/display.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -51,6 +54,38 @@ String _path(GoRouter router) =>
 const _receiptNotice = '1f913279-802a-4f18-a04d-5a0b9cbd8276';
 const _baoNotice = '24af762f-5e61-4db1-a68c-e6aba688b7c8';
 
+/// Hộp thư hai trang, mỗi trang 30 thông báo đã đọc ("Thông báo 1" tới "Thông báo 60"):
+/// trang đầu dài hơn màn nên phải cuộn mới tới cuối.
+Map<String, dynamic> _noticePage(int page) => {
+  'data': [
+    for (var i = 1; i <= 30; i++)
+      {
+        'id': 'trang-$page-$i',
+        'kind': 'announcement',
+        'title': 'Thông báo ${(page - 1) * 30 + i}',
+        'body': 'Chợ nghỉ bán ngày 01/01.',
+        'data': <String, dynamic>{},
+        'read_at': '2026-12-08T07:45:00+07:00',
+        'created_at': '2026-12-08T07:00:00+07:00',
+      },
+  ],
+  'unread_count': 0,
+  'meta': {'current_page': page, 'last_page': 2, 'per_page': 30, 'total': 60},
+};
+
+int _pageOf(http.Request req) =>
+    int.parse(req.url.queryParameters['page'] ?? '1');
+
+/// Số lần đã gọi trang 2 của hộp thư.
+int _page2Calls() =>
+    FakeApi.calls.where((c) => c == 'GET /notifications?page=2').length;
+
+/// Cuộn danh sách thông báo tới cuối.
+Future<void> _scrollToEnd(WidgetTester tester) async {
+  await tester.drag(find.byType(ListView), const Offset(0, -6000));
+  await _settle(tester);
+}
+
 void main() {
   setUpAppTests();
 
@@ -91,7 +126,7 @@ void main() {
     expect(find.text('2 chưa đọc'), findsOneWidget);
 
     // Phiên đổi (ví dụ vừa đọc thông báo ở nơi khác) thì màn vẽ lại.
-    AppSession.instance.setBadges(notificationsUnread: 0);
+    FakeApi.session.setBadges(notificationsUnread: 0);
     await _settle(tester);
     expect(find.text('2 chưa đọc'), findsNothing);
     await unmountApp(tester);
@@ -421,7 +456,7 @@ void main() {
         find.text('Bắp cải, PN-071226-02: 9.000đ thành 9.500đ.'),
         findsOneWidget,
       );
-      expect(AppSession.instance.unreadNotifications, 2);
+      expect(FakeApi.sessionState.unreadNotifications, 2);
 
       await tester.tap(find.text('Đầu mối sửa giá báo'));
       await _settle(tester);
@@ -429,10 +464,37 @@ void main() {
       expect(FakeApi.calls, contains('POST /notifications/$_baoNotice/read'));
       expect(_path(router), '/nhan-hang/5/gia-bao');
       expect(find.text('Giá báo phiếu 5'), findsOneWidget);
-      expect(AppSession.instance.unreadNotifications, 1);
+      expect(FakeApi.sessionState.unreadNotifications, 1);
       await unmountApp(tester);
     },
   );
+
+  test('Thông báo đầu mối xác nhận ca: nhận đủ thì xanh, lệch thì cam', () {
+    AppNotice confirmed(Map<String, dynamic> data) => AppNotice(
+      id: 'n1',
+      kind: 'shift.confirmed',
+      title: 'Đầu mối đã xác nhận ca',
+      body: '',
+      data: data,
+      readAt: null,
+      createdAt: DateTime(2026, 12, 9),
+    );
+
+    final matched = confirmed({'shift_id': 3, 'diff': 0});
+    expect(matched.icon, AppIcons.check);
+    expect(matched.tone, TagTone.success);
+    expect(matched.route, '/ca');
+
+    final short = confirmed({'shift_id': 3, 'diff': -50000});
+    expect(short.icon, AppIcons.alert);
+    expect(short.tone, TagTone.orange);
+
+    final over = confirmed({'shift_id': 3, 'diff': 20000});
+    expect(over.tone, TagTone.orange);
+
+    // Máy chủ không gửi phần chênh thì coi như khớp.
+    expect(confirmed({'shift_id': 3}).tone, TagTone.success);
+  });
 
   testWidgets('Thông báo: phiếu mới mở đúng phiếu nhập', (tester) async {
     setScreenSize(tester, tabletSize);
@@ -458,7 +520,7 @@ void main() {
     expect(FakeApi.calls, contains('POST /notifications/read-all'));
     expect(find.text('Không có thông báo chưa đọc'), findsOneWidget);
     expect(find.text('Đọc hết'), findsNothing);
-    expect(AppSession.instance.unreadNotifications, 0);
+    expect(FakeApi.sessionState.unreadNotifications, 0);
     await unmountApp(tester);
   });
 
@@ -480,13 +542,109 @@ void main() {
     },
   );
 
+  testWidgets('Thông báo: cuộn tới cuối thì tự tải trang sau, không có nút', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    FakeApi.overrides['GET /notifications'] = (req) =>
+        _json(_noticePage(_pageOf(req)), 200);
+    await pumpApp(tester, '/thong-bao', routes: _routes);
+
+    // Trang đầu dài hơn màn: chưa cuộn thì chưa gọi trang sau.
+    expect(find.text('Thông báo 1'), findsOneWidget);
+    expect(find.text('Thông báo 31'), findsNothing);
+    expect(_page2Calls(), 0);
+    expect(find.text('Xem thêm thông báo'), findsNothing);
+
+    await _scrollToEnd(tester);
+    expect(_page2Calls(), 1);
+    expect(find.text('Thông báo 31'), findsOneWidget);
+    expect(find.text('Thông báo 60'), findsOneWidget);
+    expect(find.text('Xem thêm thông báo'), findsNothing);
+
+    // Hết trang: cuộn tới cuối lần nữa không gọi gì thêm.
+    await _scrollToEnd(tester);
+    expect(_page2Calls(), 1);
+    expect(FakeApi.calls, isNot(contains('GET /notifications?page=3')));
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'Thông báo: kéo liền tay qua chỗ tải trang sau thì danh sách không nhảy',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      FakeApi.overrides['GET /notifications'] = (req) =>
+          _json(_noticePage(_pageOf(req)), 200);
+      await pumpApp(tester, '/thong-bao', routes: _routes);
+
+      double offset() =>
+          tester.state<ScrollableState>(_vertical).position.pixels;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(ListView)),
+      );
+      // Đoạn kéo đầu chỉ để máy nhận ra là đang cuộn, chưa làm danh sách chạy.
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump();
+      var last = 0.0;
+      for (var i = 0; i < 12; i++) {
+        await gesture.moveBy(const Offset(0, -200));
+        await _settle(tester);
+        expect(offset(), greaterThan(last), reason: 'lần kéo thứ ${i + 1}');
+        last = offset();
+      }
+      await gesture.up();
+      await _settle(tester);
+
+      expect(_page2Calls(), 1);
+      expect(find.text('Thông báo 31'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'Thông báo: tải trang sau lỗi thì hiện "Thử lại", không tự gọi lại',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      var offline = true;
+      FakeApi.overrides['GET /notifications'] = (req) {
+        final page = _pageOf(req);
+        if (page == 2 && offline) throw http.ClientException('offline');
+        return _json(_noticePage(page), 200);
+      };
+      await pumpApp(tester, '/thong-bao', routes: _routes);
+
+      await _scrollToEnd(tester);
+      expect(_page2Calls(), 1);
+      expect(find.text('Thử lại'), findsOneWidget);
+      // Trang đầu vẫn hiện.
+      expect(find.text('Thông báo 30'), findsOneWidget);
+      expect(find.text('Thông báo 31'), findsNothing);
+
+      // Cuộn lên rồi xuống lại tới cuối: không tự gọi lại.
+      await tester.drag(find.byType(ListView), const Offset(0, 6000));
+      await _settle(tester);
+      await _scrollToEnd(tester);
+      expect(_page2Calls(), 1);
+
+      offline = false;
+      await tester.ensureVisible(find.text('Thử lại'));
+      await _settle(tester);
+      await tester.tap(find.text('Thử lại'));
+      await _settle(tester);
+      expect(_page2Calls(), 2);
+      expect(find.text('Thông báo 31'), findsOneWidget);
+      expect(find.text('Thử lại'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
   // ------------------------------------------------------------------ Tài khoản
 
   testWidgets('Tài khoản: thông tin từ phiên, đăng xuất máy khác', (
     tester,
   ) async {
     setScreenSize(tester, tabletSize);
-    AppSession.instance.signInForTest({
+    FakeApi.session.signInForTest({
       ...FakeApi.fixture('GET/me'),
       'other_devices': [
         {
@@ -534,7 +692,7 @@ void main() {
       setScreenSize(tester, size);
       final errors = captureFlutterErrors();
       final me = FakeApi.fixture('GET/me');
-      AppSession.instance.signInForTest({
+      FakeApi.session.signInForTest({
         ...me,
         'device': {
           ...(me['device'] as Map<String, dynamic>),
@@ -564,7 +722,7 @@ void main() {
     'Tài khoản: sai mật khẩu đang dùng thì báo dưới ô; đổi xong tắt vân tay',
     (tester) async {
       setScreenSize(tester, tabletSize);
-      await AppSession.instance.enableBiometric();
+      await FakeApi.session.enableBiometric();
       final keys = <String?>[];
       var wrong = true;
       FakeApi.overrides['PUT /me/password'] = (req) {
@@ -598,7 +756,7 @@ void main() {
         'password_confirmation': 'matkhau-moi-2026',
       });
       expect(find.text('Mật khẩu hiện tại không đúng.'), findsOneWidget);
-      expect(AppSession.instance.biometricEnabled, isTrue);
+      expect(FakeApi.sessionState.biometricEnabled, isTrue);
 
       wrong = false;
       await fillAndSubmit('matkhau-thu-nghiem');
@@ -606,7 +764,7 @@ void main() {
       expect(keys[0], isNotEmpty);
       expect(keys[1], keys[0]);
       expect(find.text('Mật khẩu hiện tại không đúng.'), findsNothing);
-      expect(AppSession.instance.biometricEnabled, isFalse);
+      expect(FakeApi.sessionState.biometricEnabled, isFalse);
       expect(
         find.text(
           'Đã đổi mật khẩu. 1 máy khác đã bị đăng xuất. '

@@ -24,12 +24,20 @@ class Shift extends Model
             'revenue' => 'integer',
             'collected' => 'integer',
             'shrink_qty' => QtyCast::class,
+            'confirmed_at' => 'datetime',
+            'received_amount' => 'integer',
         ];
     }
 
     public function isOpen(): bool
     {
         return $this->status === ShiftStatus::Open;
+    }
+
+    /** Ca đã chốt và đang chờ đầu mối nhận tiền, xác nhận. */
+    public function isPendingConfirm(): bool
+    {
+        return ! $this->isOpen() && $this->confirmed_at === null;
     }
 
     /** @return BelongsTo<Stall, $this> */
@@ -42,6 +50,12 @@ class Shift extends Model
     public function closer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function confirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'confirmed_by');
     }
 
     /** @return HasMany<Sale, $this> */

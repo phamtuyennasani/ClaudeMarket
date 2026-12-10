@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:app_sap/data/order_draft.dart';
 import 'package:app_sap/features/sell/routes.dart';
-import 'package:app_sap/features/sell/sell_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -41,7 +40,12 @@ const _eggplantLine = {
   'unit_price': 340000,
 };
 
-void _addEggplant() => OrderDraft.instance.addLine(
+/// Đơn đang tạo của bài thử đang chạy (mỗi bài một kho provider mới, nên bắt đầu trống).
+OrderDraft get _draft => FakeApi.container.read(orderDraftProvider);
+OrderDraftNotifier get _draftEdit =>
+    FakeApi.container.read(orderDraftProvider.notifier);
+
+void _addEggplant() => _draftEdit.addLine(
   DraftLine(
     productId: 1,
     productName: 'Cà tím',
@@ -62,7 +66,7 @@ void _addEggplant() => OrderDraft.instance.addLine(
 
 /// Đơn ba dòng của khách sỉ như khung A02 trong Figma, để soát bố cục khi đơn có hàng.
 void _seedFigmaOrder() {
-  final draft = OrderDraft.instance;
+  final draft = _draftEdit;
   _addEggplant();
   draft.addLine(
     DraftLine(
@@ -111,6 +115,48 @@ void _seedFigmaOrder() {
   );
 }
 
+/// `GET /customers` của một sạp có 25 khách sỉ, máy chủ chia hai trang: 20 khách rồi 5 khách.
+http.Response _customersPage(http.Request req) {
+  final page = int.parse(req.url.queryParameters['page'] ?? '1');
+  final ids = page == 1
+      ? [for (var id = 1; id <= 20; id++) id]
+      : [for (var id = 21; id <= 25; id++) id];
+  return http.Response(
+    jsonEncode({
+      'data': [
+        for (final id in ids)
+          {
+            'id': id,
+            'name': 'Khách ${'$id'.padLeft(2, '0')}',
+            'initials': 'K',
+            'phone': '09085550${'$id'.padLeft(2, '0')}',
+            'debt_balance': 0,
+          },
+      ],
+      'meta': {
+        'current_page': page,
+        'last_page': 2,
+        'per_page': 20,
+        'total': 25,
+      },
+    }),
+    200,
+    headers: _json,
+  );
+}
+
+/// Khung cuộn đang chứa danh sách khách (thân hộp "Chọn khách" hoặc màn Chọn khách).
+Finder _customerScroll() => find
+    .ancestor(
+      of: find.text('Khách 01'),
+      matching: find.byType(SingleChildScrollView),
+    )
+    .first;
+
+/// Số lần đã gọi trang 2 của danh sách khách.
+int _customerPage2Calls() =>
+    FakeApi.calls.where((c) => c == 'GET /customers?filter=all&page=2').length;
+
 /// Chờ các lệnh API giả trả lời và màn dựng lại.
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
@@ -126,10 +172,6 @@ String _path(GoRouter router) =>
 
 void main() {
   setUpAppTests();
-  setUp(() {
-    OrderDraft.instance.clear();
-    SellSession.lastSale = null;
-  });
 
   for (final (group, seeded) in [
     ('mở mọi đường dẫn, đơn trống', false),
@@ -227,7 +269,7 @@ void main() {
     await tester.tap(find.text('Thêm vào đơn'));
     await _settle(tester);
 
-    final draft = OrderDraft.instance;
+    final draft = _draft;
     expect(draft.lineCount, 1);
     expect(draft.lines.single.toJson(), {
       'lot_id': 1,
@@ -266,7 +308,7 @@ void main() {
     await tester.tap(find.text('Thêm vào đơn'));
     await _settle(tester);
 
-    expect(OrderDraft.instance.lines.single.toJson(), {
+    expect(_draft.lines.single.toJson(), {
       'lot_id': 9,
       'packaging_id': 2,
       'unit_base_qty': 12,
@@ -292,7 +334,7 @@ void main() {
 
     await tester.tap(find.text('Quán cơm Út Mười'));
     await _settle(tester);
-    expect(OrderDraft.instance.customer.id, 1);
+    expect(_draft.customer.id, 1);
     expect(find.text('Khách sỉ, đang nợ 4.060.000đ'), findsOneWidget);
 
     await tester.tap(find.text('Thanh toán'));
@@ -304,6 +346,138 @@ void main() {
     });
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'chọn khách: cuộn tới cuối thì tải trang sau và hiện khách tiếp theo',
+    (tester) async {
+      FakeApi.overrides['GET /customers'] = _customersPage;
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      // Hộp "Chọn khách" trên tablet: mở ra chỉ tải trang đầu.
+      await tester.tap(find.text('Khách lẻ'));
+      await _settle(tester);
+      expect(FakeApi.calls, contains('GET /customers?filter=all'));
+      expect(find.text('Khách 01'), findsOneWidget);
+      expect(find.text('Khách 20'), findsOneWidget);
+      expect(find.text('Khách 21'), findsNothing);
+      expect(_customerPage2Calls(), 0);
+
+      await tester.drag(_customerScroll(), const Offset(0, -2000));
+      await _settle(tester);
+      expect(_customerPage2Calls(), 1);
+      expect(find.text('Khách 20'), findsOneWidget);
+      expect(find.text('Khách 21'), findsOneWidget);
+      expect(find.text('Khách 25'), findsOneWidget);
+
+      // Hết trang: cuộn tiếp không gọi thêm lệnh nào.
+      final callsBefore = FakeApi.calls.length;
+      await tester.drag(_customerScroll(), const Offset(0, -2000));
+      await _settle(tester);
+      expect(FakeApi.calls, hasLength(callsBefore));
+
+      await tester.ensureVisible(find.text('Khách 25'));
+      await tester.tap(find.text('Khách 25'));
+      await _settle(tester);
+      expect(_draft.customer.id, 25);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'chọn khách: tải trang sau lỗi thì hiện Thử lại, không tự gọi lại',
+    (tester) async {
+      var broken = true;
+      FakeApi.overrides['GET /customers'] = (req) =>
+          broken && req.url.queryParameters['page'] == '2'
+          ? _error(500, {'message': 'Server Error'})
+          : _customersPage(req);
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/chon-khach', routes: _routes);
+      await _settle(tester);
+      expect(find.text('Khách 01'), findsOneWidget);
+      expect(_customerPage2Calls(), 0);
+
+      await tester.drag(_customerScroll(), const Offset(0, -2000));
+      await _settle(tester);
+      expect(_customerPage2Calls(), 1);
+      expect(
+        find.text('Máy chủ đang lỗi. Thử lại sau ít phút.'),
+        findsOneWidget,
+      );
+      expect(find.text('Thử lại'), findsOneWidget);
+      expect(find.text('Khách 21'), findsNothing);
+
+      // Cuộn lên rồi lại xuống cuối: vẫn chờ người dùng bấm, không gọi dồn.
+      await tester.drag(_customerScroll(), const Offset(0, 600));
+      await _settle(tester);
+      await tester.drag(_customerScroll(), const Offset(0, -2000));
+      await _settle(tester);
+      expect(_customerPage2Calls(), 1);
+
+      broken = false;
+      await tester.ensureVisible(find.text('Thử lại'));
+      await tester.tap(find.text('Thử lại'));
+      await _settle(tester);
+      expect(_customerPage2Calls(), 2);
+      expect(find.text('Thử lại'), findsNothing);
+      expect(find.text('Khách 21'), findsOneWidget);
+      expect(find.text('Khách 25'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'chọn khách: sạp còn khách chưa tải thì tìm thêm trên máy chủ bằng q',
+    (tester) async {
+      FakeApi.overrides['GET /customers'] = (req) {
+        if (req.url.queryParameters['q'] == null) return _customersPage(req);
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 99,
+                'name': 'Quán chay Tâm An',
+                'initials': 'TA',
+                'phone': '0908555099',
+                'debt_balance': 150000,
+              },
+            ],
+            'meta': {'current_page': 1, 'last_page': 1, 'total': 1},
+          }),
+          200,
+          headers: _json,
+        );
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/chon-khach', routes: _routes);
+      await _settle(tester);
+
+      // Lọc tại chỗ ngay khi gõ; khách ở trang chưa tải thì chờ máy chủ trả lời.
+      await tester.enterText(find.byType(TextField).first, 'tam an');
+      await tester.pump();
+      expect(find.text('Khách 01'), findsNothing);
+      expect(find.text('Quán chay Tâm An'), findsNothing);
+      await _settle(tester);
+      expect(
+        FakeApi.calls.where(
+          (c) => c.startsWith('GET /customers?filter=all&q='),
+        ),
+        hasLength(1),
+      );
+      expect(find.text('Quán chay Tâm An'), findsOneWidget);
+
+      // Xóa chữ tìm: về lại danh sách đã tải, không tải lại.
+      final callsBefore = FakeApi.calls.length;
+      await tester.enterText(find.byType(TextField).first, '');
+      await _settle(tester);
+      expect(find.text('Khách 01'), findsOneWidget);
+      expect(find.text('Quán chay Tâm An'), findsNothing);
+      expect(FakeApi.calls, hasLength(callsBefore));
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('lưu đơn: gửi POST /sales có mã, hiện đơn máy chủ trả', (
     tester,
@@ -354,7 +528,7 @@ void main() {
     expect(find.text('Đã lưu đơn'), findsOneWidget);
     expect(find.text('DB-A1-081226-007, lúc 12:14'), findsOneWidget);
     expect(find.text('680.000đ'), findsWidgets);
-    expect(OrderDraft.instance.isEmpty, isTrue);
+    expect(_draft.isEmpty, isTrue);
     expect(FakeApi.calls, contains('GET /me'));
 
     await tester.tap(find.text('Xem đơn'));
@@ -414,14 +588,14 @@ void main() {
       find.textContaining('Mất kết nối mạng, đơn chưa lưu'),
       findsOneWidget,
     );
-    expect(OrderDraft.instance.isEmpty, isFalse);
+    expect(_draft.isEmpty, isFalse);
 
     await tester.tap(find.text('Lưu lại'));
     await _settle(tester);
     expect(keys, hasLength(2));
     expect(keys[1], keys[0]);
     expect(_path(router), '/ban-hang/da-luu');
-    expect(OrderDraft.instance.isEmpty, isTrue);
+    expect(_draft.isEmpty, isTrue);
     await unmountApp(tester);
   });
 
@@ -447,7 +621,7 @@ void main() {
       findsOneWidget,
     );
     expect(FakeApi.calls, contains('GET /sell/products'));
-    expect(OrderDraft.instance.lineCount, 1);
+    expect(_draft.lineCount, 1);
 
     FakeApi.calls.clear();
     await tester.tap(find.text('Sửa dòng Cà tím'));

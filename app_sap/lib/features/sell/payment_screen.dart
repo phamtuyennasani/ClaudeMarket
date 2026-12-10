@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
@@ -15,77 +16,72 @@ import 'widgets/sell_states.dart';
 /// Điện thoại: thân cuộn và thanh "Lưu đơn" dưới cùng. Tablet (khi mở thẳng đường dẫn):
 /// khung 760 giữa màn có bàn phím số, giống hộp thoại trong Figma.
 /// `?demo=saving` hiện trạng thái đang lưu (H03), `?demo=offline` chặn lưu.
-class PaymentScreen extends StatefulWidget {
+class PaymentScreen extends ConsumerStatefulWidget {
   const PaymentScreen({super.key, this.demo = DemoState.normal});
   final DemoState demo;
 
   @override
-  State<PaymentScreen> createState() => _PaymentScreenState();
+  ConsumerState<PaymentScreen> createState() => _PaymentScreenState();
 }
 
-class _PaymentScreenState extends State<PaymentScreen> {
-  late final PaymentController c = PaymentController(
-    initialGiven: widget.demo == DemoState.saving ? kDemoGiven : null,
+class _PaymentScreenState extends ConsumerState<PaymentScreen> {
+  /// Lần thanh toán của màn này; rời màn thì trạng thái bị hủy.
+  late final _opening = PaymentOpening(
     demoSaving: widget.demo == DemoState.saving,
   );
 
+  /// Trạng thái đang hiện, đọc ở đầu [build].
+  late PaymentState c;
+
   bool get _offline => widget.demo == DemoState.offline;
 
-  @override
-  void dispose() {
-    c.dispose();
-    super.dispose();
-  }
-
   void _back() {
-    if (!c.locked) goBack(context, '/ban-hang');
+    if (!ref.read(paymentProvider(_opening)).locked) {
+      goBack(context, '/ban-hang');
+    }
   }
 
   void _saved() => context.go('/ban-hang/da-luu');
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) {
-        final tablet = isTablet(context);
-        return AppPage(
-          tab: NavTab.sell,
-          title: 'Thanh toán',
-          subtitle: paymentSubtitle(c, tablet: tablet),
-          onBack: _back,
-          tabletShowsBack: true,
-          background: tablet ? AppColors.bg : Colors.white,
-          body: Column(
-            children: [
-              if (_offline) const OfflineBanner(message: kOfflineSaveMessage),
-              Expanded(
-                child: c.lineCount == 0 && !c.saving
-                    ? _empty()
-                    : (tablet ? _tabletBody() : _phoneBody()),
-              ),
-            ],
+    c = ref.watch(paymentProvider(_opening));
+    final tablet = isTablet(context);
+    return AppPage(
+      tab: NavTab.sell,
+      title: 'Thanh toán',
+      subtitle: paymentSubtitle(c.customer, c.lineCount, tablet: tablet),
+      onBack: _back,
+      tabletShowsBack: true,
+      background: tablet ? AppColors.bg : Colors.white,
+      body: Column(
+        children: [
+          if (_offline) const OfflineBanner(message: kOfflineSaveMessage),
+          Expanded(
+            child: c.lineCount == 0 && !c.saving
+                ? _empty()
+                : (tablet ? _tabletBody() : _phoneBody()),
           ),
-          phoneBottom: c.lineCount == 0 && !c.saving
-              ? null
-              : PhoneActionBar(
-                  children: [
-                    SaveOrderButton(
-                      controller: c,
-                      height: 54,
-                      offline: _offline,
-                      onSaved: _saved,
-                    ),
-                  ],
+        ],
+      ),
+      phoneBottom: c.lineCount == 0 && !c.saving
+          ? null
+          : PhoneActionBar(
+              children: [
+                SaveOrderButton(
+                  opening: _opening,
+                  height: 54,
+                  offline: _offline,
+                  onSaved: _saved,
                 ),
-        );
-      },
+              ],
+            ),
     );
   }
 
   Widget _phoneBody() => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-    child: PaymentForm(controller: c),
+    child: PaymentForm(opening: _opening),
   );
 
   Widget _tabletBody() => SingleChildScrollView(
@@ -102,7 +98,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PaymentForm(controller: c),
+            PaymentForm(opening: _opening),
             const SizedBox(height: 18),
             const HDivider(),
             const SizedBox(height: 14),
@@ -116,7 +112,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ),
                 const SizedBox(width: 10),
                 SaveOrderButton(
-                  controller: c,
+                  opening: _opening,
                   expand: false,
                   offline: _offline,
                   onSaved: _saved,

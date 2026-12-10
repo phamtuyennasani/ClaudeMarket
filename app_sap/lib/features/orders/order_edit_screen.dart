@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 
 import '../../api/api_client.dart';
@@ -102,17 +103,17 @@ class _EditRow {
 
 /// B03 Sửa đơn trong ca: đổi số lượng, giá, bỏ dòng (không bỏ hết), thêm dòng; không đổi khách.
 /// Điện thoại và tablet đều là trang đầy đủ. Lưu bằng `PUT /sales/{id}`.
-class OrderEditScreen extends StatefulWidget {
+class OrderEditScreen extends ConsumerStatefulWidget {
   const OrderEditScreen({super.key, required this.id});
 
   /// `null` khi đường dẫn không phải id số.
   final int? id;
 
   @override
-  State<OrderEditScreen> createState() => _OrderEditScreenState();
+  ConsumerState<OrderEditScreen> createState() => _OrderEditScreenState();
 }
 
-class _OrderEditScreenState extends State<OrderEditScreen> {
+class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   Sale? _sale;
   Object? _loadError;
   final List<_EditRow> _rows = [];
@@ -141,12 +142,11 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
     final id = widget.id;
     if (id == null || !mounted) return;
     setState(() => _loadError = null);
-    final store = OrdersStore.instance;
-    final sale = await store.loadDetail(id);
+    final sale = await ref.read(ordersProvider.notifier).loadDetail(id);
     if (!mounted) return;
     setState(() {
       if (sale == null) {
-        _loadError = store.detailError(id);
+        _loadError = ref.read(ordersProvider).detailError(id);
         return;
       }
       _sale = sale;
@@ -159,7 +159,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
   /// Tải lại đơn sau lỗi 409: cập nhật quyền sửa và tồn của lô, giữ các số đang gõ.
   Future<void> _reload() async {
     final id = widget.id!;
-    final fresh = await OrdersStore.instance.loadDetail(id);
+    final fresh = await ref.read(ordersProvider.notifier).loadDetail(id);
     if (!mounted || fresh == null) return;
     final byId = {for (final l in fresh.lines) l.id: l};
     setState(() {
@@ -236,6 +236,8 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
     final sale = _sale!;
     final delta = _delta;
     _key ??= ApiClient.newIdempotencyKey();
+    // Lấy trước khi chờ máy chủ: lưu xong vẫn báo được cho kho đơn dù màn đã đóng.
+    final orders = ref.read(ordersProvider.notifier);
     setState(() {
       _saving = true;
       _formError = null;
@@ -250,7 +252,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
         idempotencyKey: _key!,
       );
       _key = null;
-      OrdersStore.instance.saleChanged(res.sale);
+      orders.saleChanged(res.sale);
       if (!mounted) return;
       showToast(
         context,
@@ -281,7 +283,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
       case 'SALE_SHIFT_CLOSED' || 'SALE_HAS_RETURNS':
         setState(() => _lockedReason = e.message);
         unawaited(_reload());
-        unawaited(OrdersStore.instance.load());
+        unawaited(ref.read(ordersProvider.notifier).load());
       case 'IDEMPOTENCY_KEY_REUSED':
         _key = null;
         setState(() => _formError = e.message);

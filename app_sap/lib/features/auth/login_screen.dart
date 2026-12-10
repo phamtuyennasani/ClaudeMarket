@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
@@ -21,21 +22,21 @@ import 'widgets/login_hero.dart';
 /// - Tablet: khối ảnh bên trái rộng 500, phần đăng nhập rộng 400 ở giữa phần còn lại.
 ///
 /// Đăng nhập bằng `POST /auth/login`, hoặc mở phiên đã khóa bằng vân tay, khuôn mặt
-/// ([AppSession.unlockWithBiometric], máy hiện hộp Face ID hoặc vân tay của nó).
-/// Nút vân tay chỉ hiện khi máy giữ phiên khóa của đúng số trong ô ([AppSession.canUnlock]);
+/// ([SessionNotifier.unlockWithBiometric], máy hiện hộp Face ID hoặc vân tay của nó).
+/// Nút vân tay chỉ hiện khi máy giữ phiên khóa của đúng số trong ô ([Session.canUnlock]);
 /// mở app vào phiên khóa thì tự hỏi vân tay một lần. Các chế độ `?demo=bio...` luôn hiện nút
 /// và dùng hộp giả lập theo Figma ([showBiometricConfirm]) để soát giao diện.
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key, this.demo = LoginDemo.normal});
 
   final LoginDemo demo;
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
-  final _phone = TextEditingController(text: _initialPhone());
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  late final _phone = TextEditingController(text: _initialPhone());
   final _password = TextEditingController();
   final _phoneFocus = FocusNode();
   final _passwordFocus = FocusNode();
@@ -56,8 +57,8 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _formError;
 
   /// Số của lần đăng nhập trước; mở app mới (chưa có) thì lấy số đã bật vân tay.
-  static String _initialPhone() {
-    final s = AppSession.instance;
+  String _initialPhone() {
+    final s = ref.read(sessionProvider);
     if (s.phone.isNotEmpty) return s.phone;
     final bio = s.biometricPhone;
     return bio == null ? '' : formatPhone(bio);
@@ -66,18 +67,19 @@ class _LoginScreenState extends State<LoginScreen> {
   /// Hiện nút vân tay: máy giữ phiên khóa của số đang nhập.
   bool get _showBiometric {
     if (widget.demo != LoginDemo.normal) return true;
-    return AppSession.instance.canUnlock(_phone.text);
+    return ref.read(sessionProvider).canUnlock(_phone.text);
   }
 
   @override
   void initState() {
     super.initState();
     _bioFailed = widget.demo == LoginDemo.bioFail;
-    final session = AppSession.instance;
-    if (widget.demo == LoginDemo.normal && session.promptOnLogin) {
-      session.promptOnLogin = false;
+    if (widget.demo == LoginDemo.normal &&
+        ref.read(sessionProvider).promptOnLogin) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _showBiometric) _useBiometric();
+        if (!mounted) return;
+        ref.read(sessionProvider.notifier).consumeLoginPrompt();
+        if (_showBiometric) _useBiometric();
       });
     }
     if (widget.demo == LoginDemo.bio || widget.demo == LoginDemo.bioOffer) {
@@ -85,7 +87,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
         if (widget.demo == LoginDemo.bio) {
           _useBiometric();
-        } else if (AppSession.instance.loggedIn) {
+        } else if (ref.read(sessionProvider).loggedIn) {
           _goHome(offerBiometric: true);
         }
       });
@@ -121,12 +123,14 @@ class _LoginScreenState extends State<LoginScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
     try {
-      await AppSession.instance.signIn(
-        phone: _phone.text,
-        password: _password.text,
-        remember: _remember,
-        tablet: isTablet(context),
-      );
+      await ref
+          .read(sessionProvider.notifier)
+          .signIn(
+            phone: _phone.text,
+            password: _password.text,
+            remember: _remember,
+            tablet: isTablet(context),
+          );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -148,11 +152,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     // Chỉ mời bật vân tay khi máy có vân tay hoặc khuôn mặt đã cài.
-    final session = AppSession.instance;
+    if (!mounted) return;
     final offer =
-        !session.biometricEnabled &&
+        !ref.read(sessionProvider).biometricEnabled &&
         !AuthDemo.biometricOffered &&
-        await session.biometrics.available();
+        await ref.read(biometricsProvider).available();
     if (!mounted) return;
     setState(() => _loading = false);
     _goHome(offerBiometric: offer);
@@ -179,7 +183,9 @@ class _LoginScreenState extends State<LoginScreen> {
       _unlocking = true;
       _formError = null;
     });
-    final outcome = await AppSession.instance.unlockWithBiometric();
+    final outcome = await ref
+        .read(sessionProvider.notifier)
+        .unlockWithBiometric();
     if (!mounted) return;
     setState(() => _unlocking = false);
     String? error;
@@ -222,7 +228,7 @@ class _LoginScreenState extends State<LoginScreen> {
     switch (result) {
       case BiometricResult.matched:
         // Máy chưa giữ phiên nào để mở bằng vân tay (có phiên đã lưu thì app vào thẳng).
-        if (AppSession.instance.loggedIn) {
+        if (ref.read(sessionProvider).loggedIn) {
           _goHome(offerBiometric: false);
         } else {
           setState(
@@ -247,8 +253,11 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Adaptive(phone: _phoneLayout, tablet: _tabletLayout);
+  Widget build(BuildContext context) {
+    // Nút vân tay hiện theo phiên khóa của máy ([_showBiometric]).
+    ref.watch(sessionProvider.select((s) => (s.locked, s.biometricPhone)));
+    return Adaptive(phone: _phoneLayout, tablet: _tabletLayout);
+  }
 
   Widget _phoneLayout(BuildContext context) {
     final insets = MediaQuery.paddingOf(context);

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
+import '../../core/riverpod.dart';
 import '../../core/theme.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -24,21 +26,23 @@ Future<OrderSheetAction?> showOrderSheet(
   Sale sale, {
   bool loaded = false,
 }) {
-  final store = OrdersStore.instance;
-  if (!loaded) store.loadDetail(sale.id);
+  if (!loaded) {
+    context.providers.read(ordersProvider.notifier).loadDetail(sale.id);
+  }
   return showSideSheet<OrderSheetAction>(
     context,
     title: 'Đơn ${sale.code}',
     subtitle: sale.soldNote,
-    builder: (context) => ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final detail = store.detail(sale.id);
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final orders = ref.watch(ordersProvider);
+        final detail = orders.detail(sale.id);
         if (detail == null) {
           return SaleLoadView(
-            error: store.detailError(sale.id),
+            error: orders.detailError(sale.id),
             padded: false,
-            onRetry: () => store.loadDetail(sale.id),
+            onRetry: () =>
+                ref.read(ordersProvider.notifier).loadDetail(sale.id),
             onBack: () => Navigator.of(context).pop(),
           );
         }
@@ -50,10 +54,11 @@ Future<OrderSheetAction?> showOrderSheet(
         );
       },
     ),
-    footer: (context) => ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final detail = store.detail(sale.id);
+    footer: (context) => Consumer(
+      builder: (context, ref, _) {
+        final detail = ref.watch(
+          ordersProvider.select((o) => o.detail(sale.id)),
+        );
         // B07: đơn của ca đã chốt chỉ xem, chân ngăn chỉ có nút "Đóng".
         if ((detail ?? sale).readOnly) {
           return ModalFooter(
@@ -95,27 +100,30 @@ Future<OrderSheetAction?> showOrderSheet(
 
 /// B02 Chi tiết đơn trên điện thoại (màn con của `/don`), tải `GET /sales/{id}`.
 /// Đơn của ca đã chốt (B07) chỉ xem: ghi chú ở đầu, không có nút sửa, trả hàng.
-class OrderDetailScreen extends StatefulWidget {
+class OrderDetailScreen extends ConsumerStatefulWidget {
   const OrderDetailScreen({super.key, required this.id});
 
   /// `null` khi đường dẫn không phải id số.
   final int? id;
 
   @override
-  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+  ConsumerState<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
-class _OrderDetailScreenState extends State<OrderDetailScreen> {
+class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   @override
   void initState() {
     super.initState();
     final id = widget.id;
     if (id != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) OrdersStore.instance.loadDetail(id);
+        if (mounted) _load(id);
       });
     }
   }
+
+  Future<void> _load(int id) =>
+      ref.read(ordersProvider.notifier).loadDetail(id);
 
   void _back() => goBack(context, '/don');
 
@@ -130,67 +138,62 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         body: OrderNotFound(onBack: _back),
       );
     }
-    final store = OrdersStore.instance;
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final sale = store.detail(id);
-        if (sale == null) {
-          return AppPage(
-            tab: NavTab.orders,
-            title: 'Chi tiết đơn',
-            onBack: _back,
-            background: Colors.white,
-            body: SaleLoadView(
-              error: store.detailError(id),
-              onRetry: () => store.loadDetail(id),
-              onBack: () => context.go('/don'),
-            ),
-          );
-        }
-        return AppPage(
-          tab: NavTab.orders,
-          title: 'Đơn ${sale.code}',
-          subtitle: sale.soldNote,
-          onBack: _back,
-          background: Colors.white,
-          // B07: đơn của ca đã chốt chỉ xem, không có thanh nút.
-          phoneBottom: sale.readOnly
-              ? null
-              : PhoneActionBar(
-                  children: [
-                    AppButton(
-                      label: 'Khách trả hàng',
-                      variant: ButtonVariant.secondary,
-                      onPressed: sale.returnable
-                          ? () => context.push('/don/${sale.id}/tra-hang')
-                          : null,
-                    ),
-                    AppButton(
-                      label: 'Sửa đơn',
-                      onPressed: sale.canEdit
-                          ? () => context.push('/don/${sale.id}/sua')
-                          : null,
-                    ),
-                  ],
+    final orders = ref.watch(ordersProvider);
+    final sale = orders.detail(id);
+    if (sale == null) {
+      return AppPage(
+        tab: NavTab.orders,
+        title: 'Chi tiết đơn',
+        onBack: _back,
+        background: Colors.white,
+        body: SaleLoadView(
+          error: orders.detailError(id),
+          onRetry: () => _load(id),
+          onBack: () => context.go('/don'),
+        ),
+      );
+    }
+    return AppPage(
+      tab: NavTab.orders,
+      title: 'Đơn ${sale.code}',
+      subtitle: sale.soldNote,
+      onBack: _back,
+      background: Colors.white,
+      // B07: đơn của ca đã chốt chỉ xem, không có thanh nút.
+      phoneBottom: sale.readOnly
+          ? null
+          : PhoneActionBar(
+              children: [
+                AppButton(
+                  label: 'Khách trả hàng',
+                  variant: ButtonVariant.secondary,
+                  onPressed: sale.returnable
+                      ? () => context.push('/don/${sale.id}/tra-hang')
+                      : null,
                 ),
-          body: RefreshIndicator(
-            onRefresh: () => store.loadDetail(id),
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-              child: OrderDetailBody(
-                sale: sale,
-                tablet: false,
-                onCustomer: () {
-                  final c = sale.customer;
-                  if (c != null) context.push('/khach/${c.id}');
-                },
-              ),
+                AppButton(
+                  label: 'Sửa đơn',
+                  onPressed: sale.canEdit
+                      ? () => context.push('/don/${sale.id}/sua')
+                      : null,
+                ),
+              ],
             ),
+      body: RefreshIndicator(
+        onRefresh: () => _load(id),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: OrderDetailBody(
+            sale: sale,
+            tablet: false,
+            onCustomer: () {
+              final c = sale.customer;
+              if (c != null) context.push('/khach/${c.id}');
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

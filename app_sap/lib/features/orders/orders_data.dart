@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
@@ -88,82 +89,158 @@ num? parseQty(String text) {
 }
 
 /// Đơn đang xem ở màn Đơn hàng (`GET /sales` theo [query]) và chi tiết các đơn đã mở
-/// (`GET /sales/{id}`).
-///
-/// Màn danh sách, ngăn chi tiết, màn sửa đơn và hộp trả hàng cùng đọc ở đây, nên sửa đơn
-/// hay trả hàng xong thì mọi chỗ đang hiện đơn đó đổi theo.
-class OrdersStore extends ChangeNotifier {
-  OrdersStore._();
-  static final instance = OrdersStore._();
+/// (`GET /sales/{id}`). Giữ bởi [OrdersNotifier], đọc bằng `ref.watch(ordersProvider)`.
+@immutable
+class OrdersState {
+  const OrdersState({
+    this.query = const SalesQuery(),
+    this.page,
+    this.pageQuery,
+    this.error,
+    this.loading = false,
+    this.loadingMore = false,
+    this.moreError,
+    this.highlightId,
+    this.details = const {},
+    this.detailErrors = const {},
+  });
 
   /// Bộ lọc đang dùng; mặc định là mọi đơn của ca đang mở.
-  SalesQuery query = const SalesQuery();
+  final SalesQuery query;
 
   /// Lần tải danh sách gần nhất (các trang đã tải gộp lại); `null` khi chưa tải xong.
-  SalesPage? page;
+  final SalesPage? page;
+
+  /// Bộ lọc của [page].
+  final SalesQuery? pageQuery;
 
   /// Lỗi của lần tải danh sách gần nhất.
-  Object? error;
-  bool loading = false;
+  final Object? error;
+  final bool loading;
 
-  /// Đang tải thêm trang sau.
-  bool loadingMore = false;
-  int _ticket = 0;
+  /// Đang tải thêm trang sau (người dùng cuộn gần tới cuối danh sách).
+  final bool loadingMore;
+
+  /// Lần tải trang sau gần nhất bị lỗi: cuối danh sách hiện nút "Thử lại".
+  final Object? moreError;
 
   /// Đơn vừa sửa hoặc vừa trả hàng: tô sáng trong danh sách.
-  int? highlightId;
+  final int? highlightId;
 
-  final _details = <int, Sale>{};
-  final _detailErrors = <int, Object>{};
+  /// Chi tiết đã tải, theo id đơn.
+  final Map<int, Sale> details;
+
+  /// Lỗi của lần tải chi tiết gần nhất, theo id đơn.
+  final Map<int, Object> detailErrors;
+
+  /// Chi tiết đã tải của đơn [id].
+  Sale? detail(int id) => details[id];
+
+  /// Lỗi của lần tải chi tiết gần nhất (khi chưa có bản nào).
+  Object? detailError(int id) => detailErrors[id];
+
+  /// Còn trang sau để tự tải khi cuộn tới gần cuối.
+  bool get canLoadMore =>
+      (page?.hasMore ?? false) && !loading && !loadingMore && moreError == null;
+
+  static const _keep = Object();
+
+  OrdersState _copy({
+    SalesQuery? query,
+    Object? page = _keep,
+    Object? pageQuery = _keep,
+    Object? error = _keep,
+    bool? loading,
+    bool? loadingMore,
+    Object? moreError = _keep,
+    Object? highlightId = _keep,
+    Map<int, Sale>? details,
+    Map<int, Object>? detailErrors,
+  }) => OrdersState(
+    query: query ?? this.query,
+    page: identical(page, _keep) ? this.page : page as SalesPage?,
+    pageQuery: identical(pageQuery, _keep)
+        ? this.pageQuery
+        : pageQuery as SalesQuery?,
+    error: identical(error, _keep) ? this.error : error,
+    loading: loading ?? this.loading,
+    loadingMore: loadingMore ?? this.loadingMore,
+    moreError: identical(moreError, _keep) ? this.moreError : moreError,
+    highlightId: identical(highlightId, _keep)
+        ? this.highlightId
+        : highlightId as int?,
+    details: details ?? this.details,
+    detailErrors: detailErrors ?? this.detailErrors,
+  );
+}
+
+/// Kho đơn của màn Đơn hàng.
+///
+/// Màn danh sách, ngăn chi tiết, màn sửa đơn và hộp trả hàng cùng đọc ở đây, nên sửa đơn
+/// hay trả hàng xong thì mọi chỗ đang hiện đơn đó đổi theo. Đổi tài khoản thì làm lại từ đầu.
+final ordersProvider = NotifierProvider<OrdersNotifier, OrdersState>(
+  OrdersNotifier.new,
+);
+
+class OrdersNotifier extends Notifier<OrdersState> {
+  /// Tăng mỗi lần tải lại danh sách: kết quả của lần tải cũ về muộn thì bỏ.
+  int _ticket = 0;
+
+  /// Tăng mỗi lần đổi tài khoản: chi tiết của tài khoản trước về muộn thì bỏ.
+  int _account = 0;
+
+  @override
+  OrdersState build() {
+    ref.watch(accountProvider);
+    _ticket++;
+    _account++;
+    return const OrdersState();
+  }
 
   /// Đổi bộ lọc và tải lại từ trang đầu.
   Future<void> setQuery(SalesQuery next) {
-    if (next == query && page != null) return Future.value();
-    query = next;
-    highlightId = null;
+    if (next == state.query && state.page != null) return Future.value();
+    state = state._copy(query: next, highlightId: null);
     return load();
   }
 
-  /// Tải lại trang đầu theo [query]. Lỗi giữ ở [error]; danh sách cũ vẫn hiện
-  /// nếu bộ lọc không đổi.
+  /// Tải lại trang đầu theo bộ lọc đang dùng. Lỗi giữ ở [OrdersState.error]; danh sách cũ
+  /// vẫn hiện nếu bộ lọc không đổi.
   Future<void> load() async {
     final ticket = ++_ticket;
-    final asked = query;
-    loading = true;
-    loadingMore = false;
-    notifyListeners();
+    final asked = state.query;
+    state = state._copy(loading: true, loadingMore: false, moreError: null);
     try {
       final res = await fetchSales(asked);
-      if (ticket != _ticket) return;
-      page = res;
-      pageQuery = asked;
-      error = null;
-      _nameCustomerFrom(res);
+      if (!ref.mounted || ticket != _ticket) return;
+      final named = _nameCustomerFrom(asked, res);
+      state = state._copy(
+        query: named,
+        page: res,
+        pageQuery: named,
+        error: null,
+        loading: false,
+      );
     } on Exception catch (e) {
-      if (ticket != _ticket) return;
-      error = e;
-      // Danh sách cũ là của bộ lọc khác: không hiện lẫn.
-      if (pageQuery != asked) page = null;
-    } finally {
-      if (ticket == _ticket) {
-        loading = false;
-        notifyListeners();
-      }
+      if (!ref.mounted || ticket != _ticket) return;
+      state = state._copy(
+        error: e,
+        // Danh sách cũ là của bộ lọc khác: không hiện lẫn.
+        page: state.pageQuery != asked ? null : state.page,
+        loading: false,
+      );
     }
   }
 
-  /// Bộ lọc của [page].
-  SalesQuery? pageQuery;
-
   /// Lọc một khách mở từ đường dẫn (`/don?khach=5`) chỉ biết id: lấy tên, số điện thoại
   /// từ đơn của khách để nút lọc ghi đúng tên. Bộ lọc vẫn bằng nhau (so theo id).
-  void _nameCustomerFrom(SalesPage res) {
+  SalesQuery _nameCustomerFrom(SalesQuery query, SalesPage res) {
     final c = query.customer.customer;
-    if (c == null || c.name != 'Khách #${c.id}') return;
+    if (c == null || c.name != 'Khách #${c.id}') return query;
     for (final s in res.sales) {
       final sc = s.customer;
       if (sc != null && sc.id == c.id) {
-        query = query.copyWith(
+        return query.copyWith(
           customer: CustomerFilter.one(
             FilterCustomer(
               id: sc.id,
@@ -173,66 +250,48 @@ class OrdersStore extends ChangeNotifier {
             ),
           ),
         );
-        pageQuery = query;
-        return;
       }
     }
+    return query;
   }
 
-  /// Tải trang sau khi cuộn gần hết danh sách.
+  /// Tải trang sau khi cuộn gần hết danh sách, và khi bấm "Thử lại" ở cuối danh sách.
   Future<void> loadMore() async {
-    final current = page;
-    if (current == null || !current.hasMore || loading || loadingMore) return;
+    if (!ref.mounted) return;
+    final current = state.page;
+    if (current == null ||
+        !current.hasMore ||
+        state.loading ||
+        state.loadingMore) {
+      return;
+    }
     final ticket = _ticket;
-    loadingMore = true;
-    notifyListeners();
+    state = state._copy(loadingMore: true, moreError: null);
     try {
-      final next = await fetchSales(query, page: current.page + 1);
-      if (ticket != _ticket) return;
-      page = current.append(next);
-    } on Exception {
-      // Cuộn lại để thử tiếp; lỗi mạng đã có thông báo ở lần tải chính.
-    } finally {
-      if (ticket == _ticket) {
-        loadingMore = false;
-        notifyListeners();
-      }
+      final next = await fetchSales(state.query, page: current.page + 1);
+      if (!ref.mounted || ticket != _ticket) return;
+      state = state._copy(page: current.append(next), loadingMore: false);
+    } on Exception catch (e) {
+      if (!ref.mounted || ticket != _ticket) return;
+      state = state._copy(loadingMore: false, moreError: e);
     }
   }
 
-  /// Về trạng thái đầu (bài thử, đăng xuất).
-  @visibleForTesting
-  void reset() {
-    _ticket++;
-    query = const SalesQuery();
-    page = null;
-    error = null;
-    loading = false;
-    loadingMore = false;
-    highlightId = null;
-    pageQuery = null;
-    _details.clear();
-    _detailErrors.clear();
-  }
-
-  /// Chi tiết đã tải của đơn [id].
-  Sale? detail(int id) => _details[id];
-
-  /// Lỗi của lần tải chi tiết gần nhất (khi chưa có bản nào).
-  Object? detailError(int id) => _detailErrors[id];
-
-  /// Tải chi tiết đơn. Trả về đơn, hoặc `null` khi lỗi (lỗi ở [detailError]).
-  /// Không gọi trong lúc dựng màn (hàm báo đổi ngay khi bắt đầu).
+  /// Tải chi tiết đơn. Trả về đơn, hoặc `null` khi lỗi (lỗi ở [OrdersState.detailError]).
+  /// Không gọi trong lúc dựng màn (hàm đổi state ngay khi bắt đầu).
   Future<Sale?> loadDetail(int id) async {
-    if (_detailErrors.remove(id) != null) notifyListeners();
+    final account = _account;
+    if (state.detailErrors.containsKey(id)) {
+      state = state._copy(detailErrors: {...state.detailErrors}..remove(id));
+    }
     try {
       final sale = await fetchSale(id);
-      _details[id] = sale;
-      notifyListeners();
+      if (!ref.mounted || account != _account) return null;
+      state = state._copy(details: {...state.details, id: sale});
       return sale;
     } on Exception catch (e) {
-      _detailErrors[id] = e;
-      notifyListeners();
+      if (!ref.mounted || account != _account) return null;
+      state = state._copy(detailErrors: {...state.detailErrors, id: e});
       return null;
     }
   }
@@ -240,19 +299,12 @@ class OrdersStore extends ChangeNotifier {
   /// Sau khi sửa đơn hoặc trả hàng: giữ bản mới của đơn (máy chủ trả kèm), tô sáng đơn,
   /// tải lại danh sách và ca (chip ca, số đơn trên đầu trang).
   void saleChanged(Sale sale) {
-    _details[sale.id] = sale;
-    highlightId = sale.id;
-    notifyListeners();
+    state = state._copy(
+      details: {...state.details, sale.id: sale},
+      highlightId: sale.id,
+    );
     unawaited(load());
-    unawaited(_quietly(AppSession.instance.refreshMe));
-  }
-
-  static Future<void> _quietly(Future<void> Function() call) async {
-    try {
-      await call();
-    } on ApiException {
-      // Mất mạng: chip ca cập nhật ở lần tải sau.
-    }
+    ref.read(sessionProvider.notifier).refreshMeQuietly();
   }
 }
 

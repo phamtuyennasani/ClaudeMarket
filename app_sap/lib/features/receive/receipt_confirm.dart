@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
@@ -49,67 +52,60 @@ Page<void> confirmReceiptPage(GoRouterState state) =>
       },
     );
 
-/// C03 Xác nhận đã nhận hàng: gửi `POST /receipts/{id}/receive` với số đã kiểm ở C02.
-/// Điện thoại: hộp giữa rộng 346, biểu tượng trên tiêu đề. Tablet: hộp 500, biểu tượng bên trái.
-class ConfirmReceiptDialog extends StatefulWidget {
-  const ConfirmReceiptDialog({super.key, required this.id});
+/// Việc gửi lệnh nhận hàng của hộp C03.
+@immutable
+class ReceiveState {
+  const ReceiveState({this.sending = false, this.error});
 
-  /// Id phiếu trên đường dẫn.
-  final String id;
+  final bool sending;
 
-  @override
-  State<ConfirmReceiptDialog> createState() => _ConfirmReceiptDialogState();
+  /// Lỗi của lần gửi gần nhất mà hộp còn mở để gửi lại (mất mạng, máy chủ lỗi).
+  final Object? error;
 }
 
-class _ConfirmReceiptDialogState extends State<ConfirmReceiptDialog> {
-  late final int? _id = int.tryParse(widget.id);
-  final _checks = ReceiptChecks.instance;
+/// Kết quả một lần bấm Cập nhật có câu trả lời dứt khoát của máy chủ.
+sealed class ReceiveOutcome {
+  const ReceiveOutcome();
+}
+
+/// Đã nhận hàng; [receipt] là phiếu sau khi nhận.
+final class ReceiveDone extends ReceiveOutcome {
+  const ReceiveDone(this.receipt);
+  final Receipt receipt;
+}
+
+/// Máy chủ không nhận và người dùng phải quay lại C02: thiếu giá bán mặc định, thiếu dòng,
+/// phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu. [message] là câu báo.
+final class ReceiveRejected extends ReceiveOutcome {
+  const ReceiveRejected(this.message);
+  final String message;
+}
+
+/// Gửi `POST /receipts/{id}/receive` cho phiếu [ReceiveNotifier.receiptId], sống theo hộp C03.
+final receiveProvider = NotifierProvider.autoDispose
+    .family<ReceiveNotifier, ReceiveState, int>(ReceiveNotifier.new);
+
+class ReceiveNotifier extends Notifier<ReceiveState> {
+  ReceiveNotifier(this.receiptId);
+
+  final int receiptId;
 
   /// Tạo khi bấm Cập nhật lần đầu, giữ tới khi thành công để gửi lại khi mất mạng.
   String? _idempotencyKey;
-  bool _sending = false;
-  String? _error;
-  Object? _loadError;
-
-  /// Tự tải phiếu và thấy phiếu không còn chờ nhận.
-  bool _notWaiting = false;
-
-  /// Bản kiểm đang hiện; giữ lại để hộp không trống lúc đóng sau khi nhận xong.
-  ReceiptCheck? _last;
 
   @override
-  void initState() {
-    super.initState();
-    // Mở thẳng đường dẫn: màn C02 bên dưới cũng đang tải, tải luôn ở đây để hộp có dữ liệu.
-    if (_id != null && _checks.of(_id) == null) _load();
-  }
+  ReceiveState build() => const ReceiveState();
 
-  Future<void> _load() async {
-    try {
-      final r = await fetchReceipt(_id!);
-      if (!mounted) return;
-      if (r.state == ReceiptState.needsReceive) {
-        _checks.attach(r);
-      } else {
-        _checks.discard(r.id);
-      }
-      setState(() {
-        _loadError = null;
-        _notWaiting = r.state != ReceiptState.needsReceive;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _loadError = e);
-    }
-  }
-
-  void _close() => goBack(context, '/nhan-hang/${widget.id}');
-
-  Future<void> _confirm(ReceiptCheck c) async {
+  /// Gửi số đã kiểm [c]. Trả `null` khi chưa gửi được và hộp nên ở lại để gửi tiếp
+  /// (lỗi nằm ở [ReceiveState.error]).
+  Future<ReceiveOutcome?> confirm(ReceiptCheck c) async {
+    if (state.sending) return null;
+    // Lấy trước khi chờ: hộp có thể đã đóng lúc máy chủ trả lời.
+    final checks = ref.read(receiptChecksProvider.notifier);
+    final revision = ref.read(receiptsRevisionProvider.notifier);
+    final session = ref.read(sessionProvider.notifier);
     final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
+    state = const ReceiveState(sending: true);
     try {
       final r = await receiveReceipt(
         c.receipt,
@@ -117,99 +113,138 @@ class _ConfirmReceiptDialogState extends State<ConfirmReceiptDialog> {
         idempotencyKey: key,
       );
       _idempotencyKey = null;
-      _checks.discard(r.id);
-      _refreshBadges();
-      if (!mounted) {
-        receiptsChanged();
-        return;
-      }
-      showToast(
-        context,
-        r.shortLinesCount > 0
-            ? 'Đã cập nhật nhận hàng ${r.code}. Tồn kho đã tăng, phần thiếu chờ đầu mối xác nhận.'
-            : 'Đã cập nhật nhận hàng ${r.code}. Tồn kho của sạp đã tăng.',
-      );
-      context.go(
-        r.state == ReceiptState.needsBaoPrice
-            ? '/nhan-hang/${r.id}/gia-bao'
-            : '/nhan-hang',
-      );
-      // Báo danh sách tải lại sau khi đổi trang: lúc đó C02 đã đóng, không tải lại
-      // rồi tạo lại bản kiểm của phiếu vừa nhận.
-      WidgetsBinding.instance.addPostFrameCallback((_) => receiptsChanged());
+      checks.discard(r.id);
+      unawaited(refreshReceiveBadges(session));
+      _end();
+      return ReceiveDone(r);
     } on ApiException catch (e) {
-      if (!mounted) return;
       if (e.isNetwork) {
         // Giữ mã cũ: bấm lại sẽ gửi đúng lệnh này, máy chủ không nhận hai lần.
-        setState(() => _error = e.message);
-        return;
+        _end(e);
+        return null;
       }
       _idempotencyKey = null;
-      switch (e.code) {
-        case 'DEFAULT_PRICE_REQUIRED':
-          c.priceErrorLineId = (e.meta['line_id'] as num?)?.toInt();
-          c.touch();
-          showToast(context, e.message);
-          _close();
-        case 'RECEIPT_LINES_INCOMPLETE':
-          showToast(context, e.message);
-          receiptsChanged();
-          _close();
-        default:
-          if (e.isConflict || e.status == 410) {
-            // Phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu: tải lại C02.
-            showToast(context, e.message);
-            receiptsChanged();
-            _close();
-          } else {
-            setState(() => _error = e.message);
-          }
+      if (e.code == 'DEFAULT_PRICE_REQUIRED') {
+        checks.setPriceError(receiptId, (e.meta['line_id'] as num?)?.toInt());
+        _end();
+        return ReceiveRejected(e.message);
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
-    } finally {
-      if (mounted) setState(() => _sending = false);
+      if (e.code == 'RECEIPT_LINES_INCOMPLETE' ||
+          e.isConflict ||
+          e.status == 410) {
+        // Phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu: tải lại C02.
+        revision.bump();
+        _end();
+        return ReceiveRejected(e.message);
+      }
+      _end(e);
+      return null;
+    } on Object catch (e) {
+      _end(e);
+      return null;
     }
   }
 
-  Future<void> _refreshBadges() async {
-    try {
-      await AppSession.instance.refreshBadges();
-    } on Exception {
-      // Số trên nút Nhận hàng sẽ đúng lại ở lần tải sau.
+  void _end([Object? error]) {
+    if (ref.mounted) state = ReceiveState(error: error);
+  }
+}
+
+/// C03 Xác nhận đã nhận hàng: gửi `POST /receipts/{id}/receive` với số đã kiểm ở C02.
+/// Điện thoại: hộp giữa rộng 346, biểu tượng trên tiêu đề. Tablet: hộp 500, biểu tượng bên trái.
+class ConfirmReceiptDialog extends ConsumerStatefulWidget {
+  const ConfirmReceiptDialog({super.key, required this.id});
+
+  /// Id phiếu trên đường dẫn.
+  final String id;
+
+  @override
+  ConsumerState<ConfirmReceiptDialog> createState() =>
+      _ConfirmReceiptDialogState();
+}
+
+class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
+  late final int? _id = int.tryParse(widget.id);
+
+  /// Bản kiểm đang hiện; giữ lại để hộp không trống lúc đóng sau khi nhận xong.
+  ReceiptCheck? _last;
+
+  void _close() => goBack(context, '/nhan-hang/${widget.id}');
+
+  Future<void> _confirm(ReceiptCheck c) async {
+    // Lấy trước khi chờ: hộp có thể đã đóng lúc máy chủ trả lời.
+    final revision = ref.read(receiptsRevisionProvider.notifier);
+    final outcome = await ref
+        .read(receiveProvider(c.receipt.id).notifier)
+        .confirm(c);
+    switch (outcome) {
+      case ReceiveDone(receipt: final r):
+        if (!mounted) {
+          revision.bump();
+          return;
+        }
+        showToast(
+          context,
+          r.shortLinesCount > 0
+              ? 'Đã cập nhật nhận hàng ${r.code}. Tồn kho đã tăng, phần thiếu chờ đầu mối xác nhận.'
+              : 'Đã cập nhật nhận hàng ${r.code}. Tồn kho của sạp đã tăng.',
+        );
+        context.go(
+          r.state == ReceiptState.needsBaoPrice
+              ? '/nhan-hang/${r.id}/gia-bao'
+              : '/nhan-hang',
+        );
+        // Báo danh sách tải lại sau khi đổi trang: lúc đó C02 đã đóng, không tải lại
+        // rồi tạo lại bản kiểm của phiếu vừa nhận.
+        WidgetsBinding.instance.addPostFrameCallback((_) => revision.bump());
+      case ReceiveRejected(:final message):
+        if (!mounted) return;
+        showToast(context, message);
+        _close();
+      case null:
+        // Lỗi đã hiện trong hộp, chờ người dùng bấm Thử lại.
+        break;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _checks,
-      builder: (context, _) {
-        final c = (_id == null ? null : _checks.of(_id)) ?? _last;
-        if (c == null) return _frame(context, _placeholder(context));
-        _last = c;
-        return ListenableBuilder(
-          listenable: c,
-          builder: (context, _) => _frame(context, _content(context, c)),
-        );
-      },
+    final id = _id;
+    if (id == null) {
+      return _frame(context, _placeholder(context, const ReceiptDetailState()));
+    }
+    // Mở thẳng đường dẫn: bản kiểm có khi màn C02 bên dưới (cùng provider) tải xong phiếu.
+    final detail = ref.watch(receiptDetailProvider(id));
+    final current = ref.watch(
+      receiptChecksProvider.select((checks) => checks[id]),
+    );
+    if (current != null) _last = current;
+    final c = current ?? _last;
+    if (c == null) return _frame(context, _placeholder(context, detail));
+    return _frame(
+      context,
+      _content(context, c, ref.watch(receiveProvider(id))),
     );
   }
 
   /// Chưa có bản kiểm: đang tải, lỗi tải, hoặc phiếu không còn chờ nhận.
-  List<Widget> _placeholder(BuildContext context) {
+  List<Widget> _placeholder(BuildContext context, ReceiptDetailState detail) {
     final tablet = isTablet(context);
-    final (String title, String message) = switch (_loadError) {
+    final receipt = detail.receipt;
+    final (String title, String message) = switch (detail.error) {
       _ when _id == null => (
         'Không tìm thấy phiếu',
         'Phiếu này không có trong danh sách phiếu nhập của sạp.',
       ),
-      final Object e => ('Không tải được phiếu', errorText(e)),
-      null when _notWaiting => (
+      final Object e when receipt == null => (
+        'Không tải được phiếu',
+        errorText(e),
+      ),
+      _ when receipt != null && receipt.state != ReceiptState.needsReceive => (
         'Phiếu đã cập nhật',
         'Phiếu không còn chờ nhận hàng nên không cập nhật lại được.',
       ),
-      null => ('', ''),
+      _ => ('', ''),
     };
     if (title.isEmpty) {
       return const [
@@ -229,8 +264,13 @@ class _ConfirmReceiptDialogState extends State<ConfirmReceiptDialog> {
     ];
   }
 
-  List<Widget> _content(BuildContext context, ReceiptCheck c) {
+  List<Widget> _content(
+    BuildContext context,
+    ReceiptCheck c,
+    ReceiveState send,
+  ) {
     final tablet = isTablet(context);
+    final error = send.error;
     final pending = c.pending;
     if (pending.isNotEmpty) {
       return [
@@ -252,9 +292,9 @@ class _ConfirmReceiptDialogState extends State<ConfirmReceiptDialog> {
       ),
       SizedBox(height: tablet ? 16 : 14),
       KeyValueBox(rows: _rows(c, tablet), labelMaxWidth: tablet ? 200 : 96),
-      if (_error != null) ...[
+      if (error != null) ...[
         SizedBox(height: tablet ? 14 : 12),
-        Callout(_error!, tone: CalloutTone.danger),
+        Callout(errorText(error), tone: CalloutTone.danger),
       ],
       SizedBox(height: tablet ? 16 : 14),
       Row(
@@ -263,14 +303,14 @@ class _ConfirmReceiptDialogState extends State<ConfirmReceiptDialog> {
             child: AppButton(
               label: 'Hủy',
               variant: ButtonVariant.secondary,
-              onPressed: _sending ? null : _close,
+              onPressed: send.sending ? null : _close,
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: AppButton(
-              label: _error != null ? 'Thử lại' : 'Cập nhật',
-              loading: _sending,
+              label: error != null ? 'Thử lại' : 'Cập nhật',
+              loading: send.sending,
               onPressed: () => _confirm(c),
             ),
           ),

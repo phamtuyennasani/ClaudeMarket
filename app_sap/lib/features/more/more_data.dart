@@ -29,6 +29,7 @@ extension NoticeView on AppNotice {
     'receipt.bao_price_reminder' => AppIcons.alert,
     'lot.default_price_changed' => AppIcons.tag,
     'shift.close_reminder' => AppIcons.clock,
+    'shift.confirmed' => _confirmDiff == 0 ? AppIcons.check : AppIcons.alert,
     _ => AppIcons.bell,
   };
 
@@ -37,8 +38,14 @@ extension NoticeView on AppNotice {
     'receipt.bao_price_changed' ||
     'receipt.bao_price_reminder' ||
     'lot.default_price_changed' => TagTone.orange,
+    // Đầu mối nhận đủ thì xanh lá, nhận thiếu hoặc thừa thì cam để sạp chú ý.
+    'shift.confirmed' => _confirmDiff == 0 ? TagTone.success : TagTone.orange,
     _ => TagTone.blue,
   };
+
+  /// Tiền đầu mối thực nhận trừ tiền phải nộp của thông báo `shift.confirmed`;
+  /// máy chủ không gửi thì coi như khớp.
+  int get _confirmDiff => data.integerOrNull('diff') ?? 0;
 
   /// Màn của chứng từ liên quan; null thì chỉ đánh dấu đã đọc.
   String? get route {

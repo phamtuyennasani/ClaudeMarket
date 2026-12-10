@@ -191,13 +191,15 @@ class PayButton extends StatelessWidget {
   }
 }
 
-/// Cột phải "Đơn đang tạo" trên tablet (rộng 374).
+/// Cột phải "Đơn đang tạo" trên tablet (rộng 374). Chỉ hiện [draft]; bấm dòng hay nút xóa
+/// thì báo về qua [onLineTap], [onLineDelete] (số thứ tự dòng).
 class OrderPanel extends StatelessWidget {
   const OrderPanel({
     super.key,
     required this.draft,
     this.onCustomerTap,
     this.onLineTap,
+    this.onLineDelete,
     this.onPay,
     this.loading = false,
   });
@@ -205,6 +207,7 @@ class OrderPanel extends StatelessWidget {
   final OrderDraft draft;
   final VoidCallback? onCustomerTap;
   final ValueChanged<int>? onLineTap;
+  final ValueChanged<int>? onLineDelete;
   final VoidCallback? onPay;
   final bool loading;
 
@@ -303,7 +306,7 @@ class OrderPanel extends StatelessWidget {
       itemBuilder: (context, i) => OrderLineRow(
         line: draft.lines[i],
         onTap: onLineTap == null ? null : () => onLineTap!(i),
-        onDelete: () => draft.removeLine(i),
+        onDelete: onLineDelete == null ? null : () => onLineDelete!(i),
       ),
     );
   }

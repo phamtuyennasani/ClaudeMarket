@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
 import '../../../core/layout.dart';
@@ -23,57 +26,77 @@ Future<void> showLotPicker(
   required String productName,
   int? editIndex,
 }) {
-  final controller = LotPickerController(productId, editIndex: editIndex)
-    ..load();
+  final opening = LotPickerOpening(productId, editIndex: editIndex);
   return showAppModal<void>(
     context,
     title: productName,
     subtitle: 'Chọn lô, quy cách và số lượng',
-    builder: (context) => _LotPickerBody(controller: controller),
-    footer: (context) => ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => ModalFooter(
-        actions: [
-          AppButton(
-            label: 'Hủy',
-            variant: ButtonVariant.secondary,
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          AppButton(
-            label: 'Thêm vào đơn',
-            onPressed: controller.canAdd
-                ? () {
-                    controller.commit();
-                    Navigator.of(context).pop();
-                  }
-                : null,
-          ),
-        ],
-      ),
+    builder: (context) => _LotPickerBody(opening: opening),
+    footer: (context) => Consumer(
+      builder: (context, ref, _) {
+        final canAdd = ref.watch(
+          lotPickerProvider(opening).select((s) => s.canAdd),
+        );
+        return ModalFooter(
+          actions: [
+            AppButton(
+              label: 'Hủy',
+              variant: ButtonVariant.secondary,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            AppButton(
+              label: 'Thêm vào đơn',
+              onPressed: canAdd
+                  ? () {
+                      ref.read(lotPickerProvider(opening).notifier).commit();
+                      Navigator.of(context).pop();
+                    }
+                  : null,
+            ),
+          ],
+        );
+      },
     ),
   );
 }
 
-/// Trạng thái chọn lô dùng chung cho thân và chân hộp thoại.
-/// Thân hộp thoại ([_LotPickerBody]) giữ và hủy đối tượng này.
-class LotPickerController extends ChangeNotifier {
-  LotPickerController(this.productId, {this.editIndex});
+/// Một lần mở hộp chọn lô. So theo đối tượng (không viết `==`): mỗi lần mở là một trạng thái
+/// mới của [lotPickerProvider], tải lại lô từ máy chủ; đóng hộp thì trạng thái đó bị hủy.
+class LotPickerOpening {
+  LotPickerOpening(this.productId, {this.editIndex});
 
   final int productId;
+
+  /// Dòng của đơn đang sửa; `null` khi mở từ lưới sản phẩm.
   final int? editIndex;
+}
+
+/// Trạng thái chọn lô dùng chung cho thân và chân hộp thoại, giữ bởi [LotPickerNotifier].
+@immutable
+class LotPickerState {
+  const LotPickerState._(
+    this.data,
+    this.error,
+    this._lot,
+    this._option,
+    this.factor,
+    this.quantity,
+    this.price,
+  );
+
+  const LotPickerState._loading() : this._(null, null, null, null, 0, 1, 0);
 
   /// `null` khi đang tải hoặc tải lỗi.
-  ProductLots? data;
-  Object? error;
+  final ProductLots? data;
+  final Object? error;
 
-  late SellLot lot;
-  late SaleOption option;
+  final SellLot? _lot;
+  final SaleOption? _option;
 
   /// Hệ số của cách bán đang chọn (sửa được ở quy cách khác của sản phẩm).
-  late double factor;
-  num quantity = 1;
-  int price = 0;
-  bool _disposed = false;
+  final double factor;
+  final num quantity;
+  final int price;
 
   bool get loading => data == null && error == null;
 
@@ -82,51 +105,9 @@ class LotPickerController extends ChangeNotifier {
   bool get ready => data != null && lots.isNotEmpty;
   String get baseUnit => data?.baseUnit ?? '';
 
-  Future<void> load() async {
-    data = null;
-    error = null;
-    _notify();
-    try {
-      final result = await fetchProductLots(productId);
-      if (_disposed) return;
-      data = result;
-      if (result.lots.isNotEmpty) _initSelection();
-    } on Object catch (e) {
-      if (_disposed) return;
-      error = e;
-    }
-    _notify();
-  }
-
-  void _initSelection() {
-    final draft = OrderDraft.instance;
-    final i = editIndex;
-    final existing = i != null && i < draft.lines.length
-        ? draft.lines[i]
-        : draft.lines.where((l) => l.productId == productId).firstOrNull;
-    if (existing == null) {
-      lot = lots.first;
-      option = lot.lotOption;
-      factor = option.baseQty;
-      quantity = 1;
-      price = option.priceFor(factor);
-    } else {
-      lot = lots.firstWhere(
-        (l) => l.id == existing.lotId,
-        orElse: () => lots.first,
-      );
-      option = lot.saleOptions.firstWhere(
-        (o) => existing.byBaseUnit
-            ? o.isBaseUnit
-            : o.packagingId == existing.packagingId,
-        orElse: () => lot.lotOption,
-      );
-      factor = option.factorEditable ? existing.factor : option.baseQty;
-      quantity = existing.quantity;
-      price = existing.unitPrice;
-    }
-    _clamp();
-  }
+  /// Lô và cách bán đang chọn. Chỉ đọc khi [ready].
+  SellLot get lot => _lot!;
+  SaleOption get option => _option!;
 
   /// Bán tối đa bao nhiêu theo cách bán và hệ số đang chọn.
   double get maxQty {
@@ -141,75 +122,177 @@ class LotPickerController extends ChangeNotifier {
   bool get canAdd =>
       ready && factor > 0 && quantity > 0 && quantity <= maxQty && price > 0;
 
+  LotPickerState _with({
+    SellLot? lot,
+    SaleOption? option,
+    double? factor,
+    num? quantity,
+    int? price,
+  }) => LotPickerState._(
+    data,
+    error,
+    lot ?? _lot,
+    option ?? _option,
+    factor ?? this.factor,
+    quantity ?? this.quantity,
+    price ?? this.price,
+  );
+
+  /// Số lượng không vượt số bán được, và không về 0.
+  LotPickerState _clamped() {
+    final max = maxQty;
+    if (max <= 0) return this;
+    var q = quantity;
+    if (q > max) q = max;
+    if (q <= 0) q = max < 1 ? max : 1;
+    return q == quantity ? this : _with(quantity: q);
+  }
+}
+
+/// Trạng thái của hộp chọn lô đang mở, theo [LotPickerOpening]. Tự tải lô khi hộp mở.
+final lotPickerProvider = NotifierProvider.autoDispose
+    .family<LotPickerNotifier, LotPickerState, LotPickerOpening>(
+      LotPickerNotifier.new,
+    );
+
+class LotPickerNotifier extends Notifier<LotPickerState> {
+  LotPickerNotifier(this.opening);
+
+  final LotPickerOpening opening;
+
+  @override
+  LotPickerState build() {
+    unawaited(Future.microtask(load));
+    return const LotPickerState._loading();
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    state = const LotPickerState._loading();
+    try {
+      final result = await fetchProductLots(opening.productId);
+      if (!ref.mounted) return;
+      state = _initial(result);
+    } on Object catch (e) {
+      if (!ref.mounted) return;
+      state = LotPickerState._(null, e, null, null, 0, 1, 0);
+    }
+  }
+
+  /// Lựa chọn lúc mở: dòng đang có trong đơn của sản phẩm này, không thì lô cũ nhất.
+  LotPickerState _initial(ProductLots data) {
+    final lots = data.lots;
+    if (lots.isEmpty) return LotPickerState._(data, null, null, null, 0, 1, 0);
+    final draft = ref.read(orderDraftProvider);
+    final i = opening.editIndex;
+    final existing = i != null && i < draft.lines.length
+        ? draft.lines[i]
+        : draft.lines
+              .where((l) => l.productId == opening.productId)
+              .firstOrNull;
+    if (existing == null) {
+      final lot = lots.first;
+      final option = lot.lotOption;
+      final factor = option.baseQty;
+      return LotPickerState._(
+        data,
+        null,
+        lot,
+        option,
+        factor,
+        1,
+        option.priceFor(factor),
+      )._clamped();
+    }
+    final lot = lots.firstWhere(
+      (l) => l.id == existing.lotId,
+      orElse: () => lots.first,
+    );
+    final option = lot.saleOptions.firstWhere(
+      (o) => existing.byBaseUnit
+          ? o.isBaseUnit
+          : o.packagingId == existing.packagingId,
+      orElse: () => lot.lotOption,
+    );
+    return LotPickerState._(
+      data,
+      null,
+      lot,
+      option,
+      option.factorEditable ? existing.factor : option.baseQty,
+      existing.quantity,
+      existing.unitPrice,
+    )._clamped();
+  }
+
   void selectLot(SellLot value) {
-    lot = value;
-    option = value.optionLike(option);
-    factor = option.baseQty;
-    price = option.priceFor(factor);
-    _clamp();
-    _notify();
+    final option = value.optionLike(state.option);
+    final factor = option.baseQty;
+    state = state
+        ._with(
+          lot: value,
+          option: option,
+          factor: factor,
+          price: option.priceFor(factor),
+        )
+        ._clamped();
   }
 
   void selectOption(SaleOption value) {
-    option = value;
-    factor = value.baseQty;
-    price = value.priceFor(factor);
-    _clamp();
-    _notify();
+    final factor = value.baseQty;
+    state = state
+        ._with(option: value, factor: factor, price: value.priceFor(factor))
+        ._clamped();
   }
 
   /// Bịch, thùng thực tế khác hệ số mặc định: giá gợi ý quy theo hệ số mới.
   void setFactor(double value) {
-    if (value == factor) return;
-    factor = value;
-    if (value > 0) price = option.priceFor(value);
-    _clamp();
-    _notify();
+    if (value == state.factor) return;
+    state = state
+        ._with(
+          factor: value,
+          price: value > 0 ? state.option.priceFor(value) : null,
+        )
+        ._clamped();
   }
 
-  void setQuantity(num value) {
-    quantity = value;
-    _notify();
-  }
+  void setQuantity(num value) => state = state._with(quantity: value);
 
   void setPrice(int value) {
-    if (value == price) return;
-    price = value;
-    _notify();
+    if (value == state.price) return;
+    state = state._with(price: value);
   }
 
-  void _clamp() {
-    final max = maxQty;
-    if (max <= 0) return;
-    if (quantity > max) quantity = max;
-    if (quantity <= 0) quantity = max < 1 ? max : 1;
-  }
-
+  /// Ghi lựa chọn vào đơn đang tạo: thay dòng đang sửa (hoặc dòng cùng lô, cùng cách bán
+  /// của sản phẩm này), không có thì thêm dòng mới.
   void commit() {
-    final d = data;
-    if (d == null) return;
+    final s = state;
+    final d = s.data;
+    if (d == null || !s.ready) return;
+    final option = s.option;
     final line = DraftLine(
       productId: d.productId,
       productName: d.productName,
-      lotId: lot.id,
-      lotReceivedAt: lot.receivedAt,
+      lotId: s.lot.id,
+      lotReceivedAt: s.lot.receivedAt,
       packagingId: option.packagingId,
       // Mục vừa là quy cách của lô vừa là đơn vị gốc thì gửi theo quy cách của lô.
       byBaseUnit: option.isBaseUnit && !option.isLotPackaging,
       factorEditable: option.factorEditable,
       defaultFactor: option.baseQty,
-      factor: factor,
+      factor: s.factor,
       optionLabel: option.label,
       unitName: option.unitName,
       baseUnit: d.baseUnit,
-      quantity: quantity,
-      unitPrice: price,
+      quantity: s.quantity,
+      unitPrice: s.price,
     );
-    final draft = OrderDraft.instance;
-    final i = editIndex;
-    final index = i != null && i < draft.lines.length
+    final lines = ref.read(orderDraftProvider).lines;
+    final draft = ref.read(orderDraftProvider.notifier);
+    final i = opening.editIndex;
+    final index = i != null && i < lines.length
         ? i
-        : draft.lines.indexWhere(
+        : lines.indexWhere(
             (l) => l.productId == d.productId && l.sameSaleAs(line),
           );
     if (index >= 0) {
@@ -218,40 +301,28 @@ class LotPickerController extends ChangeNotifier {
       draft.addLine(line);
     }
   }
-
-  void _notify() {
-    if (!_disposed) notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
 }
 
-class _LotPickerBody extends StatefulWidget {
-  const _LotPickerBody({required this.controller});
-  final LotPickerController controller;
+class _LotPickerBody extends ConsumerStatefulWidget {
+  const _LotPickerBody({required this.opening});
+  final LotPickerOpening opening;
 
   @override
-  State<_LotPickerBody> createState() => _LotPickerBodyState();
+  ConsumerState<_LotPickerBody> createState() => _LotPickerBodyState();
 }
 
-class _LotPickerBodyState extends State<_LotPickerBody> {
-  LotPickerController get c => widget.controller;
+class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
   final _price = TextEditingController();
   final _factor = TextEditingController();
 
-  @override
-  void initState() {
-    super.initState();
-    c.addListener(_sync);
-    _fill();
-  }
+  /// Trạng thái đang hiện, đọc ở đầu [build].
+  late LotPickerState c;
+
+  LotPickerNotifier get _picker =>
+      ref.read(lotPickerProvider(widget.opening).notifier);
 
   /// Đổi lô, cách bán hoặc hệ số thì nạp lại giá mặc định và hệ số vào ô nhập.
-  void _fill() {
+  void _fill(LotPickerState c) {
     if (!c.ready) return;
     if (parseMoney(_price.text) != c.price) {
       _price.text = c.price == 0 ? '' : number(c.price);
@@ -261,18 +332,17 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
     }
   }
 
-  void _sync() {
-    _fill();
-    setState(() {});
-  }
-
   static double _parseFactor(String text) =>
       double.tryParse(text.trim().replaceAll(',', '.')) ?? 0;
 
   @override
+  void initState() {
+    super.initState();
+    _fill(ref.read(lotPickerProvider(widget.opening)));
+  }
+
+  @override
   void dispose() {
-    c.removeListener(_sync);
-    c.dispose();
     _price.dispose();
     _factor.dispose();
     super.dispose();
@@ -280,10 +350,14 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(lotPickerProvider(widget.opening), (_, next) => _fill(next));
+    c = ref.watch(lotPickerProvider(widget.opening));
     final tablet = isTablet(context);
     if (c.loading) return _LotPickerSkeleton(tablet: tablet);
     final error = c.error;
-    if (error != null) return LoadErrorView(error: error, onRetry: c.load);
+    if (error != null) {
+      return LoadErrorView(error: error, onRetry: _picker.load);
+    }
     if (!c.ready) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
@@ -310,7 +384,7 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
           caption: maxQty > 0
               ? '$unit, tối đa ${qty(maxQty)}'
               : '$unit, lô này không đủ',
-          onChanged: c.setQuantity,
+          onChanged: _picker.setQuantity,
         ),
       ],
     );
@@ -324,7 +398,7 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
           keyboardType: TextInputType.number,
           textAlign: TextAlign.end,
           inputFormatters: [MoneyInputFormatter()],
-          onChanged: (t) => c.setPrice(parseMoney(t)),
+          onChanged: (t) => _picker.setPrice(parseMoney(t)),
         ),
         const FieldHint('Nạp sẵn giá mặc định của lô, sửa được'),
       ],
@@ -341,7 +415,7 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
             remaining: c.lots[i].id == c.lot.id ? c.maxQty : null,
             selected: c.lots[i].id == c.lot.id,
             tablet: tablet,
-            onTap: () => c.selectLot(c.lots[i]),
+            onTap: () => _picker.selectLot(c.lots[i]),
           ),
         ],
         if (c.lot.saleOptions.length > 1) ...[
@@ -351,7 +425,7 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
             options: c.lot.saleOptions,
             selected: c.option,
             labelOf: (o) => o.label,
-            onChanged: c.selectOption,
+            onChanged: _picker.selectOption,
           ),
         ],
         if (c.option.factorEditable) ...[
@@ -426,7 +500,7 @@ class _LotPickerBodyState extends State<_LotPickerBody> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
                 ],
-                onChanged: (t) => c.setFactor(_parseFactor(t)),
+                onChanged: (t) => _picker.setFactor(_parseFactor(t)),
               ),
             ),
             const SizedBox(width: 12),

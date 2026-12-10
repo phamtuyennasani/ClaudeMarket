@@ -74,6 +74,29 @@ final class Present
             // Hiện số thì dùng shrink_by_unit.
             'shrink_qty' => Qty::num($shift->shrink_qty),
             'shrink_by_unit' => $shift->relationLoaded('counts') ? self::shrinkByUnit($shift) : null,
+        ] + self::shiftConfirmation($shift);
+    }
+
+    /**
+     * Phần đầu mối xác nhận ca. confirm_status: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận,
+     * "confirmed" khi đầu mối đã nhận tiền và xác nhận. Tiền phải nộp (due_amount) là tiền đã thu của ca.
+     *
+     * @return array<string, mixed>
+     */
+    private static function shiftConfirmation(Shift $shift): array
+    {
+        $open = $shift->isOpen();
+        $confirmed = $shift->confirmed_at !== null;
+        $due = $open ? null : (int) $shift->collected;
+
+        return [
+            'confirm_status' => $open ? null : ($confirmed ? 'confirmed' : 'pending'),
+            'due_amount' => $due,
+            'received_amount' => $confirmed ? $shift->received_amount : null,
+            'confirm_diff' => $confirmed ? (int) $shift->received_amount - (int) $due : null,
+            'confirm_note' => $shift->confirm_note,
+            'confirmed_at' => MarketTime::iso($shift->confirmed_at),
+            'confirmed_by' => $shift->relationLoaded('confirmer') && $shift->confirmer !== null ? $shift->confirmer->name : null,
         ];
     }
 

@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 09/12/2026, sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 09/12/2026, thêm đầu mối xác nhận ca (mục 2.11). Trước đó: sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -17,7 +17,7 @@
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: **256 trên 256 đạt** (4.354 phép kiểm).
+- `php artisan test`: **284 trên 284 đạt** (5.051 phép kiểm).
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
@@ -246,6 +246,25 @@ Cách ghi sổ khi giảm đơn có ghi nợ, cần nhớ khi đọc `SaleServic
 
 Chưa làm: tính thử trước khi lưu cho màn sửa đơn (hiện chỉ có `POST /sales/quote` cho đơn mới và tính thử trả hàng). CRM vẫn không bắt sản phẩm phải có quy cách hệ số 1, vì app đã luôn bán được theo đơn vị gốc.
 
+### 2.11 Đầu mối xác nhận ca (09/12/2026)
+
+Yêu cầu của khách hàng: mỗi ngày sạp chốt ca thì nộp tiền doanh thu của ca (tiền bán cộng tiền thu nợ) về đầu mối, có người đi thu. Admin nhận tiền, đối chiếu với số trên CRM; khớp thì bấm xác nhận, không khớp thì làm việc với sạp rồi xác nhận kèm ghi chú. Giá báo chỉ cần báo về CRM, đã có sẵn.
+
+| Phần | Đã làm |
+|---|---|
+| Migration `2026_12_09_100000_add_confirmation_to_shifts_table.php` | Bảng `shifts` thêm `confirmed_at`, `confirmed_by`, `received_amount`, `confirm_note`. Ca đã chốt mà `confirmed_at` trống là ca chờ xác nhận. Đã chạy trên MySQL của máy này |
+| `ShiftService::confirm` | Chỉ xác nhận ca đã chốt và chưa xác nhận (`SHIFT_NOT_CLOSED`, `SHIFT_ALREADY_CONFIRMED`). Tiền phải nộp là `collected` chụp lúc chốt. Thực nhận khác số đó thì bắt buộc ghi chú (`CONFIRM_NOTE_REQUIRED`). Ghi nhật ký `shift.confirmed` và báo cho sạp |
+| `ShiftService::close` | Sạp tự chốt thì đầu mối nhận thông báo `shift.closed` kèm tiền phải nộp; bấm vào mở thẳng ca đó. Đầu mối chốt thay thì không báo |
+| `TodoService` | Nhóm việc mới `unconfirmed_shifts`: hiện ở Tổng quan và cộng vào số đếm của mục Ca và chốt ca ở thanh bên |
+| `Crm/ShiftController` | `POST /shifts/{shift}/confirm` (cần quyền Ca mức thao tác); ô lọc trạng thái thêm `pending`, `confirmed`; dải chỉ số thêm ô Chờ xác nhận |
+| Giao diện CRM | Chi tiết ca có khối "Đối chiếu và xác nhận" và hộp "Xác nhận ca"; danh sách ca có nhãn Chờ xác nhận, Đã xác nhận, cột Tiền nộp và nút Xác nhận; báo cáo Doanh thu sạp có bảng "Tiền nộp về đầu mối theo ca" |
+| API và app sạp | Mỗi ca trả thêm `confirm_status`, `due_amount`, `received_amount`, `confirm_diff`, `confirm_note`, `confirmed_at`. App ghi "Tiền nộp về đầu mối" ở hộp chốt ca và trạng thái xác nhận ở các ca trước |
+| Tách tiền bán hàng và thu nợ | `StallReportService` cộng thêm `sales_paid`, `debt_collected`, `cash_refunded`. Báo cáo Doanh thu sạp có cột Tiền bán hàng và Thu nợ ở bảng theo ca, theo sạp và bảng tiền nộp; khối đối chiếu và hộp xác nhận ca cũng ghi rõ hai khoản |
+| App sạp, chỉnh thêm | Hộp chốt ca tách tiền nộp thành Tiền bán hàng và Tiền thu nợ (API bảng đếm trả thêm `sales_paid`, `debt_collected`, `cash_refunded`). Thông báo `shift.confirmed` mang `data.diff`: nhận đủ thì biểu tượng dấu kiểm màu xanh, lệch thì biểu tượng cảnh báo màu cam. Chưa xem bằng mắt trên máy ảo; bản web của app không đăng nhập được vì API từ chối `platform` web |
+| Test | `tests/Feature/Crm/ShiftConfirmTest.php` (8 test) và 4 test mới trong `app_sap/test/features/shift_test.dart` |
+
+Đã thử trên trình duyệt với dữ liệu mẫu: mở hộp xác nhận từ danh sách ca, nhập tiền thiếu 20.000đ thì bắt ghi chú, xác nhận xong trang chi tiết, báo cáo và Tổng quan đều cập nhật.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -337,6 +356,9 @@ Ghi lại để phần làm tiếp giữ đúng hướng. Mục nào chưa hợp
 - **Tài khoản chủ đầu mối** không sửa, không khóa, không đổi quyền ở trang Nhân viên đầu mối; chủ tự đổi mật khẩu ở Cài đặt.
 - **Bộ mẫu là chuẩn của giao diện:** tài liệu và bộ mẫu lệch nhau thì theo bộ mẫu. Chỗ nào giao diện cố ý khác bộ mẫu thì ghi ở cuối mục 2.8.
 - **Hao hụt không cộng lẫn đơn vị:** danh sách ca và báo cáo Hao hụt ghi tổng theo từng đơn vị gốc (kg, bó).
+- **Xác nhận ca:** tiền phải nộp bằng tiền đã thu của ca, tức tiền bán cộng thu nợ, trừ tiền mặt trả lại khách. Sạp không nhập số nộp trên app; admin nhập số thực nhận, điền sẵn bằng số phải nộp. Tiền thiếu chỉ ghi chênh lệch và ghi chú, không lập sổ nợ cho sạp. Đã xác nhận thì không bỏ xác nhận được. Quyền xác nhận dùng chung mức thao tác của mục Ca và chốt ca.
+- **Xác nhận ca không chặn sạp và không đổi số của ca:** hao hụt vẫn trừ tồn ngay lúc chốt; tồn lệch thì admin lập phiếu điều chỉnh tồn rồi ghi chú khi xác nhận. Không có "từ chối, mở lại ca".
+- **Ca đã chốt trước khi có tính năng này** đều ở trạng thái chờ xác nhận.
 
 ## 5. Cách làm tiếp
 

@@ -1,5 +1,6 @@
 import '../../api/api_client.dart';
 import '../../core/format.dart';
+import '../../core/paged.dart';
 
 /// Một ca làm việc của sạp (`Present::shift` trong API). Ca mang tên ngày mở ("Ca ngày 08/12").
 class ShiftInfo {
@@ -16,6 +17,10 @@ class ShiftInfo {
     required this.collected,
     required this.shrinkQty,
     this.shrinkByUnit,
+    this.confirmStatus,
+    this.dueAmount,
+    this.receivedAmount,
+    this.confirmNote,
   });
 
   factory ShiftInfo.fromJson(Json j) => ShiftInfo(
@@ -36,6 +41,10 @@ class ShiftInfo {
             for (final u in j.objList('shrink_by_unit'))
               (unit: u.str('unit'), qty: u.number('qty')),
           ],
+    confirmStatus: j.strOrNull('confirm_status'),
+    dueAmount: j.integerOrNull('due_amount'),
+    receivedAmount: j.integerOrNull('received_amount'),
+    confirmNote: j.strOrNull('confirm_note'),
   );
 
   final int id;
@@ -60,6 +69,48 @@ class ShiftInfo {
   /// Hao hụt khi chốt ca theo từng đơn vị gốc. `null` với ca đang mở,
   /// hoặc máy chủ cũ chưa trả `shrink_by_unit`.
   final List<({String unit, double qty})>? shrinkByUnit;
+
+  /// Đầu mối xác nhận ca: `pending` khi ca đã chốt và chờ đầu mối nhận tiền,
+  /// `confirmed` khi đã xác nhận. `null` với ca đang mở hoặc máy chủ cũ.
+  final String? confirmStatus;
+
+  /// Tiền sạp phải nộp về đầu mối: tiền đã thu của ca, tính lúc chốt.
+  final int? dueAmount;
+
+  /// Tiền đầu mối thực nhận, có sau khi xác nhận.
+  final int? receivedAmount;
+
+  /// Ghi chú của đầu mối lúc xác nhận.
+  final String? confirmNote;
+
+  bool get isConfirmed => confirmStatus == 'confirmed';
+  bool get isPendingConfirm => confirmStatus == 'pending';
+
+  /// Thực nhận trừ phải nộp; âm là thiếu. `null` khi chưa xác nhận.
+  int? get confirmDiff => isConfirmed && receivedAmount != null
+      ? receivedAmount! - (dueAmount ?? collected)
+      : null;
+
+  /// "thiếu 50.000đ", "thừa 50.000đ"; khớp hoặc chưa xác nhận thì rỗng.
+  String get confirmDiffLabel {
+    final d = confirmDiff;
+    if (d == null || d == 0) return '';
+    return d < 0 ? 'thiếu ${money(-d)}' : 'thừa ${money(d)}';
+  }
+
+  /// Dòng tiền nộp của ca đã chốt: "Đầu mối đã nhận 4.750.000đ, thiếu 50.000đ"
+  /// hoặc "Tiền nộp về đầu mối 4.800.000đ". Rỗng khi máy chủ cũ chưa trả.
+  String get handInLabel {
+    if (isConfirmed) {
+      final diff = confirmDiffLabel;
+      return 'Đầu mối đã nhận ${money(receivedAmount ?? 0)}'
+          '${diff.isEmpty ? '' : ', $diff'}';
+    }
+    if (isPendingConfirm) {
+      return 'Tiền nộp về đầu mối ${money(dueAmount ?? collected)}';
+    }
+    return '';
+  }
 
   /// "4 kg, 2 bó"; không hao hụt thì "0 kg".
   String get shrinkLabel {
@@ -120,6 +171,44 @@ class CurrentShift {
   final ShiftStats stats;
 }
 
+/// Các trang đã tải của danh sách ca đã chốt (`GET /shifts`), mới nhất trước.
+class ShiftHistory implements PagedData<ShiftHistory> {
+  const ShiftHistory({
+    required this.shifts,
+    required this.page,
+    required this.lastPage,
+  });
+
+  factory ShiftHistory.fromJson(Json j) {
+    final meta = j.objOrNull('meta') ?? const {};
+    return ShiftHistory(
+      shifts: j.listOf('data', ShiftInfo.fromJson),
+      page: meta.integerOrNull('current_page') ?? 1,
+      lastPage: meta.integerOrNull('last_page') ?? 1,
+    );
+  }
+
+  final List<ShiftInfo> shifts;
+  @override
+  final int page;
+  final int lastPage;
+
+  @override
+  bool get hasMore => page < lastPage;
+
+  /// Nối trang sau vào các trang đang có. Vừa chốt thêm một ca giữa hai lần tải thì trang sau
+  /// lặp lại ca cuối của trang trước: bỏ ca đã có.
+  @override
+  ShiftHistory append(ShiftHistory next) {
+    final seen = {for (final s in shifts) s.id};
+    return ShiftHistory(
+      shifts: [...shifts, ...next.shifts.where((s) => seen.add(s.id))],
+      page: next.page,
+      lastPage: next.lastPage,
+    );
+  }
+}
+
 /// Một lô trong bảng đếm tồn (`lines` của `GET /shifts/current/count-sheet`).
 class CountSheetLine {
   const CountSheetLine({
@@ -155,7 +244,11 @@ class CountSheet {
     required this.shift,
     required this.ordersCount,
     required this.revenue,
+    required this.collected,
     required this.lines,
+    this.salesPaid,
+    this.debtCollected = 0,
+    this.cashRefunded = 0,
   });
 
   factory CountSheet.fromJson(Json j) {
@@ -164,6 +257,10 @@ class CountSheet {
       shift: ShiftInfo.fromJson(j.obj('shift')),
       ordersCount: stats.integer('orders_count'),
       revenue: stats.integer('revenue'),
+      collected: stats.integerOrNull('collected') ?? 0,
+      salesPaid: stats.integerOrNull('sales_paid'),
+      debtCollected: stats.integerOrNull('debt_collected') ?? 0,
+      cashRefunded: stats.integerOrNull('cash_refunded') ?? 0,
       lines: j.listOf('lines', CountSheetLine.fromJson),
     );
   }
@@ -171,6 +268,18 @@ class CountSheet {
   final ShiftInfo shift;
   final int ordersCount;
   final int revenue;
+
+  /// Tiền đã thu của ca tới lúc này: số sạp nộp về đầu mối sau khi chốt.
+  final int collected;
+
+  /// Phần tiền nộp đến từ đơn bán trong ca. `null` khi máy chủ cũ chưa tách.
+  final int? salesPaid;
+
+  /// Phần tiền nộp đến từ khách trả nợ cũ.
+  final int debtCollected;
+
+  /// Tiền mặt đã trả lại khách khi khách trả hàng, đã trừ trong [collected].
+  final int cashRefunded;
   final List<CountSheetLine> lines;
 }
 
@@ -220,10 +329,13 @@ Future<CurrentShift> fetchCurrentShift() async {
   );
 }
 
-/// `GET /shifts`: các ca đã chốt, mới nhất trước (trang đầu).
-Future<List<ShiftInfo>> fetchClosedShifts() async {
-  final res = await ApiClient.instance.get('/shifts', query: {'per_page': 30});
-  return res.listOf('data', ShiftInfo.fromJson);
+/// `GET /shifts`: một trang các ca đã chốt, mới nhất trước. [page] từ 1; cỡ trang do máy chủ định.
+Future<ShiftHistory> fetchClosedShifts({int page = 1}) async {
+  final res = await ApiClient.instance.get(
+    '/shifts',
+    query: {if (page > 1) 'page': page},
+  );
+  return ShiftHistory.fromJson(res);
 }
 
 /// `GET /shifts/current/count-sheet`: mọi lô còn hàng kèm số trên sổ.

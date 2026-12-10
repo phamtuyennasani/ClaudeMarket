@@ -1,45 +1,47 @@
-import 'dart:async';
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/layout.dart';
+import '../../core/paged.dart';
 import '../../core/theme.dart';
-import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import 'more_api.dart';
 import 'more_data.dart';
+import 'more_providers.dart';
 import 'widgets/more_widgets.dart';
 
 /// G02 Thông báo (`GET /notifications`); I07 khi `?demo=empty`, khung xương khi `?demo=loading`.
 /// Bấm một thông báo thì đánh dấu đã đọc và mở chứng từ liên quan.
+/// Cuộn gần tới cuối thì tự tải trang sau.
 ///
 /// `?id=<mã thông báo>` (mở từ push): tải thông báo đó, đánh dấu đã đọc rồi mở chứng từ.
-class NotificationsScreen extends StatefulWidget {
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  List<AppNotice> _items = const [];
-  int _unread = 0;
-  int _page = 0;
-  bool _hasMore = false;
-
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _started = false;
-  bool _loading = false;
-  bool _loadingMore = false;
+
+  /// Đang gọi "Đánh dấu đã đọc hết" (nút đang quay).
   bool _readingAll = false;
-  Object? _error;
+
+  NoticesNotifier get _notices => ref.read(noticesProvider.notifier);
+
+  /// Khung "đang tải" và "trống" chỉ là giao diện, không gọi API.
+  static bool _isMock(DemoState demo) =>
+      demo == DemoState.loading || demo == DemoState.empty;
 
   @override
   void didChangeDependencies() {
@@ -47,70 +49,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_started) return;
     _started = true;
     final uri = GoRouterState.of(context).uri;
-    // Khung "đang tải" và "trống" chỉ là giao diện, không gọi API.
-    final demo = demoStateOf(uri);
-    if (demo == DemoState.loading || demo == DemoState.empty) return;
-    _load();
+    if (_isMock(demoStateOf(uri))) return;
     final pushId = uri.queryParameters['id'];
     if (pushId != null && pushId.isNotEmpty) _openFromPush(pushId);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final page = await fetchNotices();
-      _items = page.items;
-      _page = page.page;
-      _hasMore = page.hasMore;
-      _setUnread(page.unreadCount);
-    } on Object catch (e) {
-      _error = e;
-      // Đã có danh sách (kéo để tải lại): giữ danh sách cũ, chỉ báo lỗi.
-      if (_page > 0 && mounted) showApiError(context, e);
-    }
-    if (mounted) setState(() => _loading = false);
+  /// Kéo xuống để tải lại: lỗi thì giữ danh sách đang hiện, chỉ báo lỗi.
+  Future<void> _refresh() async {
+    final error = await _notices.load();
+    if (error != null && mounted) showApiError(context, error);
   }
 
-  Future<void> _loadMore() async {
-    if (_loadingMore) return;
-    setState(() => _loadingMore = true);
-    try {
-      final page = await fetchNotices(page: _page + 1);
-      final seen = {for (final n in _items) n.id};
-      _items = [..._items, ...page.items.where((n) => !seen.contains(n.id))];
-      _page = page.page;
-      _hasMore = page.hasMore;
-      _setUnread(page.unreadCount);
-    } on Object catch (e) {
-      if (mounted) showApiError(context, e);
-    }
-    if (mounted) setState(() => _loadingMore = false);
-  }
-
-  /// Số chưa đọc trên màn và trên nút Thêm / Thông báo của thanh điều hướng.
-  void _setUnread(int count) {
-    _unread = count;
-    AppSession.instance.setBadges(notificationsUnread: count);
-  }
-
-  /// Đánh dấu đã đọc (`POST /notifications/{id}/read`) rồi mở chứng từ của thông báo.
-  /// Không chờ máy chủ trả lời để mở màn ngay; lỗi thì lần tải sau sẽ hiện lại là chưa đọc.
+  /// Đánh dấu đã đọc rồi mở chứng từ của thông báo. Không chờ máy chủ trả lời để mở màn ngay.
   void _open(AppNotice n) {
-    if (!n.read) {
-      setState(() {
-        _items = [for (final x in _items) x.id == n.id ? x.markedRead() : x];
-        _setUnread(math.max(0, _unread - 1));
-      });
-      unawaited(
-        markNoticeRead(n.id).then(
-          (count) => AppSession.instance.setBadges(notificationsUnread: count),
-          onError: (Object _) {},
-        ),
-      );
-    }
+    _notices.markRead(n);
     final route = n.route;
     if (route != null) context.go(route);
   }
@@ -129,12 +81,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (_readingAll) return;
     setState(() => _readingAll = true);
     try {
-      await markAllNoticesRead();
-      if (!mounted) return;
-      setState(() {
-        _items = [for (final x in _items) x.markedRead()];
-        _setUnread(0);
-      });
+      await _notices.readAll();
     } on ApiException catch (e) {
       if (mounted) showApiError(context, e);
     } finally {
@@ -146,13 +93,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
+    // Khung mẫu không đụng tới provider nên không có lệnh gọi nào.
+    final state = _isMock(demo)
+        ? const Paged<NoticePage>()
+        : ref.watch(noticesProvider);
+    final data = state.data;
 
     final empty =
-        demo == DemoState.empty || (_page > 0 && _items.isEmpty && !_loading);
-    final loading =
-        demo == DemoState.loading || (_page == 0 && _error == null && !empty);
-    final error = _page == 0 ? _error : null;
-    final unread = empty || loading ? 0 : _unread;
+        demo == DemoState.empty ||
+        (data != null && data.items.isEmpty && !state.loading);
+    final loading = demo == DemoState.loading || (!empty && state.isFirstLoad);
+    final error = state.error;
+    final unread = empty || loading ? 0 : data?.unreadCount ?? 0;
     final subtitle = loading
         ? 'Đang tải thông báo'
         : unread > 0
@@ -164,25 +116,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (loading) {
       body = _LoadingList(tablet: tablet);
     } else if (error != null) {
-      body = LoadErrorView(error: error, onRetry: _load);
-    } else if (empty) {
+      body = LoadErrorView(error: error, onRetry: () => _notices.load());
+    } else if (empty || data == null) {
       body = _EmptyBody(tablet: tablet);
     } else {
-      body = RefreshIndicator(
-        onRefresh: _load,
-        child: _List(
-          items: _items,
-          tablet: tablet,
-          onTap: _open,
-          footer: _hasMore
-              ? AppButton(
-                  label: 'Xem thêm thông báo',
-                  variant: ButtonVariant.secondary,
-                  expand: true,
-                  loading: _loadingMore,
-                  onPressed: _loadMore,
-                )
-              : null,
+      body = LoadMoreOnScroll.paged(
+        state: state,
+        onLoadMore: () => _notices.loadMore(),
+        child: RefreshIndicator(
+          onRefresh: _refresh,
+          child: _List(
+            items: data.items,
+            tablet: tablet,
+            onTap: _open,
+            // Vòng tải trang sau; tải lỗi thì hiện nút "Thử lại" chứ không tự gọi lại.
+            footer: LoadMoreFooter.paged(
+              state: state,
+              onRetry: () => _notices.loadMore(),
+              padding: const EdgeInsets.only(top: 12),
+            ),
+          ),
         ),
       );
     }
@@ -252,14 +205,14 @@ class _List extends StatelessWidget {
     required this.items,
     required this.tablet,
     required this.onTap,
-    this.footer,
+    required this.footer,
   });
   final List<AppNotice> items;
   final bool tablet;
   final ValueChanged<AppNotice> onTap;
 
-  /// Nút "Xem thêm thông báo" khi còn trang sau.
-  final Widget? footer;
+  /// Dòng cuối: vòng tải trang sau hoặc nút "Thử lại" (không có gì thì không chiếm chỗ).
+  final Widget footer;
 
   @override
   Widget build(BuildContext context) {
@@ -281,7 +234,7 @@ class _List extends StatelessWidget {
             ],
           ),
         ),
-        if (footer != null) ...[const SizedBox(height: 12), footer!],
+        footer,
       ],
     );
   }

@@ -2,7 +2,7 @@
 // dữ liệu từ API hiện lên màn, lệnh ghi gửi đúng nội dung, lỗi nghiệp vụ hiện đúng câu.
 import 'dart:convert';
 
-import 'package:app_sap/features/customers/customers_api.dart';
+import 'package:app_sap/features/customers/customers_data.dart';
 import 'package:app_sap/features/customers/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,9 +41,94 @@ Finder _field(int fromEnd) {
   return all.at(all.evaluate().length - 1 - fromEnd);
 }
 
+/// Khung cuộn dọc chứa [inList] (bỏ qua khung cuộn ngang của bảng, ô nhập).
+Finder _listOf(WidgetTester tester, Finder inList) {
+  final lists = find.ancestor(of: inList, matching: find.byType(Scrollable));
+  final vertical = tester
+      .stateList<ScrollableState>(lists)
+      .firstWhere((s) => s.axisDirection == AxisDirection.down);
+  return find.byWidget(vertical.widget);
+}
+
+/// Vuốt danh sách chứa [inList] lên tới tận cuối.
+Future<void> _scrollToEnd(WidgetTester tester, Finder inList) async {
+  await tester.drag(_listOf(tester, inList), const Offset(0, -6000));
+  await _settle(tester);
+}
+
+int _count(String call) => FakeApi.calls.where((c) => c == call).length;
+
+/// `GET /customers` hai trang: trang 1 là "Khách 01" đến "Khách 30" (cao hơn màn hình),
+/// trang 2 là hai khách của tệp mẫu (Quán cơm Út Mười, Quán phở Hồng).
+/// Có `q` thì máy chủ tìm trên cả hai trang: trả Quán phở Hồng.
+http.Response _pagedCustomers(http.Request req) {
+  final body = FakeApi.fixture('GET/customers@filter=owing');
+  final sample = (body['data'] as List).cast<Map<String, dynamic>>();
+  final searching = req.url.queryParameters.containsKey('q');
+  final page = int.parse(req.url.queryParameters['page'] ?? '1');
+  body['data'] = searching
+      ? [sample[1]]
+      : page == 2
+      ? sample
+      : [
+          for (var i = 1; i <= 30; i++)
+            {
+              ...sample[1],
+              'id': 100 + i,
+              'name': 'Khách ${'$i'.padLeft(2, '0')}',
+              'phone': null,
+            },
+        ];
+  body['meta'] = {
+    'current_page': searching ? 1 : page,
+    'last_page': searching ? 1 : 2,
+    'per_page': 30,
+    'total': searching ? 1 : 32,
+  };
+  return _json(body, 200);
+}
+
+/// `GET /customers/1` hai trang: trang 1 là 30 dòng trả hàng (cao hơn màn hình),
+/// trang 2 là dòng nợ đầu kỳ ("Nợ cũ ghi khi mở sổ").
+http.Response _pagedLedger(http.Request req) {
+  final body = FakeApi.fixture('GET/customers/1');
+  final page = int.parse(req.url.queryParameters['page'] ?? '1');
+  Map<String, Object?> entry(int id, String type) => {
+    'id': id,
+    'type': type,
+    'label': '',
+    'amount': type == 'opening' ? 4360000 : -10000,
+    'balance_after': 4060000 + (id - 100) * 10000,
+    'occurred_at': '2026-12-01T08:00:00+07:00',
+    'in_open_shift': false,
+    'note': null,
+    'user': null,
+    'sale': null,
+    'collection': null,
+  };
+  body['ledger'] = page == 2
+      ? [entry(100, 'opening')]
+      : [for (var id = 101; id <= 130; id++) entry(id, 'sale_return')];
+  body['meta'] = {
+    'current_page': page,
+    'last_page': 2,
+    'per_page': 30,
+    'total': 31,
+  };
+  return _json(body, 200);
+}
+
 void main() {
   setUpAppTests();
-  setUp(() => CustomerSync.instance.showAll.value = false);
+
+  test('đăng xuất: lựa chọn "Tất cả" của danh sách về lại "Đang nợ"', () async {
+    FakeApi.container.read(customerShowAllProvider.notifier).set(true);
+    expect(FakeApi.container.read(customerShowAllProvider), isTrue);
+
+    await FakeApi.session.signOut();
+
+    expect(FakeApi.container.read(customerShowAllProvider), isFalse);
+  });
 
   group('mở mọi màn', () {
     for (final (name, size) in [
@@ -158,33 +243,188 @@ void main() {
       await unmountApp(tester);
     });
 
-    testWidgets('danh sách nhiều trang: gọi q sau khi ngừng gõ, có Xem thêm', (
+    testWidgets('danh sách nhiều trang: gọi q sau khi ngừng gõ', (
       tester,
     ) async {
-      FakeApi.overrides['GET /customers'] = (req) {
-        final body = FakeApi.fixture('GET/customers@filter=owing');
-        final q = req.url.queryParameters['q'];
-        if (q == null) {
-          body['meta'] = {...body['meta'] as Map, 'last_page': 2};
-        } else {
-          body['data'] = [(body['data'] as List)[1]];
-        }
-        return _json(body, 200);
-      };
+      FakeApi.overrides['GET /customers'] = _pagedCustomers;
       setScreenSize(tester, phoneSize);
       await pumpApp(tester, '/khach', routes: _routes);
       await _settle(tester);
-      expect(find.text('Xem thêm khách'), findsOneWidget);
+      expect(find.text('Khách 01'), findsOneWidget);
+      // Quán phở Hồng nằm ở trang 2, chưa tải: lọc tại chỗ không thấy được.
+      expect(find.text('Quán phở Hồng'), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'hong');
       await tester.pump(const Duration(milliseconds: 100));
       expect(FakeApi.calls.where((c) => c.contains('q=')), isEmpty);
 
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump();
+      await _settle(tester);
       expect(FakeApi.calls, contains('GET /customers?filter=owing&q=hong'));
       expect(find.text('Quán phở Hồng'), findsOneWidget);
-      expect(find.text('Quán cơm Út Mười'), findsNothing);
+      expect(find.text('Khách 01'), findsNothing);
+      await unmountApp(tester);
+    });
+
+    testWidgets('cuộn tới cuối: tự gọi page=2, hiện khách trang sau', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /customers'] = _pagedCustomers;
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach', routes: _routes);
+      await _settle(tester);
+
+      // Trang đầu dài hơn màn hình: chưa cuộn thì chưa gọi trang sau, và không có nút nào.
+      expect(_count('GET /customers?filter=owing&page=2'), 0);
+      expect(find.text('Xem thêm khách'), findsNothing);
+      expect(find.text('Quán phở Hồng'), findsNothing);
+
+      await _scrollToEnd(tester, find.text('Khách 01'));
+
+      expect(_count('GET /customers?filter=owing&page=2'), 1);
+      expect(find.text('Khách 30'), findsOneWidget);
+      expect(find.text('Quán cơm Út Mười'), findsOneWidget);
+      expect(find.text('Quán phở Hồng'), findsOneWidget);
+      expect(find.text('Xem thêm khách'), findsNothing);
+      expect(find.text('Thử lại'), findsNothing);
+
+      // Hết trang: cuộn nữa không gọi thêm.
+      await _scrollToEnd(tester, find.text('Khách 01'));
+      expect(FakeApi.calls.where((c) => c.contains('page=')), hasLength(1));
+      await unmountApp(tester);
+    });
+
+    testWidgets('trang sau lỗi: hiện Thử lại, không tự gọi lại tới khi bấm', (
+      tester,
+    ) async {
+      var offline = true;
+      FakeApi.overrides['GET /customers'] = (req) {
+        if (offline && req.url.queryParameters['page'] == '2') {
+          throw http.ClientException('offline');
+        }
+        return _pagedCustomers(req);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach', routes: _routes);
+      await _settle(tester);
+
+      await _scrollToEnd(tester, find.text('Khách 01'));
+      expect(_count('GET /customers?filter=owing&page=2'), 1);
+      expect(find.text('Thử lại'), findsOneWidget);
+      expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+      // Trang đầu vẫn hiện.
+      expect(find.text('Khách 01'), findsOneWidget);
+      expect(find.text('Khách 30'), findsOneWidget);
+
+      // Cuộn lên rồi lại xuống cuối: không tự gọi lại trang lỗi.
+      await tester.drag(
+        _listOf(tester, find.text('Khách 01')),
+        const Offset(0, 500),
+      );
+      await _settle(tester);
+      await _scrollToEnd(tester, find.text('Khách 01'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(_count('GET /customers?filter=owing&page=2'), 1);
+      expect(find.text('Thử lại'), findsOneWidget);
+
+      offline = false;
+      await tester.ensureVisible(find.text('Thử lại'));
+      await tester.pump();
+      await tester.tap(find.text('Thử lại'));
+      await _settle(tester);
+
+      expect(_count('GET /customers?filter=owing&page=2'), 2);
+      expect(find.text('Quán phở Hồng'), findsOneWidget);
+      expect(find.text('Thử lại'), findsNothing);
+      await unmountApp(tester);
+    });
+
+    testWidgets('tablet: thu nợ từ bảng, danh sách tải lại ngầm', (
+      tester,
+    ) async {
+      var loads = 0;
+      FakeApi.overrides['GET /customers'] = (_) {
+        final body = FakeApi.fixture('GET/customers@filter=owing');
+        // Từ lần tải thứ hai, máy chủ trả nợ mới của Quán cơm Út Mười.
+        if (++loads > 1) {
+          ((body['data'] as List)[0] as Map)['debt_balance'] = 3060000;
+        }
+        return _json(body, 200);
+      };
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach', routes: _routes);
+      await _settle(tester);
+      expect(find.text('4.060.000đ'), findsOneWidget);
+
+      await tester.tap(find.text('Thu nợ').first);
+      await _settle(tester);
+      await tester.enterText(_field(0), '1000000');
+      await tester.tap(find.text('Lưu lần thu'));
+      await tester.pump();
+      // Đang tải lại: bảng vẫn hiện khách, không quay về khung đang tải.
+      expect(find.text('Quán cơm Út Mười'), findsWidgets);
+      expect(find.text('Đang tải danh sách khách'), findsNothing);
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /customers/1/collections'], {
+        'amount': 1000000,
+      });
+      expect(
+        find.text('Đã thu nợ Quán cơm Út Mười, nợ còn 3.060.000đ'),
+        findsOneWidget,
+      );
+      expect(_count('GET /customers?filter=owing'), 2);
+      expect(find.text('3.060.000đ'), findsOneWidget);
+      expect(find.text('4.060.000đ'), findsNothing);
+      expect(FakeApi.calls, contains('GET /me'));
+      await unmountApp(tester);
+    });
+
+    testWidgets('tải lại sau lệnh ghi bị lỗi: giữ danh sách, báo nổi', (
+      tester,
+    ) async {
+      var offline = false;
+      FakeApi.overrides['GET /customers'] = (_) {
+        if (offline) throw http.ClientException('offline');
+        return _json(FakeApi.fixture('GET/customers@filter=owing'), 200);
+      };
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach', routes: _routes);
+      await _settle(tester);
+
+      offline = true;
+      await tester.tap(find.text('Thu nợ').first);
+      await _settle(tester);
+      await tester.enterText(_field(0), '1000000');
+      await tester.tap(find.text('Lưu lần thu'));
+      await _settle(tester);
+
+      expect(_count('GET /customers?filter=owing'), 2);
+      expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+      expect(find.text('Quán cơm Út Mười'), findsOneWidget);
+      expect(find.text('4.060.000đ'), findsOneWidget);
+      await unmountApp(tester);
+    });
+
+    testWidgets('đổi bộ lọc qua lại: giữ danh sách đã tải, tải lại ngầm', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Tất cả, 8'));
+      await _settle(tester);
+      expect(find.text('Chị Hạnh'), findsOneWidget);
+
+      await tester.tap(find.text('Đang nợ, 2'));
+      await tester.pump();
+      // Danh sách "Đang nợ" đã tải vẫn hiện ngay trong lúc tải lại.
+      expect(find.text('Quán phở Hồng'), findsOneWidget);
+      expect(find.text('Chị Hạnh'), findsNothing);
+      await _settle(tester);
+      expect(_count('GET /customers?filter=owing'), 2);
+      expect(_count('GET /customers?filter=all'), 1);
       await unmountApp(tester);
     });
 
@@ -225,7 +465,7 @@ void main() {
       });
       expect(find.text('Đã thêm khách Quán bún Cô Ba'), findsOneWidget);
       expect(_path(router), '/khach');
-      expect(CustomerSync.instance.showAll.value, isTrue);
+      expect(FakeApi.container.read(customerShowAllProvider), isTrue);
       expect(FakeApi.calls, contains('GET /customers?filter=all'));
       expect(FakeApi.calls, contains('GET /me'));
       await unmountApp(tester);
@@ -332,6 +572,61 @@ void main() {
       await unmountApp(tester);
     });
 
+    testWidgets('tablet: cuộn tới cuối sổ, tự gọi page=2 và hiện dòng cũ hơn', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /customers/1'] = _pagedLedger;
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      expect(find.text('Khách trả hàng, trừ nợ'), findsNWidgets(30));
+      expect(_count('GET /customers/1?page=2'), 0);
+      expect(find.text('Xem các dòng cũ hơn'), findsNothing);
+      expect(find.text('Nợ cũ ghi khi mở sổ'), findsNothing);
+
+      await _scrollToEnd(tester, find.text('Khách trả hàng, trừ nợ').first);
+
+      expect(_count('GET /customers/1?page=2'), 1);
+      expect(find.text('Khách trả hàng, trừ nợ'), findsNWidgets(30));
+      expect(find.text('Nợ cũ ghi khi mở sổ'), findsOneWidget);
+      expect(find.text('Xem các dòng cũ hơn'), findsNothing);
+      await unmountApp(tester);
+    });
+
+    testWidgets('điện thoại: trang sau của sổ lỗi thì có Thử lại', (
+      tester,
+    ) async {
+      var offline = true;
+      FakeApi.overrides['GET /customers/1'] = (req) {
+        if (offline && req.url.queryParameters['page'] == '2') {
+          throw http.ClientException('offline');
+        }
+        return _pagedLedger(req);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+      expect(_count('GET /customers/1?page=2'), 0);
+
+      await _scrollToEnd(tester, find.text('Nợ hiện tại'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(_count('GET /customers/1?page=2'), 1);
+      expect(find.text('Thử lại'), findsOneWidget);
+
+      offline = false;
+      await _scrollToEnd(tester, find.text('Thử lại'));
+      expect(_count('GET /customers/1?page=2'), 1);
+      await tester.tap(find.text('Thử lại'));
+      await _settle(tester);
+
+      expect(_count('GET /customers/1?page=2'), 2);
+      expect(find.text('Thử lại'), findsNothing);
+      await _scrollToEnd(tester, find.text('Khách trả hàng, trừ nợ').first);
+      expect(find.text('Nợ cũ ghi khi mở sổ'), findsOneWidget);
+      await unmountApp(tester);
+    });
+
     testWidgets('khách không có trong sạp: báo không tìm thấy', (tester) async {
       setScreenSize(tester, phoneSize);
       await pumpApp(tester, '/khach/99', routes: _routes);
@@ -380,6 +675,9 @@ void main() {
       expect(find.text('Đã thu nợ, nợ còn 3.060.000đ'), findsOneWidget);
       expect(_path(router), '/khach/1');
       expect(FakeApi.calls, contains('GET /me'));
+      // Sổ nợ (hai màn chồng nhau dùng chung) và danh sách khách phía sau cùng tải lại.
+      expect(_count('GET /customers/1'), 2);
+      expect(_count('GET /customers?filter=owing'), 2);
       await unmountApp(tester);
     });
 
@@ -581,10 +879,8 @@ void main() {
       await _settle(tester);
 
       expect(find.text('Lần thu này đã được đảo rồi.'), findsOneWidget);
-      expect(
-        FakeApi.calls.where((c) => c == 'GET /customers/1').length,
-        greaterThan(2),
-      );
+      // Hai màn sổ nợ chồng nhau dùng chung một sổ: tải lần đầu, rồi tải lại sau lỗi 409.
+      expect(_count('GET /customers/1'), 2);
       await unmountApp(tester);
     });
 

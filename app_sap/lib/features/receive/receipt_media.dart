@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../api/api_client.dart';
+import '../../core/riverpod.dart';
 import '../../core/theme.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -16,116 +18,174 @@ enum _Source { cameraPhoto, galleryPhotos, cameraVideo, galleryVideo }
 
 /// Hộp ảnh, video của một dòng khi kiểm hàng (C02): chụp hoặc chọn rồi tải lên ngay,
 /// xem số đã tải và xóa. Mỗi dòng nhiều ảnh và tối đa một video.
+///
+/// Số tệp của dòng nằm trong bản kiểm của [receipt] ([receiptChecksProvider]).
 void showLineMediaSheet(
   BuildContext context,
-  ReceiptCheck check,
-  LineCheck line,
+  Receipt receipt,
+  ReceiptLine line,
 ) {
+  // Tải lên còn chạy sau khi hộp (và có thể cả màn C02) đã đóng: giữ kho provider từ đầu.
+  final providers = context.providers;
+
   void pick(BuildContext sheet, _Source source) {
     Navigator.of(sheet).pop();
-    _pickAndUpload(context, check, line, source);
+    _pickAndUpload(context, providers, receipt, line, source);
   }
 
   showAppModal<void>(
     context,
-    title: 'Ảnh, video: ${line.line.productName}',
+    title: 'Ảnh, video: ${line.productName}',
     subtitle:
-        'Không bắt buộc. Ảnh tối đa $kImageMaxMb MB, video tối đa $videoMaxMb MB.',
+        'Không bắt buộc. Ảnh tối đa $kImageMaxMb MB, '
+        'video tối đa ${providers.read(videoMaxMbProvider)} MB.',
     tabletWidth: 480,
-    builder: (sheet) => ListenableBuilder(
-      listenable: check,
-      builder: (sheet, _) {
-        final videoNote = line.hasVideo
-            ? 'Đã có 1 video. Xóa video cũ để tải video khác.'
-            : null;
-        Widget option(
-          String title,
-          String subtitle,
-          _Source source, {
-          bool enabled = true,
-        }) => Opacity(
-          opacity: enabled ? 1 : 0.45,
-          child: NavRow(
-            title: title,
-            subtitle: subtitle,
-            leading: const IconTile(AppIcons.camera),
-            onTap: enabled ? () => pick(sheet, source) : null,
-          ),
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppCard(
-              child: Column(
-                children: [
-                  option('Chụp ảnh', 'Chụp hàng lúc nhận', _Source.cameraPhoto),
-                  const HDivider(indent: 14),
-                  option(
-                    'Chọn ảnh có sẵn',
-                    'Chọn được nhiều ảnh một lần',
-                    _Source.galleryPhotos,
-                  ),
-                  const HDivider(indent: 14),
-                  option(
-                    'Quay video',
-                    videoNote ?? 'Mỗi dòng một video',
-                    _Source.cameraVideo,
-                    enabled: !line.hasVideo,
-                  ),
-                  const HDivider(indent: 14),
-                  option(
-                    'Chọn video có sẵn',
-                    videoNote ?? 'Tối đa $videoMaxMb MB',
-                    _Source.galleryVideo,
-                    enabled: !line.hasVideo,
-                  ),
-                ],
-              ),
-            ),
-            if (line.uploading > 0) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const AppSpinner(size: 18),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Đang tải lên ${line.uploading} tệp',
-                    style: AppText.s(14, c: AppColors.textSecondary, lh: 20),
-                  ),
-                ],
-              ),
-            ],
-            if (line.media.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                'Đã tải lên',
-                style: AppText.s(14, w: AppText.semibold, lh: 20),
-              ),
-              const SizedBox(height: 8),
-              AppCard(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < line.media.length; i++) ...[
-                      if (i > 0) const HDivider(indent: 14),
-                      _MediaRow(
-                        media: line.media[i],
-                        index: line.media
-                            .take(i + 1)
-                            .where((m) => !m.isVideo)
-                            .length,
-                        onDelete: () =>
-                            _delete(sheet, check, line, line.media[i]),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ],
-        );
-      },
+    builder: (sheet) => _MediaSheetBody(
+      receipt: receipt,
+      line: line,
+      onPick: (source) => pick(sheet, source),
     ),
   );
+}
+
+class _MediaSheetBody extends ConsumerStatefulWidget {
+  const _MediaSheetBody({
+    required this.receipt,
+    required this.line,
+    required this.onPick,
+  });
+
+  final Receipt receipt;
+  final ReceiptLine line;
+  final ValueChanged<_Source> onPick;
+
+  @override
+  ConsumerState<_MediaSheetBody> createState() => _MediaSheetBodyState();
+}
+
+class _MediaSheetBodyState extends ConsumerState<_MediaSheetBody> {
+  /// Phần kiểm của dòng đang hiện; giữ lại để hộp không trống khi bản kiểm vừa bị bỏ
+  /// (phiếu đã nhận ở máy khác).
+  LineCheck? _last;
+
+  Future<void> _delete(ReceiptMedia media) async {
+    // Lấy trước khi chờ: hộp có thể đã đóng lúc máy chủ trả lời.
+    final checks = ref.read(receiptChecksProvider.notifier);
+    final revision = ref.read(receiptsRevisionProvider.notifier);
+    final ok = await showConfirm(
+      context,
+      title: media.isVideo ? 'Xóa video này?' : 'Xóa ảnh này?',
+      message:
+          'Tệp bị xóa khỏi phiếu ${widget.receipt.code}, không lấy lại được.',
+      confirmLabel: 'Xóa',
+      danger: true,
+      confirmIcon: AppIcons.trash,
+    );
+    if (!ok) return;
+    try {
+      await deleteLineMedia(media.id);
+      checks.removeMedia(widget.receipt.id, widget.line.id, media.id);
+    } on ApiException catch (e) {
+      if (mounted) showApiError(context, e);
+      // Tệp đã bị xóa ở máy khác (404) hoặc phiếu đã đóng (409): tải lại phiếu.
+      if (e.isNotFound || e.isConflict) revision.bump();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(
+      receiptChecksProvider.select(
+        (checks) => checks[widget.receipt.id]?.byLine(widget.line.id),
+      ),
+    );
+    final line = _last = current ?? _last ?? LineCheck.of(widget.line);
+    final videoMaxMb = ref.watch(videoMaxMbProvider);
+    final videoNote = line.hasVideo
+        ? 'Đã có 1 video. Xóa video cũ để tải video khác.'
+        : null;
+    Widget option(
+      String title,
+      String subtitle,
+      _Source source, {
+      bool enabled = true,
+    }) => Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: NavRow(
+        title: title,
+        subtitle: subtitle,
+        leading: const IconTile(AppIcons.camera),
+        onTap: enabled ? () => widget.onPick(source) : null,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          child: Column(
+            children: [
+              option('Chụp ảnh', 'Chụp hàng lúc nhận', _Source.cameraPhoto),
+              const HDivider(indent: 14),
+              option(
+                'Chọn ảnh có sẵn',
+                'Chọn được nhiều ảnh một lần',
+                _Source.galleryPhotos,
+              ),
+              const HDivider(indent: 14),
+              option(
+                'Quay video',
+                videoNote ?? 'Mỗi dòng một video',
+                _Source.cameraVideo,
+                enabled: !line.hasVideo,
+              ),
+              const HDivider(indent: 14),
+              option(
+                'Chọn video có sẵn',
+                videoNote ?? 'Tối đa $videoMaxMb MB',
+                _Source.galleryVideo,
+                enabled: !line.hasVideo,
+              ),
+            ],
+          ),
+        ),
+        if (line.uploading > 0) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const AppSpinner(size: 18),
+              const SizedBox(width: 10),
+              Text(
+                'Đang tải lên ${line.uploading} tệp',
+                style: AppText.s(14, c: AppColors.textSecondary, lh: 20),
+              ),
+            ],
+          ),
+        ],
+        if (line.media.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('Đã tải lên', style: AppText.s(14, w: AppText.semibold, lh: 20)),
+          const SizedBox(height: 8),
+          AppCard(
+            child: Column(
+              children: [
+                for (var i = 0; i < line.media.length; i++) ...[
+                  if (i > 0) const HDivider(indent: 14),
+                  _MediaRow(
+                    media: line.media[i],
+                    index: line.media
+                        .take(i + 1)
+                        .where((m) => !m.isVideo)
+                        .length,
+                    onDelete: () => _delete(line.media[i]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 class _MediaRow extends StatelessWidget {
@@ -172,38 +232,14 @@ String _sizeText(int bytes) {
   return '${(bytes / 1024).ceil()} KB';
 }
 
-Future<void> _delete(
-  BuildContext sheet,
-  ReceiptCheck check,
-  LineCheck line,
-  ReceiptMedia media,
-) async {
-  final ok = await showConfirm(
-    sheet,
-    title: media.isVideo ? 'Xóa video này?' : 'Xóa ảnh này?',
-    message: 'Tệp bị xóa khỏi phiếu ${check.receipt.code}, không lấy lại được.',
-    confirmLabel: 'Xóa',
-    danger: true,
-    confirmIcon: AppIcons.trash,
-  );
-  if (!ok) return;
-  try {
-    await deleteLineMedia(media.id);
-    line.media = line.media.where((m) => m.id != media.id).toList();
-    check.touch();
-  } on ApiException catch (e) {
-    if (sheet.mounted) showApiError(sheet, e);
-    // Tệp đã bị xóa ở máy khác (404) hoặc phiếu đã đóng (409): tải lại phiếu.
-    if (e.isNotFound || e.isConflict) receiptsChanged();
-  }
-}
-
 Future<void> _pickAndUpload(
   BuildContext context,
-  ReceiptCheck check,
-  LineCheck line,
+  ProviderContainer providers,
+  Receipt receipt,
+  ReceiptLine line,
   _Source source,
 ) async {
+  final checks = providers.read(receiptChecksProvider.notifier);
   final picker = ImagePicker();
   final List<XFile> files;
   try {
@@ -239,12 +275,13 @@ Future<void> _pickAndUpload(
 
   final video = source == _Source.cameraVideo || source == _Source.galleryVideo;
   var added = 0;
-  line.uploading += files.length;
-  check.touch();
+  // Số tệp chưa xử lý xong, để trả lại số "đang tải" khi dừng giữa chừng.
+  var left = files.length;
+  checks.addUploading(receipt.id, line.id, files.length);
   try {
     for (final file in files) {
       try {
-        final maxMb = video ? videoMaxMb : kImageMaxMb;
+        final maxMb = video ? providers.read(videoMaxMbProvider) : kImageMaxMb;
         final size = await file.length();
         if (size > maxMb * 1024 * 1024) {
           if (context.mounted) {
@@ -257,42 +294,46 @@ Future<void> _pickAndUpload(
           continue;
         }
         final media = await uploadLineMedia(
-          check.receipt.id,
-          line.line.id,
+          receipt.id,
+          line.id,
           data: file.openRead(),
           length: size,
           filename: file.name.isEmpty
               ? (video ? 'video.mp4' : 'anh.jpg')
               : file.name,
         );
-        line.media = [...line.media, media];
+        checks.addMedia(receipt.id, line.id, media);
         added++;
       } on ApiException catch (e) {
         if (e.code == 'MEDIA_TOO_LARGE') {
           final max = (e.meta['max_mb'] as num?)?.toInt();
-          if (video && max != null) videoMaxMb = max;
+          if (video && max != null) {
+            providers.read(videoMaxMbProvider.notifier).setFromServer(max);
+          }
         }
         if (context.mounted) showApiError(context, e);
         // Dòng đã có video (tải ở máy khác) hoặc phiếu đã đóng: tải lại phiếu.
-        if (e.isConflict) receiptsChanged();
+        if (e.isConflict) {
+          providers.read(receiptsRevisionProvider.notifier).bump();
+        }
         if (e.isNetwork || e.isConflict) break;
       } on Exception {
         if (context.mounted) showToast(context, 'Không đọc được tệp đã chọn.');
       } finally {
-        line.uploading--;
-        check.touch();
+        left--;
+        checks.addUploading(receipt.id, line.id, -1);
       }
     }
   } finally {
-    line.uploading = 0;
-    check.touch();
+    // Dừng giữa chừng (mất mạng, phiếu đã đóng): các tệp chưa gửi không còn "đang tải".
+    if (left > 0) checks.addUploading(receipt.id, line.id, -left);
   }
   if (added > 0 && context.mounted) {
     showToast(
       context,
       video
-          ? 'Đã thêm video cho ${line.line.productName}'
-          : 'Đã thêm $added ảnh cho ${line.line.productName}',
+          ? 'Đã thêm video cho ${line.productName}'
+          : 'Đã thêm $added ảnh cho ${line.productName}',
     );
   }
 }

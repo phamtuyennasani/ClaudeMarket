@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
@@ -27,52 +28,37 @@ import 'widgets/count_field.dart';
 ///
 /// [openConfirm]: mở sẵn F03 sau khi tải xong bảng (đường dẫn `/ca/chot/xac-nhan`).
 /// Xem trạng thái phụ: `/ca/chot?demo=loading`, `/ca/chot/xac-nhan?demo=saving`.
-class CloseShiftScreen extends StatefulWidget {
+class CloseShiftScreen extends ConsumerStatefulWidget {
   const CloseShiftScreen({super.key, this.openConfirm = false});
 
   final bool openConfirm;
 
   @override
-  State<CloseShiftScreen> createState() => _CloseShiftScreenState();
+  ConsumerState<CloseShiftScreen> createState() => _CloseShiftScreenState();
 }
 
-class _CloseShiftScreenState extends State<CloseShiftScreen> {
-  final _model = CountSheetModel();
+class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
+  /// Bảng đếm của riêng màn này (khóa của [countSheetProvider]).
+  late final _provider = countSheetProvider(this);
   final _countControllers = <int, TextEditingController>{};
   final _noteControllers = <int, TextEditingController>{};
 
-  bool _started = false;
+  /// Bảng đếm của lần dựng này (gán ở đầu [build]).
+  CountSheetModel _model = const CountSheetModel();
+
   bool _confirmOpened = false;
   bool _showAll = false;
 
   /// Đã bấm "Chốt ca" một lần: tô đỏ các ô còn thiếu.
   bool _validated = false;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    final demo = demoStateOf(GoRouterState.of(context).uri);
-    // Khung "đang tải" chỉ là giao diện, không gọi API.
-    if (demo != DemoState.loading) _load();
-  }
-
-  Future<void> _load() async {
-    await _model.load();
-    if (!mounted || _model.error != null) return;
-    if (widget.openConfirm && !_confirmOpened) {
-      _confirmOpened = true;
-      _onClose(fromRoute: true);
-    }
-  }
+  CountSheetNotifier get _notifier => ref.read(_provider.notifier);
 
   @override
   void dispose() {
     for (final c in [..._countControllers.values, ..._noteControllers.values]) {
       c.dispose();
     }
-    _model.dispose();
     super.dispose();
   }
 
@@ -95,17 +81,21 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
 
   int get _hiddenCount => _lots.length - _visibleLots.length;
 
-  void _reveal(LotCount? lot) {
-    if (lot != null && !_visibleLots.contains(lot)) _showAll = true;
+  /// Lô [lot] đang nằm sau nút "Xem thêm" thì mở hết bảng [lots].
+  void _reveal(List<LotCount> lots, LotCount? lot) {
+    if (lot == null) return;
+    final i = lots.indexWhere((l) => l.lotId == lot.lotId);
+    if (i < 0 || i >= CountSheetModel.firstPage) _showAll = true;
   }
 
   Future<void> _onClose({bool fromRoute = false}) async {
     FocusScope.of(context).unfocus();
-    final problem = _model.firstProblem();
+    final model = ref.read(_provider);
+    final problem = model.firstProblem();
     if (problem != null) {
       setState(() {
         _validated = true;
-        _reveal(problem.$1);
+        _reveal(model.lots, problem.$1);
       });
       showToast(context, problem.$2);
       return;
@@ -114,15 +104,17 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final result = await showCenterDialog<Object>(
       context,
-      builder: (context) =>
-          _CloseConfirmDialog(model: _model, saving: demo == DemoState.saving),
+      builder: (context) => _CloseConfirmDialog(
+        provider: _provider,
+        saving: demo == DemoState.saving,
+      ),
     );
     if (!mounted) return;
 
     switch (result) {
       case final CloseShiftResult r:
         final c = r.closed;
-        final loss = _model.lossText;
+        final loss = ref.read(_provider).lossText;
         showToast(
           context,
           'Đã chốt ca ${dayMonth(c.workDate)}: ${c.ordersCount} đơn, '
@@ -145,24 +137,25 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
   Future<void> _onCloseError(ApiException e) async {
     switch (e.code) {
       case 'STOCK_CHANGED':
-        await _model.applyStockChanged(e);
+        await _notifier.applyStockChanged(e);
         if (!mounted) return;
+        final lots = ref.read(_provider).lots;
         // Xóa số đếm cũ của các lô phải đếm lại.
-        for (final l in _lots.where((l) => l.needsRecount)) {
+        for (final l in lots.where((l) => l.needsRecount)) {
           _countControllers[l.lotId]?.text = '';
         }
         setState(() {
           _validated = true;
-          for (final l in _lots.where((l) => l.needsRecount)) {
-            _reveal(l);
+          for (final l in lots.where((l) => l.needsRecount)) {
+            _reveal(lots, l);
           }
         });
         showToast(context, e.message);
       case 'COUNT_OUT_OF_RANGE' || 'SHRINK_NOTE_REQUIRED':
-        final lot = _model.applyLotError(e);
+        final lot = _notifier.applyLotError(e);
         setState(() {
           _validated = true;
-          _reveal(lot);
+          _reveal(ref.read(_provider).lots, lot);
         });
         showToast(context, e.message);
       default:
@@ -174,56 +167,71 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
-    return ListenableBuilder(
-      listenable: _model,
-      builder: (context, _) {
-        final tablet = isTablet(context);
-        final workDate =
-            _model.sheet?.shift.workDate ?? AppSession.instance.shiftDate;
-        final error = demo == DemoState.loading ? null : _model.error;
-        final loading =
-            demo == DemoState.loading ||
-            (error == null && (_model.loading || _model.sheet == null));
-        final ready = !loading && error == null;
-
-        final Widget body;
-        if (loading) {
-          body = _Loading(tablet: tablet);
-        } else if (error != null) {
-          body = LoadErrorView(error: error, onRetry: _load);
-        } else {
-          body = tablet ? _tabletBody() : _phoneBody();
-        }
-
-        return AppPage(
-          tab: NavTab.shift,
-          title: workDate == null
-              ? 'Chốt ca'
-              : 'Chốt ca ngày ${dayMonth(workDate)}',
-          subtitle: tablet
-              ? 'App điền sẵn số trên sổ. Chỉ sửa những lô đếm thấy khác.'
-              : 'App điền sẵn số trên sổ, chỉ sửa lô khác',
-          onBack: () => goBack(context, '/ca'),
-          background: tablet ? AppColors.bg : Colors.white,
-          tabletActions: [
-            AppButton(
-              label: 'Quay lại',
-              icon: AppIcons.back,
-              variant: ButtonVariant.secondary,
-              height: 44,
-              fontSize: 14,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              onPressed: () => goBack(context, '/ca'),
-            ),
-            const SizedBox(width: 10),
-            const ShiftChip(),
-            const SizedBox(width: 10),
-            const StaffChip(),
-          ],
-          phoneBottom: ready ? _phoneBottom() : null,
-          body: body,
+    final tablet = isTablet(context);
+    if (demo == DemoState.loading) {
+      // Khung "đang tải" chỉ là giao diện, không gọi API.
+      _model = const CountSheetModel();
+    } else {
+      if (widget.openConfirm) {
+        // Tải xong bảng thì mở sẵn hộp xác nhận (đường dẫn /ca/chot/xac-nhan).
+        ref.listen(
+          _provider.select(
+            (m) => m.sheet != null && !m.loading && m.error == null,
+          ),
+          (_, loaded) {
+            if (!loaded || _confirmOpened) return;
+            _confirmOpened = true;
+            _onClose(fromRoute: true);
+          },
         );
-      },
+      }
+      _model = ref.watch(_provider);
+    }
+    final workDate =
+        _model.sheet?.shift.workDate ??
+        ref.watch(sessionProvider.select((s) => s.shiftDate));
+    final error = demo == DemoState.loading ? null : _model.error;
+    final loading =
+        demo == DemoState.loading ||
+        (error == null && (_model.loading || _model.sheet == null));
+    final ready = !loading && error == null;
+
+    final Widget body;
+    if (loading) {
+      body = _Loading(tablet: tablet);
+    } else if (error != null) {
+      body = LoadErrorView(error: error, onRetry: _notifier.load);
+    } else {
+      body = tablet ? _tabletBody() : _phoneBody();
+    }
+
+    return AppPage(
+      tab: NavTab.shift,
+      title: workDate == null
+          ? 'Chốt ca'
+          : 'Chốt ca ngày ${dayMonth(workDate)}',
+      subtitle: tablet
+          ? 'App điền sẵn số trên sổ. Chỉ sửa những lô đếm thấy khác.'
+          : 'App điền sẵn số trên sổ, chỉ sửa lô khác',
+      onBack: () => goBack(context, '/ca'),
+      background: tablet ? AppColors.bg : Colors.white,
+      tabletActions: [
+        AppButton(
+          label: 'Quay lại',
+          icon: AppIcons.back,
+          variant: ButtonVariant.secondary,
+          height: 44,
+          fontSize: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          onPressed: () => goBack(context, '/ca'),
+        ),
+        const SizedBox(width: 10),
+        const ShiftChip(),
+        const SizedBox(width: 10),
+        const StaffChip(),
+      ],
+      phoneBottom: ready ? _phoneBottom() : null,
+      body: body,
     );
   }
 
@@ -262,7 +270,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     number: true,
     tone: _countTone(l),
     textInputAction: TextInputAction.next,
-    onChanged: (v) => _model.setCounted(l, CountField.parseQty(v)),
+    onChanged: (v) => _notifier.setCounted(l.lotId, CountField.parseQty(v)),
   );
 
   Widget _noteField(LotCount l, {String? hint}) => CountField(
@@ -270,7 +278,7 @@ class _CloseShiftScreenState extends State<CloseShiftScreen> {
     hint: hint,
     tone: _noteTone(l),
     textInputAction: TextInputAction.next,
-    onChanged: (v) => _model.setNote(l, v),
+    onChanged: (v) => _notifier.setNote(l.lotId, v),
   );
 
   /// Câu báo dưới thẻ lô (điện thoại): đếm vượt sổ hoặc lỗi máy chủ.
@@ -613,26 +621,28 @@ DateTime _nextShiftDate(DateTime workDate) {
 /// F03 Xác nhận chốt ca: tóm tắt ca, nhắc không hoàn tác.
 /// Bấm "Chốt ca" thì gửi `POST /shifts/current/close`; hộp đóng và trả về
 /// [CloseShiftResult] khi xong, hoặc [ApiException] để màn đếm tồn báo lỗi.
-class _CloseConfirmDialog extends StatefulWidget {
-  const _CloseConfirmDialog({required this.model, this.saving = false});
+class _CloseConfirmDialog extends ConsumerStatefulWidget {
+  const _CloseConfirmDialog({required this.provider, this.saving = false});
 
-  final CountSheetModel model;
+  /// Bảng đếm của màn đã mở hộp này.
+  final NotifierProvider<CountSheetNotifier, CountSheetModel> provider;
 
   /// `?demo=saving`: nút "Chốt ca" đang lưu.
   final bool saving;
 
   @override
-  State<_CloseConfirmDialog> createState() => _CloseConfirmDialogState();
+  ConsumerState<_CloseConfirmDialog> createState() =>
+      _CloseConfirmDialogState();
 }
 
-class _CloseConfirmDialogState extends State<_CloseConfirmDialog> {
+class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
   late bool _saving = widget.saving;
 
   Future<void> _confirm() async {
     setState(() => _saving = true);
     Object result;
     try {
-      result = await widget.model.close();
+      result = await ref.read(widget.provider.notifier).close();
     } on ApiException catch (e) {
       result = e;
     }
@@ -642,7 +652,7 @@ class _CloseConfirmDialogState extends State<_CloseConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final model = widget.model;
+    final model = ref.watch(widget.provider);
     final sheet = model.sheet!;
     final workDate = sheet.shift.workDate;
     final loss = model.lossText;
@@ -657,10 +667,19 @@ class _CloseConfirmDialogState extends State<_CloseConfirmDialog> {
         title: 'Chốt ca ngày ${dayMonth(workDate)}?',
         message:
             'Sau khi chốt không sửa được đơn và lần thu nợ của ca này. '
+            'Tiền đã thu của ca nộp về đầu mối để đầu mối xác nhận. '
             'Ca ngày ${dayMonth(_nextShiftDate(workDate))} tự mở ngay.',
         lines: [
           SummaryLine('Số đơn trong ca', '${sheet.ordersCount} đơn'),
           SummaryLine('Doanh thu', money(sheet.revenue)),
+          // Đầu mối đối chiếu theo hai khoản này lúc nhận tiền.
+          if (sheet.salesPaid != null) ...[
+            SummaryLine('Tiền bán hàng', money(sheet.salesPaid!)),
+            SummaryLine('Tiền thu nợ', money(sheet.debtCollected)),
+            if (sheet.cashRefunded > 0)
+              SummaryLine('Trả lại khách', 'trừ ${money(sheet.cashRefunded)}'),
+          ],
+          SummaryLine('Tiền nộp về đầu mối', money(sheet.collected)),
           SummaryLine('Hao hụt', loss.isNotEmpty ? loss : 'Không có'),
         ],
         actions: [

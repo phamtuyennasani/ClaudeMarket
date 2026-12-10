@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_client.dart';
+import 'session.dart';
 
 /// Khách của đơn đang tạo. [id] là `null` thì là khách lẻ (gửi `customer_id: null`).
 @immutable
@@ -140,18 +142,21 @@ class DraftLine {
 
 /// Đơn đang tạo ở màn Bán hàng (A02 đến A06). Dùng chung cho điện thoại và tablet.
 /// Bắt đầu rỗng, khách mặc định là khách lẻ.
-class OrderDraft extends ChangeNotifier {
-  /// Bản riêng (chế độ xem mẫu "đơn trống", bài thử). App dùng [instance].
-  OrderDraft();
+///
+/// Không đổi tại chỗ: đọc bằng `ref.watch(orderDraftProvider)`, sửa qua [OrderDraftNotifier]
+/// (`ref.read(orderDraftProvider.notifier)`). `const OrderDraft()` là một đơn trống, dùng
+/// cho chế độ xem mẫu "đơn trống" để không đụng tới đơn thật.
+@immutable
+class OrderDraft {
+  const OrderDraft({
+    this.customer = DraftCustomer.retail,
+    this.lines = const [],
+  });
 
-  static final instance = OrderDraft();
+  final DraftCustomer customer;
 
-  DraftCustomer customer = DraftCustomer.retail;
-  final List<DraftLine> lines = [];
-
-  /// Mã `Idempotency-Key` của lần lưu đang dở. Tạo khi bấm "Lưu đơn" lần đầu,
-  /// giữ tới khi lưu xong để mất mạng thì gửi lại đúng mã đó.
-  String? _saveKey;
+  /// Các dòng của đơn, theo thứ tự thêm. Không sửa được tại chỗ.
+  final List<DraftLine> lines;
 
   int get total => lines.fold(0, (sum, l) => sum + l.total);
   bool get isEmpty => lines.isEmpty;
@@ -160,13 +165,41 @@ class OrderDraft extends ChangeNotifier {
   bool containsProduct(int productId) =>
       lines.any((l) => l.productId == productId);
 
-  void setCustomer(DraftCustomer value) {
-    customer = value;
-    notifyListeners();
+  /// Nội dung `POST /sales/quote` và `POST /sales`.
+  Json saleBody({required int cashGiven}) => {
+    'customer_id': customer.id,
+    'cash_given': cashGiven,
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  OrderDraft _withLines(List<DraftLine> lines) =>
+      OrderDraft(customer: customer, lines: List.unmodifiable(lines));
+}
+
+/// Đơn đang tạo của app. Đổi tài khoản thì làm trống (xem [accountProvider]), để người sau
+/// không thấy đơn dở của người trước.
+final orderDraftProvider = NotifierProvider<OrderDraftNotifier, OrderDraft>(
+  OrderDraftNotifier.new,
+);
+
+class OrderDraftNotifier extends Notifier<OrderDraft> {
+  /// Mã `Idempotency-Key` của lần lưu đang dở. Tạo khi bấm "Lưu đơn" lần đầu,
+  /// giữ tới khi lưu xong để mất mạng thì gửi lại đúng mã đó.
+  String? _saveKey;
+
+  @override
+  OrderDraft build() {
+    ref.watch(accountProvider);
+    _saveKey = null;
+    return const OrderDraft();
   }
+
+  void setCustomer(DraftCustomer value) =>
+      state = OrderDraft(customer: value, lines: state.lines);
 
   /// Thêm dòng; trùng lô, cách bán và giá với một dòng có sẵn thì cộng dồn số lượng.
   void addLine(DraftLine line) {
+    final lines = [...state.lines];
     final i = lines.indexWhere(
       (l) => l.sameSaleAs(line) && l.unitPrice == line.unitPrice,
     );
@@ -175,33 +208,20 @@ class OrderDraft extends ChangeNotifier {
     } else {
       lines.add(line);
     }
-    notifyListeners();
+    state = state._withLines(lines);
   }
 
-  void updateLine(int index, DraftLine line) {
-    lines[index] = line;
-    notifyListeners();
-  }
+  void updateLine(int index, DraftLine line) =>
+      state = state._withLines([...state.lines]..[index] = line);
 
-  void removeLine(int index) {
-    lines.removeAt(index);
-    notifyListeners();
-  }
+  void removeLine(int index) =>
+      state = state._withLines([...state.lines]..removeAt(index));
 
   /// Sau khi lưu đơn: làm trống để bán đơn tiếp theo.
   void clear() {
-    customer = DraftCustomer.retail;
-    lines.clear();
     _saveKey = null;
-    notifyListeners();
+    state = const OrderDraft();
   }
-
-  /// Nội dung `POST /sales/quote` và `POST /sales`.
-  Json saleBody({required int cashGiven}) => {
-    'customer_id': customer.id,
-    'cash_given': cashGiven,
-    'lines': [for (final l in lines) l.toJson()],
-  };
 
   /// Mã cho header `Idempotency-Key` của lần lưu này.
   String get saveKey => _saveKey ??= ApiClient.newIdempotencyKey();

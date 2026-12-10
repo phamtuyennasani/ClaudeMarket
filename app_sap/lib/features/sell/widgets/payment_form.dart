@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../api/api_client.dart';
 import '../../../core/format.dart';
 import '../../../core/layout.dart';
+import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/order_draft.dart';
 import '../../../data/session.dart';
@@ -22,47 +24,52 @@ import 'lot_picker_sheet.dart';
 const kOfflineSaveMessage =
     'Mất kết nối mạng. Chưa lưu được đơn cho tới khi có mạng lại.';
 
-/// Trạng thái màn thanh toán (A05, H03).
-///
-/// Kết quả (trả đủ, một phần, ghi nợ, nợ sau đơn, tiền thối) lấy từ `POST /sales/quote`,
-/// gọi lại sau khi người dùng ngừng gõ 300 ms. "Lưu đơn" gửi `POST /sales` kèm
-/// `Idempotency-Key` giữ trong [OrderDraft] tới khi lưu xong.
+/// Một lần mở thanh toán (màn con hoặc hộp thoại). So theo đối tượng (không viết `==`):
+/// mỗi lần mở là một trạng thái mới của [paymentProvider], đóng thì trạng thái đó bị hủy.
+class PaymentOpening {
+  PaymentOpening({this.demoSaving = false});
+
+  /// Khung mẫu H03 (`?demo=saving`): chỉ hiện trạng thái đang lưu, vẫn cho đóng.
+  final bool demoSaving;
+}
+
+/// Trạng thái màn thanh toán (A05, H03), giữ bởi [PaymentNotifier].
 ///
 /// Số trên màn chụp từ đơn đang tạo và cập nhật khi đơn đổi (sửa dòng sau khi lô không đủ);
 /// lưu xong thì giữ nguyên số tới lúc chuyển sang hộp "Đã lưu đơn".
-class PaymentController extends ChangeNotifier {
-  PaymentController({int? initialGiven, this.demoSaving = false})
-    : saving = demoSaving {
-    _snapshot();
-    given = initialGiven ?? total;
-    _draft.addListener(_onDraftChanged);
-    if (lineCount > 0) _quoteNow();
-  }
+@immutable
+class PaymentState {
+  const PaymentState._({
+    required this.customer,
+    required this.total,
+    required this.lineCount,
+    required this.given,
+    required this.demoSaving,
+    this.saving = false,
+    this.saved = false,
+    this.quote,
+    this.quoteError,
+    this.saveError,
+  });
 
-  OrderDraft get _draft => OrderDraft.instance;
-
-  late DraftCustomer customer;
-  late int total;
-  late int lineCount;
-  late int given;
-  bool saving;
+  final DraftCustomer customer;
+  final int total;
+  final int lineCount;
+  final int given;
+  final bool saving;
 
   /// Khung mẫu H03 (`?demo=saving`): chỉ hiện trạng thái đang lưu, vẫn cho đóng.
   final bool demoSaving;
 
   /// Đã lưu xong, đang chuyển sang hộp "Đã lưu đơn".
-  bool saved = false;
+  final bool saved;
 
   /// Kết quả tính thử gần nhất và lỗi của lần tính gần nhất.
-  SaleQuote? quote;
-  Object? quoteError;
+  final SaleQuote? quote;
+  final Object? quoteError;
 
   /// Lỗi của lần bấm "Lưu đơn" gần nhất.
-  Object? saveError;
-
-  Timer? _debounce;
-  int _quoteSeq = 0;
-  bool _disposed = false;
+  final Object? saveError;
 
   /// Đang lưu thật thì không cho rời màn.
   bool get locked => saving && !demoSaving;
@@ -80,36 +87,90 @@ class PaymentController extends ChangeNotifier {
   bool get retrying =>
       saveError is ApiException && (saveError as ApiException).isNetwork;
 
-  void _snapshot() {
-    customer = _draft.customer;
-    total = _draft.total;
-    lineCount = _draft.lineCount;
+  static const _keep = Object();
+
+  PaymentState _copy({
+    DraftCustomer? customer,
+    int? total,
+    int? lineCount,
+    int? given,
+    bool? saving,
+    bool? saved,
+    Object? quote = _keep,
+    Object? quoteError = _keep,
+    Object? saveError = _keep,
+  }) => PaymentState._(
+    customer: customer ?? this.customer,
+    total: total ?? this.total,
+    lineCount: lineCount ?? this.lineCount,
+    given: given ?? this.given,
+    demoSaving: demoSaving,
+    saving: saving ?? this.saving,
+    saved: saved ?? this.saved,
+    quote: identical(quote, _keep) ? this.quote : quote as SaleQuote?,
+    quoteError: identical(quoteError, _keep) ? this.quoteError : quoteError,
+    saveError: identical(saveError, _keep) ? this.saveError : saveError,
+  );
+}
+
+/// Trạng thái của lần thanh toán đang mở, theo [PaymentOpening].
+final paymentProvider = NotifierProvider.autoDispose
+    .family<PaymentNotifier, PaymentState, PaymentOpening>(PaymentNotifier.new);
+
+/// Kết quả (trả đủ, một phần, ghi nợ, nợ sau đơn, tiền thối) lấy từ `POST /sales/quote`,
+/// gọi lại sau khi người dùng ngừng gõ 300 ms. "Lưu đơn" gửi `POST /sales` kèm
+/// `Idempotency-Key` giữ ở [OrderDraftNotifier] tới khi lưu xong.
+class PaymentNotifier extends Notifier<PaymentState> {
+  PaymentNotifier(this.opening);
+
+  final PaymentOpening opening;
+
+  Timer? _debounce;
+  int _quoteSeq = 0;
+
+  @override
+  PaymentState build() {
+    ref.onDispose(() => _debounce?.cancel());
+    ref.listen(orderDraftProvider, (_, draft) => _onDraftChanged(draft));
+    final draft = ref.read(orderDraftProvider);
+    final demoSaving = opening.demoSaving;
+    if (draft.lineCount > 0) unawaited(Future.microtask(_quoteNow));
+    return PaymentState._(
+      customer: draft.customer,
+      total: draft.total,
+      lineCount: draft.lineCount,
+      given: demoSaving ? kDemoGiven : draft.total,
+      demoSaving: demoSaving,
+      saving: demoSaving,
+    );
   }
 
-  void _onDraftChanged() {
-    if (saving || saved || _disposed) return;
-    final oldTotal = total;
-    _snapshot();
-    if (given == oldTotal) given = total;
-    saveError = null;
-    _notify();
-    if (lineCount > 0) _quoteNow();
+  void _onDraftChanged(OrderDraft draft) {
+    if (state.saving || state.saved) return;
+    state = state._copy(
+      customer: draft.customer,
+      total: draft.total,
+      lineCount: draft.lineCount,
+      given: state.given == state.total ? draft.total : null,
+      saveError: null,
+    );
+    if (draft.lineCount > 0) _quoteNow();
   }
 
   void setGiven(int value) {
-    if (value == given || saving) return;
-    given = value;
+    if (value == state.given || state.saving) return;
     // Lỗi nghiệp vụ của lần lưu trước không còn đúng khi đã đổi số; mất mạng thì giữ để bấm "Lưu lại".
-    if (!retrying) saveError = null;
-    _notify();
+    state = state.retrying
+        ? state._copy(given: value)
+        : state._copy(given: value, saveError: null);
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), _quoteNow);
   }
 
   /// Phím của [NumberPad]: '0'..'9', '000', 'del'.
   void onKey(String key) {
-    if (saving) return;
-    var digits = given == 0 ? '' : '$given';
+    if (state.saving) return;
+    var digits = state.given == 0 ? '' : '${state.given}';
     digits = key == 'del'
         ? (digits.isEmpty ? '' : digits.substring(0, digits.length - 1))
         : digits + key;
@@ -122,82 +183,63 @@ class PaymentController extends ChangeNotifier {
 
   Future<void> _quoteNow() async {
     _debounce?.cancel();
-    if (lineCount == 0 || saved) return;
+    if (!ref.mounted || state.lineCount == 0 || state.saved) return;
     final seq = ++_quoteSeq;
+    final body = ref.read(orderDraftProvider).saleBody(cashGiven: state.given);
     try {
-      final result = await quoteSale(_draft.saleBody(cashGiven: given));
-      if (_disposed || seq != _quoteSeq) return;
-      quote = result;
-      quoteError = null;
+      final result = await quoteSale(body);
+      if (!ref.mounted || seq != _quoteSeq) return;
+      state = state._copy(quote: result, quoteError: null);
     } on Object catch (e) {
-      if (_disposed || seq != _quoteSeq) return;
-      quoteError = e;
+      if (!ref.mounted || seq != _quoteSeq) return;
+      state = state._copy(quoteError: e);
     }
-    _notify();
   }
 
   /// `POST /sales`. Thành công thì làm trống đơn đang tạo và tải lại `GET /me`.
   /// Lô không đủ (409) thì tải lại danh mục để số còn trên thẻ đúng.
   Future<SavedSale?> save() async {
-    if (!canSave) return null;
+    if (!state.canSave) return null;
     _debounce?.cancel();
-    saving = true;
-    saveError = null;
-    _notify();
-    final draft = _draft;
+    state = state._copy(saving: true, saveError: null);
+    // Lấy sẵn trước khi chờ máy chủ: lưu xong mà màn đã đóng thì vẫn phải làm trống đơn.
+    final draft = ref.read(orderDraftProvider.notifier);
+    final lastSale = ref.read(lastSavedSaleProvider.notifier);
+    final session = ref.read(sessionProvider.notifier);
+    final catalog = ref.read(sellCatalogProvider.notifier);
     try {
       final sale = await createSale(
-        draft.saleBody(cashGiven: given),
+        ref.read(orderDraftProvider).saleBody(cashGiven: state.given),
         idempotencyKey: draft.saveKey,
       );
-      SellSession.lastSale = sale;
-      saved = true;
-      saving = false;
+      lastSale.set(sale);
+      // Đánh dấu đã lưu trước khi làm trống đơn, để số trên màn không nhảy về 0.
+      if (ref.mounted) state = state._copy(saved: true, saving: false);
       draft.clear();
       // Chip ca và "đơn thứ N" đổi theo đơn vừa lưu. Danh mục tự tải lại khi
       // màn Bán hàng mở hộp "Đã lưu đơn".
-      unawaited(_quietly(AppSession.instance.refreshMe));
-      _notify();
+      session.refreshMeQuietly();
       return sale;
     } on Object catch (e) {
-      saving = false;
-      saveError = e;
       if (e is ApiException) {
         // Mã đã dùng cho một nội dung khác: lần gửi trước đã lưu được ở máy chủ.
         if (e.code == 'IDEMPOTENCY_KEY_REUSED') draft.dropSaveKey();
-        if (e.code == 'LOT_INSUFFICIENT') {
-          unawaited(_quietly(SellCatalog.instance.load));
-        }
+        // Chỉ là làm mới phụ: `load` tự giữ lỗi, không ném ra.
+        if (e.code == 'LOT_INSUFFICIENT') unawaited(catalog.load());
       }
-      _notify();
+      if (ref.mounted) state = state._copy(saving: false, saveError: e);
       return null;
     }
-  }
-
-  static Future<void> _quietly(Future<Object?> Function() call) async {
-    try {
-      await call();
-    } on Object {
-      // Chỉ là làm mới phụ, lỗi thì để lần sau.
-    }
-  }
-
-  void _notify() {
-    if (!_disposed) notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    _debounce?.cancel();
-    _draft.removeListener(_onDraftChanged);
-    super.dispose();
   }
 }
 
 /// Phụ đề màn thanh toán: "Quán cơm Út Mười, 3 dòng, chỉ nhận tiền mặt".
-String paymentSubtitle(PaymentController c, {bool tablet = false}) =>
-    '${tablet ? 'Đơn của ' : ''}${c.customer.name}, ${c.lineCount} dòng, chỉ nhận tiền mặt';
+String paymentSubtitle(
+  DraftCustomer customer,
+  int lineCount, {
+  bool tablet = false,
+}) =>
+    '${tablet ? 'Đơn của ' : ''}${customer.name}, $lineCount dòng, chỉ nhận tiền mặt';
 
 /// Mở thanh toán: tablet là hộp giữa 760 có bàn phím số, điện thoại là màn con.
 Future<void> openPayment(
@@ -210,33 +252,35 @@ Future<void> openPayment(
     context.push('/ban-hang/thanh-toan$demo');
     return;
   }
-  final c = PaymentController(
-    initialGiven: demoSaving ? kDemoGiven : null,
-    demoSaving: demoSaving,
-  );
+  final opening = PaymentOpening(demoSaving: demoSaving);
+  final draft = context.providers.read(orderDraftProvider);
   final saved = await showAppModal<bool>(
     context,
     title: 'Thanh toán',
-    subtitle: paymentSubtitle(c, tablet: true),
+    subtitle: paymentSubtitle(draft.customer, draft.lineCount, tablet: true),
     tabletWidth: 760,
-    builder: (context) => PaymentForm(controller: c, disposeController: true),
-    footer: (context) => ListenableBuilder(
-      listenable: c,
-      builder: (context, _) => ModalFooter(
-        actions: [
-          AppButton(
-            label: 'Quay lại',
-            variant: ButtonVariant.secondary,
-            onPressed: c.saving ? null : () => Navigator.of(context).pop(false),
-          ),
-          SaveOrderButton(
-            controller: c,
-            expand: false,
-            offline: offline,
-            onSaved: () => Navigator.of(context).pop(true),
-          ),
-        ],
-      ),
+    builder: (context) => PaymentForm(opening: opening),
+    footer: (context) => Consumer(
+      builder: (context, ref, _) {
+        final saving = ref.watch(
+          paymentProvider(opening).select((s) => s.saving),
+        );
+        return ModalFooter(
+          actions: [
+            AppButton(
+              label: 'Quay lại',
+              variant: ButtonVariant.secondary,
+              onPressed: saving ? null : () => Navigator.of(context).pop(false),
+            ),
+            SaveOrderButton(
+              opening: opening,
+              expand: false,
+              offline: offline,
+              onSaved: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        );
+      },
     ),
   );
   if (saved == true && context.mounted) context.go('/ban-hang/da-luu');
@@ -246,25 +290,25 @@ Future<void> openPayment(
 const kDemoGiven = 1000000;
 
 /// Nút "Lưu đơn" / "Đang lưu đơn" (H03) / "Lưu lại" (sau khi mất mạng).
-class SaveOrderButton extends StatelessWidget {
+class SaveOrderButton extends ConsumerWidget {
   const SaveOrderButton({
     super.key,
-    required this.controller,
+    required this.opening,
     required this.onSaved,
     this.expand = true,
     this.offline = false,
     this.height = 48,
   });
 
-  final PaymentController controller;
+  final PaymentOpening opening;
   final VoidCallback onSaved;
   final bool expand;
   final bool offline;
   final double height;
 
   @override
-  Widget build(BuildContext context) {
-    final c = controller;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(paymentProvider(opening));
     return AppButton(
       label: c.saving ? 'Đang lưu đơn' : (c.retrying ? 'Lưu lại' : 'Lưu đơn'),
       icon: AppIcons.check,
@@ -277,7 +321,9 @@ class SaveOrderButton extends StatelessWidget {
                 showToast(context, kOfflineSaveMessage);
                 return;
               }
-              final result = await c.save();
+              final result = await ref
+                  .read(paymentProvider(opening).notifier)
+                  .save();
               if (result != null && context.mounted) onSaved();
             }
           : null,
@@ -287,49 +333,50 @@ class SaveOrderButton extends StatelessWidget {
 
 /// Thân màn thanh toán: tổng đơn, nợ cũ, tiền khách đưa, chip gợi ý, khối "Kết quả".
 /// Tablet có thêm bàn phím số bên phải.
-class PaymentForm extends StatefulWidget {
-  const PaymentForm({
-    super.key,
-    required this.controller,
-    this.disposeController = false,
-  });
+class PaymentForm extends ConsumerStatefulWidget {
+  const PaymentForm({super.key, required this.opening});
 
-  final PaymentController controller;
-
-  /// Hủy [controller] khi thân bị gỡ (dùng trong hộp thoại).
-  final bool disposeController;
+  final PaymentOpening opening;
 
   @override
-  State<PaymentForm> createState() => _PaymentFormState();
+  ConsumerState<PaymentForm> createState() => _PaymentFormState();
 }
 
-class _PaymentFormState extends State<PaymentForm> {
-  PaymentController get c => widget.controller;
-  late final _given = TextEditingController(text: _format(c.given));
+class _PaymentFormState extends ConsumerState<PaymentForm> {
+  final _given = TextEditingController();
+
+  /// Trạng thái và các dòng của đơn đang hiện, đọc ở đầu [build].
+  late PaymentState c;
+  late List<DraftLine> _lines;
+
+  PaymentNotifier get _payment =>
+      ref.read(paymentProvider(widget.opening).notifier);
 
   static String _format(int v) => v == 0 ? '' : number(v);
 
   @override
   void initState() {
     super.initState();
-    c.addListener(_sync);
-  }
-
-  void _sync() {
-    if (parseMoney(_given.text) != c.given) _given.text = _format(c.given);
-    setState(() {});
+    _given.text = _format(ref.read(paymentProvider(widget.opening)).given);
   }
 
   @override
   void dispose() {
-    c.removeListener(_sync);
-    if (widget.disposeController) c.dispose();
     _given.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Số tiền đổi từ chip gợi ý, bàn phím số hoặc khi đơn đổi: nạp lại vào ô nhập.
+    ref.listen(paymentProvider(widget.opening).select((s) => s.given), (
+      _,
+      given,
+    ) {
+      if (parseMoney(_given.text) != given) _given.text = _format(given);
+    });
+    c = ref.watch(paymentProvider(widget.opening));
+    _lines = ref.watch(orderDraftProvider.select((d) => d.lines));
     final tablet = isTablet(context);
     final form = _form(tablet);
     return PopScope(
@@ -342,7 +389,11 @@ class _PaymentFormState extends State<PaymentForm> {
                 const SizedBox(width: 20),
                 SizedBox(
                   width: 250,
-                  child: NumberPad(onKey: c.onKey, keyHeight: 54, gap: 8),
+                  child: NumberPad(
+                    onKey: _payment.onKey,
+                    keyHeight: 54,
+                    gap: 8,
+                  ),
                 ),
               ],
             )
@@ -375,7 +426,7 @@ class _PaymentFormState extends State<PaymentForm> {
           enabled: enabled,
           keyboardType: tablet ? TextInputType.none : TextInputType.number,
           inputFormatters: [MoneyInputFormatter()],
-          onChanged: (t) => c.setGiven(parseMoney(t)),
+          onChanged: (t) => _payment.setGiven(parseMoney(t)),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -386,21 +437,21 @@ class _PaymentFormState extends State<PaymentForm> {
               label: 'Đủ ${money(c.total)}',
               height: 44,
               selected: c.given == c.total,
-              onTap: enabled ? () => c.setGiven(c.total) : null,
+              onTap: enabled ? () => _payment.setGiven(c.total) : null,
             ),
             for (final v in suggestions)
               ChoiceChipButton(
                 label: money(v),
                 height: 44,
                 selected: c.given == v,
-                onTap: enabled ? () => c.setGiven(v) : null,
+                onTap: enabled ? () => _payment.setGiven(v) : null,
               ),
             if (!c.retail)
               ChoiceChipButton(
                 label: 'Ghi nợ cả đơn',
                 height: 44,
                 selected: c.given == 0,
-                onTap: enabled ? () => c.setGiven(0) : null,
+                onTap: enabled ? () => _payment.setGiven(0) : null,
               ),
           ],
         ),
@@ -456,15 +507,14 @@ class _PaymentFormState extends State<PaymentForm> {
             ? 'Mất kết nối mạng, đơn chưa lưu. Có mạng lại thì bấm "Lưu lại", máy chủ không tạo hai đơn.'
             : 'Mất kết nối mạng, chưa tính được kết quả.';
         if (!saving) {
-          action = _calloutButton('Tính lại', c.requote);
+          action = _calloutButton('Tính lại', _payment.requote);
         }
       } else if (error.code == 'LOT_INSUFFICIENT') {
         final lotId = error.meta.integerOrNull('lot_id');
         final remaining = error.meta.numberOrNull('remaining_qty');
-        final draft = OrderDraft.instance;
-        final index = draft.lines.indexWhere((l) => l.lotId == lotId);
+        final index = _lines.indexWhere((l) => l.lotId == lotId);
         if (index >= 0) {
-          final line = draft.lines[index];
+          final line = _lines[index];
           if (remaining != null) {
             text =
                 '${error.message} Lô nhận ${dayMonth(line.lotReceivedAt)} chỉ còn ${qty(remaining)} ${line.baseUnit}.';

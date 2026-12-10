@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
@@ -20,26 +21,21 @@ import 'widgets/stat_strip.dart';
 /// D01 Tồn kho của sạp (`GET /stock`). Kèm I05 (`?demo=empty`) và khung đang tải (`?demo=loading`).
 ///
 /// [openLotId]: mở thẳng `/ton-kho/:lotId` trên tablet thì hiện ngăn chi tiết lô (D02).
-class StockScreen extends StatefulWidget {
+class StockScreen extends ConsumerStatefulWidget {
   const StockScreen({super.key, this.openLotId});
   final String? openLotId;
 
   @override
-  State<StockScreen> createState() => _StockScreenState();
+  ConsumerState<StockScreen> createState() => _StockScreenState();
 }
 
-class _StockScreenState extends State<StockScreen> {
-  StockData? _data;
-  Object? _error;
-
+class _StockScreenState extends ConsumerState<StockScreen> {
   /// Sản phẩm đang mở danh sách lô. Mặc định mở sản phẩm đầu tiên như Figma.
   Set<int>? _expanded;
 
   @override
   void initState() {
     super.initState();
-    stockRevision.addListener(_load);
-    _load();
     final id = widget.openLotId;
     if (id != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -53,24 +49,7 @@ class _StockScreenState extends State<StockScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    stockRevision.removeListener(_load);
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final data = await fetchStock();
-      if (!mounted) return;
-      setState(() {
-        _data = data;
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
-  }
+  Future<void> _load() => ref.read(stockProvider.notifier).load();
 
   void _toggle(int productId) => setState(() {
     final s = _expanded!;
@@ -90,16 +69,18 @@ class _StockScreenState extends State<StockScreen> {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
     final empty = demo == DemoState.empty;
+    final stock = ref.watch(stockProvider);
+    final data = stock.data;
+    final error = stock.error;
     final products = empty
         ? const <StockProduct>[]
-        : _data?.products ?? const <StockProduct>[];
+        : data?.products ?? const <StockProduct>[];
     final summary = empty
         ? StockSummary.empty
-        : _data?.summary ?? StockSummary.empty;
+        : data?.summary ?? StockSummary.empty;
     if (products.isNotEmpty) _expanded ??= {products.first.id};
     final loading =
-        demo == DemoState.loading ||
-        (!empty && _data == null && _error == null);
+        demo == DemoState.loading || (!empty && data == null && error == null);
     final h = tablet ? 20.0 : 16.0;
     final gap = SizedBox(height: tablet ? 14 : 10);
     final strip = _summaryStrip(summary, tablet, loading);
@@ -116,13 +97,10 @@ class _StockScreenState extends State<StockScreen> {
           ],
         ],
       );
-    } else if (_error != null && !empty && _data == null) {
+    } else if (error != null && !empty && data == null) {
       body = LoadErrorView(
-        error: _error!,
-        onRetry: () {
-          setState(() => _error = null);
-          _load();
-        },
+        error: error,
+        onRetry: ref.read(stockProvider.notifier).retry,
       );
     } else if (products.isEmpty) {
       final padding = EdgeInsets.fromLTRB(h, tablet ? 16 : 14, h, 20);
@@ -187,16 +165,18 @@ class _StockScreenState extends State<StockScreen> {
       );
     }
 
+    final stallName = ref.watch(sessionProvider.select((s) => s.stallName));
     return AppPage(
       tab: NavTab.stock,
       title: 'Tồn kho',
-      subtitle:
-          'Số trên sổ của ${AppSession.instance.stallName}, cập nhật sau mỗi đơn',
+      subtitle: 'Số trên sổ của $stallName, cập nhật sau mỗi đơn',
       background: tablet ? AppColors.bg : Colors.white,
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.bell,
-          badge: AppSession.instance.unreadNotifications,
+          badge: ref.watch(
+            sessionProvider.select((s) => s.unreadNotifications),
+          ),
           tooltip: 'Thông báo',
           onPressed: () => context.go('/thong-bao'),
         ),

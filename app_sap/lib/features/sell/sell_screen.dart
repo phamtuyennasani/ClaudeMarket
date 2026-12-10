@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
@@ -32,7 +33,7 @@ import 'widgets/view_order_bar.dart';
 /// Khung phụ: `?demo=loading` (H01), `empty` (đơn trống), `empty-stock` (I01),
 /// `no-result` (I02), `offline` (A07), `saving` (H03, mở thanh toán đang lưu).
 /// [showSaved] dùng cho `/ban-hang/da-luu` (A06): mở ngăn "Đã lưu đơn" trên màn này.
-class SellScreen extends StatefulWidget {
+class SellScreen extends ConsumerStatefulWidget {
   const SellScreen({
     super.key,
     this.demo = DemoState.normal,
@@ -45,19 +46,21 @@ class SellScreen extends StatefulWidget {
   final bool showSaved;
 
   @override
-  State<SellScreen> createState() => _SellScreenState();
+  ConsumerState<SellScreen> createState() => _SellScreenState();
 }
 
-class _SellScreenState extends State<SellScreen> {
+class _SellScreenState extends ConsumerState<SellScreen> {
   final _search = TextEditingController();
 
-  /// Đơn trống riêng cho chế độ xem mẫu "đơn trống": không đụng tới đơn thật.
-  final _demoDraft = OrderDraft();
+  /// Đơn đang hiện, danh mục và các số của phiên, đọc ở đầu [build]. Chế độ xem mẫu
+  /// "đơn trống" hiện một đơn trống riêng, không đụng tới đơn thật.
+  late OrderDraft _draft;
+  late SellCatalog _data;
+  late String _subtitle;
+  late int _unread;
 
-  SellCatalog get _data => SellCatalog.instance;
   bool get _demoEmptyDraft =>
       widget.demo == DemoState.empty || widget.emptyStock;
-  OrderDraft get _draft => _demoEmptyDraft ? _demoDraft : OrderDraft.instance;
   bool get _offline => widget.demo == DemoState.offline;
 
   /// Chế độ xem mẫu ép trạng thái, không cần dữ liệu thật.
@@ -91,7 +94,6 @@ class _SellScreenState extends State<SellScreen> {
   @override
   void dispose() {
     _search.dispose();
-    _demoDraft.dispose();
     super.dispose();
   }
 
@@ -101,7 +103,8 @@ class _SellScreenState extends State<SellScreen> {
       if (!mounted) return;
       if (!_forced) _load();
       if (widget.showSaved) _openSaved();
-      if (widget.demo == DemoState.saving && !_draft.isEmpty) {
+      if (widget.demo == DemoState.saving &&
+          !ref.read(orderDraftProvider).isEmpty) {
         openPayment(context, demoSaving: true);
       }
     });
@@ -109,8 +112,10 @@ class _SellScreenState extends State<SellScreen> {
 
   /// `GET /sell/products`. Đã có danh mục cũ mà tải lại lỗi thì giữ danh mục cũ và báo lỗi.
   Future<void> _load() async {
-    final error = await _data.load();
-    if (error != null && mounted && _data.products != null) {
+    final error = await ref.read(sellCatalogProvider.notifier).load();
+    if (error != null &&
+        mounted &&
+        ref.read(sellCatalogProvider).products != null) {
       showApiError(context, error);
     }
   }
@@ -119,8 +124,7 @@ class _SellScreenState extends State<SellScreen> {
   /// thì hiện đơn mới nhất của ca (`GET /sales`).
   Future<void> _openSaved() async {
     final openedAt = currentPath(context);
-    var sale = SellSession.lastSale;
-    SellSession.lastSale = null;
+    var sale = ref.read(lastSavedSaleProvider.notifier).take();
     if (sale == null) {
       try {
         sale = await fetchLatestSale();
@@ -161,7 +165,7 @@ class _SellScreenState extends State<SellScreen> {
       showLotPicker(context, productId: p.id, productName: p.name);
 
   void _editLine(int i) {
-    final line = _draft.lines[i];
+    final line = ref.read(orderDraftProvider).lines[i];
     showLotPicker(
       context,
       productId: line.productId,
@@ -170,20 +174,27 @@ class _SellScreenState extends State<SellScreen> {
     );
   }
 
-  String get _subtitle => widget.demo == DemoState.loading
-      ? AppSession.instance.stallName
-      : sellSubtitle();
+  void _removeLine(int i) =>
+      ref.read(orderDraftProvider.notifier).removeLine(i);
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([_draft, AppSession.instance, _data]),
-      builder: (context, _) => Adaptive(phone: _phone, tablet: _tablet),
+    _draft = _demoEmptyDraft
+        ? const OrderDraft()
+        : ref.watch(orderDraftProvider);
+    _data = ref.watch(sellCatalogProvider);
+    final stallName = ref.watch(sessionProvider.select((s) => s.stallName));
+    final nextOrderNo = ref.watch(
+      sessionProvider.select((s) => s.shift?.nextOrderNo),
     );
+    _subtitle = widget.demo == DemoState.loading
+        ? stallName
+        : sellSubtitle(stallName: stallName, nextOrderNo: nextOrderNo);
+    _unread = ref.watch(sessionProvider.select((s) => s.unreadNotifications));
+    return Adaptive(phone: _phone, tablet: _tablet);
   }
 
   Widget _phone(BuildContext context) {
-    final session = AppSession.instance;
     return AppPage(
       tab: NavTab.sell,
       title: 'Bán hàng',
@@ -198,7 +209,7 @@ class _SellScreenState extends State<SellScreen> {
         IconSquareButton(
           icon: AppIcons.bell,
           tooltip: 'Thông báo',
-          badge: session.unreadNotifications,
+          badge: _unread,
           onPressed: () => context.go('/thong-bao'),
         ),
       ],
@@ -286,6 +297,7 @@ class _SellScreenState extends State<SellScreen> {
                       loading: _loading,
                       onCustomerTap: () => showCustomerPicker(context),
                       onLineTap: _editLine,
+                      onLineDelete: _removeLine,
                       onPay: () => openPayment(context, offline: _offline),
                     ),
                   ),

@@ -1,4 +1,5 @@
 import '../../api/api_client.dart';
+import '../../core/paged.dart';
 
 /// Trạng thái phiếu theo cách app hiện (`app_state` của API).
 enum ReceiptState {
@@ -227,8 +228,17 @@ class Receipt {
   bool get isPricing => status == 'short' || status == 'received';
 }
 
-/// Một trang danh sách phiếu kèm số đếm của hai thẻ.
-class ReceiptList {
+/// Thẻ của danh sách phiếu ở C01 (`tab` của `GET /receipts`).
+enum ReceiptTab {
+  /// Cần làm: chờ nhận hàng, hoặc còn dòng chưa có giá báo.
+  todo,
+
+  /// Đã xong: đủ giá báo, đã hoàn tất hoặc đã hủy.
+  done,
+}
+
+/// Các trang đã tải của danh sách phiếu kèm số đếm của hai thẻ.
+class ReceiptList implements PagedData<ReceiptList> {
   const ReceiptList({
     required this.todoCount,
     required this.doneCount,
@@ -252,12 +262,15 @@ class ReceiptList {
   final int todoCount;
   final int doneCount;
   final List<Receipt> receipts;
+  @override
   final int page;
   final int lastPage;
 
+  @override
   bool get hasMore => page < lastPage;
 
   /// Nối trang sau vào trang đang có.
+  @override
   ReceiptList append(ReceiptList next) => ReceiptList(
     todoCount: next.todoCount,
     doneCount: next.doneCount,
@@ -269,12 +282,12 @@ class ReceiptList {
 
 ApiClient get _api => ApiClient.instance;
 
-/// `GET /receipts?tab=todo|done`. [tab] là `todo` (Cần làm) hoặc `done` (Đã xong).
-Future<ReceiptList> fetchReceipts(String tab, {int page = 1}) async =>
+/// `GET /receipts?tab=todo|done`: một trang phiếu của thẻ [tab].
+Future<ReceiptList> fetchReceipts(ReceiptTab tab, {int page = 1}) async =>
     ReceiptList.fromJson(
       await _api.get(
         '/receipts',
-        query: {'tab': tab, 'page': page > 1 ? page : null},
+        query: {'tab': tab.name, 'page': page > 1 ? page : null},
       ),
     );
 

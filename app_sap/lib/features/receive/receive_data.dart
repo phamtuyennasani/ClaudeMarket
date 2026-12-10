@@ -1,21 +1,49 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
+import '../../core/paged.dart';
+import '../../core/riverpod.dart';
 import '../../data/session.dart';
 import 'receive_api.dart';
 
-/// Tăng mỗi khi một phiếu đổi trên máy chủ (nhận hàng, lưu giá báo, tải ảnh lỗi 409).
-/// Các màn nhận hàng đang mở nghe cái này để tải lại.
-final receiptsRevision = ValueNotifier<int>(0);
-
-void receiptsChanged() => receiptsRevision.value++;
+/// Tăng mỗi khi một phiếu đổi trên máy chủ (nhận hàng, lưu giá báo, tải ảnh lỗi 409):
+/// `ref.read(receiptsRevisionProvider.notifier).bump()`. Danh sách phiếu ([receiptsProvider])
+/// và màn kiểm hàng đang mở nghe số này để tải lại.
+final receiptsRevisionProvider = NotifierProvider<Revision, int>(Revision.new);
 
 /// Ảnh tối đa 15 MB (theo `config/market.php` của backend).
 const kImageMaxMb = 15;
 
 /// Video tối đa bao nhiêu MB. Mặc định 200; chủ đầu mối đổi ở CRM. Gặp `MEDIA_TOO_LARGE`
 /// thì cập nhật theo `meta.max_mb` máy chủ trả về.
-int videoMaxMb = 200;
+final videoMaxMbProvider = NotifierProvider<VideoMaxMb, int>(VideoMaxMb.new);
+
+class VideoMaxMb extends Notifier<int> {
+  @override
+  int build() {
+    // Tài khoản khác có thể thuộc đầu mối khác: về lại mặc định.
+    ref.watch(accountProvider);
+    return 200;
+  }
+
+  /// Máy chủ vừa báo giới hạn đang dùng (`meta.max_mb`).
+  void setFromServer(int maxMb) {
+    if (ref.mounted) state = maxMb;
+  }
+}
+
+/// Tải lại số trên nút Nhận hàng sau một lệnh ghi. Lỗi thì bỏ qua: số sẽ đúng lại ở lần
+/// tải sau. [session] lấy trước khi gọi máy chủ, vì màn gọi có thể đã đóng lúc lệnh xong.
+Future<void> refreshReceiveBadges(SessionNotifier session) async {
+  try {
+    await session.refreshBadges();
+  } on Exception {
+    // Bỏ qua.
+  }
+}
 
 /// "Bịch 10 kg, trên phiếu 50"
 String lineSubtitle(ReceiptLine l) =>
@@ -34,12 +62,13 @@ double? parseQtyInput(String text) {
   return t.isEmpty ? null : double.tryParse(t);
 }
 
-/// Dòng thứ nhất trên thẻ phiếu ở màn C01.
-String receiptSummaryLine(Receipt r) {
+/// Dòng thứ nhất trên thẻ phiếu ở màn C01. [shiftDate] là ngày của ca đang mở
+/// (`Session.shiftDate`), để biết phiếu gửi "hôm nay" hay ngày khác.
+String receiptSummaryLine(Receipt r, {required DateTime? shiftDate}) {
   final rec = r.receivedAt;
   switch (r.state) {
     case ReceiptState.needsReceive:
-      final today = AppSession.instance.shiftDate ?? r.sentAt;
+      final today = shiftDate ?? r.sentAt;
       final sameDay =
           r.sentAt.year == today.year &&
           r.sentAt.month == today.month &&
@@ -81,24 +110,41 @@ String receiptDetailLine(Receipt r) {
   }
 }
 
-/// Phần kiểm của một dòng ở C02, chưa gửi máy chủ.
-class LineCheck {
-  LineCheck(this.line, {this.received, this.price})
-    : media = List.of(line.media);
+/// Đánh dấu "giữ nguyên" cho tham số nhận được `null` của các hàm `_copy`.
+const _keep = Object();
 
-  ReceiptLine line;
+/// Phần kiểm của một dòng ở C02, chưa gửi máy chủ.
+@immutable
+class LineCheck {
+  const LineCheck._({
+    required this.line,
+    required this.received,
+    required this.price,
+    required this.media,
+    this.uploading = 0,
+  });
+
+  /// Dòng chưa kiểm: giá bán mặc định điền sẵn theo giá trên phiếu, không có thì giá gợi ý.
+  factory LineCheck.of(ReceiptLine line) => LineCheck._(
+    line: line,
+    received: null,
+    price: line.defaultSalePrice ?? line.suggestedSalePrice,
+    media: line.media,
+  );
+
+  final ReceiptLine line;
 
   /// Số thực nhận; `null` là chưa kiểm.
-  double? received;
+  final double? received;
 
   /// Giá bán mặc định của lô sẽ tạo.
-  int? price;
+  final int? price;
 
   /// Ảnh, video đã tải lên máy chủ.
-  List<ReceiptMedia> media;
+  final List<ReceiptMedia> media;
 
   /// Số tệp đang tải lên.
-  int uploading = 0;
+  final int uploading;
 
   bool get isPending => received == null;
   bool get isFull => received != null && received! >= line.expectedQty;
@@ -122,22 +168,44 @@ class LineCheck {
     ];
     return parts.isEmpty ? 'Thêm' : parts.join(', ');
   }
+
+  LineCheck _copy({
+    ReceiptLine? line,
+    Object? received = _keep,
+    Object? price = _keep,
+    List<ReceiptMedia>? media,
+    int? uploading,
+  }) => LineCheck._(
+    line: line ?? this.line,
+    received: identical(received, _keep) ? this.received : received as double?,
+    price: identical(price, _keep) ? this.price : price as int?,
+    media: media ?? this.media,
+    uploading: uploading ?? this.uploading,
+  );
 }
 
 /// Bản kiểm hàng đang làm dở của một phiếu (C02), dùng chung với hộp xác nhận C03.
-/// Giữ lại khi người dùng rời màn rồi quay lại, bỏ khi nhận hàng xong.
-class ReceiptCheck extends ChangeNotifier {
-  ReceiptCheck(this.receipt)
-    : lines = [
-        for (final l in receipt.lines)
-          LineCheck(l, price: l.defaultSalePrice ?? l.suggestedSalePrice),
-      ];
+/// Giữ trong [receiptChecksProvider]: còn nguyên khi người dùng rời màn rồi quay lại,
+/// bỏ khi nhận hàng xong.
+@immutable
+class ReceiptCheck {
+  const ReceiptCheck._({
+    required this.receipt,
+    required this.lines,
+    this.priceErrorLineId,
+  });
 
-  Receipt receipt;
+  /// Bản kiểm mới của [receipt]: chưa dòng nào kiểm.
+  factory ReceiptCheck.of(Receipt receipt) => ReceiptCheck._(
+    receipt: receipt,
+    lines: [for (final l in receipt.lines) LineCheck.of(l)],
+  );
+
+  final Receipt receipt;
   final List<LineCheck> lines;
 
   /// Dòng máy chủ báo thiếu giá bán mặc định (`DEFAULT_PRICE_REQUIRED`).
-  int? priceErrorLineId;
+  final int? priceErrorLineId;
 
   List<LineCheck> get pending => lines.where((l) => l.isPending).toList();
   List<LineCheck> get full => lines.where((l) => l.isFull).toList();
@@ -151,35 +219,17 @@ class ReceiptCheck extends ChangeNotifier {
     return null;
   }
 
-  void setReceived(LineCheck l, double? value) {
-    l.received = value;
-    notifyListeners();
-  }
-
-  void setPrice(LineCheck l, int? value) {
-    l.price = value;
-    if (priceErrorLineId == l.line.id) priceErrorLineId = null;
-    notifyListeners();
-  }
-
-  void touch() => notifyListeners();
-
   /// Nhận bản mới từ máy chủ: giữ số đã kiểm của các dòng còn trên phiếu, lấy lại ảnh, video.
-  void update(Receipt fresh) {
+  ReceiptCheck updated(Receipt fresh) {
     final old = {for (final l in lines) l.line.id: l};
-    receipt = fresh;
-    lines
-      ..clear()
-      ..addAll([
+    return ReceiptCheck._(
+      receipt: fresh,
+      lines: [
         for (final l in fresh.lines)
-          if (old[l.id] case final prev?)
-            (prev
-              ..line = l
-              ..media = List.of(l.media))
-          else
-            LineCheck(l, price: l.defaultSalePrice ?? l.suggestedSalePrice),
-      ]);
-    notifyListeners();
+          old[l.id]?._copy(line: l, media: l.media) ?? LineCheck.of(l),
+      ],
+      priceErrorLineId: priceErrorLineId,
+    );
   }
 
   /// Nội dung gửi `POST /receipts/{id}/receive`: đủ mọi dòng.
@@ -191,35 +241,184 @@ class ReceiptCheck extends ChangeNotifier {
         defaultSalePrice: l.price != null && l.price! > 0 ? l.price : null,
       ),
   ];
+
+  ReceiptCheck _withLine(int lineId, LineCheck Function(LineCheck l) change) =>
+      ReceiptCheck._(
+        receipt: receipt,
+        lines: [for (final l in lines) l.line.id == lineId ? change(l) : l],
+        priceErrorLineId: priceErrorLineId,
+      );
+
+  ReceiptCheck _withPriceError(int? lineId) =>
+      ReceiptCheck._(receipt: receipt, lines: lines, priceErrorLineId: lineId);
 }
 
-/// Các bản kiểm đang làm dở, theo id phiếu.
-class ReceiptChecks extends ChangeNotifier {
-  ReceiptChecks._();
-  static final instance = ReceiptChecks._();
+/// Các bản kiểm đang làm dở, theo id phiếu: `ref.watch(receiptChecksProvider)[id]`.
+/// Sống suốt phiên đăng nhập; đổi tài khoản thì bỏ hết.
+final receiptChecksProvider =
+    NotifierProvider<ReceiptChecksNotifier, Map<int, ReceiptCheck>>(
+      ReceiptChecksNotifier.new,
+    );
 
-  final _checks = <int, ReceiptCheck>{};
-
-  ReceiptCheck? of(int receiptId) => _checks[receiptId];
+/// Các lệnh sửa không làm gì khi phiếu không còn bản kiểm (đã nhận xong, đã đổi tài khoản):
+/// lệnh tải ảnh đang chạy dở về muộn thì tự bỏ.
+class ReceiptChecksNotifier extends Notifier<Map<int, ReceiptCheck>> {
+  @override
+  Map<int, ReceiptCheck> build() {
+    ref.watch(accountProvider);
+    return const {};
+  }
 
   /// Gắn phiếu vừa tải: tạo bản kiểm mới, hoặc cập nhật bản đang làm dở.
   ReceiptCheck attach(Receipt receipt) {
-    final existing = _checks[receipt.id];
-    if (existing != null) {
-      existing.update(receipt);
-      return existing;
-    }
-    final check = ReceiptCheck(receipt);
-    _checks[receipt.id] = check;
-    notifyListeners();
+    final check =
+        state[receipt.id]?.updated(receipt) ?? ReceiptCheck.of(receipt);
+    state = {...state, receipt.id: check};
     return check;
   }
 
   /// Bỏ bản kiểm (đã nhận hàng xong, hoặc phiếu không còn chờ nhận).
   void discard(int receiptId) {
-    if (_checks.remove(receiptId) != null) notifyListeners();
+    if (!ref.mounted || !state.containsKey(receiptId)) return;
+    state = {...state}..remove(receiptId);
   }
 
-  @visibleForTesting
-  void clear() => _checks.clear();
+  /// Số thực nhận của một dòng; `null` là bỏ kiểm.
+  void setReceived(int receiptId, int lineId, double? value) =>
+      _changeLine(receiptId, lineId, (l) => l._copy(received: value));
+
+  /// Giá bán mặc định của một dòng. Dòng đang bị máy chủ báo thiếu giá thì hết báo.
+  void setPrice(int receiptId, int lineId, int? value) =>
+      _change(receiptId, (c) {
+        final next = c._withLine(lineId, (l) => l._copy(price: value));
+        return c.priceErrorLineId == lineId ? next._withPriceError(null) : next;
+      });
+
+  /// Tô đỏ ô giá của dòng thiếu giá bán mặc định.
+  void setPriceError(int receiptId, int? lineId) =>
+      _change(receiptId, (c) => c._withPriceError(lineId));
+
+  /// Thêm bớt số tệp đang tải lên của một dòng.
+  void addUploading(int receiptId, int lineId, int delta) => _changeLine(
+    receiptId,
+    lineId,
+    (l) => l._copy(uploading: (l.uploading + delta).clamp(0, 1 << 20)),
+  );
+
+  /// Một tệp vừa tải lên xong.
+  void addMedia(int receiptId, int lineId, ReceiptMedia media) => _changeLine(
+    receiptId,
+    lineId,
+    (l) => l._copy(media: [...l.media, media]),
+  );
+
+  /// Một tệp vừa xóa trên máy chủ.
+  void removeMedia(int receiptId, int lineId, int mediaId) => _changeLine(
+    receiptId,
+    lineId,
+    (l) => l._copy(media: l.media.where((m) => m.id != mediaId).toList()),
+  );
+
+  void _changeLine(
+    int receiptId,
+    int lineId,
+    LineCheck Function(LineCheck l) change,
+  ) => _change(receiptId, (c) => c._withLine(lineId, change));
+
+  void _change(int receiptId, ReceiptCheck Function(ReceiptCheck c) change) {
+    if (!ref.mounted) return;
+    final check = state[receiptId];
+    if (check == null) return;
+    state = {...state, receiptId: change(check)};
+  }
+}
+
+/// Danh sách phiếu của một thẻ ở C01 (`GET /receipts?tab=…`), tải từng trang khi cuộn.
+/// Sống theo màn danh sách; tự tải lại trang đầu sau mỗi lệnh ghi ([receiptsRevisionProvider]).
+final receiptsProvider = NotifierProvider.autoDispose
+    .family<ReceiptsNotifier, Paged<ReceiptList>, ReceiptTab>(
+      ReceiptsNotifier.new,
+    );
+
+class ReceiptsNotifier extends Notifier<Paged<ReceiptList>>
+    with PagedLoader<ReceiptList> {
+  ReceiptsNotifier(this.tab);
+
+  final ReceiptTab tab;
+
+  @override
+  Paged<ReceiptList> build() {
+    ref.watch(accountProvider);
+    ref.listen(receiptsRevisionProvider, (_, _) => load());
+    return firstLoad();
+  }
+
+  @override
+  Future<ReceiptList> fetchPage(int page) => fetchReceipts(tab, page: page);
+
+  /// Số phiếu cần làm của máy chủ cũng là số trên nút Nhận hàng.
+  @override
+  void onLoaded(ReceiptList data) {
+    if (tab == ReceiptTab.todo) {
+      ref
+          .read(sessionProvider.notifier)
+          .setBadges(receiptsTodo: data.todoCount);
+    }
+  }
+}
+
+/// Chi tiết một phiếu đang mở ở C02 hoặc hộp xác nhận C03.
+@immutable
+class ReceiptDetailState {
+  const ReceiptDetailState({this.receipt, this.error});
+
+  /// Bản tải gần nhất; `null` khi chưa tải xong lần đầu.
+  final Receipt? receipt;
+
+  /// Lỗi của lần tải gần nhất.
+  final Object? error;
+}
+
+/// Chi tiết phiếu theo id (`GET /receipts/{id}`), sống theo màn C02 và hộp C03 đang mở.
+/// Phiếu còn chờ nhận thì gắn vào [receiptChecksProvider]; không còn chờ thì bỏ bản kiểm.
+final receiptDetailProvider = NotifierProvider.autoDispose
+    .family<ReceiptDetailNotifier, ReceiptDetailState, int>(
+      ReceiptDetailNotifier.new,
+    );
+
+class ReceiptDetailNotifier extends Notifier<ReceiptDetailState> {
+  ReceiptDetailNotifier(this.receiptId);
+
+  final int receiptId;
+
+  /// Tăng mỗi lần tải: kết quả của lần tải cũ về muộn thì bỏ.
+  int _ticket = 0;
+
+  @override
+  ReceiptDetailState build() {
+    ref.watch(accountProvider);
+    unawaited(Future.microtask(load));
+    return const ReceiptDetailState();
+  }
+
+  /// Tải (lại) phiếu. Lỗi nằm ở [ReceiptDetailState.error], bản đang có vẫn giữ.
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    final ticket = ++_ticket;
+    if (state.error != null) state = ReceiptDetailState(receipt: state.receipt);
+    try {
+      final r = await fetchReceipt(receiptId);
+      if (!ref.mounted || ticket != _ticket) return;
+      final checks = ref.read(receiptChecksProvider.notifier);
+      if (r.state == ReceiptState.needsReceive) {
+        checks.attach(r);
+      } else {
+        checks.discard(receiptId);
+      }
+      state = ReceiptDetailState(receipt: r);
+    } on Object catch (e) {
+      if (!ref.mounted || ticket != _ticket) return;
+      state = ReceiptDetailState(receipt: state.receipt, error: e);
+    }
+  }
 }

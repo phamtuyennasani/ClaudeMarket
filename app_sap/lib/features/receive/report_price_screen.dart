@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
@@ -18,27 +21,115 @@ import 'receive_api.dart';
 import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
 
+/// Phiếu đang nhập giá báo ở C04.
+@immutable
+class BaoPricesState {
+  const BaoPricesState({this.receipt, this.error, this.saving = false});
+
+  /// Bản tải gần nhất, các dòng kèm số bán; `null` khi chưa tải xong lần đầu.
+  final Receipt? receipt;
+
+  /// Lỗi của lần tải gần nhất.
+  final Object? error;
+
+  /// Đang lưu giá báo (kể cả lúc tải lại ngay sau khi lưu).
+  final bool saving;
+}
+
+/// Giá báo của một phiếu (`GET` và `PUT /receipts/{id}/bao-prices`), sống theo màn C04.
+final baoPricesProvider = NotifierProvider.autoDispose
+    .family<BaoPricesNotifier, BaoPricesState, int>(BaoPricesNotifier.new);
+
+class BaoPricesNotifier extends Notifier<BaoPricesState> {
+  BaoPricesNotifier(this.receiptId);
+
+  final int receiptId;
+
+  /// Tạo khi bấm Lưu, giữ tới khi lưu xong để gửi lại khi mất mạng.
+  String? _idempotencyKey;
+
+  /// Tăng mỗi lần tải: kết quả của lần tải cũ về muộn thì bỏ.
+  int _ticket = 0;
+
+  @override
+  BaoPricesState build() {
+    ref.watch(accountProvider);
+    unawaited(Future.microtask(load));
+    return const BaoPricesState();
+  }
+
+  /// Tải (lại) phiếu. Lỗi nằm ở [BaoPricesState.error], bản đang có vẫn giữ.
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    final ticket = ++_ticket;
+    if (state.error != null) _set(receipt: state.receipt);
+    try {
+      final r = await fetchBaoPrices(receiptId);
+      if (!ref.mounted || ticket != _ticket) return;
+      _set(receipt: r);
+    } on Object catch (e) {
+      if (!ref.mounted || ticket != _ticket) return;
+      _set(receipt: state.receipt, error: e);
+    }
+  }
+
+  /// Lưu [prices] (giá báo theo id dòng) và trả về phiếu sau khi lưu; lỗi thì ném ra để màn báo.
+  ///
+  /// Còn dòng chưa có giá, hoặc máy chủ báo 409 (đầu mối vừa chốt dòng `BAO_PRICE_LOCKED`,
+  /// phiếu đã đóng `RECEIPT_BAO_PRICE_CLOSED`) thì tải lại phiếu; [BaoPricesState.saving]
+  /// còn bật tới khi tải lại xong.
+  Future<Receipt> save(Map<int, int> prices) async {
+    // Lấy trước khi chờ: màn có thể đã đóng lúc máy chủ trả lời.
+    final revision = ref.read(receiptsRevisionProvider.notifier);
+    final session = ref.read(sessionProvider.notifier);
+    final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
+    _set(receipt: state.receipt, error: state.error, saving: true);
+    Future<void>? reload;
+    try {
+      final saved = await saveBaoPrices(receiptId, prices, idempotencyKey: key);
+      _idempotencyKey = null;
+      revision.bump();
+      unawaited(refreshReceiveBadges(session));
+      if (saved.baoMissingCount > 0) reload = load();
+      return saved;
+    } on ApiException catch (e) {
+      // Mất mạng thì giữ mã cũ: bấm lại sẽ gửi đúng lệnh này.
+      if (!e.isNetwork) _idempotencyKey = null;
+      if (e.isConflict) reload = load();
+      rethrow;
+    } finally {
+      unawaited(_endSaving(reload));
+    }
+  }
+
+  Future<void> _endSaving(Future<void>? reload) async {
+    await reload;
+    if (!ref.mounted) return;
+    _set(receipt: state.receipt, error: state.error, saving: false);
+  }
+
+  void _set({Receipt? receipt, Object? error, bool? saving}) =>
+      state = BaoPricesState(
+        receipt: receipt,
+        error: error,
+        saving: saving ?? state.saving,
+      );
+}
+
 /// C04 Nhập giá báo (`/nhan-hang/:id/gia-bao`): sạp báo giá về đầu mối sau khi bán,
-/// theo quy cách nhập. Dữ liệu từ `GET /receipts/{id}/bao-prices`, lưu bằng `PUT`.
-class ReportPriceScreen extends StatefulWidget {
+/// theo quy cách nhập. Dữ liệu từ [baoPricesProvider].
+class ReportPriceScreen extends ConsumerStatefulWidget {
   const ReportPriceScreen({super.key, required this.id});
 
   /// Id phiếu trên đường dẫn.
   final String id;
 
   @override
-  State<ReportPriceScreen> createState() => _ReportPriceScreenState();
+  ConsumerState<ReportPriceScreen> createState() => _ReportPriceScreenState();
 }
 
-class _ReportPriceScreenState extends State<ReportPriceScreen> {
+class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
   late final int? _id = int.tryParse(widget.id);
-
-  Receipt? _receipt;
-  Object? _error;
-  bool _saving = false;
-
-  /// Tạo khi bấm Lưu, giữ tới khi lưu xong để gửi lại khi mất mạng.
-  String? _idempotencyKey;
 
   /// Ô giá báo của các dòng sửa được, theo id dòng.
   final _controllers = <int, TextEditingController>{};
@@ -46,7 +137,14 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    final id = _id;
+    if (id == null) return;
+    // Mỗi bản phiếu máy chủ trả về: tạo, bỏ ô nhập và cập nhật chữ trong ô.
+    ref.listenManual(
+      baoPricesProvider(id).select((s) => s.receipt),
+      (before, receipt) => _syncControllers(before, receipt),
+      fireImmediately: true,
+    );
   }
 
   @override
@@ -62,35 +160,26 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
 
   Future<void> _load() async {
     final id = _id;
-    if (id == null) return;
-    try {
-      final r = await fetchBaoPrices(id);
-      if (!mounted) return;
-      String text(int? price) => price == null ? '' : number(price);
-      final before = {
-        for (final l in _receipt?.lines ?? const <ReceiptLine>[])
-          l.id: l.baoPrice,
-      };
-      setState(() {
-        _receipt = r;
-        _error = null;
-        for (final l in r.lines) {
-          final c = _controllers.remove(l.id);
-          if (!_editable(r, l)) {
-            c?.dispose();
-            continue;
-          }
-          if (c == null) {
-            _controllers[l.id] = TextEditingController(text: text(l.baoPrice));
-            continue;
-          }
-          // Giữ số người dùng đang gõ dở; ô chưa sửa thì lấy giá mới của máy chủ.
-          if (c.text == text(before[l.id])) c.text = text(l.baoPrice);
-          _controllers[l.id] = c;
-        }
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
+    if (id != null) await ref.read(baoPricesProvider(id).notifier).load();
+  }
+
+  /// [before] là bản đang hiện, [r] là bản máy chủ vừa trả.
+  void _syncControllers(Receipt? before, Receipt? r) {
+    if (r == null) return;
+    String text(int? price) => price == null ? '' : number(price);
+    final old = {
+      for (final l in before?.lines ?? const <ReceiptLine>[]) l.id: l.baoPrice,
+    };
+    for (final l in r.lines) {
+      final c = _controllers[l.id];
+      if (!_editable(r, l)) {
+        _controllers.remove(l.id)?.dispose();
+      } else if (c == null) {
+        _controllers[l.id] = TextEditingController(text: text(l.baoPrice));
+      } else if (c.text == text(old[l.id])) {
+        // Giữ số người dùng đang gõ dở; ô chưa sửa thì lấy giá mới của máy chủ.
+        c.text = text(l.baoPrice);
+      }
     }
   }
 
@@ -118,13 +207,10 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
       );
       return;
     }
-    final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
-    setState(() => _saving = true);
     try {
-      final saved = await saveBaoPrices(r.id, prices, idempotencyKey: key);
-      _idempotencyKey = null;
-      receiptsChanged();
-      _refreshBadges();
+      final saved = await ref
+          .read(baoPricesProvider(r.id).notifier)
+          .save(prices);
       if (!mounted) return;
       if (saved.baoMissingCount == 0) {
         showToast(
@@ -138,26 +224,8 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
         context,
         'Đã lưu giá báo. Còn ${saved.baoMissingCount} dòng chưa có giá báo.',
       );
-      await _load();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (!e.isNetwork) _idempotencyKey = null;
-      showApiError(context, e);
-      // Đầu mối vừa chốt dòng (BAO_PRICE_LOCKED) hoặc phiếu đã đóng
-      // (RECEIPT_BAO_PRICE_CLOSED): tải lại để thấy đúng dòng còn sửa được.
-      if (e.isConflict) await _load();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) showApiError(context, e);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _refreshBadges() async {
-    try {
-      await AppSession.instance.refreshBadges();
-    } on Exception {
-      // Số trên nút Nhận hàng sẽ đúng lại ở lần tải sau.
     }
   }
 
@@ -172,12 +240,16 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
       const SizedBox(width: 10),
       const StaffChip(),
     ];
-    final r = _receipt;
+    final id = _id;
+    final state = id == null
+        ? const BaoPricesState()
+        : ref.watch(baoPricesProvider(id));
+    final r = state.receipt;
     final h = tablet ? 20.0 : 16.0;
 
     if (r == null) {
       final Widget body;
-      if (_id == null) {
+      if (id == null) {
         body = Padding(
           padding: EdgeInsets.all(h),
           child: const SizedBox.expand(
@@ -188,14 +260,8 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
             ),
           ),
         );
-      } else if (_error != null) {
-        body = LoadErrorView(
-          error: _error!,
-          onRetry: () {
-            setState(() => _error = null);
-            _load();
-          },
-        );
+      } else if (state.error case final error?) {
+        body = LoadErrorView(error: error, onRetry: _load);
       } else {
         body = ListView(
           padding: EdgeInsets.fromLTRB(h, 14, h, 16),
@@ -223,7 +289,7 @@ class _ReportPriceScreenState extends State<ReportPriceScreen> {
       icon: AppIcons.check,
       height: tablet ? 52 : 54,
       expand: !tablet,
-      loading: _saving,
+      loading: state.saving,
       onPressed: canSave ? () => _save(r) : null,
     );
 

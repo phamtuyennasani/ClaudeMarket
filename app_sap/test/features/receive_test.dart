@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:app_sap/data/session.dart';
 import 'package:app_sap/features/receive/receive_data.dart';
 import 'package:app_sap/features/receive/routes.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +16,71 @@ http.Response _error(int status, String code, String message) => http.Response(
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+
+http.Response _json(Object body) => http.Response(
+  jsonEncode(body),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+/// Thẻ Cần làm có hai trang, mỗi trang [perPage] phiếu chờ nhận (PN-T-001, PN-T-002...);
+/// thẻ Đã xong trả tệp mẫu. [failPage2] trả `true` thì lần gọi trang hai đó mất mạng.
+void _twoTodoPages({int perPage = 12, bool Function()? failPage2}) {
+  Map<String, Object?> receipt(int n) => {
+    'id': 100 + n,
+    'code': 'PN-T-${n.toString().padLeft(3, '0')}',
+    'status': 'waiting',
+    'status_label': 'Chờ nhận hàng',
+    'app_state': 'needs_receive',
+    'note': null,
+    'revision': 0,
+    'sent_at': '2026-12-08T13:05:00+07:00',
+    'received_at': null,
+    'bao_price_due_at': null,
+    'bao_price_overdue': false,
+    'lines_count': 3,
+    'short_lines_count': 0,
+    'bao_missing_count': 0,
+  };
+  FakeApi.overrides['GET /receipts'] = (req) {
+    final query = req.url.queryParameters;
+    if (query['tab'] != 'todo') {
+      return _json(FakeApi.fixture('GET/receipts@tab=done'));
+    }
+    final page = int.parse(query['page'] ?? '1');
+    if (page == 2 && (failPage2?.call() ?? false)) {
+      throw http.ClientException('offline');
+    }
+    return _json({
+      'counts': {'todo': perPage * 2, 'done': 2},
+      'data': [
+        for (var i = 1; i <= perPage; i++) receipt((page - 1) * perPage + i),
+      ],
+      'meta': {
+        'current_page': page,
+        'last_page': 2,
+        'per_page': perPage,
+        'total': perPage * 2,
+      },
+    });
+  };
+}
+
+/// Số lần đã gọi trang hai của thẻ Cần làm.
+int _todoPage2Calls() => FakeApi.calls
+    .where(
+      (c) =>
+          c.startsWith('GET /receipts?') &&
+          c.contains('tab=todo') &&
+          c.contains('page=2'),
+    )
+    .length;
+
+/// Cuộn danh sách phiếu xuống hết.
+Future<void> _scrollToEnd(WidgetTester tester) async {
+  await tester.drag(find.byType(ListView), const Offset(0, -6000));
+  await _settle(tester);
+}
 
 /// Đường dẫn của trang trên cùng, kể cả trang mở bằng `push`.
 String _location(GoRouter router) => router.state.uri.path;
@@ -36,7 +101,6 @@ Future<void> _fillReceived(WidgetTester tester, List<String> values) async {
 
 void main() {
   setUpAppTests();
-  setUp(ReceiptChecks.instance.clear);
 
   for (final (name, size) in [
     ('điện thoại', phoneSize),
@@ -78,7 +142,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Hạn nhập giá báo: hết ngày 09/12'), findsOneWidget);
-    expect(AppSession.instance.pendingReceipts, 2);
+    expect(FakeApi.sessionState.pendingReceipts, 2);
 
     await tester.tap(find.text('Nhập giá báo'));
     await _settle(tester);
@@ -99,6 +163,128 @@ void main() {
     await _settle(tester);
     expect(_location(router), '/nhan-hang/3');
     expect(find.text('Phiếu PN-061226-01'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('C01: xem thử trống và đang tải không gọi máy chủ', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    for (final demo in ['empty', 'loading']) {
+      await pumpApp(tester, '/nhan-hang?demo=$demo', routes: receiveRoutes);
+      await unmountApp(tester);
+    }
+    expect(FakeApi.calls.where((c) => c.startsWith('GET /receipts')), isEmpty);
+  });
+
+  testWidgets('C01: kéo xuống tải lại mà lỗi thì giữ danh sách, báo lỗi', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
+    FakeApi.overrides['GET /receipts'] = (_) =>
+        throw http.ClientException('offline');
+
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+
+    expect(FakeApi.calls.where((c) => c == 'GET /receipts?tab=todo').length, 2);
+    expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+    expect(find.text('PN-081226-01'), findsOneWidget);
+    expect(find.text('Cần làm, 2'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('C01: cuộn tới cuối thì tự tải trang sau, không có nút bấm', (
+    tester,
+  ) async {
+    _twoTodoPages();
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
+
+    expect(find.text('Cần làm, 24'), findsOneWidget);
+    expect(find.text('PN-T-001'), findsOneWidget);
+    expect(find.text('Xem thêm phiếu'), findsNothing);
+    expect(_todoPage2Calls(), 0);
+
+    await _scrollToEnd(tester);
+    expect(_todoPage2Calls(), 1);
+
+    // Trang hai nối vào dưới trang một; hết trang thì không gọi nữa.
+    await _scrollToEnd(tester);
+    expect(find.text('PN-T-024'), findsOneWidget);
+    expect(find.text('Đã xong gần đây'), findsOneWidget);
+    expect(find.text('Xem thêm phiếu'), findsNothing);
+    expect(_todoPage2Calls(), 1);
+    expect(FakeApi.calls.where((c) => c.contains('page=3')), isEmpty);
+    await unmountApp(tester);
+  });
+
+  testWidgets('C01: trang sau lỗi thì hiện Thử lại, không tự gọi lại', (
+    tester,
+  ) async {
+    var offline = true;
+    _twoTodoPages(failPage2: () => offline);
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
+
+    await _scrollToEnd(tester);
+    expect(_todoPage2Calls(), 1);
+
+    // Cuộn tiếp không gọi lại: chờ người dùng bấm.
+    await _scrollToEnd(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
+    await _settle(tester);
+    await _scrollToEnd(tester);
+    expect(_todoPage2Calls(), 1);
+    expect(find.textContaining('Không kết nối được máy chủ'), findsOneWidget);
+    expect(find.text('PN-T-012'), findsOneWidget);
+    expect(find.text('Đã xong gần đây'), findsNothing);
+
+    offline = false;
+    await tester.tap(find.text('Thử lại'));
+    await _settle(tester);
+    expect(_todoPage2Calls(), 2);
+    expect(find.text('Thử lại'), findsNothing);
+    await _scrollToEnd(tester);
+    expect(find.text('PN-T-024'), findsOneWidget);
+    expect(find.text('Đã xong gần đây'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('C02: số đang kiểm dở còn nguyên khi rời màn rồi mở lại', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    final router = await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
+    String field(int i) =>
+        tester.widget<TextField>(find.byType(TextField).at(i)).controller!.text;
+
+    unawaited(router.push('/nhan-hang/6'));
+    await _settle(tester);
+    // Su su đủ, Cà tím thiếu 5 thùng và sửa giá bán mặc định.
+    await _fillReceived(tester, ['50', '25']);
+    await tester.enterText(find.byType(TextField).at(3), '350000');
+    await tester.pump();
+
+    router.pop();
+    await _settle(tester);
+    expect(_location(router), '/nhan-hang');
+    expect(find.byType(TextField), findsNothing);
+
+    unawaited(router.push('/nhan-hang/6'));
+    await _settle(tester);
+    expect(FakeApi.calls.where((c) => c == 'GET /receipts/6').length, 2);
+    expect(field(0), '50');
+    expect(field(2), '25');
+    expect(field(3), '350.000');
+    expect(field(4), '');
+    final check = FakeApi.container.read(receiptChecksProvider)[6]!;
+    expect(check.checkedCount, 2);
+    expect(check.short.single.line.productName, 'Cà tím');
+    expect(check.byLine(16)!.price, 350000);
     await unmountApp(tester);
   });
 
@@ -150,7 +336,9 @@ void main() {
     ]);
     expect(FakeApi.calls, contains('GET /me/badges'));
     expect(_location(router), '/nhan-hang/6/gia-bao');
-    expect(ReceiptChecks.instance.of(6), isNull);
+    expect(FakeApi.container.read(receiptChecksProvider)[6], isNull);
+    // Màn C02 đã đóng nên không tải lại phiếu vừa nhận.
+    expect(FakeApi.calls.where((c) => c == 'GET /receipts/6').length, 1);
     await unmountApp(tester);
   });
 
@@ -243,6 +431,8 @@ void main() {
       ],
     });
     expect(_location(router), '/nhan-hang');
+    // Danh sách bên dưới tải lại sau khi lưu.
+    expect(FakeApi.calls.where((c) => c == 'GET /receipts?tab=todo').length, 2);
     await unmountApp(tester);
   });
 

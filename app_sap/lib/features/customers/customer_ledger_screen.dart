@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
+import '../../core/paged.dart';
 import '../../core/theme.dart';
+import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'add_customer_sheet.dart';
 import 'collect_debt_sheet.dart';
 import 'customers_api.dart';
+import 'customers_data.dart';
 import 'reverse_collection_dialog.dart';
 import 'widgets/customer_widgets.dart';
 
@@ -29,7 +34,8 @@ enum LedgerAction {
 
 /// E02 Sổ nợ một khách (`GET /customers/{id}`): nợ hiện tại, ghi nợ và đã thu trong ca,
 /// các dòng sổ. Điện thoại: danh sách thẻ, nút "Thu nợ" ở đáy. Tablet: dải ô số liệu và bảng.
-class CustomerLedgerScreen extends StatefulWidget {
+/// Các dòng sổ tải theo trang: cuộn gần tới cuối thì tự tải các dòng cũ hơn.
+class CustomerLedgerScreen extends ConsumerStatefulWidget {
   const CustomerLedgerScreen({
     super.key,
     required this.customerId,
@@ -46,16 +52,11 @@ class CustomerLedgerScreen extends StatefulWidget {
   final int? collectionId;
 
   @override
-  State<CustomerLedgerScreen> createState() => _CustomerLedgerScreenState();
+  ConsumerState<CustomerLedgerScreen> createState() =>
+      _CustomerLedgerScreenState();
 }
 
-class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
-  final _sync = CustomerSync.instance;
-
-  CustomerLedger? _data;
-  Object? _error;
-  bool _loadingMore = false;
-  int _seq = 0;
+class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   DemoState _demo = DemoState.normal;
   bool _started = false;
 
@@ -65,10 +66,13 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
 
   String get _home => '/khach/${widget.customerId}';
 
+  /// Id khách khi màn có đọc sổ: đường dẫn là số và không phải `?demo=loading`
+  /// (giữ khung đang tải, không gọi API).
+  int? get _liveId => _demo == DemoState.loading ? null : widget.customerId;
+
   @override
   void initState() {
     super.initState();
-    _sync.addListener(_onSync);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _openedAt = currentPath(context);
@@ -82,66 +86,29 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     if (_started) return;
     _started = true;
     _demo = demoStateOf(GoRouterState.of(context).uri);
-    // `?demo=loading`: giữ khung đang tải, không gọi API.
-    if (_demo != DemoState.loading && widget.customerId != null) _load();
   }
 
-  @override
-  void dispose() {
-    _sync.removeListener(_onSync);
-    super.dispose();
-  }
-
-  void _onSync() {
-    if (_data != null || _error != null) _load(silent: true);
-  }
-
-  /// Tải trang đầu của sổ. [silent]: giữ dữ liệu đang hiện, lỗi thì báo bằng thanh thông báo.
-  Future<void> _load({bool silent = false}) async {
-    final id = widget.customerId;
+  /// Tải lại trang đầu của sổ (kéo xuống, bấm "Thử lại"). Sổ đang hiện thì giữ nguyên,
+  /// lỗi báo bằng thanh thông báo.
+  Future<void> _reload() async {
+    final id = _liveId;
     if (id == null) return;
-    final seq = ++_seq;
-    if (!silent && _error != null) setState(() => _error = null);
-    try {
-      final data = await fetchLedger(id);
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _data = data;
-        _error = null;
-      });
-      _maybeAutoOpen();
-    } catch (e) {
-      if (!mounted || seq != _seq) return;
-      if (silent && _data != null) {
-        showApiError(context, e);
-      } else {
-        setState(() => _error = e);
-      }
-    }
+    final error = await ref.read(customerLedgerProvider(id).notifier).load();
+    if (error != null && mounted) showApiError(context, error);
   }
 
-  Future<void> _loadMore() async {
-    final data = _data;
-    if (data == null || !data.hasMore || _loadingMore) return;
-    final seq = _seq;
-    setState(() => _loadingMore = true);
-    try {
-      final next = await fetchLedger(data.customer.id, page: data.page + 1);
-      if (!mounted) return;
-      setState(() {
-        _loadingMore = false;
-        if (seq == _seq) _data = data.append(next);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _loadingMore = false);
-      showApiError(context, e);
-    }
+  /// Cuộn gần tới cuối (hoặc bấm "Thử lại" ở cuối sổ): tải các dòng cũ hơn.
+  void _loadMore() {
+    final id = _liveId;
+    if (!mounted || id == null) return;
+    ref.read(customerLedgerProvider(id).notifier).loadMore();
   }
 
   void _maybeAutoOpen() {
-    final data = _data;
-    if (!_autoPending || _openedAt == null || data == null || !mounted) return;
+    final id = _liveId;
+    if (!_autoPending || _openedAt == null || id == null || !mounted) return;
+    final data = ref.read(customerLedgerProvider(id)).data;
+    if (data == null) return;
     _autoPending = false;
     if (currentPath(context) != _openedAt) return;
     _runAutoOpen(data);
@@ -223,25 +190,39 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final error = _error;
+    final id = _liveId;
+    final ledger = id == null
+        ? const Paged<CustomerLedger>()
+        : ref.watch(customerLedgerProvider(id));
+    final today = ref.watch(sessionProvider.select((s) => s.serverTime));
+    if (id != null) {
+      // Sổ vừa tải xong: mở hộp của đường dẫn con (`/khach/:id/thu-no`...).
+      ref.listen(customerLedgerProvider(id), (_, _) => _maybeAutoOpen());
+    }
+    // Tải lại ngầm sau một lệnh ghi bị lỗi: sổ cũ vẫn hiện, báo bằng thanh thông báo.
+    ref.listen(customerReloadErrorProvider, (_, error) {
+      if (error != null) showApiError(context, error);
+    });
+
+    final error = ledger.error;
     if (widget.customerId == null ||
         (error is ApiException && error.isNotFound)) {
       return _notFound(context);
     }
-    final data = _data;
-    if (data == null || _demo == DemoState.loading) {
+    final data = ledger.data;
+    if (data == null) {
       return _shell(
         context,
         title: 'Sổ nợ',
         subtitle: error == null ? 'Đang tải sổ nợ' : null,
         body: error != null
-            ? LoadErrorView(error: error, onRetry: _load)
+            ? LoadErrorView(error: error, onRetry: _reload)
             : isTablet(context)
             ? const _TabletLoading()
             : const _PhoneLoading(),
       );
     }
-    return _page(context, data);
+    return _page(context, ledger, data, today);
   }
 
   Widget _notFound(BuildContext context) => AppPage(
@@ -325,8 +306,15 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     );
   }
 
-  Widget _page(BuildContext context, CustomerLedger data) {
+  Widget _page(
+    BuildContext context,
+    Paged<CustomerLedger> ledger,
+    CustomerLedger data,
+    DateTime? today,
+  ) {
     final tablet = isTablet(context);
+    // Cuối sổ: vòng tải các dòng cũ hơn, hoặc nút "Thử lại" khi tải bị lỗi.
+    final footer = LoadMoreFooter.paged(state: ledger, onRetry: _loadMore);
     final c = data.customer;
     final phone = c.phoneLabel;
     final who = ['Khách sỉ', ?phone, if (!c.isActive) 'đã ngừng'].join(', ');
@@ -337,9 +325,15 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
           ? '$who. Nợ cộng dồn theo khách, không theo từng đơn.'
           : who,
       data: data,
-      body: RefreshIndicator(
-        onRefresh: () => _load(silent: true),
-        child: tablet ? _tablet(data) : _phone(data),
+      body: LoadMoreOnScroll.paged(
+        state: ledger,
+        onLoadMore: _loadMore,
+        child: RefreshIndicator(
+          onRefresh: _reload,
+          child: tablet
+              ? _tablet(data, footer: footer, today: today)
+              : _phone(data, footer: footer, today: today),
+        ),
       ),
     );
   }
@@ -395,21 +389,13 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     return 'sau $what $when';
   }
 
-  Widget _moreButton(CustomerLedger data) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: Center(
-      child: AppButton(
-        label: 'Xem các dòng cũ hơn',
-        variant: ButtonVariant.secondary,
-        loading: _loadingMore,
-        onPressed: _loadMore,
-      ),
-    ),
-  );
-
   // ---------------------------------------------------------------- điện thoại
 
-  Widget _phone(CustomerLedger data) {
+  Widget _phone(
+    CustomerLedger data, {
+    required Widget footer,
+    required DateTime? today,
+  }) {
     final c = data.customer;
     final note = _balanceNote(data);
     return ListView(
@@ -467,13 +453,14 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                       _PhoneEntry(
                         entry: data.entries[i],
                         first: i == 0,
+                        today: today,
                         action: _action(data, data.entries[i], tablet: false),
                         onTap: () => _openOrder(data.entries[i]),
                       ),
                   ],
                 ),
         ),
-        if (data.hasMore) _moreButton(data),
+        footer,
       ],
     );
   }
@@ -504,7 +491,11 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     TableCol('', flex: 106),
   ];
 
-  Widget _tablet(CustomerLedger data) {
+  Widget _tablet(
+    CustomerLedger data, {
+    required Widget footer,
+    required DateTime? today,
+  }) {
     final c = data.customer;
     final cell = AppText.s(15, lh: 22);
     return SingleChildScrollView(
@@ -547,7 +538,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
               rows: [
                 for (final e in data.entries)
                   [
-                    Text(dayTimeLabel(e.at), maxLines: 1, style: cell),
+                    Text(dayTimeLabel(e.at, today), maxLines: 1, style: cell),
                     LedgerTag(e),
                     Tooltip(
                       message: ledgerDocument(e),
@@ -577,7 +568,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                   ],
               ],
             ),
-          if (data.hasMore) _moreButton(data),
+          footer,
         ],
       ),
     );
@@ -589,11 +580,15 @@ class _PhoneEntry extends StatelessWidget {
   const _PhoneEntry({
     required this.entry,
     required this.first,
+    required this.today,
     this.action,
     this.onTap,
   });
   final LedgerEntry entry;
   final bool first;
+
+  /// Giờ máy chủ (`Session.serverTime`), để biết dòng nào là "Hôm nay".
+  final DateTime? today;
   final Widget? action;
   final VoidCallback? onTap;
 
@@ -640,7 +635,7 @@ class _PhoneEntry extends StatelessWidget {
                       children: [
                         Text(ledgerDocument(e), style: sub),
                         Text(
-                          '${dayTimeLabel(e.at)}, nợ sau ${money(e.balanceAfter)}',
+                          '${dayTimeLabel(e.at, today)}, nợ sau ${money(e.balanceAfter)}',
                           style: sub,
                         ),
                       ],

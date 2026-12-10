@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import DetailList from '@/components/crm/DetailList.vue';
+import Field from '@/components/crm/Field.vue';
+import Modal from '@/components/crm/Modal.vue';
+import MoneyInput from '@/components/crm/MoneyInput.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
+import { Spinner } from '@/components/ui/spinner';
+import { useAction } from '@/composables/useAction';
 import { useCrumbs } from '@/composables/useCrumbs';
 import { date, dayMonth, money, number, qty, time } from '@/lib/format';
+import { IconAlert } from '@/lib/icons';
 import type { CountLine, ShiftRow } from '@/types';
 
 // T11 Chi tiết ca: số liệu của ca, bán theo lô và tồn chốt theo lô.
+// Ca đã chốt thì có thêm khối đối chiếu: đầu mối nhận tiền sạp nộp rồi xác nhận ca.
 
 const props = defineProps<{
     shift: ShiftRow;
@@ -85,6 +93,90 @@ const items = computed(() => [
 const shrinkLines = computed(() =>
     props.counts.filter((line) => line.shrink_qty > 0),
 );
+
+const pending = computed(() => props.shift.confirm_status === 'pending');
+const confirmed = computed(() => props.shift.confirm_status === 'confirmed');
+const due = computed(() => props.shift.due_amount ?? 0);
+
+/** "Khớp", "Thiếu 50.000đ" hoặc "Thừa 50.000đ" so với tiền phải nộp. */
+function diffText(diff: number): string {
+    if (diff === 0) {
+        return 'Khớp';
+    }
+
+    return diff < 0 ? `Thiếu ${money(-diff)}` : `Thừa ${money(diff)}`;
+}
+
+// Hộp xác nhận ca: tiền thực nhận điền sẵn bằng tiền phải nộp, khác số đó thì phải ghi chú.
+const action = useAction();
+const confirmOpen = ref(false);
+const received = ref<number | null>(null);
+const note = ref('');
+
+const diff = computed(() =>
+    received.value === null ? null : received.value - due.value,
+);
+const noteMissing = computed(
+    () => diff.value !== null && diff.value !== 0 && note.value.trim() === '',
+);
+
+function openConfirm() {
+    action.clear();
+    received.value = Math.max(due.value, 0);
+    note.value = '';
+    confirmOpen.value = true;
+}
+
+function submitConfirm() {
+    action.run(
+        'post',
+        `/shifts/${props.shift.id}/confirm`,
+        { received_amount: received.value, note: note.value.trim() || null },
+        () => {
+            confirmOpen.value = false;
+        },
+    );
+}
+
+const confirmRows = computed(() => [
+    { label: 'Sạp', value: stallName.value },
+    {
+        label: 'Ca',
+        value: `Ngày ${dayMonth(props.shift.work_date)}, chốt ${full(props.shift.closed_at)}`,
+    },
+    {
+        label: 'Số đơn và doanh thu',
+        value: `${number(props.stats.orders_count)} đơn, ${money(props.stats.revenue)}`,
+    },
+    {
+        label: 'Hao hụt lúc chốt',
+        value:
+            shrinkLines.value.length > 0
+                ? `${shrinkLines.value.length} trên ${props.counts.length} lô`
+                : 'Không có',
+    },
+    { label: 'Tiền bán hàng trong ca', value: money(props.stats.sales_paid) },
+    { label: 'Tiền thu nợ cũ', value: money(props.stats.debt_collected) },
+    ...(props.stats.cash_refunded > 0
+        ? [
+              {
+                  label: 'Tiền trả lại khách',
+                  value: `trừ ${money(props.stats.cash_refunded)}`,
+              },
+          ]
+        : []),
+    { label: 'Tiền phải nộp', value: money(due.value) },
+]);
+
+// Danh sách ca mở trang này kèm ?confirm=1 khi bấm nút Xác nhận ở một dòng.
+onMounted(() => {
+    if (
+        props.shift.can_confirm &&
+        new URLSearchParams(window.location.search).has('confirm')
+    ) {
+        openConfirm();
+    }
+});
 </script>
 
 <template>
@@ -95,12 +187,26 @@ const shrinkLines = computed(() =>
     >
         <template #badge>
             <StatusBadge
-                :tone="closed ? 'ok' : shift.is_due ? 'warn' : 'info'"
+                :tone="
+                    confirmed
+                        ? 'ok'
+                        : pending
+                          ? 'amber'
+                          : shift.is_due
+                            ? 'warn'
+                            : 'info'
+                "
                 dot
                 class="font-semibold"
             >
                 {{
-                    closed ? 'Đã chốt' : shift.is_due ? 'Chưa chốt' : 'Đang mở'
+                    confirmed
+                        ? 'Đã xác nhận'
+                        : pending
+                          ? 'Đã chốt, chờ xác nhận'
+                          : shift.is_due
+                            ? 'Chưa chốt'
+                            : 'Đang mở'
                 }}
             </StatusBadge>
         </template>
@@ -124,6 +230,14 @@ const shrinkLines = computed(() =>
         >
             Chốt ca thay
         </Link>
+        <button
+            v-if="shift.can_confirm"
+            type="button"
+            class="crm-btn crm-btn-primary"
+            @click="openConfirm"
+        >
+            Xác nhận ca
+        </button>
     </PageHeader>
 
     <Banner v-if="!closed && shift.is_due" tone="warn" title="Ca chưa chốt.">
@@ -135,6 +249,77 @@ const shrinkLines = computed(() =>
     </Banner>
 
     <StatStrip :items="items" />
+
+    <section v-if="closed" class="crm-panel overflow-hidden">
+        <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+            <h2 class="crm-panel-title">Đối chiếu và xác nhận</h2>
+            <span class="text-xs text-ink-3">
+                <template v-if="confirmed">
+                    {{ shift.confirmed_by ?? 'Đầu mối' }} xác nhận lúc
+                    {{ full(shift.confirmed_at) }}
+                </template>
+                <template v-else>
+                    sạp nộp tiền đã thu của ca về đầu mối; đầu mối nhận tiền,
+                    đối chiếu rồi xác nhận
+                </template>
+            </span>
+        </div>
+        <div
+            class="grid gap-px border-t border-line bg-gap sm:grid-cols-2 lg:grid-cols-4"
+        >
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Tiền phải nộp</div>
+                <div class="mt-0.5 text-lg font-semibold">
+                    {{ money(due) }}
+                </div>
+                <div class="mt-0.5 text-xs text-ink-3">
+                    bán hàng {{ money(stats.sales_paid) }}, thu nợ
+                    {{ money(stats.debt_collected)
+                    }}<template v-if="stats.cash_refunded > 0"
+                        >, trừ {{ money(stats.cash_refunded) }} trả lại
+                        khách</template
+                    >
+                </div>
+            </div>
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Thực nhận</div>
+                <div class="mt-0.5 text-lg font-semibold">
+                    <template v-if="confirmed">
+                        {{ money(shift.received_amount) }}
+                    </template>
+                    <span v-else class="text-ink-3">Chưa nhận</span>
+                </div>
+            </div>
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Chênh lệch</div>
+                <div
+                    class="mt-0.5 text-lg font-semibold"
+                    :class="{
+                        'text-danger-fg':
+                            confirmed && (shift.confirm_diff ?? 0) !== 0,
+                        'text-brand-strong':
+                            confirmed && (shift.confirm_diff ?? 0) === 0,
+                    }"
+                >
+                    <template v-if="confirmed">
+                        {{ diffText(shift.confirm_diff ?? 0) }}
+                    </template>
+                    <span v-else class="text-ink-3">–</span>
+                </div>
+            </div>
+            <div class="bg-white px-5 py-3.5">
+                <div class="text-[13px] text-ink-3">Ghi chú xác nhận</div>
+                <div class="mt-1 text-[13.5px] break-words">
+                    <template v-if="shift.confirm_note">
+                        {{ shift.confirm_note }}
+                    </template>
+                    <span v-else class="text-ink-3">
+                        {{ confirmed ? 'Không có' : '–' }}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </section>
 
     <section class="crm-panel overflow-hidden" style="--px: 12px; --py: 11px">
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
@@ -271,4 +456,88 @@ const shrinkLines = computed(() =>
             </table>
         </div>
     </section>
+    <!-- Đầu mối xác nhận ca -->
+    <Modal
+        :open="confirmOpen"
+        title="Xác nhận ca"
+        description="Đã nhận tiền sạp nộp và đã đối chiếu số liệu của ca."
+        :width="520"
+        :busy="action.busy.value"
+        :errors="action.errors.value"
+        @close="confirmOpen = false"
+    >
+        <div
+            v-if="action.errors.value.domain"
+            class="crm-note crm-note-danger"
+            role="alert"
+        >
+            <IconAlert />
+            <span>{{ action.errors.value.domain }}</span>
+        </div>
+        <DetailList :rows="confirmRows" />
+        <Field
+            label="Tiền thực nhận"
+            required
+            :error="action.errors.value.received_amount"
+        >
+            <MoneyInput
+                v-model="received"
+                :invalid="Boolean(action.errors.value.received_amount)"
+                aria-label="Tiền thực nhận"
+            />
+        </Field>
+        <div
+            v-if="diff !== null"
+            class="text-[13px] font-medium"
+            :class="diff === 0 ? 'text-brand-strong' : 'text-danger-fg'"
+        >
+            {{
+                diff === 0
+                    ? 'Khớp với tiền phải nộp.'
+                    : `${diffText(diff)} so với tiền phải nộp.`
+            }}
+        </div>
+        <Field
+            label="Ghi chú"
+            :required="diff !== null && diff !== 0"
+            :error="action.errors.value.note"
+            hint="Bắt buộc khi tiền thực nhận khác tiền phải nộp. Tồn hoặc hao hụt chưa khớp thì ghi lại kết quả làm việc với sạp ở đây."
+        >
+            <textarea
+                v-model="note"
+                rows="3"
+                maxlength="500"
+                class="crm-input"
+                :aria-invalid="noteMissing ? 'true' : undefined"
+            />
+        </Field>
+        <div class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Xác nhận xong không sửa lại được. Tồn lệch thì lập phiếu điều
+                chỉnh tồn riêng; số liệu của ca không đổi.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="confirmOpen = false"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="
+                    action.busy.value || received === null || noteMissing
+                "
+                @click="submitConfirm"
+            >
+                <Spinner v-if="action.busy.value" />
+                Xác nhận ca
+            </button>
+        </template>
+    </Modal>
 </template>

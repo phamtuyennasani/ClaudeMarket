@@ -123,5 +123,12 @@ ThemeData buildAppTheme() {
       selectionHandleColor: AppColors.primary,
     ),
     dividerColor: AppColors.divider,
+    // Lịch chọn ngày (lọc theo khoảng ngày): nền trắng như các hộp khác của app.
+    datePickerTheme: const DatePickerThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      headerForegroundColor: AppColors.text,
+      dividerColor: AppColors.divider,
+    ),
   );
 }

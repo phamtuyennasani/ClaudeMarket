@@ -34,7 +34,8 @@ export type Nav = {
             | 'short'
             | 'bao_overdue'
             | 'missing_cost'
-            | 'unclosed_shifts',
+            | 'unclosed_shifts'
+            | 'unconfirmed_shifts',
             number
         >
     > | null;

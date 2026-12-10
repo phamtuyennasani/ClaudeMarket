@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router_helpers.dart';
@@ -10,105 +11,91 @@ import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import 'shift_api.dart';
+import 'shift_data.dart';
 import 'widgets/shift_parts.dart';
 
 /// F01 Ca làm việc: ca đang mở và số liệu (`GET /shifts/current`), các ca trước
-/// (`GET /shifts`), nút chốt ca.
+/// (`GET /shifts`, cuộn tới cuối thì tải trang sau), nút chốt ca.
 ///
 /// Điện thoại: vào từ màn Thêm (nút quay lại về `/them`, thanh dưới vẫn chọn "Thêm").
 /// Tablet: mục "Ca" trên thanh bên.
 /// Xem trạng thái phụ: `/ca?demo=loading`, `/ca?demo=empty` (chưa có ca nào đã chốt).
-class ShiftScreen extends StatefulWidget {
+class ShiftScreen extends ConsumerWidget {
   const ShiftScreen({super.key});
 
-  @override
-  State<ShiftScreen> createState() => _ShiftScreenState();
-}
-
-class _ShiftScreenState extends State<ShiftScreen> {
-  final _session = AppSession.instance;
-
-  bool _started = false;
-  bool _loading = false;
-  Object? _error;
-  CurrentShift? _current;
-  List<ShiftInfo> _previous = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _session.addListener(_onSession);
+  /// Tải lại ca đang mở và trang đầu các ca trước.
+  /// Đã có số liệu (kéo để tải lại): giữ số cũ, chỉ báo lỗi.
+  Future<void> _load(BuildContext context, WidgetRef ref) async {
+    final overview = ref.read(shiftOverviewProvider.notifier);
+    final history = ref.read(shiftHistoryProvider.notifier);
+    final errors = await Future.wait([overview.load(), history.load()]);
+    if (!context.mounted) return;
+    final e = errors.nonNulls.firstOrNull;
+    if (e != null) showApiError(context, e);
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    // Khung "đang tải" chỉ là giao diện, không gọi API.
-    if (demoStateOf(GoRouterState.of(context).uri) != DemoState.loading) {
-      _load();
-    }
-  }
-
-  @override
-  void dispose() {
-    _session.removeListener(_onSession);
-    super.dispose();
-  }
-
-  /// Ca trong phiên đổi (vừa chốt ca, ca mới tự mở): tải lại.
-  void _onSession() {
-    final loaded = _current;
-    if (loaded == null || _loading) return;
-    final id = _session.shift?.id;
-    if (id != null && id != loaded.shift.id) _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final results = await Future.wait<Object>([
-        fetchCurrentShift(),
-        fetchClosedShifts(),
-      ]);
-      _current = results[0] as CurrentShift;
-      _previous = results[1] as List<ShiftInfo>;
-    } on Object catch (e) {
-      _error = e;
-      // Đã có số liệu (kéo để tải lại): giữ số cũ, chỉ báo lỗi.
-      if (_current != null && mounted) showApiError(context, e);
-    }
-    if (mounted) setState(() => _loading = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
-    final current = _current;
-    final emptyHistory = demo == DemoState.empty;
+    Future<void> load() => _load(context, ref);
 
     final Widget body;
-    if (demo == DemoState.loading || (current == null && _error == null)) {
+    if (demo == DemoState.loading) {
+      // Khung "đang tải" chỉ là giao diện, không gọi API.
       body = _Loading(tablet: tablet);
-    } else if (current == null) {
-      body = LoadErrorView(error: _error!, onRetry: _load);
     } else {
-      final data = _ShiftData(
-        current: current,
-        previous: _previous,
-        history: emptyHistory ? const [] : _previous,
-      );
-      body = RefreshIndicator(
-        onRefresh: _load,
-        child: tablet ? _TabletBody(data: data) : _PhoneBody(data: data),
-      );
+      // Ca trong phiên đổi (vừa chốt ca, ca mới tự mở): tải lại.
+      ref.listen(sessionProvider.select((s) => s.shift?.id), (_, id) {
+        final overview = ref.read(shiftOverviewProvider);
+        final loaded = overview.current;
+        if (loaded == null ||
+            overview.loading ||
+            ref.read(shiftHistoryProvider).loading) {
+          return;
+        }
+        if (id != null && id != loaded.shift.id) load();
+      });
+      final overview = ref.watch(shiftOverviewProvider);
+      final history = ref.watch(shiftHistoryProvider);
+      final current = overview.current;
+      final previous = history.data?.shifts;
+      if (overview.isFirstLoad || history.isFirstLoad) {
+        body = _Loading(tablet: tablet);
+      } else if (current == null || previous == null) {
+        body = LoadErrorView(
+          error: (overview.error ?? history.error)!,
+          onRetry: load,
+        );
+      } else {
+        final emptyHistory = demo == DemoState.empty;
+        final loadMore = ref.read(shiftHistoryProvider.notifier).loadMore;
+        final data = _ShiftData(
+          current: current,
+          previous: previous,
+          history: emptyHistory ? const [] : previous,
+        );
+        final footer = emptyHistory
+            ? const SizedBox.shrink()
+            : LoadMoreFooter.paged(state: history, onRetry: loadMore);
+        final list = RefreshIndicator(
+          onRefresh: load,
+          child: tablet
+              ? _TabletBody(data: data, footer: footer)
+              : _PhoneBody(data: data, footer: footer),
+        );
+        // `?demo=empty` giấu các ca trước nên không tải thêm trang.
+        body = emptyHistory
+            ? list
+            : LoadMoreOnScroll.paged(
+                state: history,
+                onLoadMore: loadMore,
+                child: list,
+              );
+      }
     }
 
     return AppPage(
@@ -218,12 +205,29 @@ String _shrink(ShiftInfo s) => s.shrinkLabel;
 
 const _openTag = StatusTag('Đang mở', tone: TagTone.blue, dot: true);
 const _closedTag = StatusTag('Đã chốt', tone: TagTone.success, dot: true);
+const _pendingTag = StatusTag('Chờ xác nhận', tone: TagTone.warn, dot: true);
+const _confirmedTag = StatusTag(
+  'Đã xác nhận',
+  tone: TagTone.success,
+  dot: true,
+);
+
+/// Nhãn của ca đã chốt: chờ đầu mối xác nhận hay đã xác nhận.
+/// Máy chủ cũ chưa trả `confirm_status` thì vẫn ghi "Đã chốt".
+StatusTag _closedTagOf(ShiftInfo s) => s.isConfirmed
+    ? _confirmedTag
+    : s.isPendingConfirm
+    ? _pendingTag
+    : _closedTag;
 
 // ---------------------------------------------------------------- Điện thoại
 
 class _PhoneBody extends StatelessWidget {
-  const _PhoneBody({required this.data});
+  const _PhoneBody({required this.data, required this.footer});
   final _ShiftData data;
+
+  /// Dòng cuối danh sách: đang tải trang sau của các ca trước, hoặc nút "Thử lại".
+  final Widget footer;
 
   @override
   Widget build(BuildContext context) {
@@ -311,6 +315,7 @@ class _PhoneBody extends StatelessWidget {
             ],
           ),
         ),
+        footer,
       ],
     );
   }
@@ -336,7 +341,7 @@ class _PhoneHistoryRow extends StatelessWidget {
                   style: AppText.s(15, w: AppText.semibold, lh: 22),
                 ),
               ),
-              _closedTag,
+              _closedTagOf(shift),
             ],
           ),
           const SizedBox(height: 5),
@@ -359,6 +364,26 @@ class _PhoneHistoryRow extends StatelessWidget {
             'Chốt ${_dateTime(shift.closedAt)}${by == null ? '' : ', $by'}',
             style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
           ),
+          if (shift.handInLabel.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              shift.handInLabel,
+              style: AppText.s(
+                12.5,
+                c: shift.confirmDiffLabel.isEmpty
+                    ? AppColors.textSecondary
+                    : AppColors.danger,
+                lh: 18,
+              ),
+            ),
+          ],
+          if (shift.isConfirmed && shift.confirmNote != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Ghi chú của đầu mối: ${shift.confirmNote}',
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          ],
         ],
       ),
     );
@@ -381,8 +406,11 @@ class _NoHistory extends StatelessWidget {
 // ---------------------------------------------------------------- Tablet
 
 class _TabletBody extends StatelessWidget {
-  const _TabletBody({required this.data});
+  const _TabletBody({required this.data, required this.footer});
   final _ShiftData data;
+
+  /// Dòng cuối danh sách: đang tải trang sau của các ca trước, hoặc nút "Thử lại".
+  final Widget footer;
 
   @override
   Widget build(BuildContext context) {
@@ -469,6 +497,7 @@ class _TabletBody extends StatelessWidget {
                     TableCol('Người chốt', flex: 187),
                     TableCol('Số đơn', flex: 81, align: TextAlign.right),
                     TableCol('Doanh thu', flex: 147, align: TextAlign.right),
+                    TableCol('Tiền nộp', flex: 147, align: TextAlign.right),
                     TableCol('Hao hụt', flex: 97, align: TextAlign.right),
                   ],
                   rows: [
@@ -478,12 +507,13 @@ class _TabletBody extends StatelessWidget {
                           'Ca ${dayMonth(s.workDate)}',
                           style: AppText.s(15, w: AppText.semibold, lh: 22),
                         ),
-                        _closedTag,
+                        _closedTagOf(s),
                         _cellText(_dateTime(s.openedAt)),
                         _cellText(_dateTime(s.closedAt)),
                         _cellText(s.closedBy ?? ''),
                         _cellText('${s.ordersCount}'),
                         _cellText(money(s.revenue)),
+                        _HandInCell(shift: s),
                         _cellText(_shrink(s)),
                       ],
                   ],
@@ -491,6 +521,7 @@ class _TabletBody extends StatelessWidget {
             ],
           ),
         ),
+        footer,
       ],
     );
   }
@@ -501,6 +532,42 @@ class _TabletBody extends StatelessWidget {
     overflow: TextOverflow.ellipsis,
     style: AppText.s(15, lh: 22),
   );
+}
+
+/// Ô "Tiền nộp" của bảng ca trước: chờ xác nhận thì ghi tiền phải nộp, đã xác nhận
+/// thì ghi tiền đầu mối thực nhận, kèm dòng "thiếu ..." khi hai số khác nhau.
+class _HandInCell extends StatelessWidget {
+  const _HandInCell({required this.shift});
+  final ShiftInfo shift;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = shift.isConfirmed
+        ? shift.receivedAmount
+        : shift.isPendingConfirm
+        ? (shift.dueAmount ?? shift.collected)
+        : null;
+    final diff = shift.confirmDiffLabel;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          amount == null ? '' : money(amount),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.s(15, lh: diff.isEmpty ? 22 : 20),
+        ),
+        if (diff.isNotEmpty)
+          Text(
+            diff,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(12, c: AppColors.danger, lh: 16),
+          ),
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------- Đang tải

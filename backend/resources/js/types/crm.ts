@@ -148,6 +148,17 @@ export type ShiftRow = {
     stall: StallRef | null;
     is_due: boolean;
     can_close: boolean;
+    /** Đầu mối xác nhận ca: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận. */
+    confirm_status: 'pending' | 'confirmed' | null;
+    /** Tiền sạp phải nộp về đầu mối: tiền đã thu của ca, chụp lúc chốt. */
+    due_amount: number | null;
+    received_amount: number | null;
+    /** Thực nhận trừ phải nộp; âm là thiếu. */
+    confirm_diff: number | null;
+    confirm_note: string | null;
+    confirmed_at: string | null;
+    confirmed_by: string | null;
+    can_confirm: boolean;
 };
 
 export type UnitQty = { unit: string; qty: number };

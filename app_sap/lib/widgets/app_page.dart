@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/format.dart';
@@ -49,7 +50,7 @@ enum NavTab {
     _ => this,
   };
 
-  int badge(AppSession s) => switch (this) {
+  int badge(Session s) => switch (this) {
     receive => s.pendingReceipts,
     notifications => s.unreadNotifications,
     more => s.unreadNotifications,
@@ -63,7 +64,7 @@ enum NavTab {
 ///   thanh hành động [phoneBottom] và thanh điều hướng dưới (chỉ ở màn gốc).
 ///   Màn con (có [onBack]) có nút quay lại và không có thanh điều hướng.
 /// - Tablet: thanh bên trái 92, đầu trang 64 (tiêu đề, ca đang mở, nhân viên).
-class AppPage extends StatelessWidget {
+class AppPage extends ConsumerWidget {
   const AppPage({
     super.key,
     required this.tab,
@@ -102,12 +103,10 @@ class AppPage extends StatelessWidget {
   final bool tabletShowsBack;
 
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: AppSession.instance,
-      builder: (context, _) =>
-          isTablet(context) ? _tablet(context) : _phone(context),
-    );
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Phiên đổi (ca, số trên thanh điều hướng) thì khung trang vẽ lại.
+    ref.watch(sessionProvider);
+    return isTablet(context) ? _tablet(context) : _phone(context);
   }
 
   Widget _phone(BuildContext context) {
@@ -306,13 +305,13 @@ class TabletHeader extends StatelessWidget {
 }
 
 /// Chip "● Ca 08/12 đang mở" ở đầu trang tablet.
-class ShiftChip extends StatelessWidget {
+class ShiftChip extends ConsumerWidget {
   const ShiftChip({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final s = AppSession.instance;
-    final open = s.shiftDate != null;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shiftDate = ref.watch(sessionProvider.select((s) => s.shiftDate));
+    final open = shiftDate != null;
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -333,7 +332,7 @@ class ShiftChip extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            open ? 'Ca ${dayMonth(s.shiftDate!)} đang mở' : 'Chưa mở ca',
+            open ? 'Ca ${dayMonth(shiftDate)} đang mở' : 'Chưa mở ca',
             style: AppText.s(
               13.5,
               w: AppText.medium,
@@ -348,12 +347,12 @@ class ShiftChip extends StatelessWidget {
 }
 
 /// Chip "[A1] Trần Thị Mai" ở đầu trang tablet.
-class StaffChip extends StatelessWidget {
+class StaffChip extends ConsumerWidget {
   const StaffChip({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final s = AppSession.instance;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(sessionProvider);
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -387,13 +386,13 @@ class StaffChip extends StatelessWidget {
 }
 
 /// Thanh điều hướng dưới của điện thoại.
-class PhoneBottomNav extends StatelessWidget {
+class PhoneBottomNav extends ConsumerWidget {
   const PhoneBottomNav({super.key, required this.current});
   final NavTab current;
 
   @override
-  Widget build(BuildContext context) {
-    final s = AppSession.instance;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(sessionProvider);
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -481,13 +480,13 @@ class _PhoneNavItem extends StatelessWidget {
 }
 
 /// Thanh điều hướng bên trái của tablet, rộng 92.
-class TabletRail extends StatelessWidget {
+class TabletRail extends ConsumerWidget {
   const TabletRail({super.key, required this.current});
   final NavTab current;
 
   @override
-  Widget build(BuildContext context) {
-    final s = AppSession.instance;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(sessionProvider);
     Widget item(NavTab t) => Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: _RailItem(tab: t, selected: t == current, badge: t.badge(s)),

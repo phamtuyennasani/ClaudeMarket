@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/layout.dart';
+import '../../core/paged.dart';
 import '../../core/theme.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
@@ -9,6 +11,7 @@ import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import 'receive_api.dart';
 import 'receive_data.dart';
@@ -16,99 +19,66 @@ import 'widgets/receive_widgets.dart';
 
 /// C01 Phiếu nhập hàng của sạp. Kèm I04 (`?demo=empty`) và khung đang tải (`?demo=loading`).
 ///
-/// Thẻ "Cần làm" và "Đã xong" lấy từ `GET /receipts?tab=todo|done`, số đếm theo `counts`.
-class ReceiptsScreen extends StatefulWidget {
+/// Thẻ "Cần làm" và "Đã xong" lấy từ [receiptsProvider] (`GET /receipts?tab=todo|done`), số đếm
+/// theo `counts`. Cuộn gần tới cuối thì tự tải trang sau của thẻ đang xem.
+class ReceiptsScreen extends ConsumerStatefulWidget {
   const ReceiptsScreen({super.key});
 
   @override
-  State<ReceiptsScreen> createState() => _ReceiptsScreenState();
+  ConsumerState<ReceiptsScreen> createState() => _ReceiptsScreenState();
 }
 
-class _ReceiptsScreenState extends State<ReceiptsScreen> {
-  int _tab = 0; // 0: Cần làm, 1: Đã xong
+class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
+  ReceiptTab _tab = ReceiptTab.todo;
 
-  ReceiptList? _todo;
-  ReceiptList? _done;
-  Object? _error;
-  bool _loadingMore = false;
-
-  @override
-  void initState() {
-    super.initState();
-    receiptsRevision.addListener(_load);
-    _load();
+  /// Hai chế độ xem thử (`?demo=empty`, `?demo=loading`) không gọi máy chủ.
+  bool get _live {
+    final demo = demoStateOf(GoRouterState.of(context).uri);
+    return demo != DemoState.empty && demo != DemoState.loading;
   }
 
-  @override
-  void dispose() {
-    receiptsRevision.removeListener(_load);
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final res = await Future.wait([
-        fetchReceipts('todo'),
-        fetchReceipts('done'),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _todo = res[0];
-        _done = res[1];
-        _error = null;
-      });
-      AppSession.instance.setBadges(receiptsTodo: res[0].todoCount);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
-  }
-
-  Future<void> _loadMore() async {
-    final current = _tab == 0 ? _todo : _done;
-    if (current == null || !current.hasMore || _loadingMore) return;
-    setState(() => _loadingMore = true);
-    try {
-      final next = await fetchReceipts(
-        _tab == 0 ? 'todo' : 'done',
-        page: current.page + 1,
-      );
-      if (!mounted) return;
-      setState(() {
-        if (_tab == 0) {
-          _todo = current.append(next);
-        } else {
-          _done = current.append(next);
-        }
-      });
-    } catch (e) {
-      if (mounted) showApiError(context, e);
-    } finally {
-      if (mounted) setState(() => _loadingMore = false);
-    }
+  /// Tải lại trang đầu của cả hai thẻ (kéo xuống, hoặc bấm Thử lại).
+  Future<void> _reload() async {
+    if (!_live) return;
+    final errors = await Future.wait([
+      for (final tab in ReceiptTab.values)
+        ref.read(receiptsProvider(tab).notifier).load(),
+    ]);
+    if (!mounted) return;
+    // Đang có danh sách mà tải lại lỗi: giữ danh sách, báo bằng thông báo nhanh.
+    final error = errors.nonNulls.firstOrNull;
+    if (error != null) showApiError(context, error);
   }
 
   @override
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
-    final stall = AppSession.instance.stallName;
+    final stall = ref.watch(sessionProvider.select((s) => s.stallName));
     final h = tablet ? 20.0 : 16.0;
     final padding = EdgeInsets.fromLTRB(h, 0, h, 20);
 
-    final loading =
-        demo == DemoState.loading ||
-        (demo != DemoState.empty && _todo == null && _error == null);
-    final todo = demo == DemoState.empty
-        ? const <Receipt>[]
-        : _todo?.receipts ?? const <Receipt>[];
-    final done = demo == DemoState.empty
-        ? const <Receipt>[]
-        : _done?.receipts ?? const <Receipt>[];
-    final todoCount = demo == DemoState.empty ? 0 : _todo?.todoCount;
-    final doneCount = demo == DemoState.empty ? 0 : _done?.doneCount;
+    final live = _live;
+    const none = Paged<ReceiptList>();
+    final todoState = live
+        ? ref.watch(receiptsProvider(ReceiptTab.todo))
+        : none;
+    final doneState = live
+        ? ref.watch(receiptsProvider(ReceiptTab.done))
+        : none;
+    final current = _tab == ReceiptTab.todo ? todoState : doneState;
+    final error = todoState.error ?? doneState.error;
+
+    final todo = todoState.data?.receipts ?? const <Receipt>[];
+    final done = doneState.data?.receipts ?? const <Receipt>[];
+    final todoCount = demo == DemoState.empty ? 0 : todoState.data?.todoCount;
+    final doneCount = demo == DemoState.empty ? 0 : doneState.data?.doneCount;
 
     Widget content;
-    if (loading) {
+    if (live && error != null) {
+      content = LoadErrorView(error: error, onRetry: _reload);
+    } else if (demo == DemoState.loading ||
+        (live && (todoState.data == null || doneState.data == null))) {
       content = ListView(
         padding: padding,
         children: [
@@ -118,15 +88,7 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
           ],
         ],
       );
-    } else if (_error != null && demo != DemoState.empty) {
-      content = LoadErrorView(
-        error: _error!,
-        onRetry: () {
-          setState(() => _error = null);
-          _load();
-        },
-      );
-    } else if (_tab == 0 && todo.isEmpty) {
+    } else if (_tab == ReceiptTab.todo && todo.isEmpty) {
       content = _refreshableEmpty(
         padding,
         const EmptyCardState(
@@ -136,7 +98,7 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
               'Sạp đã nhận hết hàng và nhập đủ giá báo. Phiếu mới của đầu mối sẽ hiện ở đây, kèm thông báo.',
         ),
       );
-    } else if (_tab == 1 && done.isEmpty) {
+    } else if (_tab == ReceiptTab.done && done.isEmpty) {
       content = _refreshableEmpty(
         padding,
         const EmptyCardState(
@@ -147,63 +109,61 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
       );
     } else {
       final gap = SizedBox(height: tablet ? 14 : 12);
-      final items = _tab == 0 ? todo : done;
-      final recent = _tab == 0 ? done.take(2).toList() : const <Receipt>[];
-      final hasMore = (_tab == 0 ? _todo : _done)?.hasMore ?? false;
-      content = RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: padding,
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) gap,
-              _ReceiptCard(receipt: items[i]),
-            ],
-            if (hasMore) ...[
-              gap,
-              Center(
-                child: AppButton(
-                  label: 'Xem thêm phiếu',
-                  variant: ButtonVariant.secondary,
-                  loading: _loadingMore,
-                  onPressed: _loadMore,
-                ),
-              ),
-            ],
-            if (recent.isNotEmpty) ...[
-              SizedBox(height: tablet ? 17.5 : 15),
-              Padding(
-                padding: const EdgeInsets.only(left: 2),
-                child: Text(
-                  'Đã xong gần đây',
-                  style: AppText.s(
-                    13.5,
-                    w: AppText.semibold,
-                    c: AppColors.textSecondary,
-                    lh: 19.5,
+      final items = _tab == ReceiptTab.todo ? todo : done;
+      final hasMore = current.data?.hasMore ?? false;
+      // "Đã xong gần đây" nằm sau phiếu cần làm cuối cùng: chờ tải hết các trang mới hiện.
+      final recent = _tab == ReceiptTab.todo && !hasMore
+          ? done.take(2).toList()
+          : const <Receipt>[];
+      void loadMore() => ref.read(receiptsProvider(_tab).notifier).loadMore();
+      content = LoadMoreOnScroll.paged(
+        state: current,
+        onLoadMore: loadMore,
+        child: RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: padding,
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) gap,
+                _ReceiptCard(receipt: items[i]),
+              ],
+              LoadMoreFooter.paged(state: current, onRetry: loadMore),
+              if (recent.isNotEmpty) ...[
+                SizedBox(height: tablet ? 17.5 : 15),
+                Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: Text(
+                    'Đã xong gần đây',
+                    style: AppText.s(
+                      13.5,
+                      w: AppText.semibold,
+                      c: AppColors.textSecondary,
+                      lh: 19.5,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(height: tablet ? 15 : 13),
-              for (var i = 0; i < recent.length; i++) ...[
-                if (i > 0) gap,
-                _ReceiptCard(receipt: recent[i]),
+                SizedBox(height: tablet ? 15 : 13),
+                for (var i = 0; i < recent.length; i++) ...[
+                  if (i > 0) gap,
+                  _ReceiptCard(receipt: recent[i]),
+                ],
               ],
             ],
-          ],
+          ),
         ),
       );
     }
 
-    String label(int tab) {
-      final n = tab == 0 ? todoCount : doneCount;
-      final name = tab == 0 ? 'Cần làm' : 'Đã xong';
+    String label(ReceiptTab tab) {
+      final n = tab == ReceiptTab.todo ? todoCount : doneCount;
+      final name = tab == ReceiptTab.todo ? 'Cần làm' : 'Đã xong';
       return n == null ? name : '$name, $n';
     }
 
-    final tabs = SegmentedTabs<int>(
-      options: const [0, 1],
+    final tabs = SegmentedTabs<ReceiptTab>(
+      options: ReceiptTab.values,
       selected: _tab,
       onChanged: (v) => setState(() => _tab = v),
       labelOf: label,
@@ -219,7 +179,9 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
       phoneActions: [
         IconSquareButton(
           icon: AppIcons.bell,
-          badge: AppSession.instance.unreadNotifications,
+          badge: ref.watch(
+            sessionProvider.select((s) => s.unreadNotifications),
+          ),
           tooltip: 'Thông báo',
           onPressed: () => context.go('/thong-bao'),
         ),
@@ -243,10 +205,10 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
     );
   }
 
-  /// Trạng thái trống vẫn kéo xuống để tải lại được.
+  /// Trạng thái trống vẫn kéo xuống để tải lại được (xem thử thì không tải).
   Widget _refreshableEmpty(EdgeInsets padding, Widget child) => LayoutBuilder(
     builder: (context, c) => RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _reload,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: padding,
@@ -263,12 +225,12 @@ class _ReceiptsScreenState extends State<ReceiptsScreen> {
 
 /// Thẻ một phiếu nhập: điện thoại xếp dọc (nút dưới), tablet một hàng (nút phải).
 /// Mỗi phiếu dẫn tới màn theo `app_state`: chờ nhận thì kiểm hàng, cần giá báo thì C04, xong thì xem lại.
-class _ReceiptCard extends StatelessWidget {
+class _ReceiptCard extends ConsumerWidget {
   const _ReceiptCard({required this.receipt});
   final Receipt receipt;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final r = receipt;
     final (tone, label) = switch (r.state) {
       ReceiptState.needsReceive => (TagTone.blue, 'Chờ nhận hàng'),
@@ -301,7 +263,10 @@ class _ReceiptCard extends StatelessWidget {
       _ => null,
     };
 
-    final summary = receiptSummaryLine(r);
+    final summary = receiptSummaryLine(
+      r,
+      shiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+    );
     final detail = receiptDetailLine(r);
     final detailColor =
         r.baoPriceOverdue && r.state == ReceiptState.needsBaoPrice

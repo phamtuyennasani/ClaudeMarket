@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/layout.dart';
+import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/period.dart';
 import '../../../data/session.dart';
@@ -24,8 +26,7 @@ Future<ReportQuery?> showReportFilter(
   ReportQuery current,
   Future<List<ProductOption>> Function(Period) loadProducts,
 ) {
-  final store = PeriodOptionsStore.instance;
-  unawaited(store.load());
+  unawaited(context.providers.read(periodOptionsProvider.notifier).load());
   final pending = ValueNotifier<ReportQuery>(current);
   final tablet = isTablet(context);
   return showAppModal<ReportQuery>(
@@ -38,15 +39,22 @@ Future<ReportQuery?> showReportFilter(
     tabletTop: 60,
     builder: (context) => DisposeOnUnmount(
       notifiers: [pending],
-      child: ListenableBuilder(
-        listenable: Listenable.merge([store, pending]),
-        builder: (context, _) => _ReportFilterBody(
-          options: store.options,
-          products: loadProducts,
-          value: pending.value,
-          tablet: tablet,
-          onChanged: (q) => pending.value = q,
-        ),
+      child: Consumer(
+        builder: (context, ref, _) {
+          final options = ref.watch(
+            periodOptionsProvider.select((s) => s.options),
+          );
+          return ValueListenableBuilder(
+            valueListenable: pending,
+            builder: (context, value, _) => _ReportFilterBody(
+              options: options,
+              products: loadProducts,
+              value: value,
+              tablet: tablet,
+              onChanged: (q) => pending.value = q,
+            ),
+          );
+        },
       ),
     ),
     footer: (context) => ModalFooter(
@@ -66,7 +74,7 @@ Future<ReportQuery?> showReportFilter(
   );
 }
 
-class _ReportFilterBody extends StatelessWidget {
+class _ReportFilterBody extends ConsumerWidget {
   const _ReportFilterBody({
     required this.options,
     required this.products,
@@ -82,7 +90,7 @@ class _ReportFilterBody extends StatelessWidget {
   final ValueChanged<ReportQuery> onChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final productField = _ProductField(
       value: value,
       products: products(value.period),
@@ -101,7 +109,7 @@ class _ReportFilterBody extends StatelessWidget {
         PeriodPills(
           options: options,
           value: value.period,
-          openShiftDate: AppSession.instance.shiftDate,
+          openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
           includeMonth: true,
           shortMonth: !tablet,
           withOrders: false,

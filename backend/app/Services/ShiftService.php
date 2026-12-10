@@ -259,7 +259,87 @@ class ShiftService
                 ? 'Đã chốt, hao hụt '.rtrim(rtrim(number_format($shrinkTotal / Qty::SCALE, 3, ',', '.'), '0'), ',')
                 : 'Đã chốt');
 
+            // Sạp tự chốt thì báo đầu mối để nhận tiền và xác nhận. Đầu mối chốt thay thì chính họ đã biết.
+            if ($user->isStallStaff()) {
+                Notifier::wholesaler($stall->id, 'shift.closed', 'Sạp đã chốt ca', sprintf(
+                    '%s: ca ngày %s đã chốt, tiền nộp về đầu mối %s. Chờ xác nhận.',
+                    $stall->name,
+                    $shift->work_date->format('d/m'),
+                    self::money($stats['collected']),
+                ), ['shift_id' => $shift->id]);
+            }
+
             return ['closed' => $shift, 'next' => $next];
         });
+    }
+
+    /**
+     * Đầu mối xác nhận ca đã chốt: đã nhận tiền sạp nộp và đã đối chiếu số liệu của ca.
+     * Tiền phải nộp là tiền đã thu chụp lúc chốt ca. Thực nhận khác số đó thì phải có ghi chú.
+     */
+    public function confirm(Shift $shift, User $user, int $received, ?string $note): Shift
+    {
+        return DB::transaction(function () use ($shift, $user, $received, $note) {
+            /** @var Shift $shift */
+            $shift = Shift::query()->whereKey($shift->id)->lockForUpdate()->firstOrFail();
+
+            if ($shift->isOpen()) {
+                throw DomainException::conflict('Ca này chưa chốt nên chưa xác nhận được.', 'SHIFT_NOT_CLOSED');
+            }
+
+            if ($shift->confirmed_at !== null) {
+                throw DomainException::conflict('Ca này đã được xác nhận. Tải lại trang để xem.', 'SHIFT_ALREADY_CONFIRMED');
+            }
+
+            $due = (int) $shift->collected;
+            $diff = $received - $due;
+            $note = $note !== null && trim($note) !== '' ? trim($note) : null;
+
+            if ($diff !== 0 && $note === null) {
+                throw DomainException::invalid(
+                    'Tiền thực nhận khác tiền phải nộp thì phải ghi chú lý do.',
+                    'CONFIRM_NOTE_REQUIRED',
+                    ['due_amount' => $due, 'received_amount' => $received],
+                );
+            }
+
+            $shift->forceFill([
+                'confirmed_at' => now(),
+                'confirmed_by' => $user->id,
+                'received_amount' => $received,
+                'confirm_note' => $note,
+            ])->save();
+
+            $result = match (true) {
+                $diff < 0 => 'Đã xác nhận, thiếu '.self::money(-$diff),
+                $diff > 0 => 'Đã xác nhận, thừa '.self::money($diff),
+                default => 'Đã xác nhận',
+            };
+
+            Activity::log($shift->stall_id, $user, 'shift.confirmed', $shift, [
+                'due_amount' => $due,
+                'received_amount' => $received,
+                'diff' => $diff,
+                'note' => $note,
+            ], 'Ca '.$shift->work_date->format('d/m'), 'Chờ xác nhận', $result);
+
+            Notifier::stall($shift->stall_id, 'shift.confirmed', 'Đầu mối đã xác nhận ca', sprintf(
+                'Ca ngày %s: đầu mối đã nhận %s%s.',
+                $shift->work_date->format('d/m'),
+                self::money($received),
+                match (true) {
+                    $diff < 0 => ', thiếu '.self::money(-$diff).' so với tiền phải nộp',
+                    $diff > 0 => ', thừa '.self::money($diff).' so với tiền phải nộp',
+                    default => ', khớp với tiền phải nộp',
+                },
+            ), ['shift_id' => $shift->id, 'diff' => $diff]);
+
+            return $shift;
+        });
+    }
+
+    private static function money(int $amount): string
+    {
+        return number_format($amount, 0, ',', '.').'đ';
     }
 }

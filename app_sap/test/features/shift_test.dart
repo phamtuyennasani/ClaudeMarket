@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:app_sap/data/session.dart';
 import 'package:app_sap/features/shift/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +35,48 @@ List<String?> _captureClose(http.Response Function() reply) {
 
 http.Response _closed() =>
     _json(FakeApi.fixture('POST/shifts/current/close'), 200);
+
+/// `GET /shifts` trả hai trang: trang đầu 20 ca (07/12 lùi về 18/11), trang sau 3 ca cũ hơn
+/// (17/11 tới 15/11). [failPage2] trả về true thì trang sau lỗi 500.
+void _pagedShifts({bool Function()? failPage2}) {
+  final first =
+      (FakeApi.fixture('GET/shifts')['data'] as List).first
+          as Map<String, dynamic>;
+  String two(int v) => v.toString().padLeft(2, '0');
+  Map<String, dynamic> row(int n) {
+    final day = DateTime(2026, 12, 7 - n);
+    return {
+      ...first,
+      'id': 100 - n,
+      'work_date': '${day.year}-${two(day.month)}-${two(day.day)}',
+      'label': 'Ca ngày ${two(day.day)}/${two(day.month)}',
+    };
+  }
+
+  FakeApi.overrides['GET /shifts'] = (req) {
+    final page = int.parse(req.url.queryParameters['page'] ?? '1');
+    if (page == 2 && (failPage2?.call() ?? false)) {
+      return _json({
+        'message': 'Máy chủ đang bận',
+        'code': 'SERVER_ERROR',
+      }, 500);
+    }
+    return _json({
+      'data': [
+        for (var n = (page - 1) * 20; n < (page == 1 ? 20 : 23); n++) row(n),
+      ],
+      'meta': {
+        'current_page': page,
+        'last_page': 2,
+        'per_page': 20,
+        'total': 23,
+      },
+    }, 200);
+  };
+}
+
+int _page2Calls() =>
+    FakeApi.calls.where((c) => c == 'GET /shifts?page=2').length;
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
@@ -133,6 +174,194 @@ void main() {
     },
   );
 
+  testWidgets('ca trước: chờ đầu mối xác nhận và đã xác nhận có chênh lệch', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    await tester.scrollUntilVisible(find.text('Ca 05/12'), 200);
+    // Ca 07/12 đã chốt, đầu mối chưa nhận tiền.
+    expect(find.text('Chờ xác nhận'), findsOneWidget);
+    expect(find.text('Tiền nộp về đầu mối 4.800.000đ'), findsOneWidget);
+    // Ca 05/12 phải nộp 2.320.000đ, đầu mối nhận 2.300.000đ.
+    await tester.scrollUntilVisible(
+      find.text('Ghi chú của đầu mối: Sạp giữ lại tiền xe'),
+      200,
+    );
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    expect(
+      find.text('Đầu mối đã nhận 2.300.000đ, thiếu 20.000đ'),
+      findsOneWidget,
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets('máy chủ cũ chưa trả phần xác nhận: ca trước vẫn ghi Đã chốt', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /shifts'] = (_) {
+      final body = FakeApi.fixture('GET/shifts');
+      for (final row in (body['data'] as List).cast<Map<String, dynamic>>()) {
+        row.removeWhere(
+          (key, _) =>
+              key.startsWith('confirm') ||
+              key == 'due_amount' ||
+              key == 'received_amount',
+        );
+      }
+      return _json(body, 200);
+    };
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    await tester.scrollUntilVisible(find.text('Ca 05/12'), 200);
+    expect(find.text('Đã chốt'), findsNWidgets(2));
+    expect(find.textContaining('Tiền nộp về đầu mối'), findsNothing);
+    expect(find.textContaining('Đầu mối đã nhận'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('tablet: cột Tiền nộp của bảng ca trước', (tester) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    expect(find.text('Tiền nộp'), findsOneWidget);
+    expect(find.text('Chờ xác nhận'), findsOneWidget);
+    expect(find.text('Đã xác nhận'), findsOneWidget);
+    // Ca chờ xác nhận ghi tiền phải nộp, ca đã xác nhận ghi tiền thực nhận.
+    expect(find.text('4.800.000đ'), findsOneWidget);
+    expect(find.text('2.300.000đ'), findsOneWidget);
+    expect(find.text('thiếu 20.000đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('các ca trước: cuộn tới cuối thì tải trang sau', (tester) async {
+    _pagedShifts();
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca', routes: _routes);
+
+    // Mở màn chỉ gọi trang đầu, cỡ trang do máy chủ định.
+    expect(FakeApi.calls, contains('GET /shifts'));
+    expect(_page2Calls(), 0);
+    expect(find.text('Ca 15/11'), findsNothing);
+
+    // Cuộn tới ca cuối của trang đầu.
+    await tester.scrollUntilVisible(find.text('Ca 18/11'), 300);
+    await _settle(tester);
+    expect(_page2Calls(), 1);
+    // Trang sau nối vào dưới, danh sách không nhảy về đầu.
+    expect(find.text('Ca 18/11').hitTestable(), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Ca 15/11'), 300);
+    await _settle(tester);
+    expect(find.text('Ca 17/11'), findsOneWidget);
+    expect(find.text('Ca 15/11').hitTestable(), findsOneWidget);
+    // Hết trang: không gọi thêm.
+    expect(
+      FakeApi.calls.where((c) => c.startsWith('GET /shifts?page=')),
+      hasLength(1),
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'các ca trước: trang sau lỗi thì hiện Thử lại, không tự gọi lại',
+    (tester) async {
+      var fail = true;
+      _pagedShifts(failPage2: () => fail);
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ca', routes: _routes);
+
+      await tester.scrollUntilVisible(find.text('Ca 18/11'), 300);
+      await _settle(tester);
+      expect(_page2Calls(), 1);
+      await tester.scrollUntilVisible(find.text('Thử lại'), 300);
+      await _settle(tester);
+      expect(
+        find.text('Máy chủ đang lỗi. Thử lại sau ít phút.'),
+        findsOneWidget,
+      );
+      expect(find.text('Ca 17/11'), findsNothing);
+
+      // Cuộn lên rồi lại xuống cuối: chờ người dùng bấm, không tự gọi lại.
+      await tester.drag(find.byType(Scrollable), const Offset(0, 300));
+      await _settle(tester);
+      await tester.drag(find.byType(Scrollable), const Offset(0, -300));
+      await _settle(tester);
+      expect(_page2Calls(), 1);
+
+      fail = false;
+      await tester.tap(find.text('Thử lại'));
+      await _settle(tester);
+      expect(_page2Calls(), 2);
+      expect(find.text('Thử lại'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Ca 15/11'), 300);
+      expect(find.text('Ca 17/11'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('F03: hộp xác nhận chốt ca ghi tiền nộp về đầu mối', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
+    await _settle(tester);
+
+    // Tách theo nguồn tiền, giống cách đầu mối đối chiếu trên CRM.
+    expect(find.text('Tiền bán hàng'), findsOneWidget);
+    expect(find.text('10.773.800đ'), findsOneWidget);
+    expect(find.text('Tiền thu nợ'), findsOneWidget);
+    expect(find.text('500.000đ'), findsOneWidget);
+    expect(find.text('Trả lại khách'), findsNothing);
+    expect(find.text('Tiền nộp về đầu mối'), findsOneWidget);
+    expect(find.text('11.273.800đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('F03: ca có trả tiền lại khách thì ghi thêm dòng trừ', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) {
+      final sheet = FakeApi.fixture('GET/shifts/current/count-sheet');
+      (sheet['stats'] as Map<String, dynamic>).addAll({
+        'collected': 11173800,
+        'cash_refunded': 100000,
+      });
+      return _json(sheet, 200);
+    };
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Trả lại khách'), findsOneWidget);
+    expect(find.text('trừ 100.000đ'), findsOneWidget);
+    expect(find.text('11.173.800đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('F03: máy chủ cũ chưa tách tiền nộp thì chỉ ghi số tổng', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) {
+      final sheet = FakeApi.fixture('GET/shifts/current/count-sheet');
+      (sheet['stats'] as Map<String, dynamic>)
+        ..remove('sales_paid')
+        ..remove('debt_collected')
+        ..remove('cash_refunded');
+      return _json(sheet, 200);
+    };
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
+    await _settle(tester);
+
+    expect(find.text('Tiền bán hàng'), findsNothing);
+    expect(find.text('Tiền thu nợ'), findsNothing);
+    expect(find.text('11.273.800đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
   testWidgets('tablet F01: bảng các ca trước', (tester) async {
     setScreenSize(tester, tabletSize);
     await pumpApp(tester, '/ca', routes: _routes);
@@ -198,8 +427,8 @@ void main() {
       }
 
       // Ca mới (09/12) từ `current` của kết quả chốt ca.
-      expect(AppSession.instance.shift!.id, 5);
-      expect(AppSession.instance.shift!.workDate, DateTime(2026, 12, 9));
+      expect(FakeApi.sessionState.shift!.id, 5);
+      expect(FakeApi.sessionState.shift!.workDate, DateTime(2026, 12, 9));
       expect(router.routerDelegate.currentConfiguration.uri.path, '/ca');
       expect(
         find.text(
@@ -257,7 +486,7 @@ void main() {
       expect(find.text('Đếm lại'), findsOneWidget);
       expect(find.text('Lô nhận 06/12, trên sổ 36 kg'), findsOneWidget);
       expect(find.textContaining('Số trên sổ của 1 lô đã đổi'), findsOneWidget);
-      expect(AppSession.instance.shift!.id, 4);
+      expect(FakeApi.sessionState.shift!.id, 4);
 
       // Chưa đếm lại thì không gửi. Chờ thanh thông báo ẩn để bấm được nút ở chân màn.
       await _waitToast(tester);
@@ -285,7 +514,7 @@ void main() {
       final cabbage = _sentLines().firstWhere((l) => l['lot_id'] == 6);
       expect(cabbage['book_qty'], 36);
       expect(cabbage['counted_qty'], 36);
-      expect(AppSession.instance.shift!.id, 5);
+      expect(FakeApi.sessionState.shift!.id, 5);
       await unmountApp(tester);
     },
   );
@@ -340,7 +569,7 @@ void main() {
       find.text('Su su: lô có hao hụt thì phải ghi chú.'),
       findsNWidgets(2),
     );
-    expect(AppSession.instance.shift!.id, 4);
+    expect(FakeApi.sessionState.shift!.id, 4);
     await unmountApp(tester);
   });
 
