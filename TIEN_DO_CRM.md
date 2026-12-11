@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, đổi tên hiển thị ClaudeMarket thành Sạp Rau Củ (mục 2.35); cùng ngày favicon lá xanh và cài CRM thành ứng dụng (PWA) (mục 2.34); cùng ngày Tổng quan trừ chi phí phát sinh của sạp vào tiền thực tế và lợi nhuận sạp (mục 2.32), biểu đồ Dòng tiền nhiều đường (mục 2.33); cùng ngày phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới, Ctrl+Shift+S thu gọn thanh bên (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -17,7 +17,7 @@
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: **339 trên 339 đạt** (6.008 phép kiểm), chạy ngày 11/12/2026.
+- `php artisan test`: bộ test có **342 bài**. Lần chạy tối 11/12/2026 trên máy này: **331 bài đạt** (5.996 phép kiểm); 11 bài còn lại (`PushNotificationTest` và một bài ở `SystemPagesTest`) dừng ở `openssl_pkey_export(): Cannot get key from parameter 1` vì PHP của máy không tạo được khóa OpenSSL lúc đó, không do thay đổi mới. Lần chạy trước cùng ngày: 339 trên 339 đạt (6.008 phép kiểm).
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
@@ -683,6 +683,42 @@ Tệp mới: `lib/shortcuts.ts`, `components/crm/shell/ShortcutKeys.vue` (phím 
 
 Kiểm tra: `npm run types:check`, `vp lint`, `vp fmt --check`, `npm run build` đạt. Thử trên trình duyệt (máy Mac): G rồi R mở Khách trả hàng, G rồi K mở Tồn kho; ⌘I mở Tạo phiếu nhập hàng; ⌘G lúc đang gõ trong ô lọc mở Thêm sản phẩm, trang sau không bị lọc nhầm; ⌘D lúc hộp thoại đang mở không làm gì; gõ "gk" trong ô nhập không nhảy trang; ⌘J lúc phiếu đang sửa dở thì hỏi trước khi rời trang; phím ? mở bảng Trợ giúp. Chưa thử Ctrl trên máy Windows.
 
+### 2.32 Chi phí phát sinh trên Tổng quan (11/12/2026)
+
+Trước đây Tổng quan bỏ qua chi phí phát sinh sạp ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác, mục 2.13): ô "Tiền các sạp đã thu" chưa trừ khoản này trong khi tiền sạp nộp về đầu mối đã trừ, và "Lợi nhuận các sạp" chỉ là doanh thu trừ giá báo.
+
+- **Tiền thực tế = tiền đã thu − phát sinh**, đúng bằng tiền sạp nộp về đầu mối (`Shift::dueAmount`). Không lấy doanh thu − phát sinh như ý ban đầu vì doanh thu gồm cả phần khách ghi nợ, sạp chưa cầm tiền; sạp không bán nợ thì hai cách ra cùng một số.
+- **Lợi nhuận các sạp** trừ thêm phát sinh (`net_profit`). Trên dữ liệu mẫu 7 ngày: 2,9 triệu thành 441 nghìn.
+- Ô "Tiền các sạp đã thu" đổi thành **"Tiền thực tế các sạp"**; thêm ô **"Chi phí phát sinh"** (tăng so với kỳ trước thì tô đỏ); thêm khung **"Chi phí phát sinh"** chia theo loại kèm dòng đối chiếu đã thu − phát sinh = tiền thực tế; bảng "Hiệu quả theo sạp" thêm cột "Phát sinh" và "Tiền thực tế".
+- Ca chưa chốt đã có doanh thu nhưng chưa có phát sinh: ô Chi phí phát sinh ghi "thiếu N ca chưa chốt".
+- `StallReportService::summarize` thêm `expenses_total`, `net_collected`, `net_profit` vào tổng, theo ngày, theo sạp; thêm `expensesByKind`. Báo cáo Doanh thu sạp giữ nguyên số cũ, chưa hiện các số mới.
+
+Tệp: `StallReportService.php`, `DashboardController.php` (thêm `expenses_by_kind`, `open_shifts_count`), `pages/crm/Dashboard.vue`. Test: `ShiftExpenseTest::test_dashboard_subtracts_expenses_from_cash_and_stall_profit`.
+
+### 2.33 Biểu đồ Dòng tiền nhiều đường (11/12/2026)
+
+Biểu đồ "Diễn biến theo ngày" của Tổng quan:
+
+- Nút **Dòng tiền** (mặc định) vẽ chung ba đường cùng đơn vị tiền: Doanh thu (xanh lá), Tiền thực tế (xanh ngọc), Phát sinh (cam). Ba ô chú thích ghi tổng của kỳ và phần trăm so với kỳ trước; bấm để ẩn, hiện từng đường, luôn giữ ít nhất một đường. Trục dọc tự co theo các đường đang hiện. Rê chuột hiện số của cả ba đường trong ngày.
+- Lợi nhuận đầu mối, Lợi nhuận sạp, Số đơn vẫn vẽ một đường so với đường nét đứt của kỳ trước: lợi nhuận có thể âm và lợi nhuận đầu mối tính theo ngày nhận hàng, số đơn khác đơn vị, nên không vẽ chung với dòng tiền.
+- `components/crm/LineChart.vue` nhận thêm `series` để vẽ nhiều đường; cách vẽ cũ giữ nguyên.
+
+### 2.34 Favicon và cài CRM thành ứng dụng (PWA) (11/12/2026)
+
+- Favicon và biểu tượng vẽ lại từ logo lá ở thanh bên (nền `#0d8558`, lá trắng), thay favicon của Laravel: `favicon.svg`, `favicon.ico` (16, 32, 48), `apple-touch-icon.png` (180), `public_html/icons/` cỡ 192 và 512, bản thường (bo góc) và bản maskable (nền phủ kín). Ảnh PNG dựng bằng Chrome chạy ẩn vì máy không có công cụ đổi SVG sang PNG; script dựng đã xóa.
+- `/manifest.webmanifest` (`PwaManifestController`): tên theo `APP_NAME`, mở được khi chưa đăng nhập. `app.blade.php` gắn manifest, `theme-color` và các thẻ cho iOS.
+- `public_html/sw.js`: trang luôn lấy mới từ máy chủ, mất mạng thì hiện `offline.html` (nút Thử lại, có mạng lại tự tải lại); chỉ lưu tệp dựng `/build/assets/*`, giữ tối đa 120 tệp; yêu cầu Inertia, API, ảnh chứng từ đi thẳng tới máy chủ. Chỉ đăng ký ở bản dựng. Sửa `sw.js` hay `offline.html` thì đổi `VERSION` trong `sw.js`.
+- Nút **Cài ứng dụng** trên thanh trên (`lib/pwa.ts`, `components/crm/shell/InstallApp.vue`): Chrome, Edge, Android mở hộp cài của trình duyệt; Safari trên iPhone, iPad hiện cách thêm vào màn hình chính; đã cài hoặc trình duyệt không hỗ trợ thì ẩn.
+- `.htaccess` bắt `sw.js` không lưu đệm khi Apache có `mod_headers`. Máy chủ thật phải chạy HTTPS thì trình duyệt mới cho cài.
+
+Kiểm tra: `PwaManifestTest` (2 bài). Trong khung trình duyệt của app: service worker chạy, manifest trả `application/manifest+json`, các biểu tượng và trang offline tải được; giả lập sự kiện `beforeinstallprompt` thì nút hiện, bấm gọi hộp cài rồi ẩn. Chưa thử cài thật trên Chrome, Edge, iPhone, chưa thử trang offline khi mất mạng thật.
+
+### 2.35 Đổi tên hiển thị thành Sạp Rau Củ (11/12/2026)
+
+- `APP_NAME="Sạp Rau Củ"` trong `.env.example` (và `.env` của máy đang làm): logo thanh bên, trang đăng nhập, tiêu đề tab, tên ứng dụng khi cài đều lấy theo. Đổi thêm tên dự phòng trong `app.ts`, `app.blade.php`, `PwaManifestController` và câu gửi thử của `market:push-test`. Tên trên tiêu đề tab gắn lúc dựng nên phải `npm run build` lại.
+- Giữ nguyên mã gói `vn.claudemarket.app_sap` (Firebase đăng ký theo mã này), tên cơ sở dữ liệu `claude_market`, tên kho và tên dự án trong tài liệu. Tên app sạp trên điện thoại vốn đã là "Sạp Rau Củ".
+- Máy chủ đang chạy phải sửa `APP_NAME` trong `.env` của nó, dựng lại giao diện và khởi động lại. Máy đã cài CRM thành ứng dụng có thể hiện tên cũ một thời gian.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -751,6 +787,9 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (11/12/2026, mục 2.20).
 - [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.
 - [ ] `offline_at` mới chỉ lưu, CRM và app chưa hiện "bán lúc mất mạng".
+- [ ] Báo cáo Doanh thu sạp chưa hiện tiền thực tế và lợi nhuận sạp sau phát sinh như Tổng quan (mục 2.32).
+- [ ] Thử cài CRM thành ứng dụng thật trên Chrome, Edge, Android và iPhone, thử trang offline khi mất mạng thật (mục 2.34).
+- [ ] Máy chủ thật: chạy HTTPS để cài được PWA, sửa `APP_NAME="Sạp Rau Củ"` trong `.env` rồi dựng lại và khởi động lại (mục 2.34, 2.35).
 
 ## 4. Quyết định đã chọn trong lúc làm
 
@@ -835,7 +874,7 @@ Mở phiên Claude Code mới trong thư mục `ClaudeMarket` rồi gõ: "đọc
 
 - Hai tệp `PLAN_CRM_FLUTTER.md` và `PLAN_CRM_FLUTTER_V2.md` không còn ở thư mục gốc `ClaudeMarket`. Bản V2 đang nằm trong `ClaudeMarket-thiet-ke-081226/`. Tôi không xóa hay di chuyển hai tệp này.
 - Mật khẩu tài khoản mẫu lấy từ biến `MARKET_DEMO_PASSWORD` trong `.env`, để trống thì seeder tạo mật khẩu ngẫu nhiên và in ra một lần. Mã nguồn không ghi sẵn mật khẩu.
-- `backend/.env` trên máy đang làm để trống `APP_KEY`. Test cần `APP_KEY`: chạy `php artisan key:generate` một lần. Trong các phiên vừa rồi tôi không sửa `.env` mà đặt khóa tạm qua biến môi trường mỗi lần chạy test. `node_modules` đã cài bằng `npm ci`.
+- `backend/.env` trên máy đang làm để trống `APP_KEY`. Test cần `APP_KEY`: chạy `php artisan key:generate` một lần. Trong các phiên vừa rồi tôi không sửa `APP_KEY` trong `.env` mà đặt khóa tạm qua biến môi trường mỗi lần chạy test; dòng duy nhất đã sửa trong `.env` là `APP_NAME` (mục 2.35). `node_modules` đã cài bằng `npm ci`.
 - Ba thư mục `resources/js/routes`, `resources/js/actions`, `resources/js/wayfinder` do Wayfinder sinh ra và không nằm trong kho. `npm run build` và `npm run dev` tự sinh lại; muốn sinh riêng thì chạy `php artisan wayfinder:generate --with-form`. Thêm route mới mà `npm run types:check` báo thiếu thì chạy lệnh này trước.
 - Giao diện đã soát trên trình duyệt bằng cơ sở dữ liệu SQLite tạm và dữ liệu mẫu của `MarketDemoSeeder` (2 sạp). Bộ mẫu vẽ 4 sạp với số liệu khác, nên phần so là bố cục, màu, chữ và cách hiện số, không so từng con số. Cơ sở dữ liệu tạm và công cụ chụp ảnh đã xóa sau khi soát; **chưa chạy trên MySQL**.
 - Liên kết bản thiết kế trên claude.ai không mở được từ phiên làm việc (bị từ chối truy cập). Nếu bản trên đó có thay đổi sau lần xuất ra `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` thì cần xuất lại rồi so lại.
