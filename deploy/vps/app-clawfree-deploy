@@ -1,0 +1,52 @@
+#!/bin/bash
+# Hai bước triển khai CRM trên VPS, gọi từ GitHub Actions (xem .github/workflows/deploy-crm.yml):
+#   pre:  bật chế độ bảo trì trước khi chép mã.
+#   post: cài thư viện, migrate, dựng cache, tắt bảo trì.
+#   up:   chỉ tắt bảo trì (khi bước giữa hỏng).
+# Cài trên VPS: chép tệp này và app-clawfree-deploy-gate vào /usr/local/sbin (chmod 755), thêm khóa của
+# GitHub Actions vào /root/.ssh/authorized_keys với
+#   command="/usr/local/sbin/app-clawfree-deploy-gate",restrict ssh-ed25519 AAAA... github-actions-deploy-app-clawfree
+# Composer và artisan chạy bằng www-data, không bằng root.
+set -euo pipefail
+
+APP_DIR=/var/www/app.clawfree.io.vn
+PHP_FPM=php8.5-fpm
+export COMPOSER_HOME=/var/cache/composer-app-clawfree
+
+cd "$APP_DIR"
+
+as_web() {
+    sudo -u www-data -H env COMPOSER_HOME="$COMPOSER_HOME" COMPOSER_NO_INTERACTION=1 "$@"
+}
+
+case "${1:-}" in
+    pre)
+        as_web php artisan down --retry=15 || true
+        echo "Đã bật bảo trì."
+        ;;
+    post)
+        # Gặp lỗi ở bước nào thì trang vẫn được mở lại, không kẹt ở chế độ bảo trì.
+        trap 'as_web php artisan up >/dev/null 2>&1 || true' EXIT
+
+        mkdir -p "$COMPOSER_HOME"
+        chown -R www-data:www-data "$APP_DIR" "$COMPOSER_HOME"
+
+        as_web composer install --no-dev --optimize-autoloader --no-progress
+        as_web php artisan migrate --force
+        as_web php artisan config:cache
+        as_web php artisan route:cache
+        as_web php artisan view:cache
+        as_web php artisan event:cache
+
+        systemctl reload "$PHP_FPM"
+        as_web php artisan up
+        echo "Triển khai xong lúc $(date '+%F %T')."
+        ;;
+    up)
+        as_web php artisan up
+        ;;
+    *)
+        echo "Dùng: $0 pre|post|up" >&2
+        exit 1
+        ;;
+esac

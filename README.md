@@ -9,6 +9,10 @@ Hệ thống quản lý cho một đầu mối rau củ và các sạp đại l�
 | `app_sap/` | App Flutter của sạp, điện thoại và tablet, dựng theo Figma "ClaudeMarket - App sạp (tablet và điện thoại)". Lấy dữ liệu từ API `/api/v1` của `backend/`. Xem `app_sap/README.md` |
 | `TIEN_DO_CRM.md` | Tiến độ: phần đã làm, đang dở và chưa làm |
 
+## Triển khai
+
+Push lên `main` có đổi mã trong `backend/` thì GitHub Actions (`.github/workflows/deploy-crm.yml`) dựng giao diện và đẩy CRM lên https://app.clawfree.io.vn. Cần secret `VPS_SSH_KEY` trong repo. Khóa này chỉ chạy được các lệnh trong `deploy/vps/` trên VPS; cách cài ghi ở đầu `deploy/vps/app-clawfree-deploy`.
+
 ## Chạy thử
 
 ```bash

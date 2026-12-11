@@ -1,0 +1,120 @@
+name: Triển khai CRM lên VPS
+
+# Mỗi lần push lên main có đổi mã trong backend/, dựng giao diện rồi đẩy CRM lên
+# https://app.clawfree.io.vn. Cũng chạy tay được ở tab Actions.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-crm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Hai lần push sát nhau: chạy lần lượt, không chạy chồng.
+concurrency:
+  group: deploy-crm
+  cancel-in-progress: false
+
+env:
+  VPS_HOST: 160.22.107.212
+  # Khóa công khai của VPS, để không bị giả mạo máy chủ (không phải bí mật).
+  VPS_HOST_KEY: '160.22.107.212 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbMESEkSd5Nk3xIcErE/VqEKbuf6mDNyf8JKanqVZRf'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://app.clawfree.io.vn
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Lấy mã
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cài PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cài Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Plugin Wayfinder của Vite gọi artisan lúc dựng, nên cần vendor và một .env tạm.
+      - name: Cài thư viện PHP để dựng giao diện
+        run: |
+          composer install --no-dev --no-interaction --no-progress --prefer-dist
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Dựng giao diện
+        run: |
+          npm ci
+          npm run build
+
+      - name: Chuẩn bị khóa SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' "$VPS_HOST" > ~/.ssh/config
+
+      - name: Bật bảo trì
+        run: ssh vps pre
+
+      # Không chép: .env và storage của máy chủ, vendor (máy chủ tự cài), tệp chỉ dùng khi phát triển.
+      # Tệp đã bị bỏ qua ở đây cũng không bị --delete xóa trên máy chủ.
+      - name: Chép mã lên VPS
+        run: |
+          rsync -rlptz --delete --omit-dir-times \
+            --include='/.env.example' \
+            --exclude='/.env' \
+            --exclude='/.env.*' \
+            --exclude='/storage/' \
+            --exclude='/vendor/' \
+            --exclude='/node_modules/' \
+            --exclude='/bootstrap/cache/*.php' \
+            --exclude='/public_html/storage' \
+            --exclude='/public_html/hot' \
+            --exclude='/tests/' \
+            --exclude='/.github/' \
+            --exclude='/.phpunit.cache/' \
+            --exclude='/.phpunit.result.cache' \
+            ./ vps:/
+
+      - name: Cài đặt và mở lại trang
+        run: ssh vps post
+
+      - name: Kiểm tra trang chạy
+        run: |
+          sleep 3
+          curl --fail --silent --show-error --max-time 20 -o /dev/null https://app.clawfree.io.vn/up
+          curl --fail --silent --show-error --max-time 20 -o /dev/null https://app.clawfree.io.vn/login
+
+      # Hỏng giữa chừng (chép mã, composer, migrate...) thì vẫn mở lại trang, không để kẹt ở bảo trì.
+      - name: Mở lại trang nếu lỗi
+        if: failure()
+        run: ssh vps up || true
+
+      - name: Xóa khóa SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

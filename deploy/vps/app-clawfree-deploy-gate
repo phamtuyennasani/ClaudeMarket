@@ -1,0 +1,20 @@
+#!/bin/bash
+# Lệnh ép buộc cho khóa SSH của GitHub Actions (authorized_keys: command="...",restrict).
+# Khóa này chỉ được: ghi mã vào thư mục app qua rrsync, và gọi hai bước pre/post của việc triển khai.
+set -euo pipefail
+
+APP_DIR=/var/www/app.clawfree.io.vn
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+    "rsync --server"*)
+        # rrsync tự đọc SSH_ORIGINAL_COMMAND, chỉ cho ghi vào APP_DIR.
+        exec /usr/bin/rrsync -wo "$APP_DIR"
+        ;;
+    pre | post | up)
+        exec /usr/local/sbin/app-clawfree-deploy "$SSH_ORIGINAL_COMMAND"
+        ;;
+    *)
+        echo "Lệnh không được phép với khóa triển khai." >&2
+        exit 1
+        ;;
+esac
