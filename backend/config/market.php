@@ -17,6 +17,10 @@ return [
     // Phiên có tích "ghi nhớ" hoặc bật vân tay hết hạn sau số ngày này không dùng app; mỗi lần dùng thì lùi hạn.
     'remember_days' => (int) env('MARKET_REMEMBER_DAYS', 30),
 
+    // Phiên của khách chưa đăng nhập CRM (bot, máy quét, người mở trang đăng nhập rồi bỏ đó) bị
+    // lệnh market:prune-sessions xóa sau số phút này không dùng. Để 0 thì sống như phiên thường.
+    'guest_session_minutes' => (int) env('MARKET_GUEST_SESSION_MINUTES', 30),
+
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 

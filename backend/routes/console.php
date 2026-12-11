@@ -19,5 +19,8 @@ Schedule::command('market:prune-receipt-media')->dailyAt('02:00')->timezone(Mark
 // Dọn bảng phình theo thời gian: mã chống gửi trùng cũ và token đăng nhập app đã hết hạn.
 Schedule::command('model:prune', ['--model' => [IdempotencyKey::class]])->dailyAt('02:30')->timezone(MarketTime::tz())->withoutOverlapping();
 Schedule::command('sanctum:prune-expired', ['--hours' => 24])->dailyAt('02:40')->timezone(MarketTime::tz())->withoutOverlapping();
-// Bộ đếm giới hạn tần suất để lại dòng hết hạn trong bảng cache (theo từng địa chỉ mạng): dọn mỗi giờ.
+// Bộ đếm giới hạn tần suất để lại mục cache hết hạn (dòng trong cơ sở dữ liệu hoặc tệp trong
+// storage, theo từng địa chỉ mạng): dọn mỗi giờ.
 Schedule::command('market:prune-cache')->hourly()->withoutOverlapping();
+// Phiên hết hạn và phiên của khách chưa đăng nhập để lâu (tệp trong storage hoặc dòng trong bảng sessions).
+Schedule::command('market:prune-sessions')->everyTenMinutes()->withoutOverlapping();

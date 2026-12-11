@@ -15,6 +15,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -70,6 +71,17 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Lỗi thật lặp lại dồn dập: mỗi loại ghi tối đa 60 lần một phút, đủ để dò mà log không phình.
         $exceptions->throttle(fn (Throwable $e): Limit => Limit::perMinute(60));
+
+        // Trang để lâu tới lúc phiên bị dọn (market:prune-sessions bỏ phiên của khách sau 30 phút)
+        // thì lần gửi form kế tiếp sai mã chống giả mạo (419). Thay vì trang lỗi, quay lại đúng
+        // trang đó kèm câu báo: trang tải lại với mã mới, người dùng bấm gửi lần nữa là được.
+        $exceptions->respond(function (Response $response, Throwable $e, Request $request): Response {
+            if ($response->getStatusCode() === 419 && ! $request->is('api/*') && ! $request->expectsJson()) {
+                return back(303)->with('error', 'Trang để lâu nên đã hết hạn. Hãy thử lại.');
+            }
+
+            return $response;
+        });
     })->create()
     // Thư mục công khai là public_html, khớp với web root của shared hosting.
     ->usePublicPath(dirname(__DIR__).'/public_html');
