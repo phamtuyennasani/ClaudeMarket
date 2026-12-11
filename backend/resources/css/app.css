@@ -566,18 +566,6 @@
         @apply h-auto min-h-[60px] px-2.5 py-2;
     }
 
-    select.crm-input {
-        @apply cursor-pointer pr-8;
-        appearance: none;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2355635C' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-        background-repeat: no-repeat;
-        background-position: right 8px center;
-    }
-
-    .dark select.crm-input {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A3B0AA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    }
-
     /* Nhãn nằm trên ô nhập, cách ô 4px. */
     .crm-field {
         @apply flex min-w-0 flex-col gap-1 text-[13px] font-medium text-ink-2;

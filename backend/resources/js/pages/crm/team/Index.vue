@@ -2,6 +2,7 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, reactive, ref } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import LockDialog from '@/components/crm/dialogs/LockDialog.vue';
 import PasswordDialog from '@/components/crm/dialogs/PasswordDialog.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
@@ -44,6 +45,10 @@ const page = usePage();
 const action = useAction();
 const term = ref('');
 const status = ref<'active' | 'locked' | null>(null);
+const STATUS_OPTIONS: { id: 'active' | 'locked'; name: string }[] = [
+    { id: 'active', name: 'Hoạt động' },
+    { id: 'locked', name: 'Đã khóa' },
+];
 const stallFilter = ref<number | null>(null);
 
 const stallNames = computed(
@@ -85,6 +90,13 @@ const form = reactive({
     password: '',
     template: 'viewer',
 });
+
+const templateOptions = computed(() =>
+    props.templates.map((t) => ({
+        id: t.key,
+        name: t.can_view_cost ? `${t.label}, thấy giá vốn` : t.label,
+    })),
+);
 
 function openAdd() {
     action.clear();
@@ -153,11 +165,13 @@ async function unlock(member: AccountRow) {
                 <StallSelect v-model="stallFilter" all-label="Tất cả" />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
-                <select v-model="status" class="crm-input">
-                    <option :value="null">Tất cả</option>
-                    <option value="active">Hoạt động</option>
-                    <option value="locked">Đã khóa</option>
-                </select>
+                <Combobox
+                    v-model="status"
+                    :options="STATUS_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm trạng thái"
+                    clearable
+                />
             </FilterField>
         </div>
 
@@ -381,18 +395,15 @@ async function unlock(member: AccountRow) {
                     :error="action.errors.value.template"
                     hint="Chỉnh từng mục ở bước sau"
                 >
-                    <select v-model="form.template" class="crm-input">
-                        <option
-                            v-for="template in templates"
-                            :key="template.key"
-                            :value="template.key"
-                        >
-                            {{ template.label
-                            }}{{
-                                template.can_view_cost ? ', thấy giá vốn' : ''
-                            }}
-                        </option>
-                    </select>
+                    <Combobox
+                        :model-value="form.template"
+                        :options="templateOptions"
+                        search-label="Tìm mẫu quyền"
+                        :panel-width="300"
+                        @update:model-value="
+                            (key) => key !== null && (form.template = key)
+                        "
+                    />
                 </Field>
             </div>
             <div class="crm-note crm-note-info">

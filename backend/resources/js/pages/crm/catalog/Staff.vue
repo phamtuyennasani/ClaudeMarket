@@ -2,6 +2,7 @@
 import { Head, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, reactive, ref } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import LockDialog from '@/components/crm/dialogs/LockDialog.vue';
 import PasswordDialog from '@/components/crm/dialogs/PasswordDialog.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
@@ -48,6 +49,11 @@ const props = defineProps<{
         status: string | null;
     };
 }>();
+
+const STATUS_OPTIONS = [
+    { id: 'active', name: 'Hoạt động' },
+    { id: 'locked', name: 'Đã khóa' },
+];
 
 const page = usePage();
 const mayEdit = computed(() => canAct(page.props.auth, 'cat_staff'));
@@ -199,20 +205,16 @@ async function unlock(account: AccountRow) {
                 />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
-                <select
-                    class="crm-input"
-                    :value="filters.state.status ?? ''"
-                    @change="
-                        filters.set(
-                            'status',
-                            ($event.target as HTMLSelectElement).value || null,
-                        )
+                <Combobox
+                    :model-value="filters.state.status"
+                    :options="STATUS_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm trạng thái"
+                    clearable
+                    @update:model-value="
+                        (value) => filters.set('status', value)
                     "
-                >
-                    <option value="">Tất cả</option>
-                    <option value="active">Hoạt động</option>
-                    <option value="locked">Đã khóa</option>
-                </select>
+                />
             </FilterField>
         </div>
 

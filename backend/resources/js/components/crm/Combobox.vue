@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends string | number = number">
 import { onClickOutside, useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, watch } from 'vue';
 import { fold } from '@/lib/format';
@@ -9,8 +9,10 @@ import { IconDown } from '@/lib/icons';
 // mũi tên để chọn, Enter để nhận, Esc để đóng.
 // Bảng chọn đặt theo màn hình (position: fixed) nên không bị thân hộp thoại hay bảng cuộn ngang cắt mất;
 // thiếu chỗ phía dưới thì bảng mở lên trên.
-export type ComboOption = {
-    id: number;
+// Mọi ô chọn của CRM dùng thành phần này (không dùng <select> của trình duyệt) để ô nào cũng gõ tìm được.
+// Giá trị là số (mã bản ghi) hoặc chuỗi (trạng thái, giờ, mẫu quyền), suy theo danh sách truyền vào.
+export type ComboOption<V extends string | number = number> = {
+    id: V;
     name: string;
     hint?: string;
     disabled?: boolean;
@@ -18,8 +20,10 @@ export type ComboOption = {
 
 const props = withDefaults(
     defineProps<{
-        modelValue: number | null | undefined;
-        options: ComboOption[];
+        modelValue: T | null | undefined;
+        options: ComboOption<T>[];
+        /** Gắn lên nút của ô, để <label for> trỏ tới. */
+        id?: string;
         placeholder?: string;
         /** Nhãn của ô tìm trong bảng, ví dụ "Tìm nhà cung cấp". */
         searchLabel?: string;
@@ -31,6 +35,7 @@ const props = withDefaults(
         panelWidth?: number;
     }>(),
     {
+        id: undefined,
         placeholder: 'Chọn',
         searchLabel: 'Tìm trong danh sách',
         invalid: false,
@@ -41,7 +46,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-    'update:modelValue': [value: number | null];
+    'update:modelValue': [value: T | null];
     /** Đã chọn xong, để biểu mẫu chuyển sang ô kế tiếp. */
     picked: [];
 }>();
@@ -61,7 +66,7 @@ const selected = computed(
     () => props.options.find((o) => o.id === props.modelValue) ?? null,
 );
 
-type Row = ComboOption | { id: null; name: string; hint?: string };
+type Row = ComboOption<T> | { id: null; name: string; hint?: string };
 
 const rows = computed<Row[]>(() => {
     const needle = fold(term.value);
@@ -119,6 +124,27 @@ useEventListener(window, 'scroll', place, { capture: true, passive: true });
 
 onClickOutside(root, () => close());
 
+/** Cuộn danh sách cho dòng đang trỏ lọt vào khung, chỉ cuộn trong bảng, không kéo trang theo. */
+function revealCursor() {
+    const box = list.value;
+    const row = box?.querySelector<HTMLElement>(
+        `[data-index="${cursor.value}"]`,
+    );
+
+    if (!box || !row) {
+        return;
+    }
+
+    if (row.offsetTop < box.scrollTop) {
+        box.scrollTop = row.offsetTop;
+    } else if (
+        row.offsetTop + row.offsetHeight >
+        box.scrollTop + box.clientHeight
+    ) {
+        box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
+    }
+}
+
 function show(seed = '') {
     if (props.disabled || open.value) {
         return;
@@ -135,6 +161,8 @@ function show(seed = '') {
     void nextTick(() => {
         place();
         input.value?.focus({ preventScroll: true });
+        // Danh sách dài (như ô chọn giờ) thì mở ra thấy ngay mục đang chọn.
+        revealCursor();
     });
 }
 
@@ -172,11 +200,7 @@ function move(step: number) {
     }
 
     cursor.value = (cursor.value + step + size) % size;
-    void nextTick(() => {
-        list.value
-            ?.querySelector<HTMLElement>(`[data-index="${cursor.value}"]`)
-            ?.scrollIntoView({ block: 'nearest' });
-    });
+    void nextTick(revealCursor);
 }
 
 /** Đang đứng ở ô đóng mà gõ chữ thì mở bảng và tìm luôn theo chữ vừa gõ. */
@@ -204,6 +228,7 @@ defineExpose({ focus: () => trigger.value?.focus() });
 <template>
     <div ref="root" class="relative">
         <button
+            :id="id"
             ref="trigger"
             type="button"
             role="combobox"
@@ -251,7 +276,11 @@ defineExpose({ focus: () => trigger.value?.focus() });
                 @keydown.esc.stop="close(true)"
                 @keydown.tab="close()"
             />
-            <div ref="list" class="max-h-60 overflow-y-auto" role="listbox">
+            <div
+                ref="list"
+                class="relative max-h-60 overflow-y-auto"
+                role="listbox"
+            >
                 <div
                     v-if="rows.length === 0"
                     class="px-3 py-2 text-[13px] text-ink-3"
@@ -260,7 +289,7 @@ defineExpose({ focus: () => trigger.value?.focus() });
                 </div>
                 <button
                     v-for="(row, index) in rows"
-                    :key="row.id ?? 'all'"
+                    :key="row.id ?? '__all__'"
                     type="button"
                     tabindex="-1"
                     role="option"

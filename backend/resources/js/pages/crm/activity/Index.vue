@@ -41,6 +41,10 @@ const props = defineProps<{
 
 const filters = useFilters(props.filters);
 
+const groupOptions = computed(() =>
+    props.groups.map((g) => ({ id: g.value, name: g.label })),
+);
+
 const peopleOptions = computed(() =>
     props.people.map((p) => ({
         id: p.id,
@@ -115,25 +119,14 @@ function link(row: ActivityRow): string | null {
                 />
             </FilterField>
             <FilterField label="Loại thao tác" :basis="160" :max="200">
-                <select
-                    class="crm-input"
-                    :value="filters.state.group ?? ''"
-                    @change="
-                        filters.set(
-                            'group',
-                            ($event.target as HTMLSelectElement).value || null,
-                        )
-                    "
-                >
-                    <option value="">Tất cả</option>
-                    <option
-                        v-for="group in groups"
-                        :key="group.value"
-                        :value="group.value"
-                    >
-                        {{ group.label }}
-                    </option>
-                </select>
+                <Combobox
+                    :model-value="filters.state.group"
+                    :options="groupOptions"
+                    placeholder="Tất cả"
+                    search-label="Tìm loại thao tác"
+                    clearable
+                    @update:model-value="(value) => filters.set('group', value)"
+                />
             </FilterField>
             <FilterField label="Khoảng ngày" :basis="160" :max="220">
                 <DateRange

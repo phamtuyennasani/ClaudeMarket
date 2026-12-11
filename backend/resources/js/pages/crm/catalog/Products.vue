@@ -9,6 +9,7 @@ import {
     watch,
 } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import Field from '@/components/crm/Field.vue';
@@ -89,6 +90,11 @@ const props = defineProps<{
     /** Dung lượng ảnh sản phẩm tối đa, MB. */
     image_max_mb: number;
 }>();
+
+const STATUS_OPTIONS = [
+    { id: 'active', name: 'Đang dùng' },
+    { id: 'stopped', name: 'Đã ngừng' },
+];
 
 const page = usePage();
 const mayEdit = computed(() => canAct(page.props.auth, 'cat_products'));
@@ -521,20 +527,16 @@ async function destroy(product: Product) {
                 />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
-                <select
-                    class="crm-input"
-                    :value="filters.state.status ?? ''"
-                    @change="
-                        filters.set(
-                            'status',
-                            ($event.target as HTMLSelectElement).value || null,
-                        )
+                <Combobox
+                    :model-value="filters.state.status"
+                    :options="STATUS_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm trạng thái"
+                    clearable
+                    @update:model-value="
+                        (value) => filters.set('status', value)
                     "
-                >
-                    <option value="">Tất cả</option>
-                    <option value="active">Đang dùng</option>
-                    <option value="stopped">Đã ngừng</option>
-                </select>
+                />
             </FilterField>
         </div>
 

@@ -2,6 +2,7 @@
 import { Head } from '@inertiajs/vue3';
 import { computed, reactive, ref, watch } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import OwnPasswordDialog from '@/components/crm/dialogs/OwnPasswordDialog.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import { Spinner } from '@/components/ui/spinner';
@@ -135,6 +136,17 @@ function timeOptions(current: string): string[] {
 }
 
 const form = reactive<Settings>({ ...props.settings });
+
+/** Danh sách giờ của ô chọn giờ: cách nhau nửa tiếng, gõ "6" là ra 06:00, 06:30, 16:00... */
+function timeChoices(key: Key) {
+    return timeOptions(String(form[key])).map((t) => ({ id: t, name: t }));
+}
+
+function setTime(key: Key, value: string | null) {
+    if (value !== null) {
+        (form as Record<Key, string | number>)[key] = value;
+    }
+}
 const action = useAction();
 
 watch(
@@ -238,23 +250,17 @@ const passwordOpen = ref(false);
                 </span>
             </label>
             <span class="flex flex-[0_0_200px] items-center gap-2">
-                <select
+                <Combobox
                     v-if="row.type === 'time'"
                     :id="`setting-${row.key}`"
-                    v-model="form[row.key]"
-                    class="crm-input"
-                    :aria-invalid="
-                        action.errors.value[row.key] ? 'true' : undefined
-                    "
-                >
-                    <option
-                        v-for="option in timeOptions(String(form[row.key]))"
-                        :key="option"
-                        :value="option"
-                    >
-                        {{ option }}
-                    </option>
-                </select>
+                    class="w-full"
+                    :model-value="String(form[row.key])"
+                    :options="timeChoices(row.key)"
+                    search-label="Tìm giờ, ví dụ 18:30"
+                    :panel-width="220"
+                    :invalid="Boolean(action.errors.value[row.key])"
+                    @update:model-value="(value) => setTime(row.key, value)"
+                />
                 <template v-else>
                     <input
                         :id="`setting-${row.key}`"

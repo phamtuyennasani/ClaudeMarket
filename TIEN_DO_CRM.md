@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -549,6 +549,60 @@ Theo yêu cầu "giống Facebook": thẻ nhỏ ở góc dưới bên trái, hi�
 Tệp: `resources/js/components/crm/ConnectionToast.vue` (mới), `layouts/app/CrmLayout.vue`, `layouts/auth/AuthSimpleLayout.vue`, `lib/icons.ts` (thêm `IconWifi`, `IconWifiOff`).
 
 Đã thử trên trình duyệt (giả lập sự kiện mất mạng): thẻ hiện, bấm X ẩn, bấm hỏng lúc mất mạng thì hiện lại, có mạng lại thì đổi sang thẻ xanh, "Tải lại" tải lại trang và đóng thẻ, tự ẩn sau 5 giây; dải đỏ chỉ hiện khi còn mạng mà máy chủ không trả lời. Xem cả giao diện tối và màn hẹp 375px. Kiểm tra: `npm run types:check` sạch, `npx vp lint resources/js` sạch, `npm run build` dựng được.
+
+### 2.25 Tooltip ở thanh bên thu gọn (11/12/2026)
+
+Thanh bên thu gọn chỉ còn biểu tượng; trước đây chỉ có `title` của trình duyệt (hiện chậm, dễ không thấy). Giờ rê chuột hay dùng phím Tab tới biểu tượng thì hiện tooltip tối ở bên phải sau 0,15 giây, đi từ mục này sang mục khác thì hiện ngay.
+
+- Mục điều hướng: tên mục, có việc chờ thì kèm số (ví dụ "Phiếu nhập hàng 3"). Link có `aria-label` là tên mục khi thu gọn.
+- Biểu tượng đầu mối ở trên cùng: tên đầu mối và số sạp đang hoạt động. Ô tài khoản: "Tài khoản của tôi" và tên người dùng.
+- Nút Đăng xuất chỉ có biểu tượng nên luôn có tooltip, cả khi thanh bên mở rộng. Các mục khác chỉ có tooltip khi thu gọn.
+
+Tệp: `resources/js/components/crm/shell/Sidebar.vue` (dùng `components/ui/tooltip` có sẵn, bọc cả thanh bên trong `TooltipProvider`).
+
+Đã thử trên trình duyệt: thu gọn thì rê vào "Phiếu nhập hàng" và "Đăng xuất" đều hiện tooltip đúng chỗ; mở rộng thì rê vào mục không hiện. Kiểm tra: `npm run types:check` sạch, `npx vp lint resources/js` sạch, `npm run build` dựng được.
+
+### 2.26 Phím tắt hiển thị theo máy (11/12/2026)
+
+Trước đây mọi máy đều thấy "Ctrl K" và "Enter". Giờ tên phím theo máy đang mở CRM:
+
+| Chỗ hiện | Windows, Linux | Mac, iPad có bàn phím |
+|---|---|---|
+| Ô tìm chức năng trên thanh trên và bảng Trợ giúp | Ctrl K | ⌘K |
+| Bảng Trợ giúp, dòng gợi ý ở màn tạo phiếu (Form) và ô Giá vốn ở màn phiếu (Show) | Enter | Return |
+
+`↑ ↓`, `Esc`, `Tab` giữ nguyên. Phím tắt vẫn bắt cả Ctrl K lẫn ⌘K như trước, chỉ đổi chữ hiển thị. Ô tìm có thêm `aria-keyshortcuts`.
+
+Nhận biết máy Apple qua `navigator.userAgentData.platform`, không có thì `navigator.platform`, cuối cùng là `userAgent` (iPad đời mới báo "MacIntel" nên vẫn khớp). CRM không dựng sẵn trên máy chủ (không có bản SSR), nên đọc lúc tải trang không lệch.
+
+Tệp: `resources/js/lib/keys.ts` (mới), `components/crm/shell/CommandSearch.vue`, `components/crm/shell/HelpMenu.vue`, `pages/crm/receipts/Form.vue`, `pages/crm/receipts/Show.vue`.
+
+Đã thử: trên trình duyệt máy Mac, ô tìm hiện ⌘K, bảng Trợ giúp hiện ⌘K, Return, ↑ ↓, Esc. Chạy riêng `keys.ts` với các giá trị của Windows, Linux, Mac, iPhone ra đúng tên phím. Kiểm tra: `npm run types:check` sạch, `npx vp lint resources/js` sạch, `npm run build` dựng được.
+
+### 2.27 Mọi ô chọn đều có ô tìm (11/12/2026)
+
+Rà toàn bộ ô chọn của CRM. Phần lớn đã dùng `Combobox` (có ô tìm, gõ không dấu vẫn tìm được) hoặc `StallSelect` (dựng trên `Combobox`). Còn 7 ô là `<select>` của trình duyệt, không tìm được; đã đổi hết sang `Combobox`:
+
+| Trang | Ô chọn |
+|---|---|
+| Cài đặt | Ba ô giờ: Giờ chuyển ngày, Giờ nhắc sạp chốt ca, Giờ báo đầu mối sạp chưa chốt (48 mốc nửa tiếng; gõ "6" ra 06:00, 06:30, 16:00, 16:30) |
+| Nhật ký | Loại thao tác |
+| Nhân viên sạp | Trạng thái |
+| Sản phẩm | Trạng thái |
+| Ca và chốt ca | Trạng thái |
+| Nhân viên đầu mối | Trạng thái (bộ lọc) và Mẫu quyền (hộp Thêm nhân viên) |
+
+Sửa ở `Combobox`:
+
+- Giá trị là số hoặc chuỗi (`generic="T extends string | number = number"`), trước chỉ nhận số. Các chỗ dùng cũ không phải sửa.
+- Thêm prop `id` gắn lên nút của ô, để `<label for>` ở trang Cài đặt vẫn trỏ đúng.
+- Mở ra thì cuộn tới mục đang chọn (danh sách giờ dài 48 dòng); cuộn bằng `scrollTop` của danh sách, không kéo trang.
+
+Bỏ khối CSS `select.crm-input` trong `app.css` vì không còn `<select>` nào. Quy ước từ giờ: ô chọn mới dùng `Combobox`, không dùng `<select>`.
+
+Tệp: `components/crm/Combobox.vue`, `pages/crm/settings/Index.vue`, `pages/crm/activity/Index.vue`, `pages/crm/catalog/Staff.vue`, `pages/crm/catalog/Products.vue`, `pages/crm/shifts/Index.vue`, `pages/crm/team/Index.vue`, `resources/css/app.css`.
+
+Đã thử trên trình duyệt từng ô: gõ không dấu ra đúng mục ("cho xac" ra Chờ xác nhận, "ngung" ra Đã ngừng, "gia von" ra "Kế toán, thấy giá vốn"), Enter chọn, đường dẫn đổi `?status=...`, `?group=...`, chọn lại "Tất cả" thì bỏ lọc; ô giờ đổi được rồi bấm Hoàn lại (không lưu); ô Mẫu quyền mở đúng chỗ trong hộp thoại. Thử lại ô Sạp ở Đơn bán (ô cũ) vẫn chạy. Không có lỗi trong console. Kiểm tra: `npm run types:check` sạch, `npx vp lint resources/js` sạch, `npm run build` dựng được. Không đổi máy chủ nên không chạy lại `php artisan test`.
 
 ## 3. Chưa làm
 

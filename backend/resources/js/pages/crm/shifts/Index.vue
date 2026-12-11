@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import { computed, reactive, ref, watch } from 'vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import DateRange from '@/components/crm/DateRange.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
@@ -69,6 +70,13 @@ const props = defineProps<{
 }>();
 
 const filters = useFilters(props.filters, { keep: ['close'] });
+
+const STATUS_OPTIONS = [
+    { id: 'open', name: 'Đang mở' },
+    { id: 'closed', name: 'Đã chốt' },
+    { id: 'pending', name: 'Chờ xác nhận' },
+    { id: 'confirmed', name: 'Đã xác nhận' },
+];
 
 /** "08/12 06:12", cách ghi thời điểm trong bảng của bộ mẫu. */
 function stamp(value: string | null): string {
@@ -341,22 +349,16 @@ function reloadSheet() {
                 />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
-                <select
-                    class="crm-input"
-                    :value="filters.state.status ?? ''"
-                    @change="
-                        filters.set(
-                            'status',
-                            ($event.target as HTMLSelectElement).value || null,
-                        )
+                <Combobox
+                    :model-value="filters.state.status"
+                    :options="STATUS_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm trạng thái"
+                    clearable
+                    @update:model-value="
+                        (value) => filters.set('status', value)
                     "
-                >
-                    <option value="">Tất cả</option>
-                    <option value="open">Đang mở</option>
-                    <option value="closed">Đã chốt</option>
-                    <option value="pending">Chờ xác nhận</option>
-                    <option value="confirmed">Đã xác nhận</option>
-                </select>
+                />
             </FilterField>
             <FilterField label="Khoảng ngày" :basis="160" :max="220">
                 <DateRange
