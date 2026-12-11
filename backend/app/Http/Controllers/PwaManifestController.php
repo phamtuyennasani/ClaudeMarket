@@ -12,7 +12,7 @@ class PwaManifestController
 {
     public function __invoke(): JsonResponse
     {
-        $name = (string) config('app.name', 'ClaudeMarket');
+        $name = (string) config('app.name', 'Sạp Rau Củ');
 
         return response()->json([
             'id' => '/',

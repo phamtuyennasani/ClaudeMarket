@@ -20,7 +20,7 @@ class PushTest extends Command
     protected $signature = 'market:push-test
         {phone : Số điện thoại đăng nhập app của nhân viên sạp}
         {--title=Thử thông báo đẩy : Tiêu đề}
-        {--body=Máy này đã nhận được thông báo từ ClaudeMarket. : Nội dung}';
+        {--body=Máy này đã nhận được thông báo từ Sạp Rau Củ. : Nội dung}';
 
     protected $description = 'Gửi thử thông báo đẩy tới các máy của một nhân viên sạp';
 
