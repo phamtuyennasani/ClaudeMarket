@@ -53,7 +53,12 @@ String ledgerDocument(LedgerEntry e) {
   }
   final note =
       e.note ?? (e.kind == LedgerKind.reversal ? c?.reversalReason : null);
-  return note == null ? base : '$base, $note';
+  final text = note == null ? base : '$base, $note';
+  // Ghi trên máy lúc mất mạng rồi gửi bù: thêm giờ bấm lưu.
+  final offline = e.offlineAt;
+  return offline == null
+      ? text
+      : '$text, ${e.kind == LedgerKind.collection ? 'thu' : 'bán'} lúc mất mạng ${offlineStamp(offline, e.at)}';
 }
 
 /// "lúc 11:05" nếu thu cùng ngày với lúc đảo, không thì "ngày 06/12".

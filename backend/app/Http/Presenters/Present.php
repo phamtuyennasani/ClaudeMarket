@@ -375,6 +375,7 @@ final class Present
                 'code' => $entry->sale->code,
                 'payment_status' => $entry->sale->payment_status->value,
                 'payment_status_label' => $entry->sale->payment_status->label(),
+                'offline_at' => MarketTime::iso($entry->sale->offline_at),
             ],
             'collection' => $entry->collection === null ? null : self::collection($entry->collection, $openShiftId),
         ];

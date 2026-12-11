@@ -60,6 +60,21 @@ extension SaleLabels on Sale {
         : 'Khách sỉ, ${formatPhone(phone)}';
   }
 
+  /// "Bán lúc mất mạng 15:21" (thêm ngày khi khác ngày máy chủ nhận); `null` khi đơn gửi ngay lúc bán.
+  String? get offlineLabel {
+    final at = offlineAt;
+    if (at == null) return null;
+    return 'Bán lúc mất mạng ${offlineStamp(at, createdAt)}';
+  }
+
+  /// Câu đầy đủ ở chi tiết đơn: giờ bán trên máy, giờ máy chủ nhận và ca tính vào.
+  String? get offlineDetail {
+    final at = offlineAt;
+    if (at == null) return null;
+    return 'Đơn bán lúc mất mạng, ${dayMonth(at)} ${time(at)}, lưu trên máy rồi gửi bù. '
+        'Máy chủ nhận lúc ${dayMonth(createdAt)} ${time(createdAt)} và tính vào ca đang mở lúc đó.';
+  }
+
   /// "08/12/2026 13:42, Trần Thị Mai bán"
   String get soldNote {
     final when = '${date(createdAt)} ${time(createdAt)}';

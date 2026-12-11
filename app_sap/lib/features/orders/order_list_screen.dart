@@ -795,9 +795,11 @@ class _OrderCard extends StatelessWidget {
       when = time(sale.createdAt);
       who = sale.customerLabel;
     }
-    final note = sale.readOnly
-        ? 'Ca đã chốt. ${sale.paymentNote}'
-        : sale.paymentNote;
+    final offline = sale.offlineLabel;
+    final pay = offline == null
+        ? sale.paymentNote
+        : '$offline. ${sale.paymentNote}';
+    final note = sale.readOnly ? 'Ca đã chốt. $pay' : pay;
     return AppCard(
       selected: selected,
       color: selected ? OrderColors.selectedCardBg : AppColors.surface,
@@ -854,6 +856,17 @@ class _OrderCard extends StatelessWidget {
                     AppIcons.lock,
                     size: 14,
                     color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (offline != null) ...[
+                Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: AppIcon(
+                    AppIcons.wifiOff,
+                    size: 14,
+                    color: AppColors.warnText,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1009,8 +1022,11 @@ class _TabletBody extends StatelessWidget {
         w: AppText.semibold,
         color: AppColors.primaryText,
       ),
-      'Giờ' => cellText(time(o.createdAt)),
-      'Thời gian' => cellText('${dayMonth(o.createdAt)} ${time(o.createdAt)}'),
+      'Giờ' => _TimeCell(o, time(o.createdAt)),
+      'Thời gian' => _TimeCell(
+        o,
+        '${dayMonth(o.createdAt)} ${time(o.createdAt)}',
+      ),
       'Ca' => _ShiftCell(o.shift),
       'Khách' => cellText(
         o.customerLabel,
@@ -1025,6 +1041,30 @@ class _TabletBody extends StatelessWidget {
       _ => FittedBox(fit: BoxFit.scaleDown, child: OrderTags(o, gap: 4)),
     };
     return [for (final c in columns) cell(c.label)];
+  }
+}
+
+/// Ô giờ của bảng tablet. Đơn bán lúc mất mạng có biểu tượng mất mạng trước giờ máy chủ
+/// nhận; bấm giữ xem giờ bán trên máy.
+class _TimeCell extends StatelessWidget {
+  const _TimeCell(this.sale, this.text);
+  final Sale sale;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final offline = sale.offlineLabel;
+    if (offline == null) return cellText(text);
+    return Tooltip(
+      message: offline,
+      child: Row(
+        children: [
+          AppIcon(AppIcons.wifiOff, size: 14, color: AppColors.warnText),
+          const SizedBox(width: 5),
+          Flexible(child: cellText(text)),
+        ],
+      ),
+    );
   }
 }
 

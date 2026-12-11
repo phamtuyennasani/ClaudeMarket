@@ -251,6 +251,10 @@ class OrderDetailBody extends StatelessWidget {
           ),
           gap,
         ],
+        if (sale.offlineDetail case final offline?) ...[
+          Callout(offline, tone: CalloutTone.info),
+          gap,
+        ],
         // B07 điện thoại: ghi chú "chỉ xem" ở đầu; tablet ở cuối như B02.
         if (readOnly && !tablet) ...[Callout(readOnlyNote(sale)), gap],
         tablet

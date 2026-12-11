@@ -236,6 +236,7 @@ class Sale {
     required this.returnedAmount,
     required this.hasReturns,
     this.method = SalePaymentMethod.cash,
+    this.offlineAt,
     this.shift,
     this.canEdit = false,
     this.canReturn = false,
@@ -264,6 +265,7 @@ class Sale {
       payment: SalePayment.parse(j.str('payment_status')),
       paymentLabel: j.str('payment_status_label'),
       method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
+      offlineAt: j.dateOrNull('offline_at'),
       returnedAmount: j.integerOrNull('returned_amount') ?? 0,
       hasReturns: j.flag('has_returns'),
       shift: switch (j.objOrNull('shift')) {
@@ -308,6 +310,10 @@ class Sale {
 
   /// Hình thức khách trả phần [cashGiven].
   final SalePaymentMethod method;
+
+  /// Giờ máy lúc bấm lưu khi mất mạng (đơn gửi bù, `offline_at`); `null` là gửi ngay lúc bán.
+  /// [createdAt] là lúc máy chủ nhận, đơn thuộc ca đang mở lúc đó.
+  final DateTime? offlineAt;
   final int returnedAmount;
   final bool hasReturns;
 

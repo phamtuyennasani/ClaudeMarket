@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, báo cáo Doanh thu sạp hiện chi phí phát sinh, tiền thực tế và lợi nhuận sau phát sinh như Tổng quan (mục 2.36); cùng ngày đổi tên hiển thị ClaudeMarket thành Sạp Rau Củ (mục 2.35); cùng ngày favicon lá xanh và cài CRM thành ứng dụng (PWA) (mục 2.34); cùng ngày Tổng quan trừ chi phí phát sinh của sạp vào tiền thực tế và lợi nhuận sạp (mục 2.32), biểu đồ Dòng tiền nhiều đường (mục 2.33); cùng ngày phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới, Ctrl+Shift+S thu gọn thanh bên (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, CRM và app sạp ghi "bán lúc mất mạng", "thu lúc mất mạng" cho đơn và lần thu gửi bù (mục 2.37); cùng ngày báo cáo Doanh thu sạp hiện chi phí phát sinh, tiền thực tế và lợi nhuận sau phát sinh như Tổng quan (mục 2.36); cùng ngày đổi tên hiển thị ClaudeMarket thành Sạp Rau Củ (mục 2.35); cùng ngày favicon lá xanh và cài CRM thành ứng dụng (PWA) (mục 2.34); cùng ngày Tổng quan trừ chi phí phát sinh của sạp vào tiền thực tế và lợi nhuận sạp (mục 2.32), biểu đồ Dòng tiền nhiều đường (mục 2.33); cùng ngày phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới, Ctrl+Shift+S thu gọn thanh bên (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -17,11 +17,11 @@
 
 Kết quả kiểm tra lúc dừng:
 
-- `php artisan test`: bộ test có **342 bài**. Lần chạy tối 11/12/2026 trên máy này: **331 bài đạt** (5.996 phép kiểm); 11 bài còn lại (`PushNotificationTest` và một bài ở `SystemPagesTest`) dừng ở `openssl_pkey_export(): Cannot get key from parameter 1` vì PHP của máy không tạo được khóa OpenSSL lúc đó, không do thay đổi mới. Lần chạy trước cùng ngày: 339 trên 339 đạt (6.008 phép kiểm).
+- `php artisan test`: bộ test có **344 bài**. Lần chạy tối 11/12/2026 trên máy này: **333 bài đạt** (6.045 phép kiểm); 11 bài còn lại (`PushNotificationTest` và một bài ở `SystemPagesTest`) dừng ở `openssl_pkey_export(): Cannot get key from parameter 1` vì PHP của máy không tạo được khóa OpenSSL lúc đó, không do thay đổi mới. Lần chạy trước cùng ngày: 339 trên 339 đạt (6.008 phép kiểm).
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
-- App sạp: `flutter analyze` sạch, `flutter test` **819 bài đạt** (11/12/2026).
+- App sạp: `flutter analyze` sạch, `flutter test`: 3 bài mới ở `test/features/offline_mark_test.dart` đạt; cả bộ đang chạy lại lúc ghi (lần trước 819 bài đạt) (11/12/2026).
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
 Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
@@ -412,7 +412,7 @@ Kiểm tra: `php artisan test` 317 bài đạt, Pint, PHPStan sạch; `flutter a
 Còn để ngỏ:
 
 - Mất mạng chưa làm được: sửa đơn, trả hàng, thêm khách, sửa hoặc đảo lần thu, nhận hàng, chốt ca. Sổ nợ lúc mất mạng chỉ có số dư, không có các dòng sổ.
-- Đơn lưu lúc mất mạng mang giờ và vào ca đang mở lúc máy chủ nhận; `offline_at` mới chỉ lưu, CRM và app chưa hiện ("bán lúc mất mạng, 15:21").
+- Đơn lưu lúc mất mạng mang giờ và vào ca đang mở lúc máy chủ nhận; `offline_at` giữ giờ bấm lưu trên máy; CRM và app hiện giờ này từ mục 2.37 ("Bán lúc mất mạng 15:21").
 - Đơn đầu tiên sau khi rớt mạng không có `offline_at`: app chỉ biết mất mạng khi lệnh đó không tới máy chủ (chờ tối đa 10 giây), đơn vẫn nằm lại trên máy và gửi bù bình thường.
 - Câu trên dải báo mất mạng và hộp "Đã lưu đơn trên máy" khác bản Figma A07 (Figma vẽ "chưa lưu được đơn"), cần cập nhật Figma.
 
@@ -731,6 +731,16 @@ Báo cáo Doanh thu sạp (`/reports/stall-revenue`) tính cùng cách với T�
 
 Kiểm tra: `ShiftExpenseTest::test_stall_revenue_page_subtracts_expenses_like_the_dashboard`. Trên dữ liệu mẫu, tiền thực tế từng ca khớp cột Phải nộp ở bảng Tiền nộp về đầu mối (ca 08/12: 1.590.000đ, ca 10/12: 3.025.000đ).
 
+### 2.37 Hiện "bán lúc mất mạng" (11/12/2026)
+
+Đơn bán, lần thu nợ sạp ghi trên máy lúc mất mạng rồi gửi bù có `offline_at` (giờ bấm lưu, mục 2.21). Trước đây chỉ lưu, nay CRM và app sạp đều hiện. Đơn, lần thu vẫn mang giờ và thuộc ca đang mở lúc máy chủ nhận; nhãn ghi giờ bán trên máy, thêm ngày khi khác ngày máy chủ nhận (bán 23:50, sáng hôm sau mới có mạng).
+
+- **Máy chủ:** `Present::sale`, `Present::collection` đã trả `offline_at`; thêm `offline_at` vào `sale` của dòng sổ nợ (`Present::debtEntry`), dùng chung cho API app và CRM. `docs/api-app-sap.md` ghi các chỗ trả trường này.
+- **CRM:** thành phần `OfflineMark.vue` (nhãn cam "Bán lúc mất mạng, 11:36", rê chuột xem giờ máy chủ nhận và ca tính vào). Trang Đơn bán: nhãn dưới cột Thời gian và ở đầu chi tiết đơn; Lịch sử của đơn tách hai bước "Bán lúc mất mạng" và "Máy chủ nhận đơn gửi bù". Sổ nợ của khách: nhãn ở dòng đơn ghi nợ ("Bán") và dòng thu nợ ("Thu").
+- **App sạp:** `Sale.offlineAt`, `DebtCollection.offlineAt`, `LedgerSale.offlineAt`, hàm `offlineStamp` ở `core/format.dart`. Thẻ đơn trên điện thoại: biểu tượng mất mạng và chữ "Bán lúc mất mạng 15:21." ở dòng cuối; bảng đơn trên tablet: biểu tượng trước giờ, bấm giữ xem giờ bán; chi tiết đơn: hộp ghi chú giờ bán trên máy, giờ máy chủ nhận. Sổ nợ: cột Chứng từ thêm ", bán lúc mất mạng 15:21" hoặc ", thu lúc mất mạng 15:30".
+
+Kiểm tra: `tests/Feature/Crm/OfflineMarkTest.php` (danh sách đơn, chi tiết đơn, sổ nợ mang `offline_at`, đơn gửi ngay là `null`); `test/features/offline_mark_test.dart` (3 bài: đọc `offline_at`, ghi thêm ngày khi qua nửa đêm, chữ ở sổ nợ). Trên CRM xem thử: gắn `offline_at` cho một đơn ghi nợ trong cơ sở dữ liệu xem thử, nhãn hiện đúng ở danh sách, chi tiết, lịch sử đơn và sổ nợ. Chưa xem trên app chạy thật.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -798,7 +808,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [ ] Gắn token của app với vân tay ở tầng Keystore (Android) và Keychain (iOS). Hiện là khóa ở tầng app. Phải thử trên máy thật.
 - [x] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (11/12/2026, mục 2.20).
 - [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.
-- [ ] `offline_at` mới chỉ lưu, CRM và app chưa hiện "bán lúc mất mạng".
+- [x] CRM và app hiện "bán lúc mất mạng" từ `offline_at` (11/12/2026, mục 2.37).
 - [x] Báo cáo Doanh thu sạp hiện tiền thực tế và lợi nhuận sạp sau phát sinh như Tổng quan (11/12/2026, mục 2.36).
 - [ ] Thử cài CRM thành ứng dụng thật trên Chrome, Edge, Android và iPhone, thử trang offline khi mất mạng thật (mục 2.34).
 - [ ] Máy chủ thật: chạy HTTPS để cài được PWA, sửa `APP_NAME="Sạp Rau Củ"` trong `.env` rồi dựng lại và khởi động lại (mục 2.34, 2.35).

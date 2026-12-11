@@ -22,6 +22,15 @@ String date(DateTime d) => DateFormat('dd/MM/yyyy').format(d);
 /// "13:42"
 String time(DateTime d) => DateFormat('HH:mm').format(d);
 
+/// Giờ sạp ghi trên máy lúc mất mạng (`offline_at`): "15:21", thêm ngày khi khác ngày
+/// máy chủ nhận [received]: "23:50 10/12".
+String offlineStamp(DateTime at, DateTime received) =>
+    at.year == received.year &&
+        at.month == received.month &&
+        at.day == received.day
+    ? time(at)
+    : '${time(at)} ${dayMonth(at)}';
+
 /// Đọc chuỗi tiền người dùng gõ ("1.000.000") ra số.
 int parseMoney(String text) =>
     int.tryParse(text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;

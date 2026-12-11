@@ -211,13 +211,18 @@ class LedgerSale {
     required this.id,
     required this.code,
     required this.statusLabel,
+    this.offlineAt,
   });
 
   factory LedgerSale.fromJson(Json j) => LedgerSale(
     id: j.integer('id'),
     code: j.str('code'),
     statusLabel: j.strOrNull('payment_status_label') ?? '',
+    offlineAt: j.dateOrNull('offline_at'),
   );
+
+  /// Giờ máy lúc bán khi mất mạng (đơn gửi bù); `null` là gửi ngay lúc bán.
+  final DateTime? offlineAt;
 
   final int id;
 
@@ -245,6 +250,7 @@ class DebtCollection {
     this.canEdit = false,
     this.canReverse = false,
     this.method = SalePaymentMethod.cash,
+    this.offlineAt,
   });
 
   factory DebtCollection.fromJson(Json j) => DebtCollection(
@@ -257,6 +263,7 @@ class DebtCollection {
     note: _blankToNull(j.strOrNull('note')),
     collectedBy: j.strOrNull('collected_by'),
     createdAt: j.date('created_at'),
+    offlineAt: j.dateOrNull('offline_at'),
     isReversed: j.flag('is_reversed'),
     reversalReason: j.strOrNull('reversal_reason'),
     canEdit: j.flag('can_edit'),
@@ -278,6 +285,9 @@ class DebtCollection {
   final String? note;
   final String? collectedBy;
   final DateTime createdAt;
+
+  /// Giờ máy lúc thu khi mất mạng (lần thu gửi bù); `null` là gửi ngay.
+  final DateTime? offlineAt;
   final bool isReversed;
   final String? reversalReason;
 
@@ -348,6 +358,14 @@ class LedgerEntry {
   final DebtCollection? collection;
 
   String get tagLabel => kind == LedgerKind.other ? label : kind.label;
+
+  /// Giờ máy lúc sạp ghi dòng này khi mất mạng: đơn ghi nợ hoặc lần thu gửi bù.
+  /// Dòng đảo thu, trả hàng không tính.
+  DateTime? get offlineAt => switch (kind) {
+    LedgerKind.sale => sale?.offlineAt,
+    LedgerKind.collection => collection?.offlineAt,
+    _ => null,
+  };
 
   /// Dòng thu nợ (không tính dòng đảo) còn đảo được.
   bool get isReversibleCollection =>

@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import CustomerDialog from '@/components/crm/dialogs/CustomerDialog.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
+import OfflineMark from '@/components/crm/OfflineMark.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
@@ -26,6 +27,8 @@ type Entry = {
         id: number;
         code: string;
         payment_status_label: string;
+        /** Giờ máy lúc sạp bán khi mất mạng; null là gửi ngay. */
+        offline_at: string | null;
     } | null;
     collection: {
         id: number;
@@ -33,8 +36,24 @@ type Entry = {
         note: string | null;
         is_reversed: boolean;
         reversal_reason: string | null;
+        created_at: string;
+        /** Giờ máy lúc sạp thu khi mất mạng; null là gửi ngay. */
+        offline_at: string | null;
     } | null;
 };
+
+/** Dòng sổ do sạp ghi lúc mất mạng: lần thu nợ, hoặc đơn ghi nợ. Dòng đảo thu không tính. */
+function offline(entry: Entry): { at: string; verb: string } | null {
+    if (entry.type === 'collection' && entry.collection?.offline_at) {
+        return { at: entry.collection.offline_at, verb: 'Thu' };
+    }
+
+    if (entry.type === 'sale' && entry.sale?.offline_at) {
+        return { at: entry.sale.offline_at, verb: 'Bán' };
+    }
+
+    return null;
+}
 
 const props = defineProps<{
     summary: {
@@ -220,11 +239,22 @@ function detail(entry: Entry): string {
                                 {{ entry.sale ? '. ' : '' }}{{ detail(entry) }}
                             </span>
                             <span
-                                v-if="!entry.sale && !detail(entry)"
+                                v-if="
+                                    !entry.sale &&
+                                    !detail(entry) &&
+                                    !offline(entry)
+                                "
                                 class="text-ink-3"
                             >
                                 –
                             </span>
+                            <div v-if="offline(entry)" class="mt-0.5">
+                                <OfflineMark
+                                    :at="offline(entry)!.at"
+                                    :verb="offline(entry)!.verb"
+                                    :received-at="entry.occurred_at"
+                                />
+                            </div>
                         </td>
                         <td
                             class="r font-medium"

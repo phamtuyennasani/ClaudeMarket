@@ -5,6 +5,7 @@ import DateRange from '@/components/crm/DateRange.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
+import OfflineMark from '@/components/crm/OfflineMark.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
@@ -45,6 +46,8 @@ type SaleRow = {
     shift_id: number;
     created_at: string;
     edited_at: string | null;
+    /** Giờ máy lúc sạp bán khi mất mạng (đơn gửi bù); null là gửi ngay lúc bán. */
+    offline_at: string | null;
     seller: { id: number; name: string } | null;
     customer_id: number | null;
     customer_label: string;
@@ -203,13 +206,31 @@ const timeline = computed(() => {
 
     const stamp = (value: string) => `${dayMonth(value)} ${time(value)}`;
     const who = sale.seller?.name ? `, ${sale.seller.name}` : '';
-    const events: { when: string; text: string; sub?: string; at: string }[] = [
-        {
-            when: sale.created_at,
-            text: `Tạo đơn, khách ${paidVerb(sale)} ${money(sale.cash_given ?? sale.paid_amount)}`,
-            at: `${stamp(sale.created_at)}${who}`,
-        },
-    ];
+    const paid = `khách ${paidVerb(sale)} ${money(sale.cash_given ?? sale.paid_amount)}`;
+    // Đơn bán lúc mất mạng: lưu trên máy trước, máy chủ nhận khi có mạng lại.
+    const events: { when: string; text: string; sub?: string; at: string }[] =
+        sale.offline_at
+            ? [
+                  {
+                      when: sale.offline_at,
+                      text: `Bán lúc mất mạng, ${paid}`,
+                      sub: 'đơn lưu trên máy, gửi bù khi có mạng',
+                      at: `${stamp(sale.offline_at)}${who}`,
+                  },
+                  {
+                      when: sale.created_at,
+                      text: 'Máy chủ nhận đơn gửi bù',
+                      sub: 'tính vào ca đang mở lúc nhận',
+                      at: stamp(sale.created_at),
+                  },
+              ]
+            : [
+                  {
+                      when: sale.created_at,
+                      text: `Tạo đơn, ${paid}`,
+                      at: `${stamp(sale.created_at)}${who}`,
+                  },
+              ];
 
     for (const edit of sale.edits) {
         const { before, after } = edit;
@@ -409,6 +430,12 @@ function openSale(id: number) {
                         <td>
                             {{ dayMonth(row.created_at) }}
                             {{ time(row.created_at) }}
+                            <div v-if="row.offline_at" class="mt-0.5">
+                                <OfflineMark
+                                    :at="row.offline_at"
+                                    :received-at="row.created_at"
+                                />
+                            </div>
                         </td>
                         <td><StallCode :stall="row.stall" with-name /></td>
                         <td :class="{ 'text-ink-3': row.customer_id === null }">
@@ -499,12 +526,21 @@ function openSale(id: number) {
                         </span>
                     </span>
                 </span>
-                <StatusBadge
-                    class="font-semibold"
-                    :tone="PAYMENT_STATUS[sale.payment_status]?.tone ?? 'idle'"
-                >
-                    {{ sale.payment_status_label }}
-                </StatusBadge>
+                <span class="flex flex-wrap items-center justify-end gap-1.5">
+                    <OfflineMark
+                        v-if="sale.offline_at"
+                        :at="sale.offline_at"
+                        :received-at="sale.created_at"
+                    />
+                    <StatusBadge
+                        class="font-semibold"
+                        :tone="
+                            PAYMENT_STATUS[sale.payment_status]?.tone ?? 'idle'
+                        "
+                    >
+                        {{ sale.payment_status_label }}
+                    </StatusBadge>
+                </span>
             </div>
 
             <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
