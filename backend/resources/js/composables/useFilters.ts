@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/vue3';
 import { useDebounceFn } from '@vueuse/core';
-import { computed, reactive } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, reactive } from 'vue';
 
 type FilterValue = string | number | boolean | null | undefined;
 
@@ -52,7 +52,36 @@ export function useFilters<T extends Record<string, FilterValue>>(
         });
     }
 
-    const applyLater = useDebounceFn(() => apply(), 350);
+    // Đang chuyển sang trang khác (bấm thanh bên, phím tắt Tạo mới lúc vừa gõ xong) hoặc trang đã đóng: bỏ lần lọc
+    // đang chờ, để chữ vừa gõ không lọc nhầm trang sau và không chặn mất lần chuyển trang.
+    let leaving = false;
+    const stopStart = router.on('start', (event) => {
+        if (
+            event.detail.visit.url.pathname !==
+            (options.path ?? window.location.pathname)
+        ) {
+            leaving = true;
+        }
+    });
+    const stopFinish = router.on('finish', (event) => {
+        if (!event.detail.visit.completed) {
+            leaving = false;
+        }
+    });
+
+    if (getCurrentScope()) {
+        onScopeDispose(() => {
+            leaving = true;
+            stopStart();
+            stopFinish();
+        });
+    }
+
+    const applyLater = useDebounceFn(() => {
+        if (!leaving) {
+            apply();
+        }
+    }, 350);
 
     function set<K extends keyof T>(key: K, value: T[K]) {
         state[key] = value;
