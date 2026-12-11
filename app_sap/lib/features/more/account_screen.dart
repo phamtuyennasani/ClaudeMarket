@@ -8,6 +8,7 @@ import '../../app/router_helpers.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/appearance.dart';
+import '../../data/push/push_controller.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -22,9 +23,9 @@ import 'more_data.dart';
 import 'widgets/more_widgets.dart';
 
 /// G03 Tài khoản: thông tin nhân viên và các máy đang đăng nhập (từ phiên, `GET /me`),
-/// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), giao diện sáng, tối hoặc tự động (lưu
-/// trong máy), đổi mật khẩu (`PUT /me/password`), đăng xuất máy khác
-/// (`DELETE /me/devices/{id}`), đăng xuất máy này.
+/// vân tay hoặc khuôn mặt (máy hỏi vân tay khi bật), bật, tắt nhận thông báo đẩy trên máy này,
+/// giao diện sáng, tối hoặc tự động (lưu trong máy), đổi mật khẩu (`PUT /me/password`), đăng xuất
+/// máy khác (`DELETE /me/devices/{id}`), đăng xuất máy này.
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
 
@@ -40,6 +41,50 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
 
   /// Đang bật hoặc tắt vân tay (máy đang hỏi vân tay, đang gọi máy chủ).
   bool _biometricBusy = false;
+
+  /// Đang bật hoặc tắt thông báo đẩy (máy đang hỏi quyền, đang gọi máy chủ).
+  bool _pushBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Người dùng có thể vừa đổi quyền thông báo trong Cài đặt của máy: đọc lại để dòng mô tả đúng.
+    unawaited(ref.read(pushControllerProvider).sync());
+  }
+
+  Future<void> _setPush(bool value) async {
+    if (_pushBusy) return;
+    setState(() => _pushBusy = true);
+    try {
+      final result = await ref.read(pushControllerProvider).setWanted(value);
+      if (!mounted) return;
+      switch (result) {
+        case PushToggleResult.on:
+          showToast(context, 'Đã bật thông báo đẩy trên máy này.');
+        case PushToggleResult.off:
+          showToast(
+            context,
+            'Đã tắt thông báo đẩy. Thông báo vẫn có trong mục Thông báo.',
+          );
+        case PushToggleResult.blocked:
+          showToast(
+            context,
+            'Máy đang chặn thông báo của app. Vào Cài đặt của máy, Ứng dụng, '
+            'Sạp Rau Củ, Thông báo để cho phép.',
+            tone: ToastTone.info,
+          );
+        case PushToggleResult.notSaved:
+          showToast(
+            context,
+            'Đã lưu trên máy này. Chưa báo được máy chủ vì mất mạng, '
+            'app sẽ báo lại khi mở lại.',
+            tone: ToastTone.info,
+          );
+      }
+    } finally {
+      if (mounted) setState(() => _pushBusy = false);
+    }
+  }
 
   Future<void> _setBiometric(bool value) async {
     if (_biometricBusy) return;
@@ -124,6 +169,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
       value: s.biometricEnabled,
       onChanged: _setBiometric,
     );
+    final push = _PushBox(tablet: tablet, busy: _pushBusy, onChanged: _setPush);
     final appearance = _AppearanceBox(tablet: tablet);
     final password = _PasswordCard(
       tablet: tablet,
@@ -152,6 +198,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           const SizedBox(height: 14),
                           biometric,
                           const SizedBox(height: 14),
+                          push,
+                          const SizedBox(height: 14),
                           appearance,
                           const SizedBox(height: 14),
                           const LogoutButton(),
@@ -170,6 +218,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                 AppCard(padding: const EdgeInsets.all(14), child: profile),
                 const SizedBox(height: 12),
                 AppCard(padding: const EdgeInsets.all(14), child: biometric),
+                const SizedBox(height: 12),
+                AppCard(padding: const EdgeInsets.all(14), child: push),
                 const SizedBox(height: 12),
                 AppCard(padding: const EdgeInsets.all(14), child: appearance),
                 const SizedBox(height: 12),
@@ -429,6 +479,84 @@ class _BiometricBox extends StatelessWidget {
           value: value,
           onChanged: onChanged,
           semanticLabel: 'Đăng nhập bằng vân tay hoặc khuôn mặt',
+        ),
+      ],
+    );
+    if (!tablet) return row;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.divider),
+      ),
+      child: row,
+    );
+  }
+}
+
+/// "Nhận thông báo đẩy" với công tắc: bật thì phiếu nhập mới, giá báo, chốt ca... hiện lên màn
+/// hình máy ngay cả lúc app đang tắt; tắt thì chỉ xem trong mục Thông báo.
+/// Điện thoại: thẻ riêng. Tablet: khối viền nhạt trong thẻ thông tin.
+class _PushBox extends ConsumerWidget {
+  const _PushBox({
+    required this.tablet,
+    required this.busy,
+    required this.onChanged,
+  });
+  final bool tablet;
+  final bool busy;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final push = ref.watch(pushSettingsProvider);
+    final device = MoreAccount.deviceWord(tablet: tablet);
+    final on = push.available && push.wanted;
+    final row = Row(
+      children: [
+        IconTile(
+          AppIcons.bell,
+          size: 44,
+          bg: AppColors.primarySoft,
+          fg: AppColors.primaryText,
+        ),
+        SizedBox(width: tablet ? 14 : 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nhận thông báo đẩy',
+                style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+              ),
+              Text(
+                !push.available
+                    ? 'Bản cài này chưa có thông báo đẩy. Thông báo vẫn xem được '
+                          'trong mục Thông báo.'
+                    : !push.wanted
+                    ? 'Đang tắt. Thông báo vẫn có trong mục Thông báo, chỉ không '
+                          'hiện lên màn hình.'
+                    : push.blocked
+                    ? 'Máy đang chặn thông báo của app. Cho phép trong Cài đặt của '
+                          'máy, Ứng dụng, Sạp Rau Củ, Thông báo.'
+                    : 'Đang bật. Phiếu nhập mới, giá báo, chốt ca hiện ngay trên '
+                          '$device này.',
+                style: AppText.s(
+                  12.5,
+                  c: on && push.blocked
+                      ? AppColors.warnText
+                      : AppColors.textSecondary,
+                  lh: 16.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        MoreSwitch(
+          value: on,
+          onChanged: push.available && !busy ? onChanged : null,
+          semanticLabel: 'Nhận thông báo đẩy',
         ),
       ],
     );

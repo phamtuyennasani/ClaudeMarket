@@ -1,8 +1,12 @@
 import 'dart:convert';
 
+import 'package:app_sap/data/offline/local_store.dart';
+import 'package:app_sap/data/push/push_controller.dart';
 import 'package:app_sap/features/more/more_api.dart';
 import 'package:app_sap/features/more/more_data.dart';
+import 'package:app_sap/features/more/more_providers.dart';
 import 'package:app_sap/features/more/routes.dart';
+import 'package:app_sap/features/more/widgets/more_widgets.dart';
 import 'package:app_sap/widgets/app_icon.dart';
 import 'package:app_sap/widgets/display.dart';
 import 'package:flutter/material.dart';
@@ -508,6 +512,77 @@ void main() {
     await unmountApp(tester);
   });
 
+  group('Tài khoản: công tắc thông báo đẩy', () {
+    const pushId = '11111111-2222-4333-8444-555555555555';
+    final pushSwitch = find.byWidgetPredicate(
+      (w) => w is MoreSwitch && w.semanticLabel == 'Nhận thông báo đẩy',
+    );
+
+    testWidgets('tắt thì gỡ máy này khỏi máy chủ, bật lại thì gửi mã máy', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      (FakeApi.container.read(pushIdStoreProvider) as MemoryLocalStore)
+              .data[PushController.installationKey] =
+          pushId;
+      FakeApi.overrides['PUT /me/push-installations/$pushId'] = (_) =>
+          _json({'installation_id': pushId}, 200);
+      FakeApi.overrides['DELETE /me/push-installations/$pushId'] = (_) =>
+          _json({'message': 'Đã gỡ đăng ký nhận thông báo của máy này.'}, 200);
+      await FakeApi.container
+          .read(pushControllerProvider)
+          .start(GoRouter(routes: _routes));
+      await pumpApp(tester, '/tai-khoan', routes: _routes);
+      await _settle(tester);
+
+      expect(find.text('Nhận thông báo đẩy'), findsOneWidget);
+      expect(
+        find.textContaining('Phiếu nhập mới, giá báo, chốt ca'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(pushSwitch);
+      await tester.tap(pushSwitch);
+      await _settle(tester);
+      expect(FakeApi.calls, contains('DELETE /me/push-installations/$pushId'));
+      expect(
+        find.text(
+          'Đã tắt thông báo đẩy. Thông báo vẫn có trong mục Thông báo.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Đang tắt. Thông báo vẫn có'), findsOneWidget);
+
+      FakeApi.calls.clear();
+      await tester.tap(pushSwitch);
+      await _settle(tester);
+      expect(FakeApi.calls, contains('PUT /me/push-installations/$pushId'));
+      expect(find.text('Đã bật thông báo đẩy trên máy này.'), findsOneWidget);
+      await unmountApp(tester);
+    });
+
+    testWidgets('bản cài chưa có Firebase: công tắc mờ, bấm không làm gì', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/tai-khoan', routes: _routes);
+      await _settle(tester);
+
+      expect(
+        find.textContaining('Bản cài này chưa có thông báo đẩy'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(pushSwitch);
+      await tester.tap(pushSwitch);
+      await _settle(tester);
+      expect(
+        FakeApi.calls.where((c) => c.contains('push-installations')),
+        isEmpty,
+      );
+      await unmountApp(tester);
+    });
+  });
+
   testWidgets('Thông báo: "Đọc hết" gọi read-all và xóa số trên thanh dưới', (
     tester,
   ) async {
@@ -539,6 +614,23 @@ void main() {
       expect(FakeApi.calls, contains('POST /notifications/$_baoNotice/read'));
       expect(_path(router), '/nhan-hang/5/gia-bao');
       await unmountApp(tester);
+    },
+  );
+
+  test(
+    'Thông báo: bấm thông báo đẩy lúc danh sách còn đang tải, danh sách về sau vẫn hiện là đã đọc',
+    () async {
+      // Danh sách máy chủ trả vẫn ghi thông báo này chưa đọc (gửi đi trước lệnh đánh dấu đã đọc).
+      final notice = await fetchNotice(_baoNotice);
+      final c = FakeApi.container;
+      final sub = c.listen(noticesProvider, (_, _) {});
+      c.read(noticesProvider.notifier).markRead(notice);
+      await pumpEventQueue();
+
+      final data = c.read(noticesProvider).data!;
+      expect(data.items.firstWhere((n) => n.id == _baoNotice).read, isTrue);
+      expect(data.unreadCount, 1);
+      sub.close();
     },
   );
 

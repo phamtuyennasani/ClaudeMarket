@@ -44,5 +44,9 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Cấu hình Firebase của dự án (thông báo đẩy): mỗi máy dựng tự đặt, xem backend/docs/thong-bao-day-firebase.md
+# Cấu hình Firebase của dự án (thông báo đẩy): kho mã để công khai nên không đưa lên, mỗi máy dựng tự tạo
+# bằng `flutterfire configure`, xem backend/docs/thong-bao-day-firebase.md. App đọc cấu hình Android từ
+# google-services.json; firebase_options.dart do FlutterFire sinh kèm, app chưa dùng.
 /android/app/google-services.json
+/lib/firebase_options.dart
+/firebase.json

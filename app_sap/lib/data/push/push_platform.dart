@@ -92,6 +92,9 @@ abstract class PushPlatform {
   /// Xin quyền hiện thông báo (Android 13 trở lên hỏi một lần; máy cũ hơn luôn có quyền).
   Future<PushPermission> requestPermission();
 
+  /// Quyền hiện thông báo lúc này, không hỏi người dùng.
+  Future<PushPermission> permission();
+
   /// Mã nhận thông báo của máy (Firebase Installation ID, FID), máy chủ gửi thông báo tới mã này.
   /// `null` khi chưa lấy được (máy không có dịch vụ Google, mất mạng).
   Future<String?> fid();

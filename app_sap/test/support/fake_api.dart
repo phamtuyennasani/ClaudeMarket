@@ -8,12 +8,14 @@ import 'package:app_sap/core/theme.dart';
 import 'package:app_sap/data/offline/local_store.dart';
 import 'package:app_sap/data/offline/network.dart';
 import 'package:app_sap/data/offline/sync.dart';
+import 'package:app_sap/data/push/push_controller.dart';
 import 'package:app_sap/data/session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'fake_biometrics.dart';
+import 'fake_push.dart';
 
 export 'fake_biometrics.dart';
 
@@ -60,6 +62,10 @@ class FakeApi {
   static MemoryTokenStore get tokenStore =>
       container.read(tokenStoreProvider) as MemoryTokenStore;
 
+  /// Firebase giả của thông báo đẩy.
+  static FakePushPlatform get push =>
+      container.read(pushPlatformProvider) as FakePushPlatform;
+
   /// Bộ nhớ giả của máy: hàng chờ gửi và bản chụp lúc mất mạng.
   static MemoryLocalStore get localStore =>
       container.read(localStoreProvider) as MemoryLocalStore;
@@ -85,6 +91,9 @@ class FakeApi {
         tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
         biometricsProvider.overrideWithValue(FakeBiometrics()),
         localStoreProvider.overrideWithValue(MemoryLocalStore()),
+        // Thông báo đẩy: Firebase giả, bộ nhớ mã máy trong bộ nhớ. Bài thử tự gọi start().
+        pushPlatformProvider.overrideWithValue(FakePushPlatform()),
+        pushIdStoreProvider.overrideWithValue(MemoryLocalStore()),
       ],
     );
     ApiClient.instance.token = signedIn ? 'test-token' : null;

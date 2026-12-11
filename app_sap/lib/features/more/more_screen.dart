@@ -66,7 +66,7 @@ class MoreScreen extends ConsumerWidget {
                 _MenuRow(
                   icon: AppIcons.user,
                   title: 'Tài khoản',
-                  subtitle: 'Mật khẩu, vân tay, giao diện sáng hoặc tối',
+                  subtitle: 'Mật khẩu, vân tay, thông báo đẩy, giao diện',
                   onTap: () => context.push(NavTab.account.path),
                 ),
               ],

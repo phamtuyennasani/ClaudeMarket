@@ -49,7 +49,7 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 | `PUT /me/password` | `current_password`, `password`, `password_confirmation`. Các máy khác bị đăng xuất. App phải tắt vân tay/khuôn mặt và mời bật lại. |
 | `DELETE /me/devices/{id}` | Đăng xuất một máy khác. |
 | `PUT /me/push-installations/{uuid}` | `platform`, `fid` (Firebase Installation ID, từ `FirebaseMessaging.onRegistered`), `permission_status` (`authorized`/`provisional`/`denied`/`not_determined`). `uuid` là mã cài đặt app tự tạo một lần cho mỗi máy. Gọi sau đăng nhập, mỗi lần mở app khi đang đăng nhập và mỗi khi Firebase cấp mã mới; mã hết hiệu lực thì gửi `fid: null`. |
-| `DELETE /me/push-installations/{uuid}` | Thôi nhận thông báo đẩy trên máy này. Không cần gọi khi đăng xuất: máy chủ tự gỡ các máy của phiên đó. |
+| `DELETE /me/push-installations/{uuid}` | Thôi nhận thông báo đẩy trên máy này: app gọi khi người dùng tắt công tắc "Nhận thông báo đẩy" ở màn Tài khoản (và mỗi lần mở app, đăng nhập khi đang tắt). Máy chủ không có máy này thì vẫn trả 200. Không cần gọi khi đăng xuất: máy chủ tự gỡ các máy của phiên đó. |
 
 Thông báo đẩy (Android, xem `docs/thong-bao-day-firebase.md`): mọi thông báo vào hộp thư của nhân viên sạp được đẩy
 tới các máy có `fid` và `permission_status` là `authorized` hoặc `provisional`. Tin gửi có `notification`

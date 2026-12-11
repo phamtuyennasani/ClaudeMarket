@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), chờ chủ dự án tạo dự án Firebase; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -13,7 +13,7 @@
 | CRM, đăng nhập và khung web | Xong, có test (mục 2.6) |
 | CRM, controller và đường dẫn web (74 đường dẫn `crm.*`) | Xong, có test (mục 2.7) |
 | CRM, giao diện Vue (29 trang, hộp thoại, ngăn kéo, 23 hộp xác nhận) | Xong, đã mở từng trang trên trình duyệt và so với bộ mẫu (mục 2.8) |
-| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Vân tay và khuôn mặt dùng `local_auth` thật, bán, thu nợ và thêm khách được khi mất mạng. Thông báo đẩy trên Android đã viết xong (mục 2.28), chưa thử trên máy vì chưa có dự án Firebase; iOS chưa có |
+| App Flutter (`app_sap/`) | Giao diện điện thoại và tablet xong theo Figma (45 + 43 khung), đã nối API `/api/v1` cho mọi màn. Vân tay và khuôn mặt dùng `local_auth` thật, bán, thu nợ và thêm khách được khi mất mạng. Thông báo đẩy trên Android chạy thật với dự án Firebase CrmMarket (mục 2.28); iOS chưa có |
 
 Kết quả kiểm tra lúc dừng:
 
@@ -634,7 +634,40 @@ Bài thử: máy chủ thêm `tests/Feature/Api/PushNotificationTest.php` (10 b�
 
 Kiểm tra: `php artisan test` 339 bài đạt (6.008 phép kiểm), Pint và PHPStan sạch, `npm run types:check`, `npx vp lint resources/js` sạch, `npm run build` dựng được; `flutter analyze` sạch, `flutter test` 862 bài đạt, `flutter build apk --debug` dựng được cả khi không có và khi có `google-services.json` (thử bằng một tệp giả rồi xóa). Cài bản debug lên máy ảo Pixel 8 (Android API 37) không có cấu hình Firebase: app mở bình thường tới màn Đăng nhập, nhật ký ghi "Thông báo đẩy tắt: chưa cấu hình Firebase", không lỗi.
 
-Chưa thử được: nhận thông báo thật trên máy (cần dự án Firebase). Khi có, làm theo `backend/docs/thong-bao-day-firebase.md` rồi thử ba trường hợp: app đang mở, app ở nền, app đã tắt hẳn; bấm vào thông báo phải mở đúng thông báo trong hộp thư. Một điểm cần xem trên máy thật: `firebase_messaging` 17 có gọi `onRegistered` mỗi lần mở app hay chỉ lần đầu (app đã có đường lùi: dùng mã đã lưu).
+Cài Firebase (cùng ngày): người dùng tạo dự án **CrmMarket** (`crmmarket-cc943`). Tạo khóa service account ở Firebase console, lưu ở `backend/storage/app/private/firebase-service-account.json`, `backend/.env` có `FCM_CREDENTIALS`. Đăng ký app Android bằng FlutterFire CLI 1.5 theo lựa chọn "Flutter" của Firebase; Firebase CLI trên máy đăng nhập tài khoản khác nên chạy bằng khóa service account (cách làm ghi trong `backend/docs/thong-bao-day-firebase.md`). FlutterFire tải `google-services.json` và sinh `lib/firebase_options.dart`, `firebase.json`; cả ba không lên git vì kho mã để công khai, app vẫn đọc cấu hình Android từ `google-services.json`.
+
+Thử thật trên máy ảo Pixel 8 (Android API 37, có Google Play) với một tài khoản nhân viên sạp tạm tạo rồi xóa, nối CRM ở máy này:
+
+- Lần đầu app không lấy được mã máy: `firebase_messaging` 17 tắt cách nhận theo Firebase Installation ID nếu `AndroidManifest.xml` thiếu `firebase_messaging_installation_id_enabled = true`. Đã thêm; sau đó máy chủ nhận được mã máy.
+- App ở nền: `market:push-test` báo Đã gửi, thông báo hiện trên thanh trạng thái với biểu tượng chiếc lá, kênh `market_notices`, màu `#0D8558`.
+- App đang mở: thông báo do app tự hiện (kênh `market_notices`).
+- App không chạy, bấm thông báo: app mở thẳng màn Thông báo, thông báo đó được đánh dấu đã đọc trên máy chủ.
+- Thấy một lỗi: bấm thông báo lúc danh sách còn đang tải thì máy chủ đã ghi đã đọc nhưng danh sách vẫn hiện "2 thông báo chưa đọc" (danh sách gửi đi trước lệnh đánh dấu). Sửa ở `NoticesNotifier` (`lib/features/more/more_providers.dart`): nhớ các thông báo đã đọc trên máy, danh sách về sau còn ghi chưa đọc thì sửa lại. Thêm bài thử ở `more_test.dart` (bỏ phần sửa thì bài này hỏng).
+- Android không giao thông báo đẩy cho app đã bị "Buộc dừng" tới khi mở lại app; đã ghi vào tài liệu.
+
+Kiểm tra sau đợt này: `flutter analyze` sạch, `flutter test` 863 bài đạt, `php artisan test` 339 bài đạt (máy chủ không đổi code).
+
+### 2.29 Sửa lỗi không gửi được phiếu nhập cho sạp (11/12/2026)
+
+Người dùng báo CRM không gửi được phiếu nhập. Làm lại trên trình duyệt: tạo phiếu, bấm Gửi cho sạp, xác nhận "Gửi phiếu" thì hiện hộp "Rời trang mà chưa lưu?" và phiếu không được gửi. Lưu nháp, Lưu thay đổi phiếu đang chờ sạp nhận và Hủy phiếu cũng bị chặn như vậy mỗi khi biểu mẫu có thay đổi.
+
+Nguyên nhân: `pages/crm/receipts/Form.vue` chặn rời trang bằng `router.on('before')`, và chỉ bỏ qua chặn khi cờ `passing` bật. Cờ này được bật trong `onStart` của lệnh lưu, nhưng Inertia phát sự kiện `before` trước `onStart`, nên chính lệnh lưu bị coi là rời trang. Sửa: bật `passing` ngay trước khi gọi `router.post`/`router.put` (lưu, gửi, hủy phiếu), tắt lại ở `onFinish` để sửa tiếp rồi rời trang vẫn được hỏi.
+
+Đã thử trên trình duyệt: tạo phiếu PN-111226-01 cho Sạp A1 và gửi được; máy ảo Android đăng nhập nhân viên Sạp A1 nhận thông báo đẩy "Có phiếu nhập hàng mới", phiếu hiện ở Nhận hàng, Cần làm. Sửa số lượng 50 thành 60 rồi Lưu thay đổi được. Sửa rồi bấm sang Tồn kho vẫn hỏi "Rời trang mà chưa lưu?". Kiểm tra: `npm run types:check`, `npx vp lint resources/js`, Prettier sạch, `npm run build` dựng được.
+
+### 2.30 Công tắc bật, tắt thông báo đẩy trong app (11/12/2026)
+
+Màn Tài khoản của app sạp (Thêm, Tài khoản) có thêm khối "Nhận thông báo đẩy" với công tắc, nằm giữa vân tay và Giao diện, cả điện thoại lẫn tablet. Mặc định bật.
+
+- Tắt: app gọi `DELETE /me/push-installations/{mã cài đặt}` (API đã có), máy chủ thôi gửi tới máy này; thông báo tới lúc app đang mở cũng không hiện; Firebase cấp mã mới cũng không gửi. Thông báo vẫn vào hộp thư. Lựa chọn lưu trên máy (`push.wanted`), giữ qua đăng xuất, đăng nhập.
+- Bật lại: xin quyền thông báo nếu máy chưa cho phép, gửi mã máy như lúc đăng nhập.
+- Máy chặn quyền thông báo của app: dòng mô tả đổi màu cam, chỉ đường vào Cài đặt của máy. Quay lại app (hoặc mở màn Tài khoản) thì app đọc lại quyền, không hỏi lại, và báo máy chủ nếu quyền đã đổi.
+- Tắt lúc mất mạng: báo "Đã lưu trên máy này, chưa báo được máy chủ", lần quay lại app hoặc mở app sau gọi lại.
+- Bản cài chưa có Firebase: công tắc mờ, ghi "Bản cài này chưa có thông báo đẩy".
+
+Tệp: `lib/data/push/push_controller.dart` (`PushSettings`, `pushSettingsProvider`, `setWanted`, `sync`, hàng đợi gửi và gỡ chạy lần lượt), `push_platform.dart` và `firebase_push_platform.dart` (thêm `permission()` đọc quyền không hỏi), `features/more/account_screen.dart` (khối `_PushBox`), `widgets/more_widgets.dart` (`MoreSwitch` nhận `onChanged: null` thì mờ đi), `main.dart` (quay lại app thì `sync()`), dòng mô tả mục Tài khoản ở màn Thêm. Bài thử: `FakePushPlatform` chuyển sang `test/support/fake_push.dart` và có sẵn trong `FakeApi`; thêm 5 bài ở `push_test.dart`, 2 bài ở `more_test.dart`.
+
+Kiểm tra: `flutter analyze` sạch, `flutter test` 870 bài đạt. Thử trên máy ảo: tắt thì máy chủ không còn máy này (`market:push-test` báo chưa có máy nào bật thông báo), thoát ra vào lại app vẫn tắt; bật lại thì máy chủ có lại mã máy, gửi thử tới nơi.
 
 ## 3. Chưa làm
 
@@ -696,7 +729,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 
 ### 3.6 Việc còn lại
 
-- [x] Thông báo đẩy qua Firebase (FCM) cho Android (11/12/2026, mục 2.28). Còn lại: chủ dự án tạo dự án Firebase theo `backend/docs/thong-bao-day-firebase.md` rồi thử trên máy thật.
+- [x] Thông báo đẩy qua Firebase (FCM) cho Android (11/12/2026, mục 2.28). Đã cài dự án Firebase CrmMarket và thử trên máy ảo; còn nên thử thêm trên một máy Android thật.
 - [ ] Thông báo đẩy trên iOS: khóa APNs của tài khoản Apple Developer, `GoogleService-Info.plist`, bật Push Notifications trong Xcode, bỏ điều kiện chỉ Android ở `firebase_push_platform.dart`.
 - [x] Mất mạng, nhóm 1: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (11/12/2026, mục 2.21).
 - [x] Mất mạng, nhóm 2: nhận hàng, trả hàng của đơn đã trả đủ, đếm hàng trước khi chốt ca (11/12/2026, mục 2.22). Nhóm 3 (sửa đơn đã gửi, sửa hoặc đảo lần thu đã gửi, chốt ca, giá báo) giữ cần mạng.

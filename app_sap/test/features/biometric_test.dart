@@ -494,7 +494,11 @@ void main() {
         await pumpApp(tester, '/tai-khoan', routes: _routes);
         await _settle(tester);
 
-        final toggle = find.byType(MoreSwitch);
+        final toggle = find.byWidgetPredicate(
+          (w) =>
+              w is MoreSwitch &&
+              w.semanticLabel == 'Đăng nhập bằng vân tay hoặc khuôn mặt',
+        );
         await tester.ensureVisible(toggle);
         await tester.tap(toggle);
         await _settle(tester);

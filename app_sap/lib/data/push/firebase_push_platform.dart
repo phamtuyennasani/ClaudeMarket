@@ -73,18 +73,29 @@ class FirebasePushPlatform implements PushPlatform {
   @override
   Future<PushPermission> requestPermission() async {
     try {
-      final settings = await _messaging.requestPermission();
-      return switch (settings.authorizationStatus) {
+      return _permissionOf(await _messaging.requestPermission());
+    } on Object {
+      return PushPermission.notDetermined;
+    }
+  }
+
+  @override
+  Future<PushPermission> permission() async {
+    try {
+      return _permissionOf(await _messaging.getNotificationSettings());
+    } on Object {
+      return PushPermission.notDetermined;
+    }
+  }
+
+  static PushPermission _permissionOf(NotificationSettings settings) =>
+      switch (settings.authorizationStatus) {
         AuthorizationStatus.authorized => PushPermission.authorized,
         AuthorizationStatus.provisional => PushPermission.provisional,
         AuthorizationStatus.denied ||
         AuthorizationStatus.deniedPermanently => PushPermission.denied,
         AuthorizationStatus.notDetermined => PushPermission.notDetermined,
       };
-    } on Object {
-      return PushPermission.notDetermined;
-    }
-  }
 
   /// Đăng ký máy với FCM rồi chờ [FirebaseMessaging.onRegistered] trả mã máy (FID).
   @override

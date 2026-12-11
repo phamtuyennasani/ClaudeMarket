@@ -31,16 +31,33 @@ class NoticesNotifier extends Notifier<Paged<NoticePage>>
   @override
   Future<NoticePage> fetchPage(int page) => fetchNotices(page: page);
 
+  /// Thông báo đã đánh dấu đọc trên máy này. Bấm thông báo đẩy thì màn Thông báo đánh dấu đọc ngay,
+  /// lúc danh sách còn đang tải: danh sách về sau có thể vẫn ghi chưa đọc vì máy chủ chưa kịp ghi nhận.
+  final _readHere = <String>{};
+
   /// Số chưa đọc máy chủ vừa trả: nút Thêm / Thông báo của thanh điều hướng theo số này.
+  /// Thông báo vừa đọc trên máy mà danh sách còn ghi chưa đọc thì sửa lại trước.
   @override
-  void onLoaded(NoticePage data) => ref
-      .read(sessionProvider.notifier)
-      .setBadges(notificationsUnread: data.unreadCount);
+  void onLoaded(NoticePage data) {
+    final stale = [
+      for (final n in data.items)
+        if (!n.read && _readHere.contains(n.id)) n.id,
+    ];
+    if (stale.isNotEmpty) {
+      replaceData((d) => stale.fold(d, (page, id) => page.withRead(id)));
+    }
+    ref
+        .read(sessionProvider.notifier)
+        .setBadges(
+          notificationsUnread: state.data?.unreadCount ?? data.unreadCount,
+        );
+  }
 
   /// Đánh dấu [n] đã đọc (`POST /notifications/{id}/read`).
   /// Đổi ngay trên màn, không chờ máy chủ trả lời; lỗi thì lần tải sau sẽ hiện lại là chưa đọc.
   void markRead(AppNotice n) {
     if (n.read) return;
+    _readHere.add(n.id);
     // Lấy trước: màn mở chứng từ ngay sau lệnh này nên provider có thể đã đóng lúc máy chủ trả lời.
     final session = ref.read(sessionProvider.notifier);
     final unread =

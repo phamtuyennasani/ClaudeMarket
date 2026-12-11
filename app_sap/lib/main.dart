@@ -129,6 +129,8 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
         if (ref.read(sessionProvider).loggedIn) {
           ref.read(sessionProvider.notifier).refreshMeQuietly();
           ref.read(syncProvider.notifier).kick();
+          // Có thể vừa đổi quyền thông báo trong Cài đặt của máy, hoặc lần tắt trước bị mất mạng.
+          unawaited(ref.read(pushControllerProvider).sync());
           unawaited(refreshOfflineCopies(_container));
         }
       },

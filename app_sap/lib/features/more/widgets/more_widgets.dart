@@ -220,44 +220,52 @@ class MoreSwitch extends StatelessWidget {
   });
 
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// `null`: công tắc mờ đi, không bấm được (ví dụ bản cài chưa có thông báo đẩy, đang lưu).
+  final ValueChanged<bool>? onChanged;
   final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
     return Semantics(
       toggled: value,
       label: semanticLabel,
       button: true,
+      enabled: onChanged != null,
       child: GestureDetector(
-        onTap: () => onChanged(!value),
+        onTap: onChanged == null ? null : () => onChanged(!value),
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
+        child: AnimatedOpacity(
           duration: const Duration(milliseconds: 160),
-          width: 54,
-          height: 32,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: value ? AppColors.primary : AppColors.radioBorder,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: AnimatedAlign(
+          opacity: onChanged == null ? 0.5 : 1,
+          child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOut,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              width: 26,
-              height: 26,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: MoreColors.knobShadow,
-                    offset: Offset(0, 1),
-                    blurRadius: 2,
-                  ),
-                ],
+            width: 54,
+            height: 32,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: value ? AppColors.primary : AppColors.radioBorder,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: MoreColors.knobShadow,
+                      offset: Offset(0, 1),
+                      blurRadius: 2,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

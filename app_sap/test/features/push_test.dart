@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_sap/data/offline/local_store.dart';
@@ -12,51 +11,14 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 
 import '../support/fake_api.dart';
+import '../support/fake_push.dart';
 
 /// Thông báo đẩy: gửi mã máy (FID) cho máy chủ, hiện thông báo lúc app đang mở,
 /// bấm vào thì mở đúng thông báo trong hộp thư.
 
 const _installation = '11111111-2222-4333-8444-555555555555';
 const _put = 'PUT /me/push-installations/$_installation';
-
-class FakePushPlatform implements PushPlatform {
-  bool available = true;
-  PushPermission permission = PushPermission.authorized;
-  String? currentFid = 'fid-may-1';
-  PushMessage? launch;
-  final shown = <PushMessage>[];
-  final fids = StreamController<String>.broadcast();
-  final removed = StreamController<String>.broadcast();
-  final incoming = StreamController<PushMessage>.broadcast();
-  final taps = StreamController<PushMessage>.broadcast();
-
-  @override
-  Future<bool> start() async => available;
-
-  @override
-  Future<PushPermission> requestPermission() async => permission;
-
-  @override
-  Future<String?> fid() async => currentFid;
-
-  @override
-  Stream<String> get fidChanged => fids.stream;
-
-  @override
-  Stream<String> get fidRemoved => removed.stream;
-
-  @override
-  Stream<PushMessage> get foreground => incoming.stream;
-
-  @override
-  Stream<PushMessage> get opened => taps.stream;
-
-  @override
-  Future<PushMessage?> launchMessage() async => launch;
-
-  @override
-  Future<void> show(PushMessage message) async => shown.add(message);
-}
+const _delete = 'DELETE /me/push-installations/$_installation';
 
 late FakePushPlatform platform;
 late MemoryLocalStore ids;
@@ -75,6 +37,11 @@ Future<void> _settle() => Future<void>.delayed(Duration.zero);
 List<Object?> _puts() => [
   for (final call in FakeApi.calls)
     if (call == _put) call,
+];
+
+List<Object?> _deletes() => [
+  for (final call in FakeApi.calls)
+    if (call == _delete) call,
 ];
 
 void main() {
@@ -98,6 +65,11 @@ void main() {
     );
     FakeApi.overrides[_put] = (_) => http.Response(
       jsonEncode({'installation_id': _installation}),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+    FakeApi.overrides[_delete] = (_) => http.Response(
+      jsonEncode({'message': 'Đã gỡ đăng ký nhận thông báo của máy này.'}),
       200,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
@@ -190,7 +162,7 @@ void main() {
       await push.register();
       expect((FakeApi.bodies[_put]! as Map)['fid'], 'fid-may-2');
 
-      platform.permission = PushPermission.denied;
+      platform.granted = PushPermission.denied;
       platform.removed.add('fid-may-2');
       await _settle();
       await push.register(clear: true);
@@ -290,4 +262,109 @@ void main() {
       expect(c.read(sessionProvider).unreadNotifications, isNotNull);
     },
   );
+
+  group('bật, tắt ở màn Tài khoản', () {
+    test(
+      'tắt: gỡ máy khỏi máy chủ, lưu trên máy, không hiện thông báo lúc app đang mở; bật lại thì gửi mã máy',
+      () async {
+        final push = c.read(pushControllerProvider);
+        await push.start(_router());
+        await _settle();
+        expect(_puts(), hasLength(1));
+
+        expect(await push.setWanted(false), PushToggleResult.off);
+        expect(_deletes(), hasLength(1));
+        expect(ids.data[PushController.wantedKey], '0');
+        expect(c.read(pushSettingsProvider).wanted, isFalse);
+
+        // Máy chủ chưa kịp gỡ: thông báo tới vẫn không hiện, số chưa đọc vẫn tải lại.
+        FakeApi.calls.clear();
+        platform.incoming.add(const PushMessage(title: 'Phiếu mới'));
+        await _settle();
+        await _settle();
+        expect(platform.shown, isEmpty);
+        expect(FakeApi.calls, contains('GET /me/badges'));
+
+        // Firebase cấp mã mới lúc đang tắt: không gửi.
+        platform.fids.add('fid-may-2');
+        await _settle();
+        expect(_puts(), isEmpty);
+
+        expect(await push.setWanted(true), PushToggleResult.on);
+        expect(_puts(), hasLength(1));
+        expect(ids.data[PushController.wantedKey], '1');
+        expect(c.read(pushSettingsProvider).wanted, isTrue);
+      },
+    );
+
+    test(
+      'đã tắt từ trước: mở app thì gỡ máy, không gửi mã máy, không hỏi quyền',
+      () async {
+        ids.data[PushController.wantedKey] = '0';
+        await c.read(pushControllerProvider).start(_router());
+        await _settle();
+        await _settle();
+        expect(_puts(), isEmpty);
+        expect(_deletes(), hasLength(1));
+        expect(platform.asked, 0);
+        expect(
+          c.read(pushSettingsProvider),
+          const PushSettings(available: true, wanted: false),
+        );
+      },
+    );
+
+    test(
+      'bật mà máy chặn quyền: báo chặn, máy chủ biết máy không cho phép',
+      () async {
+        ids.data[PushController.wantedKey] = '0';
+        platform.granted = PushPermission.denied;
+        final push = c.read(pushControllerProvider);
+        await push.start(_router());
+        await _settle();
+
+        expect(await push.setWanted(true), PushToggleResult.blocked);
+        expect(c.read(pushSettingsProvider).blocked, isTrue);
+        expect((FakeApi.bodies[_put]! as Map)['permission_status'], 'denied');
+
+        // Người dùng cho phép trong Cài đặt của máy rồi quay lại app: không hỏi lại, chỉ đọc quyền.
+        platform.granted = PushPermission.authorized;
+        final asked = platform.asked;
+        await push.sync();
+        expect(platform.asked, asked);
+        expect(c.read(pushSettingsProvider).blocked, isFalse);
+        expect(
+          (FakeApi.bodies[_put]! as Map)['permission_status'],
+          'authorized',
+        );
+      },
+    );
+
+    test(
+      'tắt lúc mất mạng: báo chưa lưu, quay lại app có mạng thì gỡ máy',
+      () async {
+        final push = c.read(pushControllerProvider);
+        await push.start(_router());
+        await _settle();
+
+        FakeApi.offline = true;
+        expect(await push.setWanted(false), PushToggleResult.notSaved);
+        expect(ids.data[PushController.wantedKey], '0');
+
+        FakeApi.offline = false;
+        FakeApi.calls.clear();
+        await push.sync();
+        expect(_deletes(), hasLength(1));
+        // Đã gỡ trong phiên đăng nhập này: quay lại app lần nữa không gọi lại.
+        await push.sync();
+        expect(_deletes(), hasLength(1));
+      },
+    );
+
+    test('bản cài chưa có Firebase: công tắc không bật được', () async {
+      platform.available = false;
+      await c.read(pushControllerProvider).start(_router());
+      expect(c.read(pushSettingsProvider).available, isFalse);
+    });
+  });
 }
