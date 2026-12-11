@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Presenters\CrmPresent;
 use App\Models\Lot;
+use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\HubProfitService;
@@ -61,9 +62,13 @@ class ReportController extends CrmController
         $ids = $shifts->modelKeys();
 
         return Inertia::render('crm/reports/StallRevenue', [
+            // Tiền thực tế và lợi nhuận sạp sau phát sinh (net_collected, net_profit) tính sẵn trong summarize, như Tổng quan.
             'report' => $this->stallReports->summarize($shifts, $from, $to) + [
                 'by_product' => $this->stallReports->byProduct($ids),
                 'by_customer' => $this->stallReports->byCustomer($ids),
+                'expenses_by_kind' => $this->stallReports->expensesByKind($ids),
+                // Ca chưa chốt chưa có chi phí phát sinh: trang ghi chú để không hiểu nhầm số đã là số cuối.
+                'open_shifts_count' => $shifts->filter(fn (Shift $shift): bool => $shift->isOpen())->count(),
             ],
             'filters' => $this->filters($request, ['stall_id']) + ['from' => $from->toDateString(), 'to' => $to->toDateString()],
         ]);

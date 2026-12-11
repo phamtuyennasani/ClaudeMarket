@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, đổi tên hiển thị ClaudeMarket thành Sạp Rau Củ (mục 2.35); cùng ngày favicon lá xanh và cài CRM thành ứng dụng (PWA) (mục 2.34); cùng ngày Tổng quan trừ chi phí phát sinh của sạp vào tiền thực tế và lợi nhuận sạp (mục 2.32), biểu đồ Dòng tiền nhiều đường (mục 2.33); cùng ngày phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới, Ctrl+Shift+S thu gọn thanh bên (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, báo cáo Doanh thu sạp hiện chi phí phát sinh, tiền thực tế và lợi nhuận sau phát sinh như Tổng quan (mục 2.36); cùng ngày đổi tên hiển thị ClaudeMarket thành Sạp Rau Củ (mục 2.35); cùng ngày favicon lá xanh và cài CRM thành ứng dụng (PWA) (mục 2.34); cùng ngày Tổng quan trừ chi phí phát sinh của sạp vào tiền thực tế và lợi nhuận sạp (mục 2.32), biểu đồ Dòng tiền nhiều đường (mục 2.33); cùng ngày phím tắt theo nhóm cho các chức năng CRM: G rồi phím để mở trang, Ctrl hoặc ⌘ + chữ để tạo mới, Ctrl+Shift+S thu gọn thanh bên (mục 2.31); cùng ngày công tắc bật, tắt thông báo đẩy ở màn Tài khoản của app (mục 2.30); cùng ngày sửa lỗi CRM không gửi được phiếu nhập cho sạp (mục 2.29); cùng ngày thông báo đẩy qua Firebase cho app Android: CRM gửi, app nhận, mọi thông báo trong hộp thư của nhân viên sạp hiện lên máy (mục 2.28), đã cài dự án Firebase CrmMarket và thử thật trên máy ảo; cùng ngày mọi ô chọn của CRM gõ tìm được, bỏ hết `<select>` của trình duyệt (mục 2.27); cùng ngày phím tắt CRM hiển thị theo máy, Mac là ⌘K và Return (mục 2.26); cùng ngày thanh bên CRM thu gọn có tooltip tên mục (mục 2.25); cùng ngày CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -691,7 +691,7 @@ Trước đây Tổng quan bỏ qua chi phí phát sinh sạp ghi lúc chốt ca
 - **Lợi nhuận các sạp** trừ thêm phát sinh (`net_profit`). Trên dữ liệu mẫu 7 ngày: 2,9 triệu thành 441 nghìn.
 - Ô "Tiền các sạp đã thu" đổi thành **"Tiền thực tế các sạp"**; thêm ô **"Chi phí phát sinh"** (tăng so với kỳ trước thì tô đỏ); thêm khung **"Chi phí phát sinh"** chia theo loại kèm dòng đối chiếu đã thu − phát sinh = tiền thực tế; bảng "Hiệu quả theo sạp" thêm cột "Phát sinh" và "Tiền thực tế".
 - Ca chưa chốt đã có doanh thu nhưng chưa có phát sinh: ô Chi phí phát sinh ghi "thiếu N ca chưa chốt".
-- `StallReportService::summarize` thêm `expenses_total`, `net_collected`, `net_profit` vào tổng, theo ngày, theo sạp; thêm `expensesByKind`. Báo cáo Doanh thu sạp giữ nguyên số cũ, chưa hiện các số mới.
+- `StallReportService::summarize` thêm `expenses_total`, `net_collected`, `net_profit` vào tổng, theo ngày, theo sạp; thêm `expensesByKind`. Báo cáo Doanh thu sạp làm theo ở mục 2.36.
 
 Tệp: `StallReportService.php`, `DashboardController.php` (thêm `expenses_by_kind`, `open_shifts_count`), `pages/crm/Dashboard.vue`. Test: `ShiftExpenseTest::test_dashboard_subtracts_expenses_from_cash_and_stall_profit`.
 
@@ -718,6 +718,18 @@ Kiểm tra: `PwaManifestTest` (2 bài). Trong khung trình duyệt của app: se
 - `APP_NAME="Sạp Rau Củ"` trong `.env.example` (và `.env` của máy đang làm): logo thanh bên, trang đăng nhập, tiêu đề tab, tên ứng dụng khi cài đều lấy theo. Đổi thêm tên dự phòng trong `app.ts`, `app.blade.php`, `PwaManifestController` và câu gửi thử của `market:push-test`. Tên trên tiêu đề tab gắn lúc dựng nên phải `npm run build` lại.
 - Giữ nguyên mã gói `vn.claudemarket.app_sap` (Firebase đăng ký theo mã này), tên cơ sở dữ liệu `claude_market`, tên kho và tên dự án trong tài liệu. Tên app sạp trên điện thoại vốn đã là "Sạp Rau Củ".
 - Máy chủ đang chạy phải sửa `APP_NAME` trong `.env` của nó, dựng lại giao diện và khởi động lại. Máy đã cài CRM thành ứng dụng có thể hiện tên cũ một thời gian.
+
+### 2.36 Báo cáo Doanh thu sạp trừ chi phí phát sinh (11/12/2026)
+
+Báo cáo Doanh thu sạp (`/reports/stall-revenue`) tính cùng cách với Tổng quan (mục 2.32):
+
+- Dải chỉ số thêm **Chi phí phát sinh** (ghi số ca chưa chốt chưa gồm) và **Tiền thực tế** (tiền đã thu − phát sinh, bằng tiền sạp nộp về). **Lợi nhuận các sạp** là sau phát sinh, dòng phụ ghi số trước phát sinh.
+- Bảng theo ca ngày và bảng theo sạp thêm cột **Phát sinh** và **Tiền thực tế**; cột Lợi nhuận sạp và Biên tính sau phát sinh, nên ngày chi nhiều có thể âm. Ngày chỉ có phát sinh mà không bán cũng hiện trong bảng.
+- Thêm khung **Chi phí phát sinh** theo loại, kèm dòng đối chiếu đã thu − phát sinh = tiền thực tế.
+- Bảng theo sản phẩm đổi tên cột thành "Lợi nhuận trước phát sinh", vì phát sinh không chia theo sản phẩm.
+- `ReportController::stallRevenue` thêm `expenses_by_kind` và `open_shifts_count`; các số còn lại có sẵn từ `StallReportService::summarize`.
+
+Kiểm tra: `ShiftExpenseTest::test_stall_revenue_page_subtracts_expenses_like_the_dashboard`. Trên dữ liệu mẫu, tiền thực tế từng ca khớp cột Phải nộp ở bảng Tiền nộp về đầu mối (ca 08/12: 1.590.000đ, ca 10/12: 3.025.000đ).
 
 ## 3. Chưa làm
 
@@ -787,7 +799,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] Mã hóa hàng chờ gửi và bản chụp lúc mất mạng trên máy (11/12/2026, mục 2.20).
 - [ ] Tạo khóa ký bản phát hành Android (`android/key.properties`). Việc của chủ dự án, khóa không nằm trong kho mã.
 - [ ] `offline_at` mới chỉ lưu, CRM và app chưa hiện "bán lúc mất mạng".
-- [ ] Báo cáo Doanh thu sạp chưa hiện tiền thực tế và lợi nhuận sạp sau phát sinh như Tổng quan (mục 2.32).
+- [x] Báo cáo Doanh thu sạp hiện tiền thực tế và lợi nhuận sạp sau phát sinh như Tổng quan (11/12/2026, mục 2.36).
 - [ ] Thử cài CRM thành ứng dụng thật trên Chrome, Edge, Android và iPhone, thử trang offline khi mất mạng thật (mục 2.34).
 - [ ] Máy chủ thật: chạy HTTPS để cài được PWA, sửa `APP_NAME="Sạp Rau Củ"` trong `.env` rồi dựng lại và khởi động lại (mục 2.34, 2.35).
 

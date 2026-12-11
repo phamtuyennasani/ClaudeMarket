@@ -105,6 +105,29 @@ class ShiftExpenseTest extends CrmWebTestCase
             ->where('sales.open_shifts_count', 1));
     }
 
+    public function test_stall_revenue_page_subtracts_expenses_like_the_dashboard(): void
+    {
+        $this->closedShift();
+
+        $this->signIn($this->admin)->get('/reports/stall-revenue?from=2026-12-08&to=2026-12-09')->assertOk()
+            ->assertInertia(function (AssertableInertia $page) {
+                $page->where('report.totals.collected', 1000000)
+                    ->where('report.totals.expenses_total', 250000)
+                    ->where('report.totals.net_collected', 750000)
+                    ->where('report.by_stall.0.net_collected', 750000)
+                    ->where('report.by_day.0.date', '2026-12-08')
+                    ->where('report.by_day.0.expenses_total', 250000)
+                    ->where('report.by_day.0.net_collected', 750000)
+                    ->where('report.expenses_by_kind.0.label', 'Bốc xếp')
+                    ->where('report.expenses_by_kind.0.amount', 120000)
+                    // Ca ngày 09/12 vừa mở sau khi chốt, chưa có phát sinh.
+                    ->where('report.open_shifts_count', 1);
+
+                $totals = $page->toArray()['props']['report']['totals'];
+                $this->assertSame($totals['profit'] - 250000, $totals['net_profit']);
+            });
+    }
+
     public function test_closing_on_behalf_records_the_expenses_the_stall_reports(): void
     {
         $this->sell();

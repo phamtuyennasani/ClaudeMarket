@@ -20,7 +20,10 @@ import {
 } from '@/lib/format';
 import { IconChart } from '@/lib/icons';
 
-// T16 Báo cáo doanh thu và lợi nhuận sạp. Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán, tính theo ca.
+// T16 Báo cáo doanh thu và lợi nhuận sạp, tính theo ca, cùng cách tính với Tổng quan:
+// - Lợi nhuận sạp = doanh thu − giá báo của phần hàng đã bán − chi phí phát sinh sạp ghi lúc chốt ca.
+// - Tiền thực tế = tiền đã thu − chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối.
+// Ca chưa chốt chưa có chi phí phát sinh. Lợi nhuận theo sản phẩm là trước phát sinh vì phát sinh không chia theo sản phẩm.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -42,9 +45,16 @@ type Sums = {
     /** Tiền mặt trả lại khách khi khách trả hàng. */
     cash_refunded: number;
     new_debt: number;
+    /** Lợi nhuận sạp trước chi phí phát sinh: doanh thu trừ giá báo. */
     profit: number;
     lots_missing_bao_price: number;
     shrink_qty: number;
+    /** Chi phí phát sinh sạp ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
+    expenses_total: number;
+    /** Tiền thực tế: tiền đã thu trừ chi phí phát sinh. */
+    net_collected: number;
+    /** Lợi nhuận sạp sau chi phí phát sinh. */
+    net_profit: number;
 };
 
 const props = defineProps<{
@@ -88,6 +98,13 @@ const props = defineProps<{
             paid: number;
             new_debt: number;
         }[];
+        expenses_by_kind: {
+            kind: string;
+            label: string;
+            amount: number;
+            count: number;
+        }[];
+        open_shifts_count: number;
     };
     filters: { stall_id: string | null; from: string; to: string };
 }>();
@@ -106,8 +123,14 @@ function margin(row: { profit: number | null; revenue: number }): string {
         : percent((row.profit / row.revenue) * 100).replace('+', '');
 }
 
+/** Biên lợi nhuận sau chi phí phát sinh. */
+function netMargin(row: Sums): string {
+    return margin({ profit: row.net_profit, revenue: row.revenue });
+}
+
 const stats = computed(() => {
     const t = props.report.totals;
+    const open = props.report.open_shifts_count;
 
     return [
         {
@@ -126,17 +149,42 @@ const stats = computed(() => {
             sub: `bán hàng ${moneyShort(t.sales_paid)}, thu nợ ${moneyShort(t.debt_collected)}${t.cash_refunded > 0 ? `, trả lại khách ${moneyShort(t.cash_refunded)}` : ''}`,
         },
         {
+            label: 'Chi phí phát sinh',
+            value: moneyShort(t.expenses_total),
+            sub:
+                open > 0
+                    ? `sạp ghi lúc chốt ca, chưa gồm ${open} ca chưa chốt`
+                    : 'sạp ghi lúc chốt ca',
+        },
+        {
+            label: 'Tiền thực tế',
+            value: moneyShort(t.net_collected),
+            sub: 'tiền đã thu trừ phát sinh, bằng tiền sạp nộp về',
+        },
+        {
             label: 'Lợi nhuận các sạp',
-            value: moneyShort(t.profit),
+            value: moneyShort(t.net_profit),
             sub:
                 t.lots_missing_bao_price > 0
                     ? `chưa gồm ${t.lots_missing_bao_price} lô chưa có giá báo`
-                    : margin(t)
-                      ? `biên ${margin(t)}`
-                      : 'chưa có doanh thu trong kỳ',
+                    : t.expenses_total > 0
+                      ? `đã trừ phát sinh, trước đó ${moneyShort(t.profit)}`
+                      : netMargin(t)
+                        ? `biên ${netMargin(t)}`
+                        : 'chưa có doanh thu trong kỳ',
         },
     ];
 });
+
+/** Độ dài thanh của một loại chi phí phát sinh, so với loại nhiều tiền nhất. */
+function expenseShare(amount: number): number {
+    const max = Math.max(
+        0,
+        ...props.report.expenses_by_kind.map((row) => row.amount),
+    );
+
+    return max > 0 ? (amount / max) * 100 : 0;
+}
 
 const empty = computed(() => props.report.by_shift.length === 0);
 
@@ -194,7 +242,8 @@ const activeDays = computed(() =>
             day.orders_count > 0 ||
             day.revenue !== 0 ||
             day.collected !== 0 ||
-            day.new_debt !== 0,
+            day.new_debt !== 0 ||
+            day.expenses_total !== 0,
     ),
 );
 const period = computed(() =>
@@ -262,7 +311,7 @@ const customerRows = computed(() => {
 
     <PageHeader
         title="Doanh thu và lợi nhuận sạp"
-        description="Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán. Tính theo ca."
+        description="Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán, trừ chi phí phát sinh sạp ghi lúc chốt ca. Tiền thực tế bằng tiền đã thu trừ phát sinh. Tính theo ca."
     />
 
     <StatStrip :items="stats" />
@@ -307,6 +356,8 @@ const customerRows = computed(() => {
                             <th class="r">Tiền bán hàng</th>
                             <th class="r">Thu nợ</th>
                             <th class="r">Tiền đã thu</th>
+                            <th class="r">Phát sinh</th>
+                            <th class="r">Tiền thực tế</th>
                             <th class="r">Chưa thu</th>
                             <th class="r">Lợi nhuận sạp</th>
                             <th class="r">Biên</th>
@@ -329,11 +380,18 @@ const customerRows = computed(() => {
                                     lại khách
                                 </div>
                             </td>
+                            <td class="r">
+                                <template v-if="row.expenses_total > 0">
+                                    {{ money(row.expenses_total) }}
+                                </template>
+                                <span v-else class="text-ink-3">0</span>
+                            </td>
+                            <td class="r">{{ money(row.net_collected) }}</td>
                             <td class="r">{{ money(row.new_debt) }}</td>
                             <td class="r font-semibold">
-                                {{ money(row.profit) }}
+                                {{ money(row.net_profit) }}
                             </td>
-                            <td class="r">{{ margin(row) }}</td>
+                            <td class="r">{{ netMargin(row) }}</td>
                         </tr>
                         <tr class="bg-subtle font-semibold">
                             <td>Cộng</td>
@@ -353,10 +411,18 @@ const customerRows = computed(() => {
                                 {{ money(report.totals.collected) }}
                             </td>
                             <td class="r">
+                                {{ money(report.totals.expenses_total) }}
+                            </td>
+                            <td class="r">
+                                {{ money(report.totals.net_collected) }}
+                            </td>
+                            <td class="r">
                                 {{ money(report.totals.new_debt) }}
                             </td>
-                            <td class="r">{{ money(report.totals.profit) }}</td>
-                            <td class="r">{{ margin(report.totals) }}</td>
+                            <td class="r">
+                                {{ money(report.totals.net_profit) }}
+                            </td>
+                            <td class="r">{{ netMargin(report.totals) }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -383,6 +449,8 @@ const customerRows = computed(() => {
                             <th class="r">Tiền bán hàng</th>
                             <th class="r">Thu nợ</th>
                             <th class="r">Tiền đã thu</th>
+                            <th class="r">Phát sinh</th>
+                            <th class="r">Tiền thực tế</th>
                             <th class="r">Chưa thu</th>
                             <th class="r">Lợi nhuận sạp</th>
                             <th class="r">Biên</th>
@@ -414,10 +482,17 @@ const customerRows = computed(() => {
                                     lại khách
                                 </div>
                             </td>
+                            <td class="r">
+                                <template v-if="row.expenses_total > 0">
+                                    {{ money(row.expenses_total) }}
+                                </template>
+                                <span v-else class="text-ink-3">0</span>
+                            </td>
+                            <td class="r">{{ money(row.net_collected) }}</td>
                             <td class="r">{{ money(row.new_debt) }}</td>
                             <td class="r">
                                 <span class="font-semibold">
-                                    {{ money(row.profit) }}
+                                    {{ money(row.net_profit) }}
                                 </span>
                                 <div
                                     v-if="row.lots_missing_bao_price > 0"
@@ -427,7 +502,7 @@ const customerRows = computed(() => {
                                     chưa có giá báo
                                 </div>
                             </td>
-                            <td class="r">{{ margin(row) }}</td>
+                            <td class="r">{{ netMargin(row) }}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -576,7 +651,12 @@ const customerRows = computed(() => {
                             <tr>
                                 <th>Sản phẩm</th>
                                 <th class="r">Doanh thu</th>
-                                <th class="r">Lợi nhuận sạp</th>
+                                <th
+                                    class="r"
+                                    title="Chi phí phát sinh không chia theo sản phẩm nên lợi nhuận ở đây là trước phát sinh"
+                                >
+                                    Lợi nhuận trước phát sinh
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -689,6 +769,73 @@ const customerRows = computed(() => {
                             : `Xem cả ${customerRows.length} dòng`
                     }}
                 </button>
+            </section>
+
+            <section
+                class="crm-panel flex flex-[1_1_260px] flex-col gap-3.5 px-5 pt-3.5 pb-4"
+            >
+                <div class="flex items-baseline justify-between gap-2">
+                    <h2 class="crm-panel-title">Chi phí phát sinh</h2>
+                    <span class="text-xs text-ink-3">theo loại</span>
+                </div>
+                <div>
+                    <span class="text-[22px] leading-[1.2] font-semibold">
+                        {{ money(report.totals.expenses_total) }}
+                    </span>
+                    <div class="text-xs text-ink-3">
+                        sạp ghi lúc chốt ca<template
+                            v-if="report.open_shifts_count > 0"
+                            >, chưa gồm {{ report.open_shifts_count }} ca chưa
+                            chốt</template
+                        >
+                    </div>
+                </div>
+                <div
+                    v-if="report.expenses_by_kind.length === 0"
+                    class="py-4 text-center text-[13px] text-ink-3"
+                >
+                    Chưa có khoản chi nào trong kỳ.
+                </div>
+                <div v-else class="flex flex-col gap-[11px] text-[13px]">
+                    <div
+                        v-for="row in report.expenses_by_kind"
+                        :key="row.kind"
+                        class="flex items-center gap-2.5"
+                    >
+                        <span class="flex-[0_0_84px] truncate">
+                            {{ row.label }}
+                        </span>
+                        <span class="h-1.5 flex-1 rounded-[3px] bg-idle-bg">
+                            <span
+                                class="block h-1.5 rounded-[3px] bg-chart-amber"
+                                :style="{
+                                    width: `${expenseShare(row.amount)}%`,
+                                }"
+                            />
+                        </span>
+                        <span
+                            class="text-right font-semibold whitespace-nowrap"
+                        >
+                            {{ moneyShort(row.amount) }}
+                        </span>
+                    </div>
+                </div>
+                <div
+                    class="mt-auto flex flex-col gap-1 border-t border-line pt-2.5 text-[13px]"
+                >
+                    <div class="flex justify-between gap-2">
+                        <span class="text-ink-3">Tiền đã thu</span>
+                        <span>{{ money(report.totals.collected) }}</span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                        <span class="text-ink-3">Trừ phát sinh</span>
+                        <span>−{{ money(report.totals.expenses_total) }}</span>
+                    </div>
+                    <div class="flex justify-between gap-2 font-semibold">
+                        <span>Tiền thực tế</span>
+                        <span>{{ money(report.totals.net_collected) }}</span>
+                    </div>
+                </div>
             </section>
         </div>
     </template>
