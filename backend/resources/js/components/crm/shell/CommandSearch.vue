@@ -4,9 +4,10 @@ import { onClickOutside, useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { fold } from '@/lib/format';
 import { IconArrow, IconSearch } from '@/lib/icons';
+import { keys } from '@/lib/keys';
 import { NAV, canOpen } from '@/lib/nav';
 
-// Ô tìm chức năng trên thanh trên theo bộ mẫu. Ctrl K để nhảy vào ô, gõ không dấu vẫn tìm được,
+// Ô tìm chức năng trên thanh trên theo bộ mẫu. Ctrl K (⌘K trên máy Mac) để nhảy vào ô, gõ không dấu vẫn tìm được,
 // mũi tên để chọn, Enter để mở, Esc để đóng.
 const page = usePage();
 const root = ref<HTMLElement | null>(null);
@@ -84,6 +85,7 @@ function go(href: string | undefined) {
                 v-model="term"
                 type="text"
                 aria-label="Tìm chức năng"
+                :aria-keyshortcuts="keys.searchAria"
                 placeholder="Tìm chức năng, ví dụ: tồn kho"
                 class="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-4"
                 @focus="open = true"
@@ -95,7 +97,7 @@ function go(href: string | undefined) {
             <span
                 class="hidden rounded-[5px] border border-border bg-card px-1.5 py-px text-[11px] font-medium whitespace-nowrap sm:block"
             >
-                Ctrl K
+                {{ keys.search }}
             </span>
         </label>
 

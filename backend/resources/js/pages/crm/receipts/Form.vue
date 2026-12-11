@@ -31,6 +31,7 @@ import {
     IconSend,
     IconTrash,
 } from '@/lib/icons';
+import { keys } from '@/lib/keys';
 import { RECEIPT_STATUS } from '@/lib/status';
 import type { ProductOption, ReceiptStatus, SupplierOption } from '@/types';
 
@@ -901,7 +902,7 @@ onBeforeUnmount(() => {
                 <span class="text-xs text-ink-3">{{ progress }}</span>
             </div>
             <span class="text-xs text-ink-3">
-                Tab sang ô kế, Enter thêm dòng mới
+                Tab sang ô kế, {{ keys.enter }} thêm dòng mới
             </span>
         </div>
 

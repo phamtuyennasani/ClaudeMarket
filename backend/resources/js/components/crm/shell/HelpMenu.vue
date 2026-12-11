@@ -2,16 +2,18 @@
 import { onClickOutside } from '@vueuse/core';
 import { ref } from 'vue';
 import { IconHelp } from '@/lib/icons';
+import { keys } from '@/lib/keys';
 
 // Nút trợ giúp trên thanh trên: mở bảng nhắc các phím tắt và cách dùng nhanh của CRM.
+// Tên phím theo máy đang dùng: trên máy Mac là ⌘K và Return.
 const root = ref<HTMLElement | null>(null);
 const open = ref(false);
 
 onClickOutside(root, () => (open.value = false));
 
 const tips = [
-    { keys: 'Ctrl K', text: 'Tìm và mở nhanh một chức năng' },
-    { keys: 'Enter', text: 'Xuống ô kế tiếp khi nhập phiếu và nhập giá' },
+    { keys: keys.search, text: 'Tìm và mở nhanh một chức năng' },
+    { keys: keys.enter, text: 'Xuống ô kế tiếp khi nhập phiếu và nhập giá' },
     { keys: '↑ ↓', text: 'Chọn trong danh sách đang mở' },
     { keys: 'Esc', text: 'Đóng hộp thoại hoặc bảng chọn' },
 ];

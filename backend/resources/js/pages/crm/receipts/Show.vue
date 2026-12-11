@@ -47,6 +47,7 @@ import {
     IconRight,
     IconX,
 } from '@/lib/icons';
+import { keys } from '@/lib/keys';
 import { canAct } from '@/lib/nav';
 import { PAYABLE_STATUS, RECEIPT_STATUS } from '@/lib/status';
 import type { ActivityRow, ReceiptStatus, StallRef } from '@/types';
@@ -344,7 +345,7 @@ const stats = computed<Stat[]>(() => {
                               label: 'Giá vốn',
                               value: `${costDone.value}/${n} dòng`,
                               sub: props.can.set_cost
-                                  ? 'Tab sang ô kế, Enter xuống dòng dưới'
+                                  ? `Tab sang ô kế, ${keys.enter} xuống dòng dưới`
                                   : 'Đầu mối nhập',
                               tone:
                                   costDone.value < n
