@@ -48,6 +48,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 const tips = [
     { keys: keys.search, text: 'Tìm và mở nhanh một chức năng' },
     { keys: '?', text: 'Mở bảng phím tắt này' },
+    { keys: keys.sidebar, text: 'Thu gọn hoặc mở thanh bên' },
     { keys: keys.enter, text: 'Xuống ô kế tiếp khi nhập phiếu và nhập giá' },
     { keys: '↑ ↓', text: 'Chọn trong danh sách đang mở' },
     { keys: 'Esc', text: 'Đóng hộp thoại hoặc bảng chọn' },
@@ -107,7 +108,7 @@ const createEntries = computed(() => shortcutTargets(page.props.auth).create);
                             class="flex items-center gap-3 py-1.5 text-[13.5px] text-ink"
                         >
                             <span
-                                class="w-14 flex-none rounded-[5px] border border-border bg-subtle py-px text-center text-[11px] font-medium text-ink-3"
+                                class="w-20 flex-none rounded-[5px] border border-border bg-subtle py-px text-center text-[11px] font-medium text-ink-3"
                             >
                                 {{ tip.keys }}
                             </span>

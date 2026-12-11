@@ -11,7 +11,9 @@ import type { Auth } from '@/types';
 //   gõ chữ, để gõ chữ "g" vào ô tìm hay ô ghi chú không làm nhảy trang.
 // - Tạo mới: giữ Ctrl (⌘ trên máy Mac) rồi bấm chữ của loại (Ctrl+I lập phiếu nhập hàng). Chạy được cả khi đang gõ
 //   trong ô nhập. Trên máy Mac chỉ nhận ⌘: Control + chữ trong ô nhập là phím sửa chữ của macOS.
-// Đang mở hộp thoại thì cả hai nhóm đều không chạy (tổ hợp Tạo mới vẫn bị giữ lại, không rơi về trình duyệt).
+// - Thu gọn, mở thanh bên: Ctrl+Shift+S (⌘+Shift+S trên máy Mac). Chạy được cả khi đang gõ trong ô nhập. Không dùng
+//   riêng Ctrl+Shift vì đó là phím chuyển kiểu gõ của Unikey, EVKey và phím đổi bàn phím của Windows.
+// Đang mở hộp thoại thì các nhóm đều không chạy (tổ hợp có Ctrl/⌘ vẫn bị giữ lại, không rơi về trình duyệt).
 
 export type ShortcutGroup = 'go' | 'create';
 
@@ -166,10 +168,47 @@ function handleCreate(event: KeyboardEvent, auth: Auth): boolean {
     return true;
 }
 
+/** Chữ của phím thu gọn, mở thanh bên, giữ kèm Ctrl (⌘ trên Mac) và Shift. */
+export const SIDEBAR_KEY = 's';
+
+/** Ctrl+Shift+S (⌘+Shift+S trên Mac): thu gọn hoặc mở thanh bên. Trả về true khi phím này là phím thanh bên. */
+function handleSidebar(event: KeyboardEvent, toggle: () => void): boolean {
+    const mod = apple
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
+
+    if (
+        !mod ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.isComposing ||
+        pressedKey(event) !== SIDEBAR_KEY
+    ) {
+        return false;
+    }
+
+    // Giữ phím lại để trình duyệt không làm việc riêng (Edge chụp trang, Firefox chụp màn hình bằng Ctrl+Shift+S).
+    event.preventDefault();
+    cancelPending();
+
+    if (!event.repeat && !overlayOpen()) {
+        toggle();
+    }
+
+    return true;
+}
+
 /** Gắn phím tắt cho cả CRM. Khung trang gọi một lần. */
-export function useShortcuts(auth: () => Auth) {
+export function useShortcuts(
+    auth: () => Auth,
+    actions: { toggleSidebar: () => void },
+) {
     useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-        if (event.defaultPrevented || handleCreate(event, auth())) {
+        if (
+            event.defaultPrevented ||
+            handleSidebar(event, actions.toggleSidebar) ||
+            handleCreate(event, auth())
+        ) {
             return;
         }
 

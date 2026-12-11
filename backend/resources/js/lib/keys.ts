@@ -29,6 +29,10 @@ export type KeyLabels = {
     mod: string;
     /** Phím đó viết theo aria-keyshortcuts. */
     modAria: string;
+    /** Phím tắt thu gọn, mở thanh bên. */
+    sidebar: string;
+    /** Cùng phím tắt đó, viết theo aria-keyshortcuts. */
+    sidebarAria: string;
 };
 
 export function keyLabels(apple = isApplePlatform()): KeyLabels {
@@ -39,6 +43,8 @@ export function keyLabels(apple = isApplePlatform()): KeyLabels {
               enter: 'Return',
               mod: '⌘',
               modAria: 'Meta',
+              sidebar: '⇧⌘S',
+              sidebarAria: 'Meta+Shift+S',
           }
         : {
               search: 'Ctrl K',
@@ -46,6 +52,8 @@ export function keyLabels(apple = isApplePlatform()): KeyLabels {
               enter: 'Enter',
               mod: 'Ctrl',
               modAria: 'Control',
+              sidebar: 'Ctrl Shift S',
+              sidebarAria: 'Control+Shift+S',
           };
 }
 

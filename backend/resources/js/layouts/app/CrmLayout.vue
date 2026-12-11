@@ -15,6 +15,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { useAppearance } from '@/composables/useAppearance';
 import { pageCrumbs } from '@/composables/useCrumbs';
 import { IconAlert, IconPanel } from '@/lib/icons';
+import { keys } from '@/lib/keys';
 import { useShortcuts } from '@/lib/shortcuts';
 import type { BreadcrumbItem } from '@/types';
 
@@ -27,8 +28,9 @@ const props = withDefaults(defineProps<{ breadcrumbs?: BreadcrumbItem[] }>(), {
 const page = usePage();
 const { resolvedAppearance } = useAppearance();
 
-// Phím tắt theo nhóm: G rồi phím để mở trang, Ctrl + chữ (⌘ + chữ trên máy Mac) để tạo mới (lib/shortcuts.ts).
-useShortcuts(() => page.props.auth);
+// Phím tắt theo nhóm: G rồi phím để mở trang, Ctrl + chữ (⌘ + chữ trên máy Mac) để tạo mới,
+// Ctrl+Shift+S (⌘+Shift+S) để thu gọn, mở thanh bên (lib/shortcuts.ts).
+useShortcuts(() => page.props.auth, { toggleSidebar });
 
 // Trang có tên riêng (mã phiếu, tên khách) tự ghi đường dẫn qua useCrumbs; còn lại lấy đường dẫn khai báo sẵn.
 const crumbs = computed(() =>
@@ -109,6 +111,8 @@ onUnmounted(() => {
                     type="button"
                     class="flex size-8 flex-none items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink"
                     aria-label="Thu gọn thanh bên"
+                    :aria-keyshortcuts="keys.sidebarAria"
+                    :title="`Thu gọn, mở thanh bên (${keys.sidebar})`"
                     @click="toggleSidebar"
                 >
                     <IconPanel width="18" height="18" />
