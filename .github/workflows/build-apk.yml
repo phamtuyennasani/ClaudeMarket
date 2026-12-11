@@ -1,0 +1,126 @@
+name: Dựng APK app sạp
+
+# Mỗi lần push lên main có đổi mã trong app_sap/, chạy test rồi dựng APK bản phát hành trỏ về
+# https://app.clawfree.io.vn/api/v1, ký bằng khóa phát hành và đưa lên
+# https://app.clawfree.io.vn/downloads/app-sap.apk. Cũng chạy tay được ở tab Actions.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app_sap/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Push dồn dập thì chỉ dựng bản mới nhất.
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+env:
+  API_BASE_URL: https://app.clawfree.io.vn/api/v1
+  DOWNLOAD_URL: https://app.clawfree.io.vn/downloads/app-sap.apk
+  VPS_HOST: 160.22.107.212
+  # Khóa công khai của VPS, để không bị giả mạo máy chủ (không phải bí mật).
+  VPS_HOST_KEY: '160.22.107.212 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbMESEkSd5Nk3xIcErE/VqEKbuf6mDNyf8JKanqVZRf'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app_sap
+
+    steps:
+      - name: Lấy mã
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cài Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cài Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.1'
+          cache: true
+
+      - name: Lấy thư viện
+        run: flutter pub get
+
+      - name: Chạy test
+        run: flutter test
+
+      # Khóa ký nằm trong secret. Thiếu thì dừng, không dựng bản ký bằng khóa debug.
+      - name: Chuẩn bị khóa ký
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Thiếu secret ANDROID_KEYSTORE_BASE64 hoặc ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app-sap-release.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=app-sap\nstoreFile=app-sap-release.jks\n' \
+            "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_PASSWORD" > android/key.properties
+
+      # Thông báo đẩy: có secret GOOGLE_SERVICES_JSON thì app nhận được, không có thì app vẫn chạy.
+      - name: Cấu hình Firebase (nếu có)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "Có google-services.json: bật thông báo đẩy."
+          else
+            echo "Không có GOOGLE_SERVICES_JSON: app không nhận thông báo đẩy."
+          fi
+
+      # Số bản dựng tăng theo mỗi lượt chạy để máy đã cài nhận được bản cập nhật.
+      - name: Dựng APK
+        run: |
+          flutter build apk --release \
+            --dart-define=API_BASE_URL="$API_BASE_URL" \
+            --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk app-sap.apk
+          ls -la app-sap.apk
+
+      - name: Lưu APK vào lượt chạy
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-sap-${{ github.run_number }}
+          path: app_sap/app-sap.apk
+          retention-days: 30
+
+      - name: Chuẩn bị khóa SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' "$VPS_HOST" > ~/.ssh/config
+
+      # Ghi vào tệp tạm rồi đổi tên, để người đang tải không nhận nửa tệp.
+      - name: Đưa APK lên VPS
+        run: |
+          rsync -t --chmod=D755,F644 --delay-updates app-sap.apk vps:/public_html/downloads/
+          sleep 2
+          curl --fail --silent --show-error --head --max-time 20 "$DOWNLOAD_URL" | head -5
+          echo "Tải APK: $DOWNLOAD_URL"
+
+      - name: Xóa khóa
+        if: always()
+        run: rm -f ~/.ssh/deploy_key android/app-sap-release.jks android/key.properties android/app/google-services.json

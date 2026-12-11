@@ -13,6 +13,12 @@ Hệ thống quản lý cho một đầu mối rau củ và các sạp đại l�
 
 Push lên `main` có đổi mã trong `backend/` thì GitHub Actions (`.github/workflows/deploy-crm.yml`) dựng giao diện và đẩy CRM lên https://app.clawfree.io.vn. Cần secret `VPS_SSH_KEY` trong repo. Khóa này chỉ chạy được các lệnh trong `deploy/vps/` trên VPS; cách cài ghi ở đầu `deploy/vps/app-clawfree-deploy`.
 
+Push lên `main` có đổi mã trong `app_sap/` thì `.github/workflows/build-apk.yml` chạy test, dựng APK bản phát hành
+trỏ về `https://app.clawfree.io.vn/api/v1`, ký bằng khóa phát hành và đưa lên
+https://app.clawfree.io.vn/downloads/app-sap.apk (bản của từng lượt chạy cũng nằm ở tab Actions 30 ngày). Cần secret
+`ANDROID_KEYSTORE_BASE64` (tệp `.jks` mã hóa base64), `ANDROID_KEY_PASSWORD`, `VPS_SSH_KEY`; tùy chọn
+`GOOGLE_SERVICES_JSON` để bật thông báo đẩy. Mất khóa phát hành thì máy đã cài phải gỡ app mới cài được bản mới.
+
 ## Chạy thử
 
 ```bash

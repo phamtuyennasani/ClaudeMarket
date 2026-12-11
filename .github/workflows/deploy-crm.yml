@@ -81,7 +81,8 @@ jobs:
       - name: Bật bảo trì
         run: ssh vps pre
 
-      # Không chép: .env và storage của máy chủ, vendor (máy chủ tự cài), tệp chỉ dùng khi phát triển.
+      # Không chép: .env và storage của máy chủ, vendor (máy chủ tự cài), tệp chỉ dùng khi phát triển,
+      # public_html/downloads (APK do workflow build-apk.yml đưa lên).
       # Tệp đã bị bỏ qua ở đây cũng không bị --delete xóa trên máy chủ.
       - name: Chép mã lên VPS
         run: |
@@ -95,6 +96,7 @@ jobs:
             --exclude='/bootstrap/cache/*.php' \
             --exclude='/public_html/storage' \
             --exclude='/public_html/hot' \
+            --exclude='/public_html/downloads/' \
             --exclude='/tests/' \
             --exclude='/.github/' \
             --exclude='/.phpunit.cache/' \
