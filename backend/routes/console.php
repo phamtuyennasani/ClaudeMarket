@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\IdempotencyKey;
 use App\Support\MarketTime;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -14,3 +15,9 @@ foreach (['market:remind-shift-close', 'market:alert-unclosed-shifts', 'market:r
     Schedule::command($command)->everyMinute()->withoutOverlapping();
 }
 Schedule::command('market:prune-receipt-media')->dailyAt('02:00')->timezone(MarketTime::tz())->withoutOverlapping();
+
+// Dọn bảng phình theo thời gian: mã chống gửi trùng cũ và token đăng nhập app đã hết hạn.
+Schedule::command('model:prune', ['--model' => [IdempotencyKey::class]])->dailyAt('02:30')->timezone(MarketTime::tz())->withoutOverlapping();
+Schedule::command('sanctum:prune-expired', ['--hours' => 24])->dailyAt('02:40')->timezone(MarketTime::tz())->withoutOverlapping();
+// Bộ đếm giới hạn tần suất để lại dòng hết hạn trong bảng cache (theo từng địa chỉ mạng): dọn mỗi giờ.
+Schedule::command('market:prune-cache')->hourly()->withoutOverlapping();

@@ -44,7 +44,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('sales', [SaleController::class, 'store'])->name('sales.store');
 
         // Bản chụp sản phẩm, lô, khách sỉ để app bán và thu nợ khi mất mạng
-        Route::get('offline/snapshot', [OfflineController::class, 'snapshot'])->name('offline.snapshot');
+        Route::get('offline/snapshot', [OfflineController::class, 'snapshot'])->middleware('throttle:heavy')->name('offline.snapshot');
 
         // Đơn và trả hàng
         Route::get('sales', [SaleController::class, 'index'])->name('sales.index');
@@ -60,7 +60,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('receipts/{receipt}/receive', [ReceiptController::class, 'receive'])->whereNumber('receipt')->name('receipts.receive');
         Route::get('receipts/{receipt}/bao-prices', [ReceiptController::class, 'baoPrices'])->whereNumber('receipt')->name('receipts.bao-prices.show');
         Route::put('receipts/{receipt}/bao-prices', [ReceiptController::class, 'saveBaoPrices'])->whereNumber('receipt')->name('receipts.bao-prices.update');
-        Route::post('receipts/{receipt}/lines/{line}/media', [ReceiptController::class, 'storeMedia'])->whereNumber(['receipt', 'line'])->name('receipts.media.store');
+        Route::post('receipts/{receipt}/lines/{line}/media', [ReceiptController::class, 'storeMedia'])->whereNumber(['receipt', 'line'])->middleware('throttle:uploads')->name('receipts.media.store');
         Route::get('receipt-media/{media}', [ReceiptController::class, 'showMedia'])->whereNumber('media')->name('receipt-media.show');
         Route::delete('receipt-media/{media}', [ReceiptController::class, 'destroyMedia'])->whereNumber('media')->name('receipt-media.destroy');
 
@@ -86,7 +86,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         // Báo cáo và thông báo
         Route::get('periods', [PeriodController::class, 'index'])->name('periods.index');
-        Route::get('reports/summary', [ReportController::class, 'summary'])->name('reports.summary');
+        Route::get('reports/summary', [ReportController::class, 'summary'])->middleware('throttle:heavy')->name('reports.summary');
         Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
         Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
         Route::get('notifications/{notification}', [NotificationController::class, 'show'])->name('notifications.show');

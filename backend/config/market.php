@@ -24,6 +24,8 @@ return [
     'media' => [
         'disk' => env('MARKET_MEDIA_DISK', 'local'),
         'image_max_kb' => 15 * 1024,
+        // Số ảnh tối đa trên một dòng hàng của phiếu nhận, để ổ đĩa không bị lấp đầy.
+        'max_images_per_line' => (int) env('MARKET_MAX_IMAGES_PER_LINE', 30),
         // Ảnh sản phẩm tải lên ở CRM (N03). Máy chủ thu nhỏ sau khi nhận nên ảnh lưu nhỏ hơn nhiều.
         'product_image_max_kb' => 5 * 1024,
     ],

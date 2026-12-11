@@ -23,9 +23,25 @@ Các mã màn hình (A01, B02...) là mã trên canvas "Mẫu giao diện app s�
 | 404 | Không có, hoặc thuộc sạp khác | `{"message", "code"}` |
 | 409 | Trạng thái đã đổi, cần tải lại rồi làm lại | `{"message", "code", "meta"}` |
 | 422 | Dữ liệu sai | Lỗi nghiệp vụ: `{"message", "code", "meta"}`. Lỗi nhập liệu: `{"message", "errors": {"trường": ["..."]}}` |
-| 429 | Đăng nhập sai quá 5 lần trong một phút | `{"message", "code": "TOO_MANY_ATTEMPTS"}` |
+| 429 | Đăng nhập sai quá nhiều lần (`TOO_MANY_ATTEMPTS`, xem mục Đăng nhập và tài khoản), hoặc gửi quá nhanh (`TOO_MANY_REQUESTS`, xem dưới) | `{"message", "code", "meta"}` |
 
 `message` của lỗi nghiệp vụ là câu tiếng Việt hiện được cho người dùng. App nên rẽ nhánh theo `code`.
+
+### Giới hạn tần suất
+
+Máy chủ chặn gửi dồn dập để một máy hay một tài khoản không làm nghẽn cả hệ thống. Mức đặt rộng
+hơn nhiều so với lúc dùng thật:
+
+- Mọi lệnh khi đã đăng nhập: 600 lệnh một phút cho mỗi tài khoản. Chưa đăng nhập: 60 lệnh một phút cho mỗi địa chỉ mạng.
+- Tải ảnh, video nhận hàng: 30 tệp một phút và 300 tệp một giờ cho mỗi tài khoản.
+- Lệnh nặng (`GET /offline/snapshot`, `GET /reports/summary`): 60 lệnh một phút cho mỗi tài khoản.
+- Lệnh không kèm header `Authorization: Bearer` (chỉ đăng nhập là gọi kiểu này): 120 lệnh một phút cho
+  mỗi địa chỉ mạng, tính trước mọi bước khác. Lệnh có token không bị tính, nên nhiều máy đã đăng nhập
+  chung một mạng không chặn nhau.
+
+Vượt mức thì trả 429 `TOO_MANY_REQUESTS`, header `Retry-After` và `meta.retry_after` là số giây phải
+chờ. Đây không phải lỗi của dữ liệu: hàng chờ gửi bù để giao dịch ở trạng thái chờ rồi gửi lại, không
+chuyển sang "cần xem lại".
 
 ### Gửi lại khi mất phản hồi
 
@@ -48,7 +64,7 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 | `GET /me/badges` | `receipts_todo` (số trên nút Nhận hàng), `notifications_unread` (số trên nút Thêm). |
 | `PUT /me/password` | `current_password`, `password`, `password_confirmation`. Các máy khác bị đăng xuất. App phải tắt vân tay/khuôn mặt và mời bật lại. |
 | `DELETE /me/devices/{id}` | Đăng xuất một máy khác. |
-| `PUT /me/push-installations/{uuid}` | `platform`, `fid` (Firebase Installation ID, từ `FirebaseMessaging.onRegistered`), `permission_status` (`authorized`/`provisional`/`denied`/`not_determined`). `uuid` là mã cài đặt app tự tạo một lần cho mỗi máy. Gọi sau đăng nhập, mỗi lần mở app khi đang đăng nhập và mỗi khi Firebase cấp mã mới; mã hết hiệu lực thì gửi `fid: null`. |
+| `PUT /me/push-installations/{uuid}` | `platform`, `fid` (Firebase Installation ID, từ `FirebaseMessaging.onRegistered`), `permission_status` (`authorized`/`provisional`/`denied`/`not_determined`). `uuid` là mã cài đặt app tự tạo một lần cho mỗi máy. Gọi sau đăng nhập, mỗi lần mở app khi đang đăng nhập và mỗi khi Firebase cấp mã mới; mã hết hiệu lực thì gửi `fid: null`. Mỗi tài khoản giữ tối đa 10 máy; đăng ký máy thứ 11 thì máy lâu không thấy nhất bị gỡ. |
 | `DELETE /me/push-installations/{uuid}` | Thôi nhận thông báo đẩy trên máy này: app gọi khi người dùng tắt công tắc "Nhận thông báo đẩy" ở màn Tài khoản (và mỗi lần mở app, đăng nhập khi đang tắt). Máy chủ không có máy này thì vẫn trả 200. Không cần gọi khi đăng xuất: máy chủ tự gỡ các máy của phiên đó. |
 
 Thông báo đẩy (Android, xem `docs/thong-bao-day-firebase.md`): mọi thông báo vào hộp thư của nhân viên sạp được đẩy
@@ -63,9 +79,9 @@ bảo mật của máy và chỉ dùng lại sau khi máy xác nhận đúng vâ
 là phiên ghi nhớ (`remember: true` lúc đăng nhập, hoặc `PUT /auth/remember`). Bỏ app quá 30 ngày thì
 token hết hạn, lệnh kế tiếp trả 401 và người dùng đăng nhập lại bằng mật khẩu.
 
-Đăng nhập sai bị giới hạn hai lớp: 5 lần một phút cho mỗi số điện thoại trên mỗi địa chỉ mạng, và
-20 lần trong 15 phút cho mỗi số điện thoại trên mọi địa chỉ (chung với CRM). Vượt thì 429
-`TOO_MANY_ATTEMPTS`. Tài khoản CRM (chủ, nhân viên đầu mối) đăng nhập ở app nhận `INVALID_CREDENTIALS`
+Đăng nhập sai bị giới hạn ba lớp: 5 lần một phút cho mỗi số điện thoại trên mỗi địa chỉ mạng,
+20 lần trong 15 phút cho mỗi số điện thoại trên mọi địa chỉ, và 30 lần một phút cho mỗi địa chỉ mạng
+trên mọi số điện thoại (hai lớp sau chung với CRM). Vượt thì 429 `TOO_MANY_ATTEMPTS`. Tài khoản CRM (chủ, nhân viên đầu mối) đăng nhập ở app nhận `INVALID_CREDENTIALS`
 như sai mật khẩu. Mật khẩu mới cần ít nhất 8 ký tự, có cả chữ và số.
 
 Mã lỗi: `INVALID_CREDENTIALS`, `TOO_MANY_ATTEMPTS`, `ACCOUNT_LOCKED`, `NO_STALL`, `CURRENT_PASSWORD_INVALID`.
@@ -225,7 +241,7 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 | `GET /receipts?tab=todo\|done` | Danh sách phiếu và `counts`. `app_state`: `needs_receive`, `needs_bao_price`, `done`, `cancelled`. |
 | `GET /receipts/{id}` | Chi tiết, có `revision`. Phiếu chờ nhận có `suggested_default_sale_price` cho từng dòng. |
 | `POST /receipts/{id}/receive` | `revision`, `lines: [{line_id, received_qty, default_sale_price, note?}]`, đủ mọi dòng của phiếu. |
-| `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Mỗi dòng nhiều ảnh và tối đa một video: dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`, xóa video cũ rồi tải lại. Ảnh tối đa 15 MB. Video mặc định tối đa 200 MB, chủ đầu mối đổi được ở trang Cài đặt của CRM; quá cỡ thì trả 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb` là giới hạn đang áp dụng. |
+| `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Mỗi dòng tối đa 30 ảnh (`MARKET_MAX_IMAGES_PER_LINE`) và một video: dòng đã đủ ảnh thì trả 409 `MEDIA_IMAGE_LIMIT` (`meta.max_images`), dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`; xóa tệp cũ rồi tải lại. Gửi quá 30 tệp một phút hay 300 tệp một giờ thì trả 429 `TOO_MANY_REQUESTS`. Ảnh tối đa 15 MB. Video mặc định tối đa 200 MB, chủ đầu mối đổi được ở trang Cài đặt của CRM; quá cỡ thì trả 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb` là giới hạn đang áp dụng. |
 | `GET /receipt-media/{id}`, `DELETE /receipt-media/{id}` | Xem và xóa tệp. |
 | `GET /receipts/{id}/bao-prices` | Màn giá báo. Mỗi dòng có `stats` (đã bán, giá bán bình quân) và `bao_price_locked`. |
 | `PUT /receipts/{id}/bao-prices` | `lines: [{line_id, bao_price}]`. Gửi dòng nào lưu dòng đó. |
@@ -241,7 +257,7 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 - Phiếu đã hoàn tất hoặc đã hủy thì không thêm, không xóa ảnh và video: 409 `RECEIPT_CLOSED`.
 - `RECEIPT_LINE_NOT_FOUND`: `POST receive` gửi dòng không thuộc phiếu (422), `PUT bao-prices` gửi dòng không thuộc phiếu hoặc dòng hàng không về (422, `meta.line_id`), tải tệp lên dòng không thuộc phiếu (404).
 
-Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `RECEIPT_CLOSED`, `RECEIPT_LINE_NOT_FOUND`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `BAO_PRICE_LOCKED`, `MEDIA_TOO_LARGE`, `MEDIA_VIDEO_LIMIT`, `MEDIA_NOT_FOUND`.
+Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEIPT_CANCELLED`, `RECEIPT_CLOSED`, `RECEIPT_LINE_NOT_FOUND`, `RECEIPT_LINES_INCOMPLETE`, `DEFAULT_PRICE_REQUIRED`, `RECEIPT_BAO_PRICE_CLOSED`, `BAO_PRICE_LOCKED`, `MEDIA_TOO_LARGE`, `MEDIA_VIDEO_LIMIT`, `MEDIA_IMAGE_LIMIT`, `MEDIA_NOT_FOUND`.
 
 ## Tồn kho (D01, D02)
 

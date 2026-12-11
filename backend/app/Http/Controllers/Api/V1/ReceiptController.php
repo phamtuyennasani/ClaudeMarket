@@ -195,6 +195,15 @@ class ReceiptController extends ApiController
                 );
             }
 
+            $maxImages = max(1, (int) config('market.media.max_images_per_line', 30));
+            if (! $isVideo && ReceiptLineMedia::query()->where('receipt_line_id', $lineModel->id)->where('type', 'image')->count() >= $maxImages) {
+                throw DomainException::conflict(
+                    sprintf('Dòng này đã đủ %d ảnh. Xóa bớt ảnh cũ rồi mới thêm ảnh khác.', $maxImages),
+                    'MEDIA_IMAGE_LIMIT',
+                    ['max_images' => $maxImages],
+                );
+            }
+
             return ReceiptLineMedia::create([
                 'receipt_line_id' => $lineModel->id,
                 'type' => $isVideo ? 'video' : 'image',

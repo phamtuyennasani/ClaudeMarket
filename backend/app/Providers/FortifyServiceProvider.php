@@ -50,6 +50,13 @@ class FortifyServiceProvider extends ServiceProvider
                 ])->status(429);
             }
 
+            // Giới hạn theo địa chỉ mạng trên mọi số điện thoại, chung với app sạp.
+            if (($wait = LoginThrottle::ipSecondsBlocked($request->ip())) > 0) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => LoginThrottle::ipMessage($wait),
+                ])->status(429);
+            }
+
             $user = $phone === null ? null : User::query()->where('phone', $phone)->first();
 
             if ($user === null) {
@@ -57,7 +64,7 @@ class FortifyServiceProvider extends ServiceProvider
             }
 
             if ($user === null || ! Hash::check($password, $user->password)) {
-                LoginThrottle::hit($phone);
+                LoginThrottle::hit($phone, $request->ip());
 
                 throw ValidationException::withMessages([
                     Fortify::username() => 'Số điện thoại hoặc mật khẩu không đúng.',

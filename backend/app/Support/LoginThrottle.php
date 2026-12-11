@@ -17,6 +17,9 @@ final class LoginThrottle
 
     public const DECAY_SECONDS = 900;
 
+    /** Số lần sai một địa chỉ mạng được phép trong một phút, trên mọi số điện thoại. */
+    public const MAX_ATTEMPTS_PER_IP = 30;
+
     private static ?string $dummyHash = null;
 
     /** Số giây còn phải chờ; 0 là chưa bị chặn. */
@@ -29,11 +32,39 @@ final class LoginThrottle
         return max(1, RateLimiter::availableIn(self::key($phone)));
     }
 
-    public static function hit(?string $phone): void
+    /**
+     * Ghi một lần nhập sai. Truyền thêm địa chỉ mạng để tính cả giới hạn theo địa chỉ
+     * ({@see self::ipSecondsBlocked()}).
+     */
+    public static function hit(?string $phone, ?string $ip = null): void
     {
         if ($phone !== null) {
             RateLimiter::hit(self::key($phone), self::DECAY_SECONDS);
         }
+
+        if ($ip !== null) {
+            RateLimiter::hit(self::ipKey($ip), 60);
+        }
+    }
+
+    /**
+     * Số giây một địa chỉ mạng còn phải chờ vì nhập sai quá {@see self::MAX_ATTEMPTS_PER_IP} lần
+     * một phút, tính chung mọi số điện thoại và cả hai cửa (CRM, app). Giới hạn theo cặp số + địa
+     * chỉ không chặn được kiểu thử mỗi lần một số khác; mỗi lần thử tốn một phép băm mật khẩu
+     * (cố ý chậm), nên thử dồn dập từ một địa chỉ là cách làm nghẽn bộ xử lý của máy chủ.
+     */
+    public static function ipSecondsBlocked(?string $ip): int
+    {
+        if ($ip === null || ! RateLimiter::tooManyAttempts(self::ipKey($ip), self::MAX_ATTEMPTS_PER_IP)) {
+            return 0;
+        }
+
+        return max(1, RateLimiter::availableIn(self::ipKey($ip)));
+    }
+
+    public static function ipMessage(int $seconds): string
+    {
+        return 'Mạng này nhập sai mật khẩu quá nhiều lần. Chờ '.max(1, $seconds).' giây rồi thử lại.';
     }
 
     /** Đăng nhập đúng thì đếm lại từ đầu. */
@@ -62,5 +93,10 @@ final class LoginThrottle
     private static function key(string $phone): string
     {
         return 'login-phone:'.$phone;
+    }
+
+    private static function ipKey(string $ip): string
+    {
+        return 'login-ip:'.$ip;
     }
 }

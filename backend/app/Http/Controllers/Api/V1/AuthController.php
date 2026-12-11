@@ -55,6 +55,11 @@ class AuthController extends ApiController
             throw new DomainException(LoginThrottle::message($wait), 'TOO_MANY_ATTEMPTS', 429);
         }
 
+        // Giới hạn theo địa chỉ mạng trên mọi số điện thoại, chung với CRM.
+        if (($wait = LoginThrottle::ipSecondsBlocked($request->ip())) > 0) {
+            throw new DomainException(LoginThrottle::ipMessage($wait), 'TOO_MANY_ATTEMPTS', 429);
+        }
+
         $user = $phone === null ? null : User::query()->where('phone', $phone)->first();
 
         if ($user === null) {
@@ -65,7 +70,7 @@ class AuthController extends ApiController
         // không thành chỗ thử mật khẩu CRM.
         if ($user === null || ! Hash::check($data['password'], $user->password) || ! $user->isStallStaff()) {
             RateLimiter::hit($throttleKey, 60);
-            LoginThrottle::hit($phone);
+            LoginThrottle::hit($phone, $request->ip());
 
             throw DomainException::invalid('Số điện thoại hoặc mật khẩu không đúng.', 'INVALID_CREDENTIALS');
         }

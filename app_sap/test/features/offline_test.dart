@@ -330,6 +330,28 @@ void main() {
     });
 
     test(
+      'máy chủ báo gửi quá nhanh (429): giao dịch chờ gửi lại, không sang Cần xem lại',
+      () async {
+        await FakeApi.container.read(outboxProvider.notifier).add(_sale());
+        FakeApi.overrides['POST /sales'] = (_) => _json({
+          'message': 'Gửi quá nhiều yêu cầu. Chờ 20 giây rồi thử lại.',
+          'code': 'TOO_MANY_REQUESTS',
+          'meta': {'retry_after': 20},
+        }, 429);
+
+        await drain(times: SyncNotifier.maxServerErrors + 1);
+        expect(_ops.single.status, OutboxStatus.pending);
+        expect(_ops.single.errorCode, 'TOO_MANY_REQUESTS');
+        expect(_ops.single.serverErrors, 0);
+
+        // Hết bị chặn thì gửi được.
+        FakeApi.overrides.remove('POST /sales');
+        await drain();
+        expect(_ops.single.status, OutboxStatus.sent);
+      },
+    );
+
+    test(
       'máy chủ lỗi mãi với một giao dịch: nó sang Cần xem lại, giao dịch sau vẫn gửi',
       () async {
         final outbox = FakeApi.container.read(outboxProvider.notifier);

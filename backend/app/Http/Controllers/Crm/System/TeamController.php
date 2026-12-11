@@ -141,11 +141,11 @@ class TeamController extends CrmController
 
         /** @var array{levels: array<string, mixed>, can_view_cost: bool, stall_scope: string, stall_ids?: array<int, int>|null} $data */
         $data = $request->validate([
-            'levels' => ['required', 'array'],
+            'levels' => ['required', 'array', 'max:100'],
             'levels.*' => ['integer', 'min:0', 'max:2'],
             'can_view_cost' => ['required', 'boolean'],
             'stall_scope' => ['required', Rule::in(['all', 'selected'])],
-            'stall_ids' => ['exclude_unless:stall_scope,selected', 'required', 'array', 'min:1'],
+            'stall_ids' => ['exclude_unless:stall_scope,selected', 'required', 'array', 'min:1', 'max:500'],
             'stall_ids.*' => ['integer', 'distinct', Rule::exists('stalls', 'id')],
         ], [
             'stall_ids.required' => 'Chọn ít nhất một sạp, hoặc đổi phạm vi về Tất cả sạp.',

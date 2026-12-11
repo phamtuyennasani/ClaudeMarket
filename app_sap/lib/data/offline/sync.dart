@@ -462,9 +462,13 @@ class SyncNotifier extends Notifier<SyncStatus> {
     ref.read(syncRevisionProvider.notifier).bump();
   }
 
-  /// Lỗi chờ được rồi gửi lại: mất mạng, máy chủ lỗi, máy chủ đang xử lý lần gửi trước.
+  /// Lỗi chờ được rồi gửi lại: mất mạng, máy chủ lỗi, máy chủ đang xử lý lần gửi trước, máy
+  /// chủ báo gửi quá nhanh (429).
   static bool _waitable(ApiException e) =>
-      e.isNetwork || e.status >= 500 || e.code == 'REQUEST_IN_PROGRESS';
+      e.isNetwork ||
+      e.status >= 500 ||
+      e.isTooMany ||
+      e.code == 'REQUEST_IN_PROGRESS';
 
   /// Máy chủ có trả lời nhưng báo lỗi (5xx) hoặc trả lời sai dạng ([_badResponse]).
   static bool _serverError(ApiException e) => e.status >= 500;

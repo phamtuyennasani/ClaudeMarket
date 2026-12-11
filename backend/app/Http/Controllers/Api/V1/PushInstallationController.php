@@ -12,6 +12,9 @@ use Illuminate\Http\Request;
  */
 class PushInstallationController extends ApiController
 {
+    /** Số máy nhận thông báo tối đa của một tài khoản. */
+    public const MAX_PER_USER = 10;
+
     public function update(Request $request, string $installation): JsonResponse
     {
         $request->merge(['installation_id' => $installation]);
@@ -24,6 +27,22 @@ class PushInstallationController extends ApiController
         ]);
 
         $user = $this->user($request);
+
+        // Mỗi tài khoản giữ tối đa MAX_PER_USER máy nhận thông báo, bỏ máy lâu không thấy nhất.
+        // Không giới hạn thì một tài khoản bị lộ đăng ký được vô số mã máy giả, mỗi thông báo
+        // sau đó phải gửi tới từng mã một.
+        $stale = PushInstallation::query()
+            ->where('user_id', $user->id)
+            ->where('installation_id', '!=', $data['installation_id'])
+            ->orderByDesc('last_seen_at')
+            ->orderByDesc('id')
+            ->offset(self::MAX_PER_USER - 1)
+            ->limit(1000)
+            ->pluck('id');
+
+        if ($stale->isNotEmpty()) {
+            PushInstallation::query()->whereKey($stale->all())->delete();
+        }
 
         $record = PushInstallation::query()->updateOrCreate(
             ['installation_id' => $data['installation_id']],

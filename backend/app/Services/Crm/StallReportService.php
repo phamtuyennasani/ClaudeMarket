@@ -216,7 +216,7 @@ class StallReportService
             return [];
         }
 
-        return ShiftExpense::query()->toBase()
+        return array_values(ShiftExpense::query()->toBase()
             ->whereIn('shift_id', $shiftIds)
             ->groupBy('kind')
             ->selectRaw('kind, SUM(amount) as a, COUNT(*) as c')
@@ -228,8 +228,7 @@ class StallReportService
                 'count' => (int) $row->c,
             ])
             ->sortByDesc('amount')
-            ->values()
-            ->all();
+            ->all());
     }
 
     /**

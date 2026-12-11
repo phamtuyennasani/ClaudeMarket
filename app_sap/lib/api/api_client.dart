@@ -38,6 +38,9 @@ class ApiException implements Exception {
   bool get isConflict => status == 409;
   bool get isNotFound => status == 404;
 
+  /// Máy chủ báo gửi quá nhanh (429): chờ rồi gửi lại, không phải lỗi của dữ liệu.
+  bool get isTooMany => status == 429;
+
   String? fieldError(String field) => errors[field]?.first;
 
   @override

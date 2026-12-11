@@ -1,9 +1,15 @@
 <?php
 
+use App\Exceptions\DomainException;
 use App\Http\Middleware\EnsureCrmAccess;
 use App\Http\Middleware\EnsureCrmUser;
+use App\Http\Middleware\GuestFloodGuard;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\ThrottleWebPages;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,11 +31,27 @@ return Application::configure(basePath: dirname(__DIR__))
         // được AccountController ghi dấu mới nên vẫn dùng tiếp.
         $middleware->authenticateSessions();
 
+        // Header bảo vệ trình duyệt cho mọi câu trả lời.
+        $middleware->append(SecurityHeaders::class);
+
+        // Lệnh không kèm phiên đăng nhập hay token: đếm theo địa chỉ mạng trước khi mở phiên.
+        $middleware->append(GuestFloodGuard::class);
+
+        // Giới hạn tần suất chung (khai ở AppServiceProvider). Với API, throttle chạy sau bước
+        // xác thực nên đã đăng nhập thì tính theo tài khoản, chưa thì theo địa chỉ mạng.
+        // Địa chỉ mạng thật sau Cloudflare hay proxy: đặt TRUSTED_PROXIES (config/trustedproxy.php).
+        $middleware->throttleApi('api');
+
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            ThrottleWebPages::class,
         ]);
+
+        // Trang CRM: giới hạn chạy trước bước xác thực, để người chưa đăng nhập gọi dồn dập vào
+        // trang bên trong cũng bị chặn (xem ThrottleWebPages).
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, ThrottleWebPages::class);
 
         $middleware->alias([
             'crm' => EnsureCrmUser::class,
@@ -40,6 +62,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // Lỗi nghiệp vụ (sai mật khẩu, hết hàng, phiếu đã đóng...) là câu trả lời bình thường cho
+        // người dùng, không ghi vào log: mỗi lần ghi kèm cả vết gọi hàm, ai chưa đăng nhập cũng
+        // gửi sai mật khẩu liên tục được để làm đầy ổ đĩa.
+        $exceptions->dontReport(DomainException::class);
+
+        // Lỗi thật lặp lại dồn dập: mỗi loại ghi tối đa 60 lần một phút, đủ để dò mà log không phình.
+        $exceptions->throttle(fn (Throwable $e): Limit => Limit::perMinute(60));
     })->create()
     // Thư mục công khai là public_html, khớp với web root của shared hosting.
     ->usePublicPath(dirname(__DIR__).'/public_html');

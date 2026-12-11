@@ -3,6 +3,26 @@
     <Files "sw.js">
         Header set Cache-Control "no-cache"
     </Files>
+
+    # Header bảo vệ cho tệp tĩnh (trang do Laravel trả đã có sẵn, "set" ghi đè nên không bị lặp).
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Không trả tệp ẩn (.env, .git, .htaccess...) nếu lỡ nằm trong thư mục công khai; chừa .well-known
+# cho việc xác minh chứng chỉ https.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
+    # Chỉ index.php được chạy. Tệp .php khác (mã độc lỡ lọt vào, hay máy quét dò wp-login.php,
+    # xmlrpc.php...) bị từ chối ngay ở máy chủ web, không tốn một lần khởi động Laravel.
+    RewriteCond %{REQUEST_URI} !/index\.php$ [NC]
+    RewriteRule \.php$ - [F,L,NC]
+
+    # Đường dẫn máy quét hay dò mà hệ thống này không có.
+    RewriteRule ^(wp-admin|wp-content|wp-includes|cgi-bin)(/|$) - [F,L,NC]
 </IfModule>
 
 <IfModule mod_rewrite.c>

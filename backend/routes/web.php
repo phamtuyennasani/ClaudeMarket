@@ -94,8 +94,8 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::post('/payables/{payment}/unmark', [PayableController::class, 'unmark'])->middleware('crm.can:payables,act')->name('payables.unmark');
     });
 
-    // Báo cáo
-    Route::prefix('reports')->name('reports.')->group(function () {
+    // Báo cáo. Mỗi trang quét nhiều bảng nên có giới hạn riêng, chặt hơn mức chung của CRM.
+    Route::prefix('reports')->name('reports.')->middleware('throttle:heavy')->group(function () {
         Route::get('/hub-profit', [ReportController::class, 'hubProfit'])->middleware('crm.can:reports_hub')->name('hub-profit');
         Route::middleware('crm.can:reports_stall')->group(function () {
             Route::get('/stall-revenue', [ReportController::class, 'stallRevenue'])->name('stall-revenue');

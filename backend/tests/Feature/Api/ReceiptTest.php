@@ -239,7 +239,7 @@ class ReceiptTest extends MarketTestCase
             ->assertStatus(409)
             ->assertJsonPath('code', 'MEDIA_VIDEO_LIMIT');
 
-        // Ảnh thì không giới hạn số lượng, và dòng khác vẫn tải video của nó được.
+        // Ảnh thì được nhiều tấm, và dòng khác vẫn tải video của nó được.
         $this->post($url($first), $photo(), ['Accept' => 'application/json'])->assertCreated();
         $this->post($url($first), $photo(), ['Accept' => 'application/json'])->assertCreated();
         $this->post($url($second), $video(), ['Accept' => 'application/json'])->assertCreated();
@@ -249,6 +249,48 @@ class ReceiptTest extends MarketTestCase
         // Xóa video cũ thì tải video khác được.
         $this->deleteJson('/api/v1/receipt-media/'.$kept['id'])->assertOk();
         $this->post($url($first), $video(), ['Accept' => 'application/json'])->assertCreated();
+    }
+
+    public function test_a_line_stops_taking_photos_at_the_configured_limit(): void
+    {
+        Storage::fake('local');
+        config(['market.media.max_images_per_line' => 2]);
+        $line = $this->receipt->lines()->orderBy('id')->firstOrFail();
+        $url = '/api/v1/receipts/'.$this->receipt->id.'/lines/'.$line->id.'/media';
+        $photo = fn () => ['file' => UploadedFile::fake()->image('su-su.jpg')];
+
+        $kept = $this->post($url, $photo(), ['Accept' => 'application/json'])->assertCreated()->json('data');
+        $this->post($url, $photo(), ['Accept' => 'application/json'])->assertCreated();
+
+        $this->post($url, $photo(), ['Accept' => 'application/json'])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'MEDIA_IMAGE_LIMIT')
+            ->assertJsonPath('meta.max_images', 2);
+        $this->assertSame(2, $line->media()->count());
+
+        // Video không tính vào số ảnh; xóa bớt ảnh thì thêm được ảnh mới.
+        $this->post($url, ['file' => UploadedFile::fake()->create('kiem-hang.mp4', 1024, 'video/mp4')], ['Accept' => 'application/json'])->assertCreated();
+        $this->deleteJson('/api/v1/receipt-media/'.$kept['id'])->assertOk();
+        $this->post($url, $photo(), ['Accept' => 'application/json'])->assertCreated();
+    }
+
+    public function test_uploads_are_rate_limited_per_account(): void
+    {
+        Storage::fake('local');
+        config(['market.media.max_images_per_line' => 100]);
+        $url = '/api/v1/receipts/'.$this->receipt->id.'/lines/'.$this->receipt->lines()->firstOrFail()->id.'/media';
+        $photo = fn () => ['file' => UploadedFile::fake()->image('su-su.jpg', 10, 10)];
+
+        for ($i = 0; $i < 30; $i++) {
+            $this->post($url, $photo(), ['Accept' => 'application/json'])->assertCreated();
+        }
+
+        $this->post($url, $photo(), ['Accept' => 'application/json'])
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+
+        // Các lệnh khác của app không bị chặn theo giới hạn tải tệp; giới hạn chung tính theo tài khoản.
+        $this->getJson('/api/v1/receipts/'.$this->receipt->id)->assertOk()->assertHeader('X-RateLimit-Limit', '600');
     }
 
     public function test_draft_and_cancelled_receipts_are_hidden_from_the_stall(): void

@@ -348,7 +348,8 @@ Future<Receipt> receiveReceipt(
 
 /// `POST /receipts/{id}/lines/{lineId}/media`: một ảnh hoặc video.
 ///
-/// Lỗi: `MEDIA_TOO_LARGE` (422, `meta.max_mb`), `MEDIA_VIDEO_LIMIT` (409).
+/// Lỗi: `MEDIA_TOO_LARGE` (422, `meta.max_mb`), `MEDIA_VIDEO_LIMIT` (409),
+/// `MEDIA_IMAGE_LIMIT` (409, `meta.max_images`), `TOO_MANY_REQUESTS` (429).
 Future<ReceiptMedia> uploadLineMedia(
   int receiptId,
   int lineId, {

@@ -321,7 +321,8 @@ Future<void> _pickAndUpload(
         if (e.isConflict) {
           providers.read(receiptsRevisionProvider.notifier).bump();
         }
-        if (e.isNetwork || e.isConflict) break;
+        // Gửi quá nhanh (429): các tệp sau cũng bị chặn, dừng để người dùng chờ rồi chọn lại.
+        if (e.isNetwork || e.isConflict || e.isTooMany) break;
       } on Exception {
         if (context.mounted) showToast(context, 'Không đọc được tệp đã chọn.');
       } finally {
