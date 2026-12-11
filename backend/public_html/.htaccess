@@ -1,3 +1,10 @@
+# Ứng dụng web (PWA): service worker phải luôn lấy bản mới để bản sửa tới được máy người dùng.
+<IfModule mod_headers.c>
+    <Files "sw.js">
+        Header set Cache-Control "no-cache"
+    </Files>
+</IfModule>
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes

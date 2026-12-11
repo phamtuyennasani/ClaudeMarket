@@ -3,11 +3,15 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { initializeTheme } from '@/composables/useAppearance';
 import AuthLayout from '@/layouts/AuthLayout.vue';
 import { initializeFlashToast } from '@/lib/flashToast';
+import { initializePwa } from '@/lib/pwa';
 
 const appName = import.meta.env.VITE_APP_NAME || 'ClaudeMarket';
 
 // Giao diện sáng, tối hoặc theo hệ điều hành, theo lựa chọn đã lưu. Gọi trước khi dựng trang.
 initializeTheme();
+
+// Service worker và nút cài CRM thành ứng dụng (lib/pwa.ts).
+initializePwa();
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

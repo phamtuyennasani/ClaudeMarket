@@ -18,6 +18,7 @@ use App\Http\Controllers\Crm\System\ActivityController;
 use App\Http\Controllers\Crm\System\NotificationController;
 use App\Http\Controllers\Crm\System\SettingsController;
 use App\Http\Controllers\Crm\System\TeamController;
+use App\Http\Controllers\PwaManifestController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -26,6 +27,9 @@ use Illuminate\Support\Facades\Route;
 | crm.can:<chức năng> (xem), crm.can:<chức năng>,act (thao tác) hoặc crm.can:owner.
 | Phạm vi sạp và quyền giá vốn do controller và tầng dịch vụ kiểm trên từng chứng từ.
 */
+
+// Tệp khai báo ứng dụng web: mở được cả khi chưa đăng nhập, để cài CRM thành ứng dụng từ trang đăng nhập.
+Route::get('/manifest.webmanifest', PwaManifestController::class)->name('pwa.manifest');
 
 Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     // Tổng quan: ai dùng CRM cũng mở được, mỗi khối tự ẩn theo quyền.

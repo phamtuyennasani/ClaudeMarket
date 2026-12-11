@@ -7,6 +7,7 @@ import ConnectionToast from '@/components/crm/ConnectionToast.vue';
 import CommandSearch from '@/components/crm/shell/CommandSearch.vue';
 import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
+import InstallApp from '@/components/crm/shell/InstallApp.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
 import ShortcutHint from '@/components/crm/shell/ShortcutHint.vue';
 import Sidebar from '@/components/crm/shell/Sidebar.vue';
@@ -154,6 +155,7 @@ onUnmounted(() => {
                 >
                     <CommandSearch />
                     <CreateMenu />
+                    <InstallApp />
                     <NotificationBell />
                     <HelpMenu />
                     <ThemeToggle />
