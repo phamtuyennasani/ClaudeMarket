@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useOnline } from '@vueuse/core';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ConfirmHost from '@/components/crm/ConfirmHost.vue';
+import ConnectionToast from '@/components/crm/ConnectionToast.vue';
 import CommandSearch from '@/components/crm/shell/CommandSearch.vue';
 import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
@@ -31,7 +33,7 @@ const crumbs = computed(() =>
 );
 const collapsed = ref(page.props.sidebarOpen === false);
 const mobileOpen = ref(false);
-const offline = ref(false);
+const online = useOnline();
 const failed = ref(false);
 
 function toggleSidebar() {
@@ -46,15 +48,18 @@ function toggleSidebar() {
     document.cookie = `sidebar_state=${!collapsed.value}; path=/; max-age=${60 * 60 * 24 * 365}; SameSite=Lax`;
 }
 
-const setOffline = () => (offline.value = true);
-const setOnline = () => (offline.value = false);
+// Mất mạng thì thẻ ConnectionToast ở góc dưới bên trái báo; có mạng lại thì thẻ đó mời tải lại,
+// nên dải báo lỗi của lần bấm hỏng lúc mất mạng không cần giữ nữa.
+watch(online, (isOnline) => {
+    if (isOnline) {
+        failed.value = false;
+    }
+});
+
 let stopException: (() => void) | undefined;
 let stopStart: (() => void) | undefined;
 
 onMounted(() => {
-    offline.value = !navigator.onLine;
-    window.addEventListener('offline', setOffline);
-    window.addEventListener('online', setOnline);
     // Yêu cầu không tới được máy chủ: hiện dải báo lỗi, dữ liệu đang nhập vẫn giữ nguyên.
     stopException = router.on('networkError', () => {
         failed.value = true;
@@ -65,8 +70,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-    window.removeEventListener('offline', setOffline);
-    window.removeEventListener('online', setOnline);
     stopException?.();
     stopStart?.();
 });
@@ -148,18 +151,16 @@ onUnmounted(() => {
                 </div>
             </header>
 
+            <!-- Còn mạng mà không tới được máy chủ. Mất mạng thì ConnectionToast báo. -->
             <div
-                v-if="offline || failed"
+                v-if="failed && online"
                 class="flex items-center gap-2.5 bg-danger-bg px-6 py-2.5 text-[13px] text-danger-ink"
                 role="alert"
             >
                 <IconAlert />
                 <span class="flex-1">
-                    {{
-                        offline
-                            ? 'Mất kết nối mạng. Dữ liệu đang nhập vẫn được giữ, hãy thử lại khi có mạng.'
-                            : 'Không tải được dữ liệu từ máy chủ. Dữ liệu đang nhập vẫn được giữ.'
-                    }}
+                    Không tải được dữ liệu từ máy chủ. Dữ liệu đang nhập vẫn
+                    được giữ.
                 </span>
                 <button
                     type="button"
@@ -179,6 +180,7 @@ onUnmounted(() => {
         </div>
 
         <ConfirmHost />
+        <ConnectionToast />
         <Toaster
             position="bottom-center"
             rich-colors

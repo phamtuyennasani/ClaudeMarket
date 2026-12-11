@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
+import ConnectionToast from '@/components/crm/ConnectionToast.vue';
 import { Toaster } from '@/components/ui/sonner';
 import { useAppearance } from '@/composables/useAppearance';
 import { IconLeaf, IconShield } from '@/lib/icons';
@@ -94,6 +95,7 @@ const { resolvedAppearance } = useAppearance();
             </div>
         </section>
 
+        <ConnectionToast />
         <Toaster
             position="bottom-center"
             rich-colors

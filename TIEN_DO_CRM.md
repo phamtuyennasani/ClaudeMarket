@@ -1,6 +1,6 @@
 # Tiến độ dựng CRM chợ đầu mối
 
-- **Cập nhật:** 11/12/2026, app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
+- **Cập nhật:** 11/12/2026, CRM có thẻ báo mất mạng và có mạng lại ở góc dưới bên trái (mục 2.24); trước đó cùng ngày app sạp làm được thêm khi mất mạng: thêm khách, sửa và bỏ giao dịch chưa gửi, xem đơn trong ca và sổ nợ, làm mới bản chụp định kỳ (mục 2.21); trước đó cùng ngày mã hóa dữ liệu app lưu trên máy (mục 2.20), cùng ngày vá bảo mật, gom đường dẫn API của app và làm xong các mục còn dở trước khi làm thông báo đẩy (mục 2.19). Trước đó: thêm đầu mối xác nhận ca (mục 2.11), sau khi xong mục 3.4 (giao diện Vue, đã soát với bộ mẫu trên trình duyệt), sửa ba điểm tester báo ở CRM (mục 2.9) và chín điểm ở API app sạp (mục 2.10).
 - **Căn cứ:** `ClaudeMarket-thiet-ke-081226/PLAN_CRM_FLUTTER_V2.md` (plan), `THIET_KE_GIAO_DIEN_CRM.md` (73 màn hình), `crm-design/project/*.dc.html` và bản xuất một tệp `crm-design/Mau-giao-dien-CRM-cho-dau-moi.html` (bộ mẫu, là chuẩn khi lệch với tài liệu).
 - **Mã nguồn:** `backend/` (Laravel 13, Inertia 3, Vue 3, TypeScript, Tailwind 4).
 
@@ -536,6 +536,19 @@ Kiểm tra: `php artisan test` 328 bài đạt, `pint`, `phpstan` sạch; `flutt
 Chưa sửa, cần thử trên máy Android thật: gói `flutter_secure_storage` 11.2.0 mặc định `resetOnError: true`, tức Keystore lỗi lúc đọc thì gói tự xóa hết kho bảo mật (cả khóa mã hóa dữ liệu) thay vì báo lỗi; khi đó hàng chờ gửi đang có không giải mã lại được. Đặt `resetOnError: false` thì ngược lại, Keystore hỏng hẳn sẽ khóa luôn phần mất mạng trên máy đó. Phải thử trên máy thật rồi mới chọn (cùng việc với mục 3.6 về Keystore).
 
 Test: thêm 12 bài (`offline_more_test.dart` 20 bài, `offline_group2_test.dart` 24 bài). Kiểm tra: `flutter analyze` sạch, `flutter test` 848 bài đạt; `php artisan test` 328 bài đạt.
+
+### 2.24 Thẻ báo mất mạng ở CRM (11/12/2026)
+
+Theo yêu cầu "giống Facebook": thẻ nhỏ ở góc dưới bên trái, hiện trên cả trang đăng nhập và mọi trang CRM.
+
+- Mất mạng: biểu tượng wifi gạch chéo, "Bạn đang mất kết nối mạng." và "Dữ liệu đang nhập vẫn được giữ nguyên.". Thẻ giữ tới khi có mạng lại, bấm X để ẩn. Đã ẩn mà vẫn bấm chuyển trang hay lưu lúc mất mạng thì thẻ hiện lại.
+- Có mạng lại: biểu tượng wifi xanh, "Đã kết nối mạng trở lại." kèm nút "Tải lại" (tải lại dữ liệu trang, giữ dữ liệu đang nhập), tự ẩn sau 5 giây.
+- Dải đỏ dưới thanh trên giờ chỉ báo trường hợp còn mạng mà không tới được máy chủ. Câu "Mất kết nối mạng..." của dải đó bỏ, vì thẻ đã báo; có mạng lại thì dải lỗi của lần bấm hỏng lúc mất mạng tự tắt.
+- Nhận biết mất mạng theo sự kiện `online`/`offline` của trình duyệt (`useOnline` của VueUse): tắt wifi, rút cáp, chế độ máy bay. Bắt được wifi mà wifi không ra Internet thì trình duyệt vẫn coi là có mạng; lúc đó bấm gì hỏng sẽ hiện dải đỏ như trước.
+
+Tệp: `resources/js/components/crm/ConnectionToast.vue` (mới), `layouts/app/CrmLayout.vue`, `layouts/auth/AuthSimpleLayout.vue`, `lib/icons.ts` (thêm `IconWifi`, `IconWifiOff`).
+
+Đã thử trên trình duyệt (giả lập sự kiện mất mạng): thẻ hiện, bấm X ẩn, bấm hỏng lúc mất mạng thì hiện lại, có mạng lại thì đổi sang thẻ xanh, "Tải lại" tải lại trang và đóng thẻ, tự ẩn sau 5 giây; dải đỏ chỉ hiện khi còn mạng mà máy chủ không trả lời. Xem cả giao diện tối và màn hẹp 375px. Kiểm tra: `npm run types:check` sạch, `npx vp lint resources/js` sạch, `npm run build` dựng được.
 
 ## 3. Chưa làm
 
