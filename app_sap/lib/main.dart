@@ -17,6 +17,7 @@ import 'core/theme.dart';
 import 'data/appearance.dart';
 import 'data/offline/network.dart';
 import 'data/offline/sync.dart';
+import 'data/push/push_controller.dart';
 import 'data/session.dart';
 
 Future<void> main() async {
@@ -117,6 +118,9 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
     super.initState();
     // Bộ gửi bù chạy suốt đời app: mở app là gửi các giao dịch còn chờ từ lần trước.
     ref.read(syncProvider);
+    // Thông báo đẩy: gửi token của máy cho máy chủ, mở đúng màn khi bấm vào thông báo.
+    // Bản dựng chưa có cấu hình Firebase thì bỏ qua.
+    unawaited(ref.read(pushControllerProvider).start(widget.router));
     // Quay lại app: tải lại ca đang mở và các con số trên thanh điều hướng, gửi các giao dịch
     // còn chờ (máy có thể vừa có mạng lại trong lúc app nằm nền).
     // Bản chụp hàng, khách và đơn của ca cũng làm mới, để lỡ mất mạng thì số trên máy mới.

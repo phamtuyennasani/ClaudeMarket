@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Màu nhấn của thông báo đẩy, cùng màu xanh nhận diện của CRM. -->
+    <color name="notification_color">#0D8558</color>
+</resources>

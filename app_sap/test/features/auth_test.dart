@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:app_sap/data/push/push_controller.dart';
+import 'package:app_sap/data/push/push_platform.dart';
 import 'package:app_sap/features/auth/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,11 @@ import '../support/test_app.dart';
 final _routes = <RouteBase>[
   ...authRoutes,
   GoRoute(path: '/ban-hang', builder: (_, _) => const Text('Màn Bán hàng')),
+  GoRoute(
+    path: '/thong-bao',
+    builder: (_, state) =>
+        Text('Màn Thông báo ${state.uri.queryParameters['id']}'),
+  ),
 ];
 
 Future<void> _fillAndSubmit(WidgetTester tester, String password) async {
@@ -41,6 +48,25 @@ void main() {
     expect(find.text('Màn Bán hàng'), findsOneWidget);
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'bấm thông báo đẩy lúc chưa đăng nhập: đăng nhập xong mở thông báo đó',
+    (tester) async {
+      FakeApi.install(signedIn: false);
+      FakeApi.container
+          .read(pushControllerProvider)
+          .open(const PushMessage(data: {'notification_id': 'abc'}));
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/dang-nhap', routes: _routes);
+
+      await tester.enterText(find.byType(TextField).first, '0935555447');
+      await _fillAndSubmit(tester, 'mat-khau-thu');
+
+      expect(find.text('Màn Thông báo abc'), findsOneWidget);
+      expect(find.text('Màn Bán hàng'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('sai mật khẩu: báo dưới ô mật khẩu, ở lại màn đăng nhập', (
     tester,

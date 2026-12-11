@@ -6,6 +6,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Thông báo đẩy: cấu hình Firebase nằm ở android/app/google-services.json (không đưa vào git, tải ở Firebase
+// console, xem backend/docs/thong-bao-day-firebase.md). Chưa có tệp thì app vẫn dựng và chạy, chỉ không
+// nhận thông báo đẩy.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Khóa ký bản phát hành: android/key.properties (không đưa vào git), xem README mục "Ký bản Android".
 val keystoreFile = rootProject.file("key.properties")
 val keystoreProperties = Properties().apply {
@@ -19,10 +26,14 @@ val allowDebugSigning = System.getenv("APP_SAP_ALLOW_DEBUG_SIGNING") == "1"
 
 android {
     namespace = "vn.claudemarket.app_sap"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 và androidx.core 1.19 đòi dựng với API 37 (Flutter mặc định 36).
+    // Chỉ là bản SDK để dựng; targetSdk và minSdk vẫn theo Flutter, app không đổi cách chạy trên máy.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // flutter_local_notifications (hiện thông báo đẩy khi app đang mở) cần thư viện Java mới trên Android cũ.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -80,4 +91,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

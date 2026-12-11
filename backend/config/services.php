@@ -28,6 +28,13 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Thông báo đẩy tới app sạp qua Firebase Cloud Messaging. Đường dẫn tệp khóa service account (JSON),
+    // tuyệt đối hoặc tính từ thư mục backend, ví dụ storage/app/private/firebase-service-account.json.
+    // Để trống thì không đẩy, thông báo vẫn vào hộp thư của app. Xem docs/thong-bao-day-firebase.md.
+    'fcm' => [
+        'credentials' => env('FCM_CREDENTIALS'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

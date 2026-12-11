@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Đăng nhập bằng vân tay hoặc khuôn mặt (local_auth). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Thông báo đẩy: Android 13 trở lên hỏi người dùng lần đầu đăng nhập. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Không sao lưu dữ liệu app: máy giữ bản chụp công nợ khách, hàng chờ gửi và token đăng nhập. -->
     <application
         android:label="Sạp Rau Củ"
@@ -37,6 +39,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Thông báo đẩy khi app ở nền hoặc đã tắt: hệ thống tự hiện, dùng kênh, biểu tượng và màu này.
+             Kênh market_notices do app tạo lúc khởi động (lib/data/push/firebase_push_platform.dart). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="market_notices" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

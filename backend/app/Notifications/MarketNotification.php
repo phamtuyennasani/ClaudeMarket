@@ -2,11 +2,12 @@
 
 namespace App\Notifications;
 
+use App\Notifications\Channels\PushChannel;
 use Illuminate\Notifications\Notification;
 
 /**
  * Thông báo nghiệp vụ lưu trong hộp thư trên máy chủ, dùng chung cho app và CRM.
- * Nội dung push ra màn khóa không lấy từ đây: push chỉ báo "có thông báo mới".
+ * Nhân viên sạp còn nhận thông báo đẩy trên máy (tiêu đề và nội dung như trong hộp thư), xem {@see PushChannel}.
  */
 class MarketNotification extends Notification
 {
@@ -25,7 +26,8 @@ class MarketNotification extends Notification
      */
     public function via(object $notifiable): array
     {
-        return ['database'];
+        // Lưu vào hộp thư trước, để app mở được thông báo ngay khi bấm vào thông báo đẩy.
+        return ['database', PushChannel::class];
     }
 
     /**

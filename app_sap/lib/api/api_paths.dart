@@ -148,4 +148,7 @@ abstract final class ApiPaths {
 
   /// `POST`: đánh dấu đã đọc tất cả.
   static const notificationsReadAll = '/notifications/read-all';
+
+  /// `PUT`: đăng ký máy nhận thông báo đẩy (token FCM, quyền hiện thông báo). Mã là UUID của máy.
+  static String pushInstallation(String id) => '/me/push-installations/$id';
 }

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../api/api_client.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
+import '../../data/push/push_controller.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
@@ -163,9 +164,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   /// Sang Bán hàng; nếu cần thì mời bật vân tay ngay trên màn Bán hàng (như Figma).
+  /// Đã bấm vào một thông báo đẩy lúc chưa đăng nhập thì mở thông báo đó thay cho Bán hàng.
   void _goHome({required bool offerBiometric}) {
     final navigator = Navigator.of(context, rootNavigator: true);
-    context.go(NavTab.sell.path);
+    context.go(
+      ref.read(pushControllerProvider).takePendingRoute() ?? NavTab.sell.path,
+    );
     if (!offerBiometric) return;
     AuthDemo.biometricOffered = true;
     Future<void>.delayed(AuthDemo.offerDelay, () {

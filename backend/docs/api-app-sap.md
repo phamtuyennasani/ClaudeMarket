@@ -48,8 +48,15 @@ kèm header `Idempotent-Replayed: true`, không tạo thêm đơn hay lần thu.
 | `GET /me/badges` | `receipts_todo` (số trên nút Nhận hàng), `notifications_unread` (số trên nút Thêm). |
 | `PUT /me/password` | `current_password`, `password`, `password_confirmation`. Các máy khác bị đăng xuất. App phải tắt vân tay/khuôn mặt và mời bật lại. |
 | `DELETE /me/devices/{id}` | Đăng xuất một máy khác. |
-| `PUT /me/push-installations/{uuid}` | `platform`, `fid` (token FCM), `permission_status`. Gọi sau đăng nhập và mỗi khi token FCM đổi. |
-| `DELETE /me/push-installations/{uuid}` | Gọi trước khi đăng xuất. |
+| `PUT /me/push-installations/{uuid}` | `platform`, `fid` (Firebase Installation ID, từ `FirebaseMessaging.onRegistered`), `permission_status` (`authorized`/`provisional`/`denied`/`not_determined`). `uuid` là mã cài đặt app tự tạo một lần cho mỗi máy. Gọi sau đăng nhập, mỗi lần mở app khi đang đăng nhập và mỗi khi Firebase cấp mã mới; mã hết hiệu lực thì gửi `fid: null`. |
+| `DELETE /me/push-installations/{uuid}` | Thôi nhận thông báo đẩy trên máy này. Không cần gọi khi đăng xuất: máy chủ tự gỡ các máy của phiên đó. |
+
+Thông báo đẩy (Android, xem `docs/thong-bao-day-firebase.md`): mọi thông báo vào hộp thư của nhân viên sạp được đẩy
+tới các máy có `fid` và `permission_status` là `authorized` hoặc `provisional`. Tin gửi có `notification`
+(tiêu đề, nội dung như trong hộp thư; nội dung quá 400 ký tự thì cắt), kênh Android `market_notices`, và `data`:
+`notification_id` (mã trong `GET /notifications/{id}`) và `kind` (như `kind` của hộp thư). App bấm vào thì mở
+`/thong-bao?id=<notification_id>`. Lệnh thử `php artisan market:push-test` gửi `kind: test`, không có
+`notification_id` và không ghi vào hộp thư.
 
 Vân tay và khuôn mặt do máy giữ, máy chủ không biết tới. Bật vân tay thì app giữ token trong kho
 bảo mật của máy và chỉ dùng lại sau khi máy xác nhận đúng vân tay hoặc khuôn mặt; token đó phải
@@ -344,7 +351,7 @@ Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANG
 | `GET /periods?limit=3` | Lựa chọn của hộp "Chọn thời gian": ca đang mở và các ca gần nhất, các khoảng đặt sẵn. |
 | `GET /reports/summary` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (mọi lô có bán trong khoảng, lợi nhuận cao nhất trước), `by_product`, `by_customer`, `product_options`. Lọc được theo sản phẩm và khách. |
 | `GET /notifications?unread=1` | Hộp thư của tài khoản và `unread_count`. |
-| `GET /notifications/{id}` | Tải nội dung một thông báo khi mở từ push. |
+| `GET /notifications/{id}` | Tải nội dung một thông báo khi bấm vào thông báo đẩy (`data.notification_id`). |
 | `POST /notifications/{id}/read`, `POST /notifications/read-all` | Đánh dấu đã đọc. |
 
 ### Khoảng thời gian (dùng chung cho `GET /sales` và `GET /reports/summary`)

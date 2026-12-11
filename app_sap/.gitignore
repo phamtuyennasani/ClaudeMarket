@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Cấu hình Firebase của dự án (thông báo đẩy): mỗi máy dựng tự đặt, xem backend/docs/thong-bao-day-firebase.md
+/android/app/google-services.json

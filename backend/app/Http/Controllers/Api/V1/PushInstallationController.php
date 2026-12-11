@@ -7,7 +7,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * App đăng ký token nhận push của máy. Máy chủ chỉ lưu, việc gửi push làm ở đợt sau.
+ * App đăng ký mã nhận thông báo đẩy của máy (`fid`: Firebase Installation ID). Thông báo vào hộp thư của
+ * nhân viên sạp thì được đẩy tới các máy này, xem App\Notifications\Channels\PushChannel.
  */
 class PushInstallationController extends ApiController
 {

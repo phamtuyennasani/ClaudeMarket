@@ -4,12 +4,14 @@ namespace Tests\Feature\Crm;
 
 use App\Enums\UserRole;
 use App\Models\Announcement;
+use App\Models\PushInstallation;
 use App\Models\User;
 use App\Notifications\MarketNotification;
 use App\Rules\PlainPassword;
 use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
 use App\Support\MarketSettings;
+use App\Support\Push\FcmClient;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -54,6 +56,40 @@ class SystemPagesTest extends CrmWebTestCase
         $this->act('post', '/notifications/read-all')->assertSessionHas('success');
         $this->assertSame(0, $this->admin->unreadNotifications()->count());
         $this->assertSame(1, $other->unreadNotifications()->count());
+    }
+
+    public function test_compose_shows_whether_push_is_ready_and_how_many_devices_get_it(): void
+    {
+        config(['services.fcm.credentials' => null]);
+        $this->app->forgetInstance(FcmClient::class);
+
+        $this->signIn($this->admin)->get('/notifications')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('push_enabled', false)
+            ->where('push_devices', null));
+
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $pem);
+        $path = tempnam(sys_get_temp_dir(), 'fcm').'.json';
+        file_put_contents($path, json_encode(['project_id' => 'thu', 'client_email' => 'a@thu.iam.gserviceaccount.com', 'private_key' => $pem]));
+        config(['services.fcm.credentials' => $path]);
+        $this->app->forgetInstance(FcmClient::class);
+
+        foreach ([['tok-1', 'authorized'], ['tok-2', 'authorized'], ['tok-3', 'denied']] as [$fid, $permission]) {
+            PushInstallation::query()->create(['installation_id' => (string) Str::uuid(), 'user_id' => $this->staff->id,
+                'platform' => 'android', 'fid' => $fid, 'permission_status' => $permission]);
+        }
+
+        $this->get('/notifications')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('push_enabled', true)
+            // Máy từ chối thông báo không tính.
+            ->where('push_devices.'.$this->stall->id, 2));
+
+        // Người không có quyền gửi thì không cần biết.
+        $this->signIn($this->makeWholesale('viewer'))->get('/notifications')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('push_enabled', false)
+            ->where('push_devices', null));
+
+        @unlink($path);
     }
 
     public function test_announcement_reaches_staff_of_the_chosen_stalls(): void

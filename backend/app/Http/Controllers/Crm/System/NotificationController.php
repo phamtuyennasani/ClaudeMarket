@@ -6,13 +6,16 @@ use App\Enums\UserRole;
 use App\Http\Controllers\Crm\CrmController;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
+use App\Jobs\SendPushNotification;
 use App\Models\Announcement;
+use App\Models\PushInstallation;
 use App\Models\Stall;
 use App\Models\User;
 use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
 use App\Services\Notifier;
 use App\Support\MarketTime;
+use App\Support\Push\FcmClient;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -29,7 +32,7 @@ use Inertia\Response;
  */
 class NotificationController extends CrmController
 {
-    public function index(Request $request): Response
+    public function index(Request $request, FcmClient $fcm): Response
     {
         $user = $this->user($request);
         $canViewSent = CrmAccess::canView($user, 'notifications');
@@ -52,6 +55,9 @@ class NotificationController extends CrmController
             'can_send' => $canSend,
             // Số nhân viên sẽ nhận ở từng sạp, hiện trong hộp X14 trước khi gửi.
             'staff_counts' => $canSend ? $this->staffCounts($user) : null,
+            // Máy chủ đã cài Firebase chưa, và số máy sẽ hiện thông báo đẩy ở từng sạp.
+            'push_enabled' => $canSend && $fcm->configured(),
+            'push_devices' => $canSend && $fcm->configured() ? $this->pushDevices($user) : null,
             'filters' => ['unread' => $request->boolean('unread')],
         ]);
     }
@@ -71,6 +77,29 @@ class NotificationController extends CrmController
             ->whereIn('stall_id', $stallIds)
             ->groupBy('stall_id')
             ->selectRaw('stall_id, COUNT(*) as c')
+            ->pluck('c', 'stall_id')
+            ->map(fn ($count): int => (int) $count)
+            ->all();
+    }
+
+    /**
+     * Số máy đã cho phép thông báo của nhân viên đang hoạt động ở từng sạp trong phạm vi.
+     *
+     * @return array<int, int>
+     */
+    private function pushDevices(User $user): array
+    {
+        $stallIds = CrmAccess::scope(Stall::query(), $user, 'id')->where('is_active', true)->pluck('id');
+
+        return PushInstallation::query()
+            ->join('users', 'users.id', '=', 'push_installations.user_id')
+            ->where('users.role', UserRole::StallStaff)
+            ->where('users.is_active', true)
+            ->whereIn('users.stall_id', $stallIds)
+            ->whereNotNull('push_installations.fid')
+            ->whereIn('push_installations.permission_status', SendPushNotification::ALLOWED)
+            ->groupBy('users.stall_id')
+            ->selectRaw('users.stall_id, COUNT(*) as c')
             ->pluck('c', 'stall_id')
             ->map(fn ($count): int => (int) $count)
             ->all();

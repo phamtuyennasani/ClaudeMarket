@@ -12,7 +12,7 @@ import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { consumeNewFlag, visitWith } from '@/composables/useFilters';
 import { date, dateTime, time } from '@/lib/format';
-import { IconAlert, IconBell, IconSend } from '@/lib/icons';
+import { IconAlert, IconBell, IconInfo, IconSend } from '@/lib/icons';
 import { notificationLook, notificationTarget } from '@/lib/notifications';
 import type { NotificationItem } from '@/lib/notifications';
 import type { Paged, StallRef } from '@/types';
@@ -49,6 +49,10 @@ const props = defineProps<{
     can_send: boolean;
     /** Số nhân viên sẽ nhận theo mã sạp; null khi không có quyền gửi. */
     staff_counts: Record<string, number> | null;
+    /** Máy chủ đã cài Firebase: thông báo hiện ngay trên máy của nhân viên sạp. */
+    push_enabled: boolean;
+    /** Số máy sẽ nhận thông báo đẩy theo mã sạp; null khi chưa cài Firebase hoặc không có quyền gửi. */
+    push_devices: Record<string, number> | null;
     filters: { unread: boolean };
 }>();
 
@@ -125,6 +129,13 @@ const recipients = computed(() =>
     ),
 );
 
+const pushDevices = computed(() =>
+    targets.value.reduce(
+        (sum, stall) => sum + (props.push_devices?.[stall.id] ?? 0),
+        0,
+    ),
+);
+
 async function send() {
     // X14
     const ok = await confirm({
@@ -141,6 +152,12 @@ async function send() {
                         ? 'Tất cả sạp trong phạm vi của bạn'
                         : targets.value.map((s) => s.name).join(', ')
                 }, ${recipients.value} nhân viên`,
+            },
+            {
+                label: 'Thông báo đẩy',
+                value: props.push_enabled
+                    ? `${pushDevices.value} máy hiện ngay trên màn hình`
+                    : 'Chưa bật, nhân viên thấy khi mở ứng dụng',
             },
             { label: 'Tiêu đề', value: form.title.trim() },
         ],
@@ -426,7 +443,18 @@ async function send() {
                     {{ action.errors.value.stall_ids }}
                 </span>
                 <span v-else class="text-xs font-normal text-ink-3">
-                    Mọi nhân viên của sạp được chọn đều nhận trên ứng dụng
+                    Mọi nhân viên của sạp được chọn đều nhận trong ứng dụng{{
+                        push_enabled
+                            ? ', máy đã cho phép thông báo thì hiện ngay trên màn hình'
+                            : ''
+                    }}
+                </span>
+            </div>
+            <div v-if="!push_enabled" class="crm-note crm-note-info">
+                <IconInfo />
+                <span>
+                    Máy chủ chưa cài Firebase nên chưa có thông báo đẩy. Nhân
+                    viên vẫn thấy thông báo khi mở ứng dụng.
                 </span>
             </div>
             <Field label="Tiêu đề" required :error="action.errors.value.title">
