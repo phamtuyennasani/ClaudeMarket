@@ -25,12 +25,28 @@ export type KeyLabels = {
     /** Cùng phím tắt đó, viết theo thuộc tính aria-keyshortcuts. */
     searchAria: string;
     enter: string;
+    /** Phím giữ kèm chữ trong các phím tắt Tạo mới: ⌘ trên máy Apple, Ctrl trên máy khác. */
+    mod: string;
+    /** Phím đó viết theo aria-keyshortcuts. */
+    modAria: string;
 };
 
 export function keyLabels(apple = isApplePlatform()): KeyLabels {
     return apple
-        ? { search: '⌘K', searchAria: 'Meta+K', enter: 'Return' }
-        : { search: 'Ctrl K', searchAria: 'Control+K', enter: 'Enter' };
+        ? {
+              search: '⌘K',
+              searchAria: 'Meta+K',
+              enter: 'Return',
+              mod: '⌘',
+              modAria: 'Meta',
+          }
+        : {
+              search: 'Ctrl K',
+              searchAria: 'Control+K',
+              enter: 'Enter',
+              mod: 'Ctrl',
+              modAria: 'Control',
+          };
 }
 
 /** Tên phím của máy đang mở trang, tính một lần lúc tải. */

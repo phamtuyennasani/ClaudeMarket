@@ -25,7 +25,10 @@ import {
 import type { CrmIcon } from '@/lib/icons';
 import type { Auth, Nav } from '@/types';
 
-// Danh mục chức năng của CRM: thanh bên, ô tìm chức năng (Ctrl K) và menu Tạo mới cùng đọc từ đây.
+// Danh mục chức năng của CRM: thanh bên, ô tìm chức năng (Ctrl K), menu Tạo mới và phím tắt cùng đọc từ đây.
+//
+// Phím tắt (lib/shortcuts.ts): G rồi phím của trang để mở trang; Ctrl + chữ (⌘ + chữ trên máy Mac) để tạo mới.
+// Phím trong một nhóm không được trùng nhau.
 
 export type NavEntry = {
     title: string;
@@ -39,6 +42,8 @@ export type NavEntry = {
     badge?: (keyof NonNullable<Nav['todo']>)[];
     /** Từ khóa tìm thêm ngoài tên. */
     keywords?: string;
+    /** Phím bấm sau G để mở trang này: một chữ thường. */
+    shortcut: string;
 };
 
 export type NavGroup = {
@@ -53,6 +58,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Tổng quan',
                 href: '/',
+                shortcut: 't',
                 icon: IconDashboard,
                 hint: 'Số liệu trong kỳ và việc cần xử lý',
             },
@@ -64,6 +70,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Phiếu nhập hàng',
                 href: '/receipts',
+                shortcut: 'p',
                 icon: IconTruck,
                 hint: 'Nhập hàng · Lập phiếu, nhận hàng, nhập giá',
                 feature: 'receipts',
@@ -78,6 +85,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Tồn kho',
                 href: '/stock',
+                shortcut: 'k',
                 icon: IconPackage,
                 hint: 'Kho · Tồn theo sạp và theo lô',
                 feature: 'stock',
@@ -85,6 +93,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Điều chỉnh tồn',
                 href: '/adjustments',
+                shortcut: 'd',
                 icon: IconSliders,
                 hint: 'Kho · Sửa số tồn trên sổ',
                 feature: 'adjustments',
@@ -97,6 +106,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Đơn bán',
                 href: '/sales',
+                shortcut: 'b',
                 icon: IconReceipt,
                 hint: 'Hoạt động của sạp · Đơn bán của các sạp',
                 feature: 'sales',
@@ -104,6 +114,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Khách trả hàng',
                 href: '/returns',
+                shortcut: 'r',
                 icon: IconUndo,
                 hint: 'Hoạt động của sạp · Các lần khách trả hàng',
                 feature: 'sales',
@@ -111,6 +122,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Ca và chốt ca',
                 href: '/shifts',
+                shortcut: 'c',
                 icon: IconClock,
                 hint: 'Hoạt động của sạp · Ca theo ngày, chốt ca thay, xác nhận ca',
                 feature: 'shifts',
@@ -124,6 +136,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Khách của sạp',
                 href: '/customers',
+                shortcut: 'n',
                 icon: IconUsers,
                 hint: 'Công nợ · Khách sỉ và sổ nợ',
                 feature: 'customers',
@@ -132,6 +145,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Nhà cung cấp',
                 href: '/payables',
+                shortcut: 'e',
                 icon: IconWallet,
                 hint: 'Công nợ · Khoản phải trả nhà cung cấp',
                 feature: 'payables',
@@ -145,6 +159,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Lợi nhuận đầu mối',
                 href: '/reports/hub-profit',
+                shortcut: 'l',
                 icon: IconTrending,
                 hint: 'Báo cáo · Theo ngày nhận hàng',
                 feature: 'reports_hub',
@@ -152,6 +167,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Doanh thu sạp',
                 href: '/reports/stall-revenue',
+                shortcut: 'u',
                 icon: IconChart,
                 hint: 'Báo cáo · Doanh thu và lợi nhuận của sạp',
                 feature: 'reports_stall',
@@ -159,6 +175,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Lợi nhuận theo lô',
                 href: '/reports/lot-profit',
+                shortcut: 'o',
                 icon: IconLayers,
                 hint: 'Báo cáo · Từng lô hàng',
                 feature: 'reports_stall',
@@ -166,6 +183,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Hao hụt',
                 href: '/reports/shrinkage',
+                shortcut: 'h',
                 icon: IconAlert,
                 hint: 'Báo cáo · Hao hụt ghi lúc chốt ca',
                 feature: 'reports_stall',
@@ -178,6 +196,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Sạp',
                 href: '/catalog/stalls',
+                shortcut: 's',
                 icon: IconStore,
                 hint: 'Danh mục · Đại lý nhận hàng về bán',
                 feature: 'cat_stalls',
@@ -185,6 +204,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Nhân viên sạp',
                 href: '/catalog/staff',
+                shortcut: 'v',
                 icon: IconUser,
                 hint: 'Danh mục · Tài khoản đăng nhập ứng dụng',
                 feature: 'cat_staff',
@@ -192,6 +212,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Sản phẩm',
                 href: '/catalog/products',
+                shortcut: 'm',
                 icon: IconTag,
                 hint: 'Danh mục · Hàng hóa và quy cách',
                 feature: 'cat_products',
@@ -199,6 +220,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Nhà cung cấp',
                 href: '/catalog/suppliers',
+                shortcut: 'a',
                 icon: IconBuilding,
                 hint: 'Danh mục · Nơi giao hàng cho các sạp',
                 feature: 'cat_suppliers',
@@ -212,12 +234,14 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Thông báo',
                 href: '/notifications',
+                shortcut: 'i',
                 icon: IconBell,
                 hint: 'Hệ thống · Hộp thư và thông báo chung',
             },
             {
                 title: 'Nhật ký',
                 href: '/activity',
+                shortcut: 'y',
                 icon: IconHistory,
                 hint: 'Hệ thống · Ai làm gì, lúc nào',
                 feature: 'activity',
@@ -225,6 +249,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Nhân viên đầu mối',
                 href: '/team',
+                shortcut: 'q',
                 icon: IconShield,
                 hint: 'Hệ thống · Tài khoản và phân quyền',
                 feature: 'owner',
@@ -233,6 +258,7 @@ export const NAV: NavGroup[] = [
             {
                 title: 'Cài đặt',
                 href: '/settings',
+                shortcut: 'x',
                 icon: IconCog,
                 hint: 'Hệ thống · Giờ chuyển ngày, hạn giá báo, mật khẩu',
                 feature: 'owner',
@@ -248,6 +274,12 @@ export type CreateEntry = {
     icon: CrmIcon;
     /** Khóa quyền cần có mức thao tác. */
     feature: string;
+    /**
+     * Chữ bấm cùng Ctrl (⌘ trên máy Mac) để tạo loại này. Chỉ dùng chữ trình duyệt cho trang web dùng lại và không
+     * đụng việc gõ chữ: B, D, E, G, I, J, O, U. Không dùng T, W, N (trình duyệt không nhường), R, P, F, L, S, A, C,
+     * V, X, Z (tải lại, in, tìm, thanh địa chỉ, lưu, sao chép, dán...), Y (làm lại trên Windows), H, M, Q (máy Mac).
+     */
+    shortcut: string;
 };
 
 /** Tám loại của menu Tạo mới. Trang đích tự mở hộp thêm mới khi đường dẫn có "?new=1". */
@@ -256,6 +288,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Phiếu nhập hàng',
         hint: 'Chọn sạp trong biểu mẫu',
         href: '/receipts/create',
+        shortcut: 'i',
         icon: IconTruck,
         feature: 'receipts',
     },
@@ -263,6 +296,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Điều chỉnh tồn',
         hint: 'Sửa số tồn của một lô',
         href: '/adjustments?new=1',
+        shortcut: 'd',
         icon: IconSliders,
         feature: 'adjustments',
     },
@@ -270,6 +304,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Sản phẩm',
         hint: 'Danh mục hàng hóa và quy cách',
         href: '/catalog/products?new=1',
+        shortcut: 'g',
         icon: IconTag,
         feature: 'cat_products',
     },
@@ -277,6 +312,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Nhà cung cấp',
         hint: 'Nơi giao hàng cho các sạp',
         href: '/catalog/suppliers?new=1',
+        shortcut: 'u',
         icon: IconBuilding,
         feature: 'cat_suppliers',
     },
@@ -284,6 +320,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Khách sỉ',
         hint: 'Tạo thay sạp, hiện trên ứng dụng',
         href: '/customers?new=1',
+        shortcut: 'j',
         icon: IconUsers,
         feature: 'customers',
     },
@@ -291,6 +328,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Sạp',
         hint: 'Đại lý nhận hàng về bán',
         href: '/catalog/stalls?new=1',
+        shortcut: 'o',
         icon: IconStore,
         feature: 'cat_stalls',
     },
@@ -298,6 +336,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Nhân viên sạp',
         hint: 'Tài khoản đăng nhập ứng dụng',
         href: '/catalog/staff?new=1',
+        shortcut: 'e',
         icon: IconUser,
         feature: 'cat_staff',
     },
@@ -305,6 +344,7 @@ export const CREATE: CreateEntry[] = [
         title: 'Thông báo chung',
         hint: 'Gửi tới các sạp',
         href: '/notifications?new=1',
+        shortcut: 'b',
         icon: IconSend,
         feature: 'notifications',
     },

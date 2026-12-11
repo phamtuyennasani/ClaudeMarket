@@ -8,12 +8,14 @@ import CommandSearch from '@/components/crm/shell/CommandSearch.vue';
 import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
+import ShortcutHint from '@/components/crm/shell/ShortcutHint.vue';
 import Sidebar from '@/components/crm/shell/Sidebar.vue';
 import ThemeToggle from '@/components/crm/shell/ThemeToggle.vue';
 import { Toaster } from '@/components/ui/sonner';
 import { useAppearance } from '@/composables/useAppearance';
 import { pageCrumbs } from '@/composables/useCrumbs';
 import { IconAlert, IconPanel } from '@/lib/icons';
+import { useShortcuts } from '@/lib/shortcuts';
 import type { BreadcrumbItem } from '@/types';
 
 // Khung của CRM theo bộ mẫu: thanh bên 280px (bộ mẫu là 240px, đã nới theo yêu cầu), thanh trên 56px, vùng nội dung nền xám xanh nhạt
@@ -24,6 +26,9 @@ const props = withDefaults(defineProps<{ breadcrumbs?: BreadcrumbItem[] }>(), {
 
 const page = usePage();
 const { resolvedAppearance } = useAppearance();
+
+// Phím tắt theo nhóm: G rồi phím để mở trang, Ctrl + chữ (⌘ + chữ trên máy Mac) để tạo mới (lib/shortcuts.ts).
+useShortcuts(() => page.props.auth);
 
 // Trang có tên riêng (mã phiếu, tên khách) tự ghi đường dẫn qua useCrumbs; còn lại lấy đường dẫn khai báo sẵn.
 const crumbs = computed(() =>
@@ -181,6 +186,7 @@ onUnmounted(() => {
 
         <ConfirmHost />
         <ConnectionToast />
+        <ShortcutHint />
         <Toaster
             position="bottom-center"
             rich-colors

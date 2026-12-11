@@ -2,13 +2,15 @@
 import { router, usePage } from '@inertiajs/vue3';
 import { onClickOutside, useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
+import ShortcutKeys from '@/components/crm/shell/ShortcutKeys.vue';
 import { fold } from '@/lib/format';
-import { IconArrow, IconSearch } from '@/lib/icons';
+import { IconSearch } from '@/lib/icons';
 import { keys } from '@/lib/keys';
 import { NAV, canOpen } from '@/lib/nav';
+import { GO_PREFIX, keyCap } from '@/lib/shortcuts';
 
 // Ô tìm chức năng trên thanh trên theo bộ mẫu. Ctrl K (⌘K trên máy Mac) để nhảy vào ô, gõ không dấu vẫn tìm được,
-// mũi tên để chọn, Enter để mở, Esc để đóng.
+// mũi tên để chọn, Enter để mở, Esc để đóng. Mỗi dòng ghi phím tắt mở thẳng trang đó (G rồi phím của trang).
 const page = usePage();
 const root = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
@@ -157,19 +159,20 @@ function go(href: string | undefined) {
                     </span>
                     <span
                         v-if="index === cursor"
-                        class="rounded-xl bg-ok-bg px-2.5 py-[3px] text-xs font-semibold whitespace-nowrap text-ok-fg"
+                        class="hidden rounded-xl bg-ok-bg px-2.5 py-[3px] text-xs font-semibold whitespace-nowrap text-ok-fg sm:block"
                     >
                         Đang chọn
                     </span>
-                    <span v-else class="flex text-ink-3">
-                        <IconArrow />
-                    </span>
+                    <ShortcutKeys group="go" :shortcut="item.shortcut" />
                 </button>
             </div>
             <div
                 class="flex items-center justify-between gap-3 border-t border-border bg-subtle px-4 py-[9px] text-xs text-ink-3"
             >
-                <span>↑↓ Chọn · ↵ Mở trang · Esc Đóng</span>
+                <span>
+                    ↑↓ Chọn · ↵ Mở trang · Esc Đóng ·
+                    {{ keyCap(GO_PREFIX) }} rồi phím: mở thẳng
+                </span>
                 <span>{{ matches.length }} kết quả</span>
             </div>
         </div>
