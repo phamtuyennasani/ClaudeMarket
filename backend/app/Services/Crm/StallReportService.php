@@ -2,11 +2,13 @@
 
 namespace App\Services\Crm;
 
+use App\Enums\ShiftExpenseKind;
 use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\Shift;
+use App\Models\ShiftExpense;
 use App\Models\User;
 use App\Services\MetricsService;
 use App\Support\Qty;
@@ -56,7 +58,7 @@ class StallReportService
     public function summarize(Collection $shifts, ?CarbonImmutable $from = null, ?CarbonImmutable $to = null): array
     {
         $stats = $this->metrics->perShift($shifts->modelKeys());
-        $zero = array_fill_keys(self::SUMS, 0) + ['shrink_qty' => 0];
+        $zero = array_fill_keys(self::SUMS, 0) + ['shrink_qty' => 0, 'expenses_total' => 0];
 
         $totals = $zero;
         $byDay = [];
@@ -68,7 +70,11 @@ class StallReportService
         }
 
         foreach ($shifts as $shift) {
-            $row = array_intersect_key($stats[$shift->id], array_flip(self::SUMS)) + ['shrink_qty' => (int) $shift->shrink_qty];
+            // Chi phí phát sinh (bốc xếp, cước xe, lương, khoản khác) sạp ghi lúc chốt ca; ca đang mở chưa có.
+            $row = array_intersect_key($stats[$shift->id], array_flip(self::SUMS)) + [
+                'shrink_qty' => (int) $shift->shrink_qty,
+                'expenses_total' => (int) $shift->expenses_total,
+            ];
             $date = $shift->work_date->format('Y-m-d');
 
             $byDay[$date] ??= ['date' => $date] + $zero;
@@ -199,7 +205,36 @@ class StallReportService
     }
 
     /**
-     * Đổi số lượng phần nghìn sang số thường trước khi đưa ra trang.
+     * Chi phí phát sinh của các ca theo loại (bốc xếp, cước xe, lương, khoản khác), nhiều tiền trước.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return list<array{kind: string, label: string, amount: int, count: int}>
+     */
+    public function expensesByKind(array $shiftIds): array
+    {
+        if ($shiftIds === []) {
+            return [];
+        }
+
+        return ShiftExpense::query()->toBase()
+            ->whereIn('shift_id', $shiftIds)
+            ->groupBy('kind')
+            ->selectRaw('kind, SUM(amount) as a, COUNT(*) as c')
+            ->get()
+            ->map(fn (\stdClass $row): array => [
+                'kind' => (string) $row->kind,
+                'label' => ShiftExpenseKind::tryFrom((string) $row->kind)?->label() ?? (string) $row->kind,
+                'amount' => (int) $row->a,
+                'count' => (int) $row->c,
+            ])
+            ->sortByDesc('amount')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Đổi số lượng phần nghìn sang số thường trước khi đưa ra trang, kèm hai số sau chi phí phát sinh:
+     * tiền thực tế (tiền đã thu trừ phát sinh, đúng bằng tiền sạp nộp về đầu mối) và lợi nhuận sạp sau phát sinh.
      *
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
@@ -207,6 +242,8 @@ class StallReportService
     private static function out(array $row): array
     {
         $row['shrink_qty'] = Qty::num((int) $row['shrink_qty']);
+        $row['net_collected'] = (int) $row['collected'] - (int) $row['expenses_total'];
+        $row['net_profit'] = (int) $row['profit'] - (int) $row['expenses_total'];
 
         return $row;
     }

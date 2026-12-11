@@ -75,6 +75,36 @@ class ShiftExpenseTest extends CrmWebTestCase
         $this->assertSame(1000000, $rows[$shift->id]['sales_paid']);
     }
 
+    public function test_dashboard_subtracts_expenses_from_cash_and_stall_profit(): void
+    {
+        $this->closedShift();
+
+        $this->signIn($this->admin)->get('/?from=2026-12-08&to=2026-12-08')->assertOk()
+            ->assertInertia(function (AssertableInertia $page) {
+                $page->where('sales.totals.revenue', 1515000)
+                    ->where('sales.totals.collected', 1000000)
+                    ->where('sales.totals.expenses_total', 250000)
+                    ->where('sales.totals.net_collected', 750000)
+                    ->where('sales.by_stall.0.expenses_total', 250000)
+                    ->where('sales.by_stall.0.net_collected', 750000)
+                    ->where('sales.by_day.0.expenses_total', 250000)
+                    ->where('sales.open_shifts_count', 0)
+                    ->where('sales.expenses_by_kind', [
+                        ['kind' => 'loading', 'label' => 'Bốc xếp', 'amount' => 120000, 'count' => 1],
+                        ['kind' => 'wage', 'label' => 'Lương', 'amount' => 100000, 'count' => 1],
+                        ['kind' => 'other', 'label' => 'Khoản khác', 'amount' => 30000, 'count' => 1],
+                    ]);
+
+                $totals = $page->toArray()['props']['sales']['totals'];
+                $this->assertSame($totals['profit'] - 250000, $totals['net_profit']);
+            });
+
+        // Ca của hôm nay chưa chốt nên chưa có phát sinh: trang được báo để ghi chú.
+        $this->get('/?from=2026-12-08&to=2026-12-09')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sales.totals.expenses_total', 250000)
+            ->where('sales.open_shifts_count', 1));
+    }
+
     public function test_closing_on_behalf_records_the_expenses_the_stall_reports(): void
     {
         $this->sell();

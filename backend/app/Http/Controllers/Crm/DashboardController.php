@@ -98,6 +98,9 @@ class DashboardController extends CrmController
                 $top,
             ),
             'other_products_revenue' => $rest,
+            'expenses_by_kind' => $this->reports->expensesByKind($shifts->modelKeys()),
+            // Ca chưa chốt chưa có chi phí phát sinh: trang ghi chú để không hiểu nhầm tiền thực tế là số cuối.
+            'open_shifts_count' => $shifts->filter(fn (Shift $shift): bool => $shift->isOpen())->count(),
         ];
     }
 

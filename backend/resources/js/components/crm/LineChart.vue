@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
-// Biểu đồ đường theo bộ mẫu: trục dọc năm mốc, kỳ này nét liền xanh có nền mờ, kỳ trước nét đứt xám.
-// Rê chuột để xem từng ngày; chưa rê thì ô chú thích đứng ở ngày cao nhất.
+// Biểu đồ đường theo bộ mẫu: trục dọc năm mốc, rê chuột để xem từng ngày; chưa rê thì ô chú thích đứng ở ngày cao nhất.
+// Hai cách vẽ:
+// - Một chỉ số so với kỳ trước (current, previous): kỳ này nét liền xanh có nền mờ, kỳ trước nét đứt xám.
+// - Nhiều đường cùng đơn vị (series), ví dụ doanh thu, tiền thực tế, phát sinh: mỗi đường một màu, không có kỳ trước.
+
+export type ChartSeries = {
+    key: string;
+    label: string;
+    /** Màu của đường, giá trị CSS, ví dụ "var(--color-chart-blue)". */
+    color: string;
+    values: number[];
+};
+
 const props = withDefaults(
     defineProps<{
         /** Nhãn trục ngang của kỳ này, ví dụ "06/12". */
         labels: string[];
         /** Dòng đầu của ô chú thích, ví dụ "Chủ nhật, 06/12". */
         titles?: string[];
-        current: number[];
+        current?: number[];
         previous?: number[];
         /** Ngày tương ứng của kỳ trước, ví dụ "29/11". */
         previousLabels?: string[];
+        /** Có thì vẽ nhiều đường, bỏ qua current và previous. */
+        series?: ChartSeries[];
         /** Định dạng giá trị trong ô chú thích. */
         format?: (value: number) => string;
         /** Chia giá trị cho số này khi ghi trục dọc, ví dụ 1.000.000 để ghi theo triệu. */
@@ -22,23 +35,36 @@ const props = withDefaults(
     }>(),
     {
         titles: () => [],
+        current: () => [],
         previous: () => [],
         previousLabels: () => [],
+        series: () => [],
         format: (value: number) => String(value),
         scale: 1,
         unit: '',
     },
 );
 
-const size = computed(() => props.current.length);
+const multi = computed(() => props.series.length > 0);
+const size = computed(() =>
+    multi.value ? props.series[0].values.length : props.current.length,
+);
 const cur = computed(() => props.current.map((v) => v / props.scale));
 const prev = computed(() =>
     props.previous.slice(0, size.value).map((v) => v / props.scale),
 );
+const lines = computed(() =>
+    props.series.map((s) => ({
+        ...s,
+        scaled: s.values.slice(0, size.value).map((v) => v / props.scale),
+    })),
+);
 
 /** Bước của trục dọc: số tròn gần nhất để bốn khoảng phủ hết giá trị lớn nhất. */
 const step = computed(() => {
-    const max = Math.max(0, ...cur.value, ...prev.value);
+    const max = multi.value
+        ? Math.max(0, ...lines.value.flatMap((line) => line.scaled))
+        : Math.max(0, ...cur.value, ...prev.value);
 
     if (max <= 0) {
         return 1;
@@ -101,34 +127,61 @@ function pathOf(values: number[]): { d: string; area: string } {
 
 const curPath = computed(() => pathOf(cur.value));
 const prevPath = computed(() => pathOf(prev.value));
+const linePaths = computed(() =>
+    lines.value.map((line) => ({
+        key: line.key,
+        color: line.color,
+        d: pathOf(line.scaled).d,
+    })),
+);
 
 const hover = ref<number | null>(null);
 
 watch(
-    () => props.current,
+    () => [props.current, props.series],
     () => {
         hover.value = null;
     },
 );
+
+/** Vị trí theo chiều dọc của một giá trị, tính bằng phần trăm từ đỉnh khung. */
+function topOf(value: number | undefined): number {
+    return (1 - Math.max(value ?? 0, 0) / top.value) * 100;
+}
 
 const mark = computed(() => {
     if (size.value === 0) {
         return null;
     }
 
-    const peak = cur.value.indexOf(Math.max(...cur.value));
+    // Ô chú thích mặc định đứng ở ngày cao nhất của đường đầu tiên.
+    const base = multi.value ? lines.value[0].scaled : cur.value;
+    const peak = base.indexOf(Math.max(...base));
     const index =
         hover.value !== null && hover.value < size.value
             ? hover.value
             : Math.max(peak, 0);
     const left = ((index + 0.5) / size.value) * 100;
-    const topPct = (1 - Math.max(cur.value[index], 0) / top.value) * 100;
+    const dots = multi.value
+        ? lines.value.map((line) => ({
+              key: line.key,
+              color: line.color,
+              top: topOf(line.scaled[index]),
+          }))
+        : [
+              {
+                  key: 'current',
+                  color: 'var(--color-chart-green)',
+                  top: topOf(cur.value[index]),
+              },
+          ];
+    const highest = Math.min(...dots.map((dot) => dot.top));
 
     return {
         index,
         left: `${f1(left)}%`,
-        top: `${f1(topPct)}%`,
-        tipTop: `${f1(Math.min(78, Math.max(16, topPct)))}%`,
+        dots: dots.map((dot) => ({ ...dot, top: `${f1(dot.top)}%` })),
+        tipTop: `${f1(Math.min(78, Math.max(16, highest)))}%`,
         tipShift: left > 62 ? 'calc(-100% - 14px)' : '14px',
     };
 });
@@ -161,33 +214,52 @@ const axis = computed(() => {
                 <svg
                     class="crm-reveal absolute inset-0 size-full overflow-visible"
                     role="img"
-                    aria-label="Biểu đồ đường so sánh kỳ này với kỳ trước"
+                    :aria-label="
+                        multi
+                            ? `Biểu đồ đường: ${series.map((s) => s.label).join(', ')}`
+                            : 'Biểu đồ đường so sánh kỳ này với kỳ trước'
+                    "
                     viewBox="0 0 1000 240"
                     preserveAspectRatio="none"
                 >
-                    <path
-                        :d="curPath.area"
-                        class="fill-chart-green"
-                        fill-opacity=".08"
-                    />
-                    <path
-                        :d="prevPath.d"
-                        fill="none"
-                        class="stroke-chart-gray"
-                        stroke-width="1.5"
-                        stroke-dasharray="5 5"
-                        vector-effect="non-scaling-stroke"
-                        stroke-linecap="round"
-                    />
-                    <path
-                        :d="curPath.d"
-                        fill="none"
-                        class="stroke-chart-green"
-                        stroke-width="2"
-                        vector-effect="non-scaling-stroke"
-                        stroke-linejoin="round"
-                        stroke-linecap="round"
-                    />
+                    <template v-if="multi">
+                        <path
+                            v-for="line in linePaths"
+                            :key="line.key"
+                            :d="line.d"
+                            fill="none"
+                            :style="{ stroke: line.color }"
+                            stroke-width="2"
+                            vector-effect="non-scaling-stroke"
+                            stroke-linejoin="round"
+                            stroke-linecap="round"
+                        />
+                    </template>
+                    <template v-else>
+                        <path
+                            :d="curPath.area"
+                            class="fill-chart-green"
+                            fill-opacity=".08"
+                        />
+                        <path
+                            :d="prevPath.d"
+                            fill="none"
+                            class="stroke-chart-gray"
+                            stroke-width="1.5"
+                            stroke-dasharray="5 5"
+                            vector-effect="non-scaling-stroke"
+                            stroke-linecap="round"
+                        />
+                        <path
+                            :d="curPath.d"
+                            fill="none"
+                            class="stroke-chart-green"
+                            stroke-width="2"
+                            vector-effect="non-scaling-stroke"
+                            stroke-linejoin="round"
+                            stroke-linecap="round"
+                        />
+                    </template>
                 </svg>
                 <template v-if="mark">
                     <div
@@ -195,16 +267,22 @@ const axis = computed(() => {
                         :style="{ left: mark.left }"
                     />
                     <div
-                        class="absolute -mt-[7px] -ml-[7px] size-[14px] rounded-full border-2 border-card bg-chart-green"
-                        :style="{ left: mark.left, top: mark.top }"
+                        v-for="dot in mark.dots"
+                        :key="dot.key"
+                        class="absolute -mt-[7px] -ml-[7px] size-[14px] rounded-full border-2 border-card"
+                        :style="{
+                            left: mark.left,
+                            top: dot.top,
+                            background: dot.color,
+                        }"
                     />
                 </template>
                 <div class="absolute inset-0 flex">
                     <div
-                        v-for="(_, i) in current"
+                        v-for="i in size"
                         :key="i"
                         class="flex-1"
-                        @mouseenter="hover = i"
+                        @mouseenter="hover = i - 1"
                     />
                 </div>
                 <div
@@ -219,27 +297,48 @@ const axis = computed(() => {
                     <div class="mb-1.5 text-ink-3">
                         {{ titles[mark.index] ?? labels[mark.index] }}
                     </div>
-                    <div class="flex items-center gap-2">
-                        <span class="h-0 w-3 border-t-2 border-chart-green" />
-                        <span class="text-sm font-semibold text-ink">
-                            {{ format(current[mark.index]) }}
-                        </span>
-                        <span class="ml-auto text-ink-3">kỳ này</span>
-                    </div>
-                    <div
-                        v-if="previous[mark.index] !== undefined"
-                        class="mt-[3px] flex items-center gap-2"
-                    >
-                        <span
-                            class="h-0 w-3 border-t-2 border-dashed border-chart-gray"
-                        />
-                        <span class="font-semibold text-ink">
-                            {{ format(previous[mark.index]) }}
-                        </span>
-                        <span class="ml-auto pl-2.5 text-ink-3">
-                            ngày {{ previousLabels[mark.index] }}
-                        </span>
-                    </div>
+                    <template v-if="multi">
+                        <div
+                            v-for="(line, i) in series"
+                            :key="line.key"
+                            class="flex items-center gap-2"
+                            :class="{ 'mt-[3px]': i > 0 }"
+                        >
+                            <span
+                                class="h-0 w-3 border-t-2"
+                                :style="{ borderColor: line.color }"
+                            />
+                            <span class="text-ink-3">{{ line.label }}</span>
+                            <span class="ml-auto pl-3 font-semibold text-ink">
+                                {{ format(line.values[mark.index] ?? 0) }}
+                            </span>
+                        </div>
+                    </template>
+                    <template v-else>
+                        <div class="flex items-center gap-2">
+                            <span
+                                class="h-0 w-3 border-t-2 border-chart-green"
+                            />
+                            <span class="text-sm font-semibold text-ink">
+                                {{ format(current[mark.index]) }}
+                            </span>
+                            <span class="ml-auto text-ink-3">kỳ này</span>
+                        </div>
+                        <div
+                            v-if="previous[mark.index] !== undefined"
+                            class="mt-[3px] flex items-center gap-2"
+                        >
+                            <span
+                                class="h-0 w-3 border-t-2 border-dashed border-chart-gray"
+                            />
+                            <span class="font-semibold text-ink">
+                                {{ format(previous[mark.index]) }}
+                            </span>
+                            <span class="ml-auto pl-2.5 text-ink-3">
+                                ngày {{ previousLabels[mark.index] }}
+                            </span>
+                        </div>
+                    </template>
                 </div>
             </div>
             <div class="mt-2 flex text-xs text-ink-3">

@@ -30,6 +30,7 @@ import {
     IconTrending,
     IconTruck,
     IconUsers,
+    IconWallet,
 } from '@/lib/icons';
 import type { CrmIcon } from '@/lib/icons';
 import { RECEIPT_STATUS, TODO_GROUPS } from '@/lib/status';
@@ -46,6 +47,12 @@ type Totals = {
     profit: number;
     lots_missing_bao_price: number;
     shrink_qty: number;
+    /** Chi phí phát sinh sạp ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
+    expenses_total: number;
+    /** Tiền thực tế: tiền đã thu trừ chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối. */
+    net_collected: number;
+    /** Lợi nhuận sạp sau chi phí phát sinh. */
+    net_profit: number;
 };
 
 type TodoReceipt = {
@@ -100,6 +107,13 @@ const props = defineProps<{
         })[];
         by_product: { product_id: number; name: string; revenue: number }[];
         other_products_revenue: number;
+        expenses_by_kind: {
+            kind: string;
+            label: string;
+            amount: number;
+            count: number;
+        }[];
+        open_shifts_count: number;
     } | null;
     hub: {
         profit: number | null;
@@ -252,7 +266,7 @@ const compareText = computed(() =>
         : `${days.value.length} ngày trước đó, ${dayMonth(props.filters.previous_from)} – ${dayMonth(props.filters.previous_to)}`,
 );
 
-// Năm ô chỉ số: số của kỳ, phần trăm so với kỳ trước và đường nhỏ theo ngày.
+// Các ô chỉ số: số của kỳ, phần trăm so với kỳ trước và đường nhỏ theo ngày.
 type Kpi = {
     key: string;
     label: string;
@@ -270,7 +284,12 @@ const UP = 'bg-brand-soft text-brand-strong';
 const DOWN = 'bg-danger-bg text-danger-fg';
 const FLAT = 'bg-idle-bg text-idle-fg';
 
-function change(current: number | null, previous: number | null) {
+/** Phần trăm so với kỳ trước. $costly: số càng tăng càng xấu (chi phí), tăng thì tô đỏ. */
+function change(
+    current: number | null,
+    previous: number | null,
+    costly = false,
+) {
     const pc =
         current === null || previous === null ? null : delta(current, previous);
 
@@ -280,7 +299,7 @@ function change(current: number | null, previous: number | null) {
 
     return {
         chip: `${pc >= 0 ? '▲' : '▼'} ${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(Math.abs(pc))}%`,
-        chipClass: pc >= 0 ? UP : DOWN,
+        chipClass: (costly ? pc <= 0 : pc >= 0) ? UP : DOWN,
     };
 }
 
@@ -361,30 +380,59 @@ const kpis = computed<Kpi[]>(() => {
     if (sales) {
         out.push(
             {
+                // Lợi nhuận sạp (doanh thu trừ giá báo) đã trừ chi phí phát sinh của các ca đã chốt.
                 key: 'profit',
                 label: 'Lợi nhuận các sạp',
                 icon: IconStore,
                 box: 'bg-info-bg text-info-strong',
                 stroke: 'var(--color-chart-blue)',
-                value: moneyShort(sales.totals.profit),
-                ...change(sales.totals.profit, sales.previous.profit),
+                value: moneyShort(sales.totals.net_profit),
+                ...change(sales.totals.net_profit, sales.previous.net_profit),
                 sub:
                     sales.totals.lots_missing_bao_price > 0
                         ? `${sales.totals.lots_missing_bao_price} lô chưa có giá báo`
-                        : `biên ${percent(sales.totals.profit, sales.totals.revenue)}%`,
-                spark: spark(series(sales.by_day, days.value, (d) => d.profit)),
+                        : sales.totals.expenses_total > 0
+                          ? 'đã trừ phát sinh'
+                          : `biên ${percent(sales.totals.net_profit, sales.totals.revenue)}%`,
+                spark: spark(
+                    series(sales.by_day, days.value, (d) => d.net_profit),
+                ),
             },
             {
-                key: 'collected',
-                label: 'Tiền các sạp đã thu',
+                // Tiền thực tế: tiền các sạp đã thu trừ chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối.
+                key: 'net_collected',
+                label: 'Tiền thực tế các sạp',
                 icon: IconCoins,
                 box: 'bg-teal-bg text-teal-fg',
                 stroke: 'var(--color-teal-fg)',
-                value: moneyShort(sales.totals.collected),
-                ...change(sales.totals.collected, sales.previous.collected),
-                sub: `${Math.round(sales.totals.revenue > 0 ? (sales.totals.collected / sales.totals.revenue) * 100 : 0)}% doanh thu`,
+                value: moneyShort(sales.totals.net_collected),
+                ...change(
+                    sales.totals.net_collected,
+                    sales.previous.net_collected,
+                ),
+                sub: 'đã thu trừ phát sinh',
                 spark: spark(
-                    series(sales.by_day, days.value, (d) => d.collected),
+                    series(sales.by_day, days.value, (d) => d.net_collected),
+                ),
+            },
+            {
+                key: 'expenses',
+                label: 'Chi phí phát sinh',
+                icon: IconWallet,
+                box: 'bg-danger-bg text-danger-fg',
+                stroke: 'var(--color-danger-fg)',
+                value: moneyShort(sales.totals.expenses_total),
+                ...change(
+                    sales.totals.expenses_total,
+                    sales.previous.expenses_total,
+                    true,
+                ),
+                sub:
+                    sales.open_shifts_count > 0
+                        ? `thiếu ${sales.open_shifts_count} ca chưa chốt`
+                        : `${percent(sales.totals.expenses_total, sales.totals.revenue)}% doanh thu`,
+                spark: spark(
+                    series(sales.by_day, days.value, (d) => d.expenses_total),
                 ),
             },
         );
@@ -409,12 +457,44 @@ const kpis = computed<Kpi[]>(() => {
 });
 
 // Biểu đồ: chọn một chỉ số, kỳ này so với kỳ trước.
-type Metric = 'revenue' | 'hub' | 'profit' | 'orders_count';
+// "Dòng tiền" vẽ chung ba đường cùng đơn vị tiền: doanh thu, tiền thực tế, phát sinh; bấm chú thích để ẩn, hiện
+// từng đường. Lợi nhuận (có thể âm, lợi nhuận đầu mối tính theo ngày nhận hàng) và số đơn (khác đơn vị) vẽ riêng,
+// so với kỳ trước.
+type Metric = 'cash' | 'hub' | 'net_profit' | 'orders_count';
+type CashKey = 'revenue' | 'net_collected' | 'expenses_total';
+
+const CASH_LINES: {
+    key: CashKey;
+    label: string;
+    color: string;
+    /** Số càng tăng càng xấu: phần trăm tăng tô đỏ. */
+    costly: boolean;
+}[] = [
+    {
+        key: 'revenue',
+        label: 'Doanh thu',
+        color: 'var(--color-chart-green)',
+        costly: false,
+    },
+    {
+        key: 'net_collected',
+        label: 'Tiền thực tế',
+        color: 'var(--color-chart-teal)',
+        costly: false,
+    },
+    {
+        key: 'expenses_total',
+        label: 'Phát sinh',
+        color: 'var(--color-chart-amber)',
+        costly: true,
+    },
+];
+
 const metricOptions = computed(() => {
     const out: { value: Metric; label: string }[] = [];
 
     if (props.sales) {
-        out.push({ value: 'revenue', label: 'Doanh thu sạp' });
+        out.push({ value: 'cash', label: 'Dòng tiền' });
     }
 
     if (props.hub) {
@@ -423,19 +503,56 @@ const metricOptions = computed(() => {
 
     if (props.sales) {
         out.push(
-            { value: 'profit', label: 'Lợi nhuận sạp' },
+            { value: 'net_profit', label: 'Lợi nhuận sạp' },
             { value: 'orders_count', label: 'Số đơn' },
         );
     }
 
     return out;
 });
-const picked = ref<Metric>('revenue');
+const picked = ref<Metric>('cash');
 const metric = computed<Metric>(() =>
     metricOptions.value.some((m) => m.value === picked.value)
         ? picked.value
-        : (metricOptions.value[0]?.value ?? 'revenue'),
+        : (metricOptions.value[0]?.value ?? 'cash'),
 );
+
+/** Các đường Dòng tiền đang ẩn. Luôn giữ ít nhất một đường. */
+const hiddenLines = ref<CashKey[]>([]);
+
+function toggleLine(key: CashKey) {
+    if (hiddenLines.value.includes(key)) {
+        hiddenLines.value = hiddenLines.value.filter((k) => k !== key);
+    } else if (hiddenLines.value.length < CASH_LINES.length - 1) {
+        hiddenLines.value = [...hiddenLines.value, key];
+    }
+}
+
+/** Chú thích của Dòng tiền: tổng của kỳ và phần trăm so với kỳ trước của từng đường. */
+const cashLegend = computed(() =>
+    CASH_LINES.map((line) => {
+        const total = props.sales?.totals[line.key] ?? 0;
+        const before = props.sales?.previous[line.key] ?? 0;
+
+        return {
+            ...line,
+            total,
+            visible: !hiddenLines.value.includes(line.key),
+            ...change(total, before, line.costly),
+        };
+    }),
+);
+
+/** Đơn vị trục dọc theo giá trị lớn nhất. */
+function moneyUnit(max: number): { scale: number; name: string } {
+    return max >= 4_000_000_000
+        ? { scale: 1_000_000_000, name: 'tỷ đồng' }
+        : max >= 4_000_000
+          ? { scale: 1_000_000, name: 'triệu đồng' }
+          : max >= 4_000
+            ? { scale: 1_000, name: 'nghìn đồng' }
+            : { scale: 1, name: 'đồng' };
+}
 
 const WEEKDAY = [
     'Chủ nhật',
@@ -447,8 +564,37 @@ const WEEKDAY = [
     'Thứ Bảy',
 ];
 
+const chartAxis = computed(() => ({
+    labels: days.value.map((d) => dayMonth(d)),
+    titles: days.value.map(
+        (d) =>
+            `${WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${dayMonth(d)}`,
+    ),
+}));
+
+/** Các đường đang hiện của Dòng tiền. */
+const cashChart = computed(() => {
+    const lines = cashLegend.value
+        .filter((line) => line.visible)
+        .map((line) => ({
+            key: line.key,
+            label: line.label,
+            color: line.color,
+            values: series(
+                props.sales?.by_day ?? [],
+                days.value,
+                (d) => d[line.key],
+            ),
+        }));
+
+    return {
+        series: lines,
+        unit: moneyUnit(Math.max(0, ...lines.flatMap((line) => line.values))),
+    };
+});
+
 const chart = computed(() => {
-    const m = metric.value;
+    const m = metric.value === 'cash' ? 'revenue' : metric.value;
     const current =
         m === 'hub'
             ? series(props.hub?.by_day ?? [], days.value, (d) => d.profit ?? 0)
@@ -469,15 +615,7 @@ const chart = computed(() => {
     const before = previous.reduce((sum, v) => sum + v, 0);
     const max = Math.max(0, ...current, ...previous);
     const unit =
-        m === 'orders_count'
-            ? { scale: 1, name: 'đơn' }
-            : max >= 4_000_000_000
-              ? { scale: 1_000_000_000, name: 'tỷ đồng' }
-              : max >= 4_000_000
-                ? { scale: 1_000_000, name: 'triệu đồng' }
-                : max >= 4_000
-                  ? { scale: 1_000, name: 'nghìn đồng' }
-                  : { scale: 1, name: 'đồng' };
+        m === 'orders_count' ? { scale: 1, name: 'đơn' } : moneyUnit(max);
 
     return {
         current,
@@ -485,11 +623,6 @@ const chart = computed(() => {
         total,
         ...change(total, before),
         unit,
-        labels: days.value.map((d) => dayMonth(d)),
-        titles: days.value.map(
-            (d) =>
-                `${WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${dayMonth(d)}`,
-        ),
         previousLabels: previousDays.value.map((d) => dayMonth(d)),
     };
 });
@@ -629,6 +762,16 @@ const stallRows = computed(() => {
     });
 });
 
+/** Độ dài thanh của một loại chi phí phát sinh, so với loại nhiều tiền nhất. */
+function expenseShare(amount: number): number {
+    const max = Math.max(
+        0,
+        ...(props.sales?.expenses_by_kind ?? []).map((row) => row.amount),
+    );
+
+    return max > 0 ? (amount / max) * 100 : 0;
+}
+
 /** Cột ca ghi ngày của ca gần nhất trước hôm nay; chưa có ca nào thì lấy hôm qua. */
 const shiftDayLabel = computed(() => {
     const found = props.stalls.find((s) => s.last_shift)?.last_shift;
@@ -637,7 +780,12 @@ const shiftDayLabel = computed(() => {
 });
 
 // Doanh thu theo sản phẩm: bốn sản phẩm đứng đầu và phần còn lại, vẽ thành vòng tròn.
-const DONUT = ['var(--color-chart-green)', 'var(--color-chart-blue)', 'var(--color-chart-amber)', 'var(--color-chart-violet)'];
+const DONUT = [
+    'var(--color-chart-green)',
+    'var(--color-chart-blue)',
+    'var(--color-chart-amber)',
+    'var(--color-chart-violet)',
+];
 const RING = 2 * Math.PI * 54;
 
 const productRows = computed(() => {
@@ -656,7 +804,11 @@ const productRows = computed(() => {
     }));
 
     if (rest > 0) {
-        rows.push({ name: 'Khác', revenue: rest, color: 'var(--color-chart-rest)' });
+        rows.push({
+            name: 'Khác',
+            revenue: rest,
+            color: 'var(--color-chart-rest)',
+        });
     }
 
     const total = rows.reduce((sum, row) => sum + row.revenue, 0);
@@ -834,6 +986,60 @@ function activityText(row: ActivityRow): string {
                 />
             </div>
             <div
+                v-if="metric === 'cash'"
+                class="flex flex-wrap items-center gap-2 px-5 pt-2.5"
+            >
+                <button
+                    v-for="line in cashLegend"
+                    :key="line.key"
+                    type="button"
+                    class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-opacity hover:bg-hover"
+                    :class="
+                        line.visible
+                            ? 'border-border bg-card'
+                            : 'border-dashed border-border opacity-50'
+                    "
+                    :aria-pressed="line.visible"
+                    :title="
+                        line.visible
+                            ? `Ẩn đường ${line.label.toLowerCase()}`
+                            : `Hiện đường ${line.label.toLowerCase()}`
+                    "
+                    @click="toggleLine(line.key)"
+                >
+                    <span
+                        class="h-0 w-4 flex-none border-t-[3px]"
+                        :style="{ borderColor: line.color }"
+                    />
+                    <span class="leading-[1.25]">
+                        <span class="block text-xs text-ink-3">
+                            {{ line.label }}
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span
+                                class="text-[15px] font-semibold text-ink"
+                                :class="{ 'line-through': !line.visible }"
+                            >
+                                {{ moneyShort(line.total) }}
+                            </span>
+                            <span
+                                class="rounded-md px-1.5 py-px text-[11px] font-semibold"
+                                :class="line.chipClass"
+                            >
+                                {{ line.chip }}
+                            </span>
+                        </span>
+                    </span>
+                </button>
+                <span class="ml-auto text-xs text-ink-4">
+                    Bấm từng mục để ẩn, hiện đường. So với
+                    {{
+                        rangeShort(filters.previous_from, filters.previous_to)
+                    }}.
+                </span>
+            </div>
+            <div
+                v-else
                 class="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 pt-2.5"
             >
                 <span
@@ -869,10 +1075,22 @@ function activityText(row: ActivityRow): string {
                 </span>
             </div>
             <LineChart
+                v-if="metric === 'cash'"
+                :key="`cash-${filters.from}-${filters.to}-${filters.stall_id}`"
+                class="px-5 pt-[18px] pb-4"
+                :labels="chartAxis.labels"
+                :titles="chartAxis.titles"
+                :series="cashChart.series"
+                :format="moneyShort"
+                :scale="cashChart.unit.scale"
+                :unit="cashChart.unit.name"
+            />
+            <LineChart
+                v-else
                 :key="`${metric}-${filters.from}-${filters.to}-${filters.stall_id}`"
                 class="px-5 pt-[18px] pb-4"
-                :labels="chart.labels"
-                :titles="chart.titles"
+                :labels="chartAxis.labels"
+                :titles="chartAxis.titles"
                 :current="chart.current"
                 :previous="chart.previous"
                 :previous-labels="chart.previousLabels"
@@ -967,6 +1185,8 @@ function activityText(row: ActivityRow): string {
                             <th class="r">Số đơn</th>
                             <th class="r">Lợi nhuận sạp</th>
                             <th class="r">Đã thu</th>
+                            <th class="r">Phát sinh</th>
+                            <th class="r">Tiền thực tế</th>
                         </template>
                         <th v-if="can.customers" class="r">Khách nợ</th>
                         <th v-if="can.stock">Tồn kho</th>
@@ -1020,9 +1240,19 @@ function activityText(row: ActivityRow): string {
                                 {{ number(row.sold?.orders_count ?? 0) }}
                             </td>
                             <td class="r">
-                                {{ moneyShort(row.sold?.profit ?? 0) }}
+                                {{ moneyShort(row.sold?.net_profit ?? 0) }}
                             </td>
                             <td class="r">{{ row.cash }}</td>
+                            <td class="r">
+                                {{
+                                    row.sold && row.sold.expenses_total > 0
+                                        ? moneyShort(row.sold.expenses_total)
+                                        : '–'
+                                }}
+                            </td>
+                            <td class="r font-semibold">
+                                {{ moneyShort(row.sold?.net_collected ?? 0) }}
+                            </td>
                         </template>
                         <td v-if="can.customers" class="r">
                             {{ moneyShort(row.customer_debt ?? 0) }}
@@ -1147,6 +1377,70 @@ function activityText(row: ActivityRow): string {
                     </div>
                 </div>
             </template>
+        </section>
+
+        <section
+            v-if="sales"
+            class="crm-panel flex min-w-0 flex-[1_1_250px] flex-col gap-3.5 px-4 pt-3.5 pb-4"
+        >
+            <div class="flex items-center justify-between">
+                <h2 class="crm-panel-title">Chi phí phát sinh</h2>
+                <span class="text-xs text-ink-3">Trong kỳ</span>
+            </div>
+            <div>
+                <span class="text-[22px] leading-[1.2] font-semibold">
+                    {{ money(sales.totals.expenses_total) }}
+                </span>
+                <div class="text-xs text-ink-3">
+                    sạp ghi lúc chốt ca<template
+                        v-if="sales.open_shifts_count > 0"
+                        >, chưa tính {{ sales.open_shifts_count }} ca chưa
+                        chốt</template
+                    >
+                </div>
+            </div>
+            <div
+                v-if="sales.expenses_by_kind.length === 0"
+                class="py-6 text-center text-[13px] text-ink-3"
+            >
+                Chưa có khoản chi nào trong kỳ.
+            </div>
+            <div v-else class="flex flex-col gap-[11px] text-[13px]">
+                <div
+                    v-for="row in sales.expenses_by_kind"
+                    :key="row.kind"
+                    class="flex items-center gap-2.5"
+                >
+                    <span class="flex-[0_0_84px] truncate">
+                        {{ row.label }}
+                    </span>
+                    <span class="h-1.5 flex-1 rounded-[3px] bg-idle-bg">
+                        <span
+                            class="crm-grow-x block h-1.5 rounded-[3px] bg-chart-amber"
+                            :style="{ width: `${expenseShare(row.amount)}%` }"
+                        />
+                    </span>
+                    <span class="text-right font-semibold whitespace-nowrap">
+                        {{ moneyShort(row.amount) }}
+                    </span>
+                </div>
+            </div>
+            <div
+                class="mt-auto flex flex-col gap-1 border-t border-line pt-2.5 text-[13px]"
+            >
+                <div class="flex justify-between gap-2">
+                    <span class="text-ink-3">Tiền các sạp đã thu</span>
+                    <span>{{ moneyShort(sales.totals.collected) }}</span>
+                </div>
+                <div class="flex justify-between gap-2">
+                    <span class="text-ink-3">Trừ phát sinh</span>
+                    <span>−{{ moneyShort(sales.totals.expenses_total) }}</span>
+                </div>
+                <div class="flex justify-between gap-2 font-semibold">
+                    <span>Tiền thực tế</span>
+                    <span>{{ moneyShort(sales.totals.net_collected) }}</span>
+                </div>
+            </div>
         </section>
 
         <section
