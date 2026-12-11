@@ -21,7 +21,7 @@ Kết quả kiểm tra lúc dừng:
 - `vendor/bin/pint --test`: sạch.
 - `vendor/bin/phpstan analyse --memory-limit=1G`: 0 lỗi. Chạy không kèm `--memory-limit` thì phpstan hết bộ nhớ ở 128M (lệnh `composer types:check` cũng vậy).
 - `npm run types:check`: sạch. `npx vp lint resources/js`: sạch. `npm run build`: dựng được.
-- App sạp: `flutter analyze` sạch, `flutter test`: 3 bài mới ở `test/features/offline_mark_test.dart` đạt; cả bộ đang chạy lại lúc ghi (lần trước 819 bài đạt) (11/12/2026).
+- App sạp: `flutter analyze` sạch, `flutter test` **873 bài đạt**, gồm 3 bài mới ở `test/features/offline_mark_test.dart` (11/12/2026).
 - `npm run check`: còn báo định dạng của `docs/api-app-sap.md` (có từ trước, chưa đụng tới vì tệp này sẽ viết lại ở mục 3.5).
 
 Các thay đổi của mục 3.1 đến 3.4 đã commit lên main.
