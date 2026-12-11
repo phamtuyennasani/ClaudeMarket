@@ -475,20 +475,21 @@ function payload(send: boolean) {
 }
 
 // Đang gửi hoặc đã quyết định rời trang thì không hỏi lại "Rời trang mà chưa lưu?".
+// Phải đặt trước khi gọi router: Inertia phát sự kiện 'before' trước onStart, đặt trong onStart thì
+// chính lệnh lưu hoặc gửi phiếu bị hỏi "Rời trang" và bị chặn lại.
 let passing = false;
 
 function save(send: boolean, then?: string) {
     const data = payload(send);
     lastSend.value = send;
+    passing = true;
     const options = {
         preserveScroll: true,
         onStart: () => {
             busy.value = true;
-            passing = true;
         },
         onError: (bag: Record<string, string>) => {
             errors.value = bag;
-            passing = false;
         },
         onSuccess: () => {
             errors.value = {};
@@ -500,6 +501,8 @@ function save(send: boolean, then?: string) {
         },
         onFinish: () => {
             busy.value = false;
+            // Lưu xong vẫn ở lại trang (hoặc lỗi): sửa tiếp rồi rời trang thì lại được hỏi.
+            passing = false;
         },
     };
 
@@ -692,20 +695,20 @@ function cancelReceipt() {
         return;
     }
 
+    passing = true;
     router.post(
         `/receipts/${props.receipt.id}/cancel`,
         { reason: cancelReason.value.trim() },
         {
             onStart: () => {
                 busy.value = true;
-                passing = true;
             },
             onError: (bag) => {
                 cancelError.value = bag.reason ?? bag.domain;
-                passing = false;
             },
             onFinish: () => {
                 busy.value = false;
+                passing = false;
             },
         },
     );
