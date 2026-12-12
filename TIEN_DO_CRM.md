@@ -837,6 +837,8 @@ Khi tắt:
 
 Kiểm tra: `tests/Feature/Crm/WholesaleStaffFeatureTest.php` 7 bài (trang 404 với chủ đầu mối khi tắt và quyền không bị đổi, trang mở được khi bật, cờ chia sẻ cho thanh bên, nhân viên không đăng nhập được, phiên đang mở bị đăng xuất, không nhận thông báo, bật lại thì tài khoản và quyền dùng tiếp). Bỏ middleware chặn thì bài trang 404 báo lỗi. `phpunit.xml` đặt `MARKET_WHOLESALE_STAFF=true` để các bài cũ về nhân viên đầu mối chạy như trước. `php artisan test` 384 bài đạt, `pint` sạch, `phpstan` 0 lỗi, `types:check` và `vp lint` sạch. Chưa xem thanh bên trên trình duyệt vì MySQL của máy phát triển đang tắt.
 
+Trên VPS sau khi triển khai (commit `2458f4e`, `.env` không có biến nên công tắc tắt): chủ đầu mối mở `/team` và `/team/5/permissions` nhận 404, Tổng quan và Cài đặt vẫn mở, props có `"features":{"wholesale_staff":false}` nên thanh bên ẩn mục; tài khoản số 5 mở `/stock` bị đưa về `/login` với câu "Tài khoản nhân viên đầu mối đang tạm tắt. Hãy báo chủ đầu mối." Ba tài khoản nhân viên đầu mối số 5, 6, 7 không vào CRM được cho tới khi bật lại.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
