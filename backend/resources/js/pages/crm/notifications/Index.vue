@@ -248,7 +248,7 @@ async function send() {
                 @reset="visitWith({ unread: null, page: null })"
             />
 
-            <ul v-else class="divide-y divide-line">
+            <ul v-else data-tour="list" class="divide-y divide-line">
                 <li v-for="item in notifications.data" :key="item.id">
                     <button
                         type="button"

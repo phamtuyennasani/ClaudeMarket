@@ -19,6 +19,7 @@ use App\Http\Controllers\Crm\System\BrowserPushController;
 use App\Http\Controllers\Crm\System\NotificationController;
 use App\Http\Controllers\Crm\System\SettingsController;
 use App\Http\Controllers\Crm\System\TeamController;
+use App\Http\Controllers\Crm\System\TourController;
 use App\Http\Controllers\PwaManifestController;
 use Illuminate\Support\Facades\Route;
 
@@ -175,6 +176,10 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::put('/account/password', [AccountController::class, 'password'])->middleware('throttle:10,1')->name('account.password');
     // Kiểm số điện thoại lúc đang gõ; giới hạn số lần để không dò được danh sách số đang dùng.
     Route::post('/account/phone-check', [AccountController::class, 'checkPhone'])->middleware('throttle:30,1')->name('account.phone-check');
+
+    // Hướng dẫn từng bước: ghi hướng dẫn đã xem, bật hoặc tắt tự mở ở trang mới (components/crm/shell/TourHost.vue).
+    Route::post('/tours/seen', [TourController::class, 'seen'])->middleware('throttle:60,1')->name('tours.seen');
+    Route::put('/tours/auto', [TourController::class, 'auto'])->middleware('throttle:30,1')->name('tours.auto');
 
     Route::middleware('crm.can:owner')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');

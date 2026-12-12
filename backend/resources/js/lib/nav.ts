@@ -47,15 +47,20 @@ export type NavEntry = {
     keywords?: string;
     /** Phím bấm sau G để mở trang này: một chữ thường. */
     shortcut: string;
+    /** Câu giới thiệu chức năng trong phần hướng dẫn cho người mới (lib/tours.ts). */
+    guide: string;
 };
 
 export type NavGroup = {
+    /** Tên ngắn không dấu, dùng cho data-tour="nav-<key>" của hướng dẫn từng bước. */
+    key: string;
     title: string | null;
     items: NavEntry[];
 };
 
 export const NAV: NavGroup[] = [
     {
+        key: 'home',
         title: null,
         items: [
             {
@@ -64,10 +69,12 @@ export const NAV: NavGroup[] = [
                 shortcut: 't',
                 icon: IconDashboard,
                 hint: 'Số liệu trong kỳ và việc cần xử lý',
+                guide: 'Số liệu bán hàng, lợi nhuận trong kỳ và danh sách việc đang chờ xử lý. Nên mở đầu tiên mỗi ngày.',
             },
         ],
     },
     {
+        key: 'receipts',
         title: 'Nhập hàng',
         items: [
             {
@@ -76,6 +83,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'p',
                 icon: IconTruck,
                 hint: 'Nhập hàng · Lập phiếu, nhận hàng, nhập giá',
+                guide: 'Lập phiếu giao hàng từ nhà cung cấp về sạp, theo dõi sạp nhận hàng, nhập giá báo và giá vốn tới khi phiếu hoàn tất.',
                 feature: 'receipts',
                 badge: ['waiting', 'short', 'bao_overdue', 'missing_cost'],
                 keywords: 'nhap hang phieu',
@@ -83,6 +91,7 @@ export const NAV: NavGroup[] = [
         ],
     },
     {
+        key: 'stock',
         title: 'Kho',
         items: [
             {
@@ -91,6 +100,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'k',
                 icon: IconPackage,
                 hint: 'Kho · Tồn theo sạp và theo lô',
+                guide: 'Số tồn trên sổ của từng sạp, theo sản phẩm và theo lô; xem lại tồn đã chốt của các ngày trước.',
                 feature: 'stock',
             },
             {
@@ -99,11 +109,13 @@ export const NAV: NavGroup[] = [
                 shortcut: 'd',
                 icon: IconSliders,
                 hint: 'Kho · Sửa số tồn trên sổ',
+                guide: 'Sửa số tồn của một lô khi đếm thấy lệch so với sổ. Mỗi lần sửa đều ghi lý do.',
                 feature: 'adjustments',
             },
         ],
     },
     {
+        key: 'stalls',
         title: 'Hoạt động của sạp',
         items: [
             {
@@ -112,6 +124,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'b',
                 icon: IconReceipt,
                 hint: 'Hoạt động của sạp · Đơn bán của các sạp',
+                guide: 'Đơn sạp bán trên ứng dụng: khách, hàng, tiền mặt, chuyển khoản, ghi nợ. Chỉ xem.',
                 feature: 'sales',
             },
             {
@@ -120,6 +133,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'r',
                 icon: IconUndo,
                 hint: 'Hoạt động của sạp · Các lần khách trả hàng',
+                guide: 'Các lần khách trả lại hàng; hàng trả nhập lại đúng lô cũ.',
                 feature: 'sales',
             },
             {
@@ -128,12 +142,14 @@ export const NAV: NavGroup[] = [
                 shortcut: 'c',
                 icon: IconClock,
                 hint: 'Hoạt động của sạp · Ca theo ngày, chốt ca thay, xác nhận ca',
+                guide: 'Ca bán theo ngày của từng sạp. Chốt ca thay khi sạp chưa chốt, nhận tiền và xác nhận ca đã chốt.',
                 feature: 'shifts',
                 badge: ['unclosed_shifts', 'unconfirmed_shifts'],
             },
         ],
     },
     {
+        key: 'debts',
         title: 'Công nợ',
         items: [
             {
@@ -142,6 +158,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'n',
                 icon: IconUsers,
                 hint: 'Công nợ · Khách sỉ và sổ nợ',
+                guide: 'Khách sỉ của các sạp và sổ nợ từng khách. Thêm hoặc sửa khách thay sạp.',
                 feature: 'customers',
                 keywords: 'khach si cong no',
             },
@@ -151,12 +168,14 @@ export const NAV: NavGroup[] = [
                 shortcut: 'e',
                 icon: IconWallet,
                 hint: 'Công nợ · Khoản phải trả nhà cung cấp',
+                guide: 'Khoản phải trả nhà cung cấp theo từng phiếu. Đánh dấu đã trả khi chuyển tiền xong.',
                 feature: 'payables',
                 keywords: 'cong no ncc phai tra',
             },
         ],
     },
     {
+        key: 'reports',
         title: 'Báo cáo',
         items: [
             {
@@ -165,6 +184,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'l',
                 icon: IconTrending,
                 hint: 'Báo cáo · Theo ngày nhận hàng',
+                guide: 'Lãi của đầu mối: giá báo trừ giá vốn, nhân số lượng sạp thực nhận.',
                 feature: 'reports_hub',
             },
             {
@@ -173,6 +193,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'u',
                 icon: IconChart,
                 hint: 'Báo cáo · Doanh thu và lợi nhuận của sạp',
+                guide: 'Doanh thu, chi phí phát sinh, tiền thực tế và lợi nhuận của từng sạp theo ca.',
                 feature: 'reports_stall',
             },
             {
@@ -181,6 +202,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'o',
                 icon: IconLayers,
                 hint: 'Báo cáo · Từng lô hàng',
+                guide: 'Lãi của từng lô hàng: phần sạp đã bán và phần của đầu mối.',
                 feature: 'reports_stall',
             },
             {
@@ -189,11 +211,13 @@ export const NAV: NavGroup[] = [
                 shortcut: 'h',
                 icon: IconAlert,
                 hint: 'Báo cáo · Hao hụt ghi lúc chốt ca',
+                guide: 'Hàng hao hụt sạp ghi lúc chốt ca, kèm ghi chú lý do.',
                 feature: 'reports_stall',
             },
         ],
     },
     {
+        key: 'catalog',
         title: 'Danh mục',
         items: [
             {
@@ -202,6 +226,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 's',
                 icon: IconStore,
                 hint: 'Danh mục · Đại lý nhận hàng về bán',
+                guide: 'Các sạp (đại lý) nhận hàng về bán. Thêm sạp mới, ngừng hoặc mở lại sạp.',
                 feature: 'cat_stalls',
             },
             {
@@ -210,6 +235,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'v',
                 icon: IconUser,
                 hint: 'Danh mục · Tài khoản đăng nhập ứng dụng',
+                guide: 'Tài khoản đăng nhập ứng dụng bán hàng của nhân viên sạp: thêm, đặt lại mật khẩu, khóa.',
                 feature: 'cat_staff',
             },
             {
@@ -218,6 +244,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'm',
                 icon: IconTag,
                 hint: 'Danh mục · Hàng hóa và quy cách',
+                guide: 'Hàng hóa, đơn vị gốc và quy cách đóng gói (bao, thùng...) kèm hệ số quy đổi.',
                 feature: 'cat_products',
             },
             {
@@ -226,12 +253,14 @@ export const NAV: NavGroup[] = [
                 shortcut: 'a',
                 icon: IconBuilding,
                 hint: 'Danh mục · Nơi giao hàng cho các sạp',
+                guide: 'Danh sách nhà cung cấp giao hàng cho các sạp theo phiếu nhập.',
                 feature: 'cat_suppliers',
                 keywords: 'ncc danh muc',
             },
         ],
     },
     {
+        key: 'system',
         title: 'Hệ thống',
         items: [
             {
@@ -240,6 +269,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'i',
                 icon: IconBell,
                 hint: 'Hệ thống · Hộp thư và thông báo chung',
+                guide: 'Hộp thư thông báo và nơi soạn thông báo chung gửi tới nhân viên các sạp.',
             },
             {
                 title: 'Nhật ký',
@@ -247,6 +277,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'y',
                 icon: IconHistory,
                 hint: 'Hệ thống · Ai làm gì, lúc nào',
+                guide: 'Ghi lại ai làm gì, lúc nào, giá trị trước và sau. Chỉ xem, không sửa được.',
                 feature: 'activity',
             },
             {
@@ -255,6 +286,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'q',
                 icon: IconShield,
                 hint: 'Hệ thống · Tài khoản và phân quyền',
+                guide: 'Tài khoản CRM của nhân viên đầu mối và quyền của từng người.',
                 feature: 'team',
                 keywords: 'phan quyen',
             },
@@ -264,6 +296,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'x',
                 icon: IconCog,
                 hint: 'Hệ thống · Giờ chuyển ngày, hạn giá báo, mật khẩu',
+                guide: 'Giờ chuyển ngày, giờ nhắc chốt ca, hạn nhập giá báo, thời hạn lưu ảnh và video.',
                 feature: 'owner',
             },
         ],
@@ -364,7 +397,10 @@ export function canOpen(auth: Auth, feature: string | undefined): boolean {
     }
 
     if (feature === 'team') {
-        return auth.user?.is_owner === true && auth.features?.wholesale_staff === true;
+        return (
+            auth.user?.is_owner === true &&
+            auth.features?.wholesale_staff === true
+        );
     }
 
     return (auth.can?.[feature] ?? 0) >= 1;

@@ -25,6 +25,7 @@ const todo = computed(() => page.props.nav.todo ?? {});
 
 const groups = computed(() =>
     NAV.map((group) => ({
+        key: group.key,
         title: group.title,
         items: group.items.filter((item) => canOpen(auth.value, item.feature)),
     })).filter((group) => group.items.length > 0),
@@ -77,6 +78,7 @@ async function signOut() {
 <template>
     <TooltipProvider :delay-duration="150">
         <nav
+            data-tour="sidebar"
             aria-label="Điều hướng chính"
             class="flex h-full flex-col gap-0.5 overflow-y-auto border-r border-border bg-card p-3"
         >
@@ -112,7 +114,13 @@ async function signOut() {
                 <IconUpDown v-if="!collapsed" width="14" height="14" />
             </div>
 
-            <template v-for="group in groups" :key="group.title ?? 'top'">
+            <!-- Mỗi nhóm một khối để hướng dẫn từng bước chiếu sáng cả nhóm (data-tour="nav-<key>"). -->
+            <div
+                v-for="group in groups"
+                :key="group.key"
+                :data-tour="`nav-${group.key}`"
+                class="flex flex-none flex-col gap-0.5"
+            >
                 <div
                     v-if="group.title && !collapsed"
                     class="flex-none px-2.5 pt-3.5 pb-[5px] text-xs font-medium text-ink-4"
@@ -174,10 +182,11 @@ async function signOut() {
                         </span>
                     </TooltipContent>
                 </Tooltip>
-            </template>
+            </div>
 
             <div class="mt-auto flex-none pt-3.5">
                 <div
+                    data-tour="account"
                     class="flex items-center gap-2.5 rounded-[10px] bg-canvas p-2"
                     :class="{ 'flex-col': collapsed }"
                 >

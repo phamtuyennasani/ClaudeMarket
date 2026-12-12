@@ -1,5 +1,6 @@
 import type { Directive } from 'vue';
 import type { PushConfig } from '@/lib/push';
+import type { ServerTourState } from '@/lib/tourRunner';
 import type { Auth, Flash, Nav } from '@/types/auth';
 
 // Extend ImportMeta interface for Vite...
@@ -24,6 +25,8 @@ declare module '@inertiajs/core' {
             /** Cấu hình Firebase để bật thông báo đẩy trên trình duyệt; null khi máy chủ chưa cài. */
             push: PushConfig | null;
             flash: Flash;
+            /** Hướng dẫn từng bước: các hướng dẫn đã xem, có tự mở ở trang mới không; null ở trang đăng nhập. */
+            tour: ServerTourState | null;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

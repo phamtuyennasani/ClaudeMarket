@@ -228,7 +228,7 @@ const errorClass =
         {{ action.errors.value.domain }}
     </Banner>
 
-    <section class="crm-panel">
+    <section data-tour="account-info" class="crm-panel">
         <h2 class="crm-panel-title px-5 py-3.5">Thông tin</h2>
         <div :class="rowClass">
             <label for="account-name" :class="labelClass">
@@ -363,7 +363,7 @@ const errorClass =
         </div>
     </section>
 
-    <section class="crm-panel">
+    <section data-tour="account-password" class="crm-panel">
         <h2 class="crm-panel-title px-5 py-3.5">Đăng nhập và mật khẩu</h2>
         <div :class="rowClass">
             <span :class="labelClass">

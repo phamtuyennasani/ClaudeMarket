@@ -888,6 +888,7 @@ function activityText(row: ActivityRow): string {
             Cập nhật lúc {{ time(loadedAt) }}
             <button
                 type="button"
+                data-tour="dash-refresh"
                 class="crm-icon-btn-line"
                 aria-label="Tải lại số liệu"
                 @click="reload"
@@ -897,7 +898,7 @@ function activityText(row: ActivityRow): string {
         </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2.5">
+    <div data-tour="dash-filters" class="flex flex-wrap items-center gap-2.5">
         <Segmented
             :options="presets.map((p) => ({ value: p.value, label: p.label }))"
             :model-value="preset"
@@ -973,6 +974,7 @@ function activityText(row: ActivityRow): string {
     <div class="flex flex-wrap items-stretch gap-4">
         <section
             v-if="metricOptions.length > 0"
+            data-tour="dash-chart"
             class="crm-panel min-w-0 flex-[2_1_620px]"
         >
             <div
@@ -1100,7 +1102,10 @@ function activityText(row: ActivityRow): string {
             />
         </section>
 
-        <section class="crm-panel flex min-w-0 flex-[1_1_330px] flex-col">
+        <section
+            data-tour="dash-todo"
+            class="crm-panel flex min-w-0 flex-[1_1_330px] flex-col"
+        >
             <div class="flex items-center justify-between px-5 py-3.5">
                 <h2 class="crm-panel-title">Việc cần xử lý</h2>
                 <span
@@ -1158,7 +1163,11 @@ function activityText(row: ActivityRow): string {
         </section>
     </div>
 
-    <section class="crm-panel overflow-hidden" style="--px: 12px; --py: 10px">
+    <section
+        data-tour="dash-stalls"
+        class="crm-panel overflow-hidden"
+        style="--px: 12px; --py: 10px"
+    >
         <div
             class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
         >

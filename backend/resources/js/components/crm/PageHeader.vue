@@ -23,7 +23,11 @@ defineProps<{
                 <slot name="description">{{ description }}</slot>
             </div>
         </div>
-        <div v-if="$slots.default" class="flex flex-wrap items-center gap-2">
+        <div
+            v-if="$slots.default"
+            data-tour="page-actions"
+            class="flex flex-wrap items-center gap-2"
+        >
             <slot />
         </div>
     </div>

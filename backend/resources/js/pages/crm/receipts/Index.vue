@@ -131,7 +131,10 @@ function supplierText(names: string[]): string {
             @update:model-value="(value) => filters.set('status', value)"
         />
 
-        <div class="flex flex-wrap items-end gap-4 px-5 py-4">
+        <div
+            data-tour="filters"
+            class="flex flex-wrap items-end gap-4 px-5 py-4"
+        >
             <FilterField label="Tìm phiếu" :max="260">
                 <SearchInput
                     v-model="filters.state.q"

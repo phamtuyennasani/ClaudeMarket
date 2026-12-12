@@ -260,7 +260,11 @@ onMounted(() => {
 
     <StatStrip :items="items" />
 
-    <section v-if="closed" class="crm-panel overflow-hidden">
+    <section
+        v-if="closed"
+        data-tour="shift-confirm"
+        class="crm-panel overflow-hidden"
+    >
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
             <h2 class="crm-panel-title">Đối chiếu và xác nhận</h2>
             <span class="text-xs text-ink-3">

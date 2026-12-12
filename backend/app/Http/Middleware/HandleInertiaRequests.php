@@ -65,6 +65,11 @@ class HandleInertiaRequests extends Middleware
                 'todo' => fn (): ?array => $user === null ? null : app(TodoService::class)->counts($user),
                 'unread_notifications' => fn (): ?int => $user?->unreadNotifications()->count(),
             ],
+            // Hướng dẫn từng bước: các hướng dẫn đã xem và có tự mở ở trang mới không (components/crm/shell/TourHost.vue).
+            'tour' => fn (): ?array => $user === null ? null : [
+                'seen' => $user->tours_seen ?? [],
+                'auto' => $user->tours_auto !== false,
+            ],
             // Cấu hình Firebase để trình duyệt đăng ký nhận thông báo đẩy; null khi máy chủ chưa cài (lib/push.ts).
             'push' => fn (): ?array => $user === null ? null : WebPush::config(),
             'flash' => [

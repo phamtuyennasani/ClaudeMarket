@@ -30,6 +30,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Carbon|null $last_login_at
  * @property string|null $last_login_device
  * @property Carbon|null $password_changed_at
+ * @property list<string>|null $tours_seen
+ * @property bool $tours_auto
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $remember_token
@@ -59,6 +61,8 @@ class User extends Authenticatable
             'can_view_cost' => 'boolean',
             'last_login_at' => 'datetime',
             'password_changed_at' => 'datetime',
+            'tours_seen' => 'array',
+            'tours_auto' => 'boolean',
         ];
     }
 

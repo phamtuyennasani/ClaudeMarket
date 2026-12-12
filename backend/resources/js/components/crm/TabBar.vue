@@ -16,6 +16,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
 
 <template>
     <div
+        data-tour="tabs"
         class="flex flex-wrap gap-1 border-b border-line px-2.5"
         role="tablist"
     >

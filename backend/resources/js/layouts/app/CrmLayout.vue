@@ -12,6 +12,7 @@ import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
 import ShortcutHint from '@/components/crm/shell/ShortcutHint.vue';
 import Sidebar from '@/components/crm/shell/Sidebar.vue';
 import ThemeToggle from '@/components/crm/shell/ThemeToggle.vue';
+import TourHost from '@/components/crm/shell/TourHost.vue';
 import { Toaster } from '@/components/ui/sonner';
 import { useAppearance } from '@/composables/useAppearance';
 import { pageCrumbs } from '@/composables/useCrumbs';
@@ -157,12 +158,12 @@ onUnmounted(() => {
                 <div
                     class="ml-auto flex min-w-0 flex-1 items-center justify-end gap-3"
                 >
-                    <CommandSearch />
-                    <CreateMenu />
-                    <InstallApp />
-                    <NotificationBell />
-                    <HelpMenu />
-                    <ThemeToggle />
+                    <CommandSearch data-tour="search" />
+                    <CreateMenu data-tour="create" />
+                    <InstallApp data-tour="install" />
+                    <NotificationBell data-tour="bell" />
+                    <HelpMenu data-tour="help" />
+                    <ThemeToggle data-tour="theme" />
                 </div>
             </header>
 
@@ -197,6 +198,7 @@ onUnmounted(() => {
         <ConfirmHost />
         <ConnectionToast />
         <ShortcutHint />
+        <TourHost />
         <Toaster
             position="bottom-center"
             rich-colors

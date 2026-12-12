@@ -259,7 +259,7 @@ const LEVELS = [
 
     <div class="flex flex-wrap items-start gap-4">
         <div class="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
-            <section class="crm-panel">
+            <section data-tour="perm-account" class="crm-panel">
                 <h2 class="crm-panel-title px-5 py-3.5">Tài khoản</h2>
                 <div class="flex flex-col gap-3 px-5 pb-[18px]">
                     <div
@@ -323,7 +323,7 @@ const LEVELS = [
                 </div>
             </section>
 
-            <section class="crm-panel">
+            <section data-tour="perm-scope" class="crm-panel">
                 <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
                     <h2 class="crm-panel-title">Phạm vi sạp</h2>
                     <span class="text-xs text-ink-3">
@@ -436,6 +436,7 @@ const LEVELS = [
 
         <div class="min-w-0 flex-[2.2_1_600px]">
             <section
+                data-tour="perm-features"
                 class="crm-panel overflow-hidden"
                 style="--px: 14px; --py: 11px"
             >

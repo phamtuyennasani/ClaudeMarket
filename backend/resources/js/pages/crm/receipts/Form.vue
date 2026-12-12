@@ -853,7 +853,10 @@ onBeforeUnmount(() => {
         đã đổi.
     </Banner>
 
-    <section class="crm-panel flex flex-wrap gap-4 px-5 py-4">
+    <section
+        data-tour="receipt-info"
+        class="crm-panel flex flex-wrap gap-4 px-5 py-4"
+    >
         <Field
             class="max-w-[300px] flex-[1_1_220px] gap-[5px]"
             label="Sạp nhận"
@@ -896,7 +899,7 @@ onBeforeUnmount(() => {
         </Field>
     </section>
 
-    <section class="crm-panel">
+    <section data-tour="receipt-lines" class="crm-panel">
         <div
             class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
         >

@@ -1117,7 +1117,11 @@ function historyLine(row: ActivityRow): string {
         {{ action.message.value }}
     </Banner>
 
-    <section class="crm-panel overflow-hidden" :style="tablePad">
+    <section
+        data-tour="receipt-lines"
+        class="crm-panel overflow-hidden"
+        :style="tablePad"
+    >
         <div
             class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
         >
@@ -1513,6 +1517,7 @@ function historyLine(row: ActivityRow): string {
 
         <section
             v-if="status === 'received'"
+            data-tour="receipt-history"
             class="crm-panel flex min-w-0 flex-[2_1_360px] flex-col gap-2.5 px-5 py-4"
         >
             <h2 class="crm-panel-title">Lịch sử</h2>

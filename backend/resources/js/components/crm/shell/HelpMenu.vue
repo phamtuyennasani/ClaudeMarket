@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
 import { onClickOutside, useEventListener } from '@vueuse/core';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import ShortcutKeys from '@/components/crm/shell/ShortcutKeys.vue';
 import { IconHelp } from '@/lib/icons';
 import { keys } from '@/lib/keys';
@@ -13,8 +13,16 @@ import {
     shortcutAllowed,
     shortcutTargets,
 } from '@/lib/shortcuts';
+import {
+    setTourAuto,
+    startMainTour,
+    startPageTour,
+    tourState,
+} from '@/lib/tourRunner';
+import { PAGE_TOURS } from '@/lib/tours';
 
-// Nút trợ giúp trên thanh trên: bảng nhắc phím tắt của CRM, chia nhóm: phím chung, đi tới trang (G rồi phím),
+// Nút trợ giúp trên thanh trên: mở lại hướng dẫn từng bước (của trang đang mở, hoặc phần giới thiệu CRM), bật, tắt
+// tự mở hướng dẫn ở trang mới; bảng nhắc phím tắt của CRM, chia nhóm: phím chung, đi tới trang (G rồi phím),
 // tạo mới (Ctrl + chữ). Chỉ ghi các trang và loại người dùng được mở. Bấm ? ở bất kỳ đâu để mở, Esc để đóng.
 // Tên phím theo máy đang dùng: trên máy Mac là ⌘K, ⌘ + chữ và Return.
 const page = usePage();
@@ -65,6 +73,20 @@ const goGroups = computed(() =>
 );
 
 const createEntries = computed(() => shortcutTargets(page.props.auth).create);
+
+const pageTour = computed(() => PAGE_TOURS[page.component] ?? null);
+
+/** Đóng bảng trợ giúp trước rồi mới mở hướng dẫn, để lớp phủ của hướng dẫn đo đúng vị trí các vùng. */
+async function runTour(which: 'page' | 'main') {
+    open.value = false;
+    await nextTick();
+
+    if (which === 'page') {
+        startPageTour(page.component, page.props.auth);
+    } else {
+        startMainTour(page.props.auth, () => page.component);
+    }
+}
 </script>
 
 <template>
@@ -93,11 +115,68 @@ const createEntries = computed(() => shortcutTargets(page.props.auth).create);
                 >
                     TRỢ GIÚP
                 </span>
-                <span class="text-xs text-ink-3">Phím tắt</span>
+                <span class="text-xs text-ink-3">Hướng dẫn và phím tắt</span>
             </div>
 
             <div class="min-h-0 flex-1 overflow-y-auto">
-                <section class="px-4 pt-3 pb-2">
+                <section class="px-4 pt-3 pb-3">
+                    <h3 class="text-[12.5px] font-semibold text-ink">
+                        Hướng dẫn
+                    </h3>
+                    <p class="mt-0.5 text-xs leading-normal text-ink-3">
+                        Đi qua từng vùng trên màn hình, kèm lời giải thích ngắn.
+                    </p>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <button
+                            v-if="pageTour"
+                            type="button"
+                            class="crm-btn crm-btn-secondary crm-btn-sm"
+                            data-test="tour-page"
+                            @click="runTour('page')"
+                        >
+                            Hướng dẫn trang {{ pageTour.title }}
+                        </button>
+                        <button
+                            type="button"
+                            class="crm-btn crm-btn-secondary crm-btn-sm"
+                            data-test="tour-main"
+                            @click="runTour('main')"
+                        >
+                            Giới thiệu các chức năng CRM
+                        </button>
+                    </div>
+                    <div class="mt-3 flex items-center gap-3">
+                        <span
+                            id="tour-auto-label"
+                            class="flex-1 text-[13px] text-ink-2"
+                        >
+                            Tự mở hướng dẫn khi vào một trang lần đầu
+                        </span>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-labelledby="tour-auto-label"
+                            :aria-checked="tourState.auto"
+                            class="relative h-[26px] w-11 flex-none rounded-full transition-colors"
+                            :class="
+                                tourState.auto ? 'bg-brand' : 'bg-toggle-off'
+                            "
+                            data-test="tour-auto"
+                            @click="setTourAuto(!tourState.auto)"
+                        >
+                            <span
+                                class="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_2px_rgba(16,41,31,.3)] transition-[left]"
+                                :class="
+                                    tourState.auto
+                                        ? 'left-[21px]'
+                                        : 'left-[3px]'
+                                "
+                            />
+                        </button>
+                    </div>
+                </section>
+
+                <section class="border-t border-line px-4 pt-3 pb-2">
                     <h3 class="text-[12.5px] font-semibold text-ink">
                         Phím chung
                     </h3>

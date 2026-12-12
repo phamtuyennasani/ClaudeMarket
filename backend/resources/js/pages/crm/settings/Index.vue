@@ -219,7 +219,12 @@ const passwordOpen = ref(false);
         {{ action.errors.value.domain }}
     </Banner>
 
-    <section v-for="section in SECTIONS" :key="section.title" class="crm-panel">
+    <section
+        v-for="(section, index) in SECTIONS"
+        :key="section.title"
+        :data-tour="index === 0 ? 'settings-sections' : undefined"
+        class="crm-panel"
+    >
         <h2 class="crm-panel-title px-5 py-3.5">{{ section.title }}</h2>
         <div
             v-for="row in section.rows"
@@ -281,7 +286,7 @@ const passwordOpen = ref(false);
         </div>
     </section>
 
-    <section class="crm-panel">
+    <section data-tour="settings-owner" class="crm-panel">
         <h2 class="crm-panel-title px-5 py-3.5">Tài khoản đầu mối</h2>
         <div
             class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5"

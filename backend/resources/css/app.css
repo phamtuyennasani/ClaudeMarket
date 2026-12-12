@@ -847,3 +847,192 @@
         transition: none !important;
     }
 }
+
+/*
+| Hướng dẫn từng bước (Driver.js, lib/tourRunner.ts). Khung theo bảng nổi của CRM: nền thẻ, viền, bo 14px, bóng như
+| menu Trợ giúp; nút Tiếp là nút chính, Quay lại là nút phụ. Viết ngoài @layer và kèm hai lớp để thắng driver.css
+| (tệp đó không nằm trong lớp nào, thứ tự nạp cũng không chắc chắn).
+*/
+.driver-popover.crm-tour {
+    font-family: inherit;
+    color: var(--color-ink);
+    background-color: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    width: min(360px, calc(100vw - 24px));
+    min-width: 0;
+    max-width: none;
+    padding: 16px 18px 14px;
+    box-shadow: 0 18px 44px rgba(16, 41, 31, 0.24);
+}
+
+.crm-tour .driver-popover-title {
+    padding-right: 24px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--color-ink);
+}
+
+.crm-tour .driver-popover-description {
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--color-ink-2);
+}
+
+.crm-tour .driver-popover-description b {
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.crm-tour .driver-popover-close-btn {
+    top: 8px;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    font-size: 18px;
+    line-height: 28px;
+    color: var(--color-ink-4);
+}
+
+.crm-tour .driver-popover-close-btn:hover,
+.crm-tour .driver-popover-close-btn:focus-visible {
+    color: var(--color-ink);
+    background-color: var(--color-hover);
+}
+
+.crm-tour .driver-popover-footer {
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.crm-tour .driver-popover-progress-text {
+    font-size: 12px;
+    color: var(--color-ink-4);
+    white-space: nowrap;
+}
+
+.crm-tour .driver-popover-navigation-btns {
+    gap: 6px;
+}
+
+.crm-tour button.crm-tour-extra:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.crm-tour .driver-popover-navigation-btns button + button {
+    margin-inline-start: 0;
+}
+
+.crm-tour .driver-popover-footer button.driver-popover-footer-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 30px;
+    white-space: nowrap;
+    color: var(--color-ink-2);
+    background-color: var(--color-card);
+    border: 1px solid var(--color-border);
+}
+
+.crm-tour .driver-popover-footer button.driver-popover-footer-btn:hover {
+    background-color: var(--color-hover);
+}
+
+.crm-tour .driver-popover-footer button.driver-popover-next-btn {
+    color: #fff;
+    background-color: var(--color-brand);
+    border-color: var(--color-brand);
+}
+
+.crm-tour .driver-popover-footer button.driver-popover-next-btn:hover {
+    background-color: var(--color-brand-hover);
+}
+
+.crm-tour .driver-popover-footer button:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+}
+
+/* Nút phụ ở bước đầu của phần giới thiệu ("Tôi đã quen CRM, tắt hướng dẫn"): một dòng riêng dưới lời giải thích. */
+.crm-tour button.crm-tour-extra {
+    all: unset;
+    display: block;
+    margin-top: 10px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--color-ink-3);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.crm-tour button.crm-tour-extra:hover {
+    color: var(--color-ink);
+}
+
+.crm-tour .driver-popover-arrow {
+    border-width: 7px;
+}
+
+.crm-tour .driver-popover-arrow-side-left {
+    border-left-color: var(--color-card);
+}
+
+.crm-tour .driver-popover-arrow-side-right {
+    border-right-color: var(--color-card);
+}
+
+.crm-tour .driver-popover-arrow-side-top {
+    border-top-color: var(--color-card);
+}
+
+.crm-tour .driver-popover-arrow-side-bottom {
+    border-bottom-color: var(--color-card);
+}
+
+.crm-tour kbd {
+    display: inline-block;
+    min-width: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background-color: var(--color-subtle);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: center;
+    color: var(--color-ink-3);
+}
+
+.crm-tour .crm-tour-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.crm-tour .crm-tour-list li {
+    color: var(--color-ink-3);
+    font-size: 13px;
+}
+
+.crm-tour .crm-tour-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 1px;
+    font-size: 13.5px;
+}
+
+.crm-tour .crm-tour-item kbd + kbd {
+    margin-left: 3px;
+}
