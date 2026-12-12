@@ -744,7 +744,7 @@ Sạp nhận thông báo trên app. Admin nhận thông báo trên CRM.
 
 Các mục dưới đây là đề xuất, chưa được chủ dự án duyệt và không thuộc phạm vi đã thống nhất của tài liệu này.
 
-- Áp dụng AI (viết ngày 12/12/2026): điền sẵn phiếu nhập từ ảnh hoặc tin nhắn, cảnh báo giá báo và hao hụt bất thường, bản tóm tắt hằng ngày, hỏi số liệu bằng câu thường, nói để lên đơn. Chi tiết, rủi ro và các điểm cần quyết ở `DE_XUAT_NANG_CAP_AI.md`.
+- Áp dụng AI (viết ngày 12/12/2026): điền sẵn phiếu nhập từ ảnh hoặc tin nhắn, cảnh báo giá báo và hao hụt bất thường, bản tóm tắt hằng ngày, chatbot tra cứu trên CRM, nói để lên đơn. Chi tiết, rủi ro và các điểm cần quyết ở `DE_XUAT_NANG_CAP_AI.md`.
 
 ---
 

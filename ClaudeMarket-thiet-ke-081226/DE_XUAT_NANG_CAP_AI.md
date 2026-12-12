@@ -1,6 +1,7 @@
 # Đề xuất nâng cấp: áp dụng AI vào hệ thống CRM chợ đầu mối
 
 - **Ngày viết:** 12/12/2026.
+- **Cập nhật 12/12/2026:** viết lại H4 thành chatbot tra cứu trên CRM theo đề xuất của chủ dự án; đưa H4 lên nhóm làm trước.
 - **Tình trạng:** đề xuất, **chưa duyệt**, chưa viết dòng mã nào. Không thuộc phạm vi đã thống nhất trong `PLAN_CRM_FLUTTER_V2.md`.
 - **Căn cứ:** plan V2, `TIEN_DO_CRM.md` và cấu trúc mã ở `backend/`, `app_sap/` ngày 12/12/2026. Chưa thử mô hình AI nào với dữ liệu thật, nên mọi nhận định về độ chính xác và chi phí dưới đây là dự đoán cần kiểm ở bước thử (mục 5).
 - **Hiện trạng:** hệ thống chưa dùng AI ở đâu. `composer.json`, `package.json`, `pubspec.yaml` không có thư viện AI, nhận giọng nói hay đọc chữ trong ảnh.
@@ -9,14 +10,14 @@
 
 ## 1. Tóm tắt
 
-Có bảy hướng. Hai hướng đáng làm trước là **H1** (đỡ công nhập liệu hằng ngày của Admin) và **H2 + H3** (soi đúng chỗ đầu mối dễ mất tiền là giá báo và hao hụt).
+Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu, đỡ phải vào từng trang rồi lọc; do chủ dự án đề xuất), **H1** (đỡ công nhập liệu hằng ngày của Admin) và **H2 + H3** (soi đúng chỗ đầu mối dễ mất tiền là giá báo và hao hụt).
 
 | Mã | Việc AI làm | Ai lợi | Cỡ việc | Dùng được ngay? | Đề nghị |
 |---|---|---|---|---|---|
 | H1 | Điền sẵn phiếu nhập từ ảnh giấy giao hàng hoặc tin nhắn dán vào | Admin | Vừa | Có | Làm trước |
 | H2 | Cảnh báo giá báo, hao hụt, chi trong ca, đảo thu nợ bất thường | Admin | Vừa | Cần vài tuần dữ liệu thật | Làm trước, cùng H3 |
 | H3 | Bản tóm tắt hằng ngày bằng tiếng Việt, gửi qua thông báo đẩy | Admin | Nhỏ | Có | Làm trước, cùng H2 |
-| H4 | Hỏi số liệu bằng câu thường trên CRM | Admin | Vừa đến lớn | Có | Sau H1 đến H3 |
+| H4 | Chatbot tra cứu trên CRM: "sạp nào chưa chốt hôm nay?", "cô Ba nợ bao nhiêu?" | Admin | Vừa (mức 1) | Có | Làm trước |
 | H5 | Sạp nói để lên đơn | Sạp | Lớn | Phải thử ở chợ thật | Để sau |
 | H6 | Gợi ý lượng nhập, giá bán mặc định, chấm rủi ro nợ khách sỉ | Admin, sạp | Lớn | Chưa, cần vài tháng dữ liệu | Để sau |
 | H7 | Đọc ảnh, video nhận hàng để đếm thùng, chấm chất lượng | Admin | Lớn | Không | Không nên làm |
@@ -28,7 +29,7 @@ Có bảy hướng. Hai hướng đáng làm trước là **H1** (đỡ công nh
 1. **AI không ghi sổ.** AI chỉ soạn nháp hoặc diễn giải. Tiền, tồn, lợi nhuận vẫn do máy chủ tính như hiện nay; thao tác vào sổ phải có người bấm xác nhận.
 2. **Không có AI thì hệ thống vẫn chạy đủ.** Gọi AI lỗi, chậm hay hết tiền thì người dùng làm tay như bây giờ. Không màn nào bị chặn vì AI.
 3. **Giữ nguyên phân quyền.** AI chỉ nhận đúng dữ liệu mà người đang dùng được xem. Tính năng cho sạp không bao giờ nhận giá vốn. Trên CRM, nhân viên đầu mối không có quyền giá vốn hoặc bị giới hạn sạp thì AI cũng bị giới hạn y như vậy (theo `CrmAccess`).
-4. **Gửi ra ngoài ít nhất có thể.** Mỗi hướng ghi rõ dữ liệu nào rời máy chủ. Mặc định không gửi tên khách sỉ và số nợ của từng khách.
+4. **Gửi ra ngoài ít nhất có thể.** Mỗi hướng ghi rõ dữ liệu nào rời máy chủ. Mặc định không gửi số nợ của từng khách; tên khách chỉ rời máy chủ khi người dùng tự gõ vào câu hỏi của chatbot (H4).
 5. **Khóa API chỉ nằm trên máy chủ** (`.env` của VPS). App sạp và trình duyệt gọi máy chủ, không gọi thẳng dịch vụ AI.
 6. **Bật tắt được.** Mỗi hướng một công tắc trong `.env`, mặc định tắt, theo cách đang làm với `MARKET_WHOLESALE_STAFF`.
 7. **Có trần chi phí.** Giới hạn số lượt gọi AI theo người dùng và theo ngày, bên cạnh giới hạn tần suất sẵn có.
@@ -118,15 +119,67 @@ Có bảy hướng. Hai hướng đáng làm trước là **H1** (đỡ công nh
 1. Gửi lúc mấy giờ? Ca mang tên một ngày và sạp thường chốt ca buổi sáng, nên có hai lựa chọn: một giờ cố định, hoặc ngay khi sạp cuối cùng chốt ca.
 2. Chấp nhận để số lợi nhuận đầu mối rời máy chủ không? Nếu không, bản tóm tắt chỉ nói về doanh thu sạp và các việc cần làm.
 
-### H4. Hỏi số liệu bằng câu thường
+### H4. Chatbot tra cứu trên CRM
 
-**Việc AI làm.** Một ô hỏi trên CRM: "tuần này sạp nào lời nhất?", "cà chua còn lô nào tồn quá 2 ngày?", "anh Tư còn nợ bao nhiêu phiếu?". AI chọn báo cáo phù hợp, lấy số từ máy chủ rồi trả lời kèm liên kết tới trang báo cáo đó.
+Viết lại ngày 12/12/2026 theo đề xuất của chủ dự án: một chatbot ngay trong CRM để hỏi thông tin đang có trong CRM, đỡ phải vào từng trang chi tiết rồi lọc.
 
-**Cách làm an toàn.** AI không được viết SQL. AI chỉ được gọi một danh sách hàm cố định bọc quanh các dịch vụ báo cáo sẵn có (`StallReportService`, `HubProfitService`, `ReportBuilder`, `PayableService`, tồn kho), mỗi hàm đã kiểm quyền theo `CrmAccess` và giữ giới hạn `report_row_limit`.
+**Việc chatbot làm.** Người dùng CRM gõ một câu, chatbot trả ngay con số kèm liên kết tới trang chi tiết đã lọc sẵn. Chatbot chỉ tra cứu, không thao tác: không chốt ca thay, không đánh dấu đã trả, không sửa gì.
 
-**Rủi ro.** Câu trả lời sai mà nghe có vẻ đúng. Chặn bằng cách luôn hiện kèm bảng số gốc và liên kết báo cáo. Với một đầu mối và vài sạp, các trang báo cáo hiện có đã trả lời được phần lớn câu hỏi, nên lợi ích thật cần cân lại sau khi dùng H3 một thời gian.
+| Câu hỏi mẫu | Lấy từ đâu | Quyền cần có |
+|---|---|---|
+| "Sạp nào chưa chốt hôm nay?" | `TodoService` (ca đến hạn chưa chốt) | Ca và chốt ca |
+| "Ca nào chưa xác nhận?" | `TodoService` (ca chưa xác nhận) | Ca và chốt ca |
+| "Cô Ba nợ bao nhiêu?" | Sổ nợ khách sỉ của sạp | Khách của sạp |
+| "Chú Tư thiếu bao nhiêu tiền?" | Sổ nợ khách sỉ, hoặc công nợ nhà cung cấp nếu chú Tư là nhà cung cấp | Khách của sạp; Nhà cung cấp (cần quyền giá vốn) |
+| "Mình còn nợ anh Năm bao nhiêu?" | `PayableService` | Nhà cung cấp, quyền giá vốn |
+| "Phiếu nào chưa có giá báo?" | `TodoService` (phiếu thiếu giá báo) | Phiếu nhập hàng |
+| "Sạp A1 còn bao nhiêu cà chua?" | Tồn kho theo sạp và sản phẩm | Tồn kho |
+| "Hôm nay sạp A2 bán được bao nhiêu?" | `StallReportService` | Báo cáo doanh thu sạp |
+| "Tuần này đầu mối lời bao nhiêu?" | `HubProfitService` | Lợi nhuận đầu mối, quyền giá vốn |
 
-**Dữ liệu rời máy chủ.** Câu hỏi và kết quả của các hàm được gọi, tùy câu hỏi mà có thể gồm giá vốn, tên khách, số nợ. Đây là hướng gửi nhiều dữ liệu ra ngoài nhất.
+**Cách chạy đề nghị (mức 1): AI chỉ hiểu câu hỏi, máy chủ trả số.**
+
+1. Người dùng gõ câu hỏi.
+2. Máy chủ gửi cho AI: câu hỏi, tên các sạp, và danh sách hàm tra cứu mà người này được phép dùng. AI trả về tên hàm và tham số (tên người, sạp, sản phẩm, khoảng ngày). AI không viết SQL và không thấy dữ liệu.
+3. Máy chủ kiểm quyền theo `CrmAccess`, tìm tên bằng cột `search_name` sẵn có (đã bỏ dấu), chạy hàm rồi tự vẽ kết quả thành thẻ hoặc bảng trong khung chat, kèm nút "Mở trang chi tiết".
+
+Hệ quả của cách này:
+
+- Số nợ, doanh thu, giá vốn **không rời máy chủ**. Thứ gửi ra ngoài chỉ là câu người dùng gõ.
+- AI **không thể bịa số**, vì AI không viết ra con số nào; số do máy chủ tính như các trang hiện có.
+- Mỗi lượt hỏi gửi đi rất ngắn nên rẻ và nhanh.
+- Giới hạn: chatbot không viết được nhận xét, không trả lời được câu cần ghép nhiều báo cáo ("vì sao tuần này sạp A1 lời ít hơn?"). Câu ngoài bộ hàm thì chatbot nói rõ là chưa tra được và gợi ý các câu hỏi mẫu, không đoán.
+
+**Mức 2, để sau và cần quyết riêng.** Gửi cả kết quả tra cứu cho AI để trả lời tự do, so sánh, nhận xét. Đổi lại giá vốn, tên khách và số nợ rời máy chủ, và có rủi ro AI diễn giải sai con số.
+
+**Quy tắc.**
+
+- **Trùng tên.** Khách sỉ là riêng của từng sạp, nên "chú Tư" có thể là nhiều người ở nhiều sạp, và có thể trùng tên một nhà cung cấp. Chatbot liệt kê mọi kết quả khớp (tên, sạp, là khách của sạp hay nhà cung cấp, số nợ) để người dùng chọn, không tự đoán.
+- **Từ xưng hô.** Tên lưu trong CRM có thể là "Tư" hoặc "Chú Tư". Tìm theo cả cụm trước, không ra thì bỏ từ xưng hô (chú, cô, anh, chị, bà, ông) rồi tìm lại.
+- **Thẻ kết quả ghi rõ đang trả lời cái gì**, ví dụ "Nợ của khách Cô Ba, sạp A1, tính đến 12/12/2026". Nhờ vậy AI hiểu sai câu hỏi thì người dùng thấy ngay.
+- **Phân quyền.** Chatbot chỉ được gọi hàm của những chức năng người dùng có quyền xem; hàm có giá vốn chỉ dành cho người có quyền giá vốn; nhân viên đầu mối chỉ thấy sạp trong phạm vi của mình.
+- **Hỏi nối tiếp** ("còn sạp A2 thì sao?"): gửi kèm vài câu hỏi trước và hàm đã chọn, không gửi kết quả.
+- **Khi AI tắt hoặc lỗi:** ô này vẫn tìm được theo tên khách, nhà cung cấp, sạp, sản phẩm và hiện thẻ tóm tắt. Phần tìm theo tên không cần AI.
+
+**Chạm vào đâu.**
+
+- CRM: một nút ở khung trang (`resources/js/components/crm/shell`), mở ngăn kéo chat dùng `Drawer.vue`. CRM đã cài được thành ứng dụng nên dùng được trên điện thoại; muốn nói thay gõ thì dùng nút micro của bàn phím điện thoại, không cần làm thêm.
+- Máy chủ: một đường dẫn `crm.*` mới và bộ hàm tra cứu, mỗi hàm bọc quanh một dịch vụ sẵn có (`TodoService`, `PayableService`, `StallReportService`, `HubProfitService`, tồn kho, sổ nợ khách). Bản đầu khoảng 8 đến 10 hàm.
+
+**Dữ liệu rời máy chủ (mức 1).** Câu người dùng gõ (có thể chứa tên người), tên các sạp, tên và mô tả các hàm tra cứu. Không có số tiền, không có giá.
+
+**Rủi ro.**
+
+- AI chọn nhầm hàm hoặc nhầm người. Chặn bằng thẻ kết quả ghi rõ đối tượng và bằng bước chọn khi trùng tên.
+- Người dùng hỏi câu ngoài bộ hàm nhiều lần sẽ thấy chatbot kém. Vì vậy bộ hàm đầu tiên phải lấy từ câu hỏi thật (câu 1 bên dưới).
+
+**Cần chủ dự án trả lời.**
+
+1. Liệt kê 20 đến 30 câu thật sự hay hỏi nhất trong ngày. Bộ hàm đầu tiên làm theo danh sách này.
+2. "Chú Tư thiếu bao nhiêu tiền" là khách nợ sạp, hay nhà cung cấp mà đầu mối còn nợ, hay cả hai tùy người?
+3. Mức 1 (chỉ tra cứu, trả thẻ số) đã đủ chưa, hay cần mức 2 (trả lời tự do, có nhận xét)?
+4. Nhân viên đầu mối có được dùng chatbot không, hay chỉ chủ đầu mối?
+5. Có cần lưu lại lịch sử hỏi đáp không? Đề nghị: không lưu nội dung, chỉ đếm số lượt để đặt trần chi phí.
 
 ### H5. Sạp nói để lên đơn
 
@@ -154,10 +207,10 @@ Gợi ý lượng nhập ngày mai cho từng sạp, giá bán mặc định, v�
 
 ## 4. Chi phí và hạ tầng
 
-- **Trả theo lượt gọi.** Tiền tính theo độ dài nội dung gửi đi và nhận về; lượt có ảnh tốn hơn lượt chỉ có chữ. Chưa có con số: phải đo ở bước 0 rồi nhân với số phiếu mỗi ngày (H1) và số lần tóm tắt (H3, một lần mỗi ngày).
+- **Trả theo lượt gọi.** Tiền tính theo độ dài nội dung gửi đi và nhận về; lượt có ảnh tốn hơn lượt chỉ có chữ. Chưa có con số: phải đo ở bước 0 rồi nhân với số phiếu mỗi ngày (H1), số câu hỏi mỗi ngày (H4) và số lần tóm tắt (H3, một lần mỗi ngày). H4 mức 1 là loại rẻ nhất vì mỗi lượt chỉ gửi một câu hỏi ngắn.
 - **Không chạy mô hình trên VPS.** Máy có 3,8 GB RAM và dùng chung với trang khác, nên chỉ gọi dịch vụ AI qua API.
-- **Hàng đợi.** Lượt gọi AI chậm (vài giây đến vài chục giây) nên chạy qua hàng đợi `database` sẵn có đối với H3; H1 gọi trực tiếp và hiện trạng thái đang đọc.
-- **Nhà cung cấp AI.** Chưa chọn. Cần mô hình đọc được ảnh và tiếng Việt cho H1. Chọn sau bước 0, dựa trên tỷ lệ đọc đúng và giá.
+- **Hàng đợi.** Lượt gọi AI chậm (vài giây đến vài chục giây) nên chạy qua hàng đợi `database` sẵn có đối với H3; H1 và H4 gọi trực tiếp và hiện trạng thái đang xử lý.
+- **Nhà cung cấp AI.** Chưa chọn. Cần mô hình đọc được ảnh và tiếng Việt cho H1; H4 mức 1 chỉ cần hiểu câu hỏi tiếng Việt ngắn nên mô hình nhỏ có thể đủ. Chọn sau bước 0, dựa trên tỷ lệ đọc đúng và giá.
 
 ---
 
@@ -165,18 +218,20 @@ Gợi ý lượng nhập ngày mai cho từng sạp, giá bán mặc định, v�
 
 | Bước | Nội dung | Kết quả để quyết định |
 |---|---|---|
-| 0 | Thử ngoài hệ thống: lấy 10 đến 20 giấy giao hàng và tin nhắn thật, cho AI đọc cùng danh mục thật, đếm số dòng đúng | Tỷ lệ đọc đúng và giá mỗi phiếu. Thấp thì bỏ H1 |
-| 1 | H1 trên CRM | Admin lập phiếu nhanh hơn hay không, sau một tuần dùng |
-| 2 | H2 bằng quy tắc, chưa cần AI; song song gom dữ liệu thật để đặt ngưỡng | Số cảnh báo đúng trên tổng số cảnh báo |
-| 3 | H3 | Chủ đầu mối có đọc bản tóm tắt hằng ngày không |
-| 4 | H4, nếu sau bước 3 vẫn thấy cần | |
-| Sau | H5, H6 | Xem lại khi có dữ liệu và ý kiến của sạp |
+| 0 | Thử ngoài hệ thống, hai việc: (a) chủ dự án liệt kê 20 đến 30 câu hay hỏi, cho AI chọn hàm tra cứu cho từng câu, đếm số câu chọn đúng; (b) lấy 10 đến 20 giấy giao hàng và tin nhắn thật, cho AI đọc cùng danh mục thật, đếm số dòng đúng | Tỷ lệ đúng và giá mỗi lượt của H4 và H1. Thấp ở hướng nào thì bỏ hướng đó |
+| 1 | H4 mức 1 trên CRM, bộ hàm theo danh sách câu hỏi ở bước 0 | Sau một tuần: số câu chatbot trả được trên tổng số câu đã hỏi |
+| 2 | H1 trên CRM | Admin lập phiếu nhanh hơn hay không, sau một tuần dùng |
+| 3 | H2 bằng quy tắc, chưa cần AI; song song gom dữ liệu thật để đặt ngưỡng | Số cảnh báo đúng trên tổng số cảnh báo |
+| 4 | H3 | Chủ đầu mối có đọc bản tóm tắt hằng ngày không |
+| Sau | H4 mức 2, H5, H6 | Xem lại khi có dữ liệu và ý kiến của người dùng |
+
+H4 đứng trước H1 vì giá trị của H4 đã được chủ dự án nêu trực tiếp, còn giá trị của H1 phụ thuộc vào câu hỏi 1 của H1 (Admin hiện biết hàng về qua đâu). Hai hướng không phụ thuộc nhau nên đổi thứ tự được.
 
 ---
 
 ## 6. Các điểm chủ dự án cần quyết
 
 1. Có làm hay không, và bắt đầu từ hướng nào.
-2. Dữ liệu nào được phép gửi tới dịch vụ AI bên ngoài: chỉ danh mục và ảnh giấy giao hàng (H1); thêm số tổng hợp có lợi nhuận đầu mối (H3); thêm giá vốn, tên khách, số nợ theo từng câu hỏi (H4).
+2. Dữ liệu nào được phép gửi tới dịch vụ AI bên ngoài: câu hỏi người dùng gõ, có thể chứa tên người (H4 mức 1); danh mục và ảnh giấy giao hàng (H1); số tổng hợp có lợi nhuận đầu mối (H3); giá vốn, tên khách, số nợ theo từng câu hỏi (H4 mức 2).
 3. Ngân sách mỗi tháng cho AI, để đặt trần số lượt gọi.
-4. Các câu hỏi riêng của H1, H2, H3, H5 ở mục 3.
+4. Các câu hỏi riêng của H1, H2, H3, H4, H5 ở mục 3.
