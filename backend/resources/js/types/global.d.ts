@@ -1,4 +1,5 @@
 import type { Directive } from 'vue';
+import type { PushConfig } from '@/lib/push';
 import type { Auth, Flash, Nav } from '@/types/auth';
 
 // Extend ImportMeta interface for Vite...
@@ -20,6 +21,8 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             nav: Nav;
+            /** Cấu hình Firebase để bật thông báo đẩy trên trình duyệt; null khi máy chủ chưa cài. */
+            push: PushConfig | null;
             flash: Flash;
             sidebarOpen: boolean;
             [key: string]: unknown;

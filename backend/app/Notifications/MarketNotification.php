@@ -7,7 +7,8 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Thông báo nghiệp vụ lưu trong hộp thư trên máy chủ, dùng chung cho app và CRM.
- * Nhân viên sạp còn nhận thông báo đẩy trên máy (tiêu đề và nội dung như trong hộp thư), xem {@see PushChannel}.
+ * Người nhận còn thấy thông báo đẩy (tiêu đề và nội dung như trong hộp thư) trên máy đã đăng ký: nhân viên sạp
+ * trên app, người dùng CRM trên trình duyệt đã bật thông báo, xem {@see PushChannel}.
  */
 class MarketNotification extends Notification
 {

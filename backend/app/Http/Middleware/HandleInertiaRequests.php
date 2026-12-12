@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\TodoService;
+use App\Support\Push\WebPush;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -64,6 +65,8 @@ class HandleInertiaRequests extends Middleware
                 'todo' => fn (): ?array => $user === null ? null : app(TodoService::class)->counts($user),
                 'unread_notifications' => fn (): ?int => $user?->unreadNotifications()->count(),
             ],
+            // Cấu hình Firebase để trình duyệt đăng ký nhận thông báo đẩy; null khi máy chủ chưa cài (lib/push.ts).
+            'push' => fn (): ?array => $user === null ? null : WebPush::config(),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

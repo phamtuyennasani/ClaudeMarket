@@ -2,6 +2,7 @@
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { onClickOutside } from '@vueuse/core';
 import { computed, ref } from 'vue';
+import PushToggle from '@/components/crm/shell/PushToggle.vue';
 import { dateTime } from '@/lib/format';
 import { IconArrow, IconBell } from '@/lib/icons';
 import {
@@ -135,6 +136,8 @@ function openItem(item: NotificationItem) {
                     Đánh dấu đã đọc hết
                 </button>
             </div>
+
+            <PushToggle />
 
             <div class="max-h-[360px] overflow-y-auto">
                 <div

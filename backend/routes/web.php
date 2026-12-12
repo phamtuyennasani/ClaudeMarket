@@ -15,6 +15,7 @@ use App\Http\Controllers\Crm\SaleController;
 use App\Http\Controllers\Crm\ShiftController;
 use App\Http\Controllers\Crm\StockController;
 use App\Http\Controllers\Crm\System\ActivityController;
+use App\Http\Controllers\Crm\System\BrowserPushController;
 use App\Http\Controllers\Crm\System\NotificationController;
 use App\Http\Controllers\Crm\System\SettingsController;
 use App\Http\Controllers\Crm\System\TeamController;
@@ -154,6 +155,13 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::get('/notifications/recent', [NotificationController::class, 'recent'])->name('notifications.recent');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    // Bấm vào thông báo đẩy của trình duyệt: đánh dấu đã đọc rồi chuyển tới chứng từ.
+    Route::get('/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
+    // Trình duyệt đăng ký, gỡ đăng ký nhận thông báo đẩy (nút ở chuông trên thanh trên).
+    Route::put('/push-installations/{installation}', [BrowserPushController::class, 'update'])
+        ->middleware('throttle:30,1')->name('push-installations.update');
+    Route::delete('/push-installations/{installation}', [BrowserPushController::class, 'destroy'])
+        ->middleware('throttle:30,1')->name('push-installations.destroy');
     // Thông báo gửi hàng loạt tới nhân viên các sạp: giới hạn để một tài khoản không dội thông báo liên tục.
     Route::post('/announcements', [NotificationController::class, 'announce'])
         ->middleware(['crm.can:notifications,act', 'throttle:10,1'])->name('announcements.store');

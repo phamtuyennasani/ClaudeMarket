@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Models\PushInstallation;
+use App\Services\PushInstallations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -13,47 +13,26 @@ use Illuminate\Http\Request;
 class PushInstallationController extends ApiController
 {
     /** Số máy nhận thông báo tối đa của một tài khoản. */
-    public const MAX_PER_USER = 10;
+    public const MAX_PER_USER = PushInstallations::MAX_PER_USER;
 
     public function update(Request $request, string $installation): JsonResponse
     {
         $request->merge(['installation_id' => $installation]);
 
-        $data = $request->validate([
+        $request->validate([
             'installation_id' => ['required', 'uuid'],
             'platform' => ['required', 'in:android,ios,ipados'],
             'fid' => ['nullable', 'string', 'max:4096'],
             'permission_status' => ['required', 'in:authorized,provisional,denied,not_determined'],
         ]);
 
-        $user = $this->user($request);
-
-        // Mỗi tài khoản giữ tối đa MAX_PER_USER máy nhận thông báo, bỏ máy lâu không thấy nhất.
-        // Không giới hạn thì một tài khoản bị lộ đăng ký được vô số mã máy giả, mỗi thông báo
-        // sau đó phải gửi tới từng mã một.
-        $stale = PushInstallation::query()
-            ->where('user_id', $user->id)
-            ->where('installation_id', '!=', $data['installation_id'])
-            ->orderByDesc('last_seen_at')
-            ->orderByDesc('id')
-            ->offset(self::MAX_PER_USER - 1)
-            ->limit(1000)
-            ->pluck('id');
-
-        if ($stale->isNotEmpty()) {
-            PushInstallation::query()->whereKey($stale->all())->delete();
-        }
-
-        $record = PushInstallation::query()->updateOrCreate(
-            ['installation_id' => $data['installation_id']],
-            [
-                'user_id' => $user->id,
-                'token_id' => $this->deviceToken($request)?->getKey(),
-                'platform' => $data['platform'],
-                'fid' => $data['fid'] ?? null,
-                'permission_status' => $data['permission_status'],
-                'last_seen_at' => now(),
-            ],
+        $record = PushInstallations::register(
+            $this->user($request),
+            $installation,
+            $request->string('platform')->toString(),
+            $request->filled('fid') ? $request->string('fid')->toString() : null,
+            $request->string('permission_status')->toString(),
+            $this->deviceToken($request)?->getKey(),
         );
 
         return response()->json([
@@ -65,10 +44,7 @@ class PushInstallationController extends ApiController
 
     public function destroy(Request $request, string $installation): JsonResponse
     {
-        PushInstallation::query()
-            ->where('installation_id', $installation)
-            ->where('user_id', $this->user($request)->id)
-            ->delete();
+        PushInstallations::remove($this->user($request), $installation);
 
         return response()->json(['message' => 'Đã gỡ đăng ký nhận thông báo của máy này.']);
     }

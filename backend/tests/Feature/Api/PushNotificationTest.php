@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * Thông báo đẩy qua Firebase: gửi kèm mọi thông báo vào hộp thư của nhân viên sạp có máy đã đăng ký.
+ * Thông báo đẩy qua Firebase: gửi kèm mọi thông báo vào hộp thư của người có máy đã đăng ký (nhân viên sạp
+ * trên app, người dùng CRM trên trình duyệt; phần của CRM xem thêm Crm\BrowserPushTest).
  * Google được giả bằng Http::fake; khóa service account là cặp khóa RSA tạo riêng cho bài thử.
  */
 class PushNotificationTest extends MarketTestCase
@@ -233,13 +234,34 @@ class PushNotificationTest extends MarketTestCase
         $this->assertFalse(app(FcmClient::class)->configured());
     }
 
-    public function test_wholesaler_notifications_are_not_pushed(): void
+    public function test_wholesaler_notifications_are_pushed_to_their_browsers_with_a_link(): void
     {
         $this->configure($this->credentialsPath);
         $this->fakeGoogle();
         $admin = User::factory()->create(['phone' => '0901555001']);
         $admin->forceFill(['role' => UserRole::Admin])->save();
-        $this->device($admin, 'token-cua-dau-moi');
+        PushInstallation::query()->create([
+            'installation_id' => (string) Str::uuid(), 'user_id' => $admin->id, 'platform' => 'web',
+            'fid' => 'fid-trinh-duyet-dau-moi', 'permission_status' => 'authorized',
+        ]);
+
+        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.');
+        $this->finishRequest();
+
+        $inbox = $admin->notifications()->firstOrFail();
+        $messages = $this->sentMessages();
+        $this->assertCount(1, $messages);
+        $this->assertSame('fid-trinh-duyet-dau-moi', $messages[0]['fid']);
+        // Người dùng CRM có thêm đường dẫn để service worker mở khi bấm; app sạp không có (bài thử đầu).
+        $this->assertSame("/notifications/{$inbox->id}/open", $messages[0]['data']['url']);
+    }
+
+    public function test_a_crm_user_without_a_registered_browser_is_not_pushed(): void
+    {
+        $this->configure($this->credentialsPath);
+        $this->fakeGoogle();
+        $admin = User::factory()->create(['phone' => '0901555001']);
+        $admin->forceFill(['role' => UserRole::Admin])->save();
 
         Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.');
         $this->finishRequest();

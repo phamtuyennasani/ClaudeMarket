@@ -16,12 +16,14 @@ use App\Services\Crm\CrmAccess;
 use App\Services\Notifier;
 use App\Support\MarketTime;
 use App\Support\Push\FcmClient;
+use App\Support\Push\WebPush;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -124,6 +126,32 @@ class NotificationController extends CrmController
         $model->markAsRead();
 
         return back();
+    }
+
+    /**
+     * Bấm vào thông báo đẩy của trình duyệt: đánh dấu đã đọc rồi mở chứng từ của thông báo, như bấm ở chuông.
+     * Thông báo không còn hoặc của người khác (đổi tài khoản trên cùng trình duyệt) thì về trang Thông báo.
+     */
+    public function open(Request $request, string $notification): RedirectResponse
+    {
+        /** @var DatabaseNotification|null $model */
+        $model = Str::isUuid($notification)
+            ? $this->user($request)->notifications()->whereKey($notification)->first()
+            : null;
+
+        if ($model === null) {
+            return redirect('/notifications');
+        }
+
+        $model->markAsRead();
+
+        /** @var array<string, mixed> $payload */
+        $payload = $model->data;
+
+        return redirect(WebPush::target(
+            (string) ($payload['kind'] ?? ''),
+            is_array($payload['data'] ?? null) ? $payload['data'] : [],
+        ));
     }
 
     public function readAll(Request $request): RedirectResponse

@@ -1,8 +1,11 @@
-# Thông báo đẩy qua Firebase (Android)
+# Thông báo đẩy qua Firebase (Android và trình duyệt của CRM)
 
 Mọi thông báo vào hộp thư của nhân viên sạp đều được đẩy ra máy Android đã đăng nhập app, kể cả thông báo chung soạn
 ở CRM. Thông báo hiện trên màn khóa với tiêu đề và nội dung như trong hộp thư; bấm vào thì app mở đúng thông báo đó
-(đánh dấu đã đọc, mở chứng từ liên quan). Đầu mối đọc thông báo trên CRM nên không có thông báo đẩy.
+(đánh dấu đã đọc, mở chứng từ liên quan).
+
+Người dùng CRM (chủ và nhân viên đầu mối) nhận thông báo đẩy trên trình duyệt đã bật thông báo, kể cả khi chưa mở
+CRM: xem phần "Trình duyệt của người dùng CRM" bên dưới.
 
 Chưa cài Firebase thì mọi thứ vẫn chạy: thông báo vẫn vào hộp thư, app không hỏi quyền thông báo, CRM ghi rõ "chưa
 có thông báo đẩy" trong hộp soạn thông báo chung.
@@ -98,8 +101,80 @@ Thêm loại mới chỉ cần gửi qua `Notifier::stall(...)`: kênh đẩy đ
 - **Đăng xuất, khóa tài khoản, đặt lại mật khẩu, đổi tài khoản trên cùng máy**: máy chủ gỡ máy khỏi danh sách theo
   phiên đăng nhập (đã có từ trước), hoặc gắn máy sang người mới đăng nhập.
 
+## Trình duyệt của người dùng CRM
+
+Mọi thông báo vào chuông của người dùng CRM (sạp nhận hàng, nhận thiếu, chốt ca, nhắc việc...) được đẩy ra các trình
+duyệt mà người đó đã bật thông báo. Đã cài CRM thành ứng dụng (PWA) thì thông báo hiện cả khi chưa mở CRM; bấm vào thì
+CRM mở đúng phiếu nhập hoặc ca đó và đánh dấu đã đọc.
+
+### Cài đặt (một lần cho mỗi dự án Firebase)
+
+Đã làm ngày 12/12/2026 với dự án CrmMarket: Web app tên "CRM", ba giá trị nằm trong `.env` của máy phát triển.
+Máy chủ khác (VPS) chỉ cần chép ba dòng `FCM_WEB_*` đó sang rồi làm bước 4. Dự án mới thì làm từ bước 1.
+
+1. Firebase console, dự án đang dùng cho app (CrmMarket), **Project settings**, thẻ **General**, mục **Your apps**,
+   bấm **Add app** rồi chọn **Web** (biểu tượng `</>`). Đặt tên, ví dụ "CRM". Không cần bật Firebase Hosting.
+2. Firebase hiện đoạn `firebaseConfig`. Chép ba giá trị vào `backend/.env`:
+
+   ```
+   FCM_WEB_API_KEY=<apiKey>
+   FCM_WEB_APP_ID=<appId>
+   FCM_WEB_SENDER_ID=<messagingSenderId>
+   ```
+
+   Ba giá trị này vốn công khai (nằm trong mã trang web), không phải khóa bí mật. `projectId` máy chủ tự lấy từ tệp
+   service account (`FCM_CREDENTIALS`), nên Web app phải thuộc cùng dự án với tệp khóa đó.
+3. Không bắt buộc: thẻ **Cloud Messaging**, mục **Web Push certificates**, bấm **Generate key pair** rồi chép khóa vào
+   `FCM_WEB_VAPID_KEY`. Để trống thì Firebase dùng khóa mặc định của họ. Đổi khóa sau khi đã có người bật thông báo thì
+   các trình duyệt đó phải tắt rồi bật lại.
+4. Máy chủ thật: `php artisan config:cache`, dựng lại giao diện (`npm run build`), khởi động lại. CRM phải chạy HTTPS
+   (ở máy phát triển thì `localhost` cũng được).
+5. Gửi thử báo "API disabled" thì bật **FCM Registration API** của dự án trong Google Cloud console (dự án mới thường
+   đã bật sẵn).
+
+### Bật trên từng máy
+
+Mở CRM bằng bản dựng (không phải `vp dev`), bấm chuông trên thanh trên, bấm **Bật thông báo** rồi cho phép khi trình
+duyệt hỏi. Mỗi người bật riêng trên từng trình duyệt; tắt bằng nút **Tắt** ở cùng chỗ.
+
+| Máy | Chưa mở CRM có nhận không |
+|---|---|
+| Windows, Chrome hoặc Edge | Có, khi trình duyệt còn chạy nền (mục "tiếp tục chạy ứng dụng nền khi đã đóng" trong cài đặt trình duyệt) |
+| Mac, Chrome hoặc Edge | Có, khi trình duyệt còn đang chạy (đóng hết cửa sổ vẫn tính); thoát hẳn bằng ⌘Q thì nhận khi mở lại |
+| Mac, Safari, cài bằng "Add to Dock" | Có, kể cả khi không mở gì |
+| iPhone, iPad | Chỉ khi đã thêm CRM vào màn hình chính và mở từ biểu tượng đó (iOS 16.4 trở lên) |
+
+Máy tắt hoặc trình duyệt không chạy quá 3 ngày thì các thông báo trong lúc đó không dội lên nữa (`FcmClient::WEB_TTL`);
+chúng vẫn nằm ở chuông của CRM.
+
+### Thử
+
+```
+php artisan market:push-test <số điện thoại đăng nhập CRM>
+```
+
+Lệnh gửi một thông báo thử tới mọi trình duyệt đã bật của người đó và in kết quả từng máy. Thử thật: đóng CRM, dùng app
+sạp chốt một ca; máy của đầu mối hiện "Sạp đã chốt ca", bấm vào thì mở ca đó.
+
+### Cách chạy
+
+- **Trình duyệt** (`resources/js/lib/push.ts`): bấm Bật thì xin quyền thông báo, đăng ký với Firebase bằng service
+  worker của CRM (`public_html/sw.js`, không cần `firebase-messaging-sw.js`), nhận Firebase Installation ID ở
+  `onRegistered` rồi gửi `PUT /push-installations/{mã cài đặt}`. Mã cài đặt là UUID tạo một lần cho mỗi trình duyệt,
+  lưu ở localStorage; lựa chọn bật, tắt lưu theo từng tài khoản. Mỗi lần mở CRM mà đang bật thì đăng ký lại ngầm.
+- **Service worker** (`public_html/sw.js`): sự kiện `push` hiện thông báo và báo các cửa sổ CRM đang mở cập nhật số trên
+  chuông; `notificationclick` mở `data.url` (`/notifications/{mã}/open`) trong cửa sổ CRM đang mở, hoặc mở cửa sổ mới.
+  Sửa tệp này thì đổi `VERSION`.
+- **Máy chủ**: cùng `PushChannel`, `SendPushNotification` và `FcmClient` với app; trình duyệt ghi ở
+  `push_installations` với nền tảng `web`. `GET /notifications/{mã}/open` đánh dấu đã đọc rồi chuyển tới chứng từ
+  (`WebPush::target`, phải khớp `notificationTarget()` ở `resources/js/lib/notifications.ts`).
+- **Khi nào trình duyệt thôi nhận**: bấm Tắt; đăng xuất CRM trên trình duyệt đó; người khác đăng nhập CRM trên cùng
+  trình duyệt; đổi mật khẩu ở máy khác; tài khoản bị khóa hoặc bị đặt lại mật khẩu; Firebase báo mã hết hiệu lực
+  (xóa dữ liệu trang, gỡ ứng dụng). Phiên CRM hết hạn thì **vẫn nhận**, vì mục đích là nhận khi chưa mở CRM.
+
 ## Chưa làm
 
 - iOS: cần khóa APNs của tài khoản Apple Developer tải lên Firebase, thêm `GoogleService-Info.plist` và bật
   Push Notifications trong Xcode. App hiện chỉ bật thông báo đẩy trên Android.
-- Thông báo đẩy tới trình duyệt cho người dùng CRM.
+- Thông báo đẩy tới trình duyệt: đã nhận thông báo thật trên Chrome ở máy phát triển; chưa cài trên VPS, chưa thử Edge,
+  Safari và việc bấm vào thông báo của hệ điều hành.

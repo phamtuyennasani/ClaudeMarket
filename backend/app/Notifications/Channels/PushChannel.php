@@ -8,10 +8,11 @@ use App\Models\PushInstallation;
 use App\Models\User;
 use App\Notifications\MarketNotification;
 use App\Support\Push\FcmClient;
+use App\Support\Push\WebPush;
 
 /**
- * Kênh thông báo đẩy của {@see MarketNotification}: chỉ nhân viên sạp (người dùng app) có máy đã đăng ký.
- * Đầu mối đọc thông báo trên CRM nên không đẩy.
+ * Kênh thông báo đẩy của {@see MarketNotification}, tới các máy đã đăng ký của người nhận:
+ * nhân viên sạp nhận trên app, người dùng CRM (chủ và nhân viên đầu mối) nhận trên trình duyệt đã bật thông báo.
  */
 class PushChannel
 {
@@ -19,7 +20,13 @@ class PushChannel
 
     public function send(object $notifiable, MarketNotification $notification): void
     {
-        if (! $notifiable instanceof User || $notifiable->role !== UserRole::StallStaff || ! $this->fcm->configured()) {
+        if (! $notifiable instanceof User || ! $this->fcm->configured()) {
+            return;
+        }
+
+        $usesCrm = $notifiable->usesCrm();
+
+        if ($notifiable->role !== UserRole::StallStaff && ! $usesCrm) {
             return;
         }
 
@@ -34,9 +41,16 @@ class PushChannel
         }
 
         // App dùng notification_id để mở đúng thông báo trong hộp thư (đánh dấu đã đọc, mở chứng từ).
-        SendPushNotification::dispatchAfterResponse($notifiable->id, $notification->title, $notification->body, [
+        $data = [
             'notification_id' => (string) $notification->id,
             'kind' => $notification->kind,
-        ]);
+        ];
+
+        if ($usesCrm) {
+            // Service worker của CRM mở đường dẫn này khi người dùng bấm vào thông báo.
+            $data['url'] = WebPush::openPath((string) $notification->id);
+        }
+
+        SendPushNotification::dispatchAfterResponse($notifiable->id, $notification->title, $notification->body, $data);
     }
 }

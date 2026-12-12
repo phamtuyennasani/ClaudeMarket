@@ -6,6 +6,8 @@ use App\Http\Presenters\CrmPresent;
 use App\Rules\PlainPassword;
 use App\Services\Activity;
 use App\Services\Crm\AccountService;
+use App\Services\PushInstallations;
+use App\Support\Push\WebPush;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -95,6 +97,9 @@ class AccountController extends CrmController
 
         // Giữ phiên hiện tại hợp lệ sau khi mật khẩu đổi.
         $request->session()->put('password_hash_web', $user->getAuthPassword());
+        // Phiên ở trình duyệt khác bị đăng xuất thì trình duyệt đó cũng thôi nhận thông báo đẩy.
+        $current = $request->cookie(WebPush::COOKIE);
+        PushInstallations::removeOtherBrowsers($user, is_string($current) && $current !== '' ? $current : null);
         Activity::log(null, $user, 'auth.password_changed', $user, [], $user->name);
 
         return back()->with('success', 'Đã đổi mật khẩu.');

@@ -17,6 +17,7 @@ import { useAppearance } from '@/composables/useAppearance';
 import { pageCrumbs } from '@/composables/useCrumbs';
 import { IconAlert, IconPanel } from '@/lib/icons';
 import { keys } from '@/lib/keys';
+import { initializePush } from '@/lib/push';
 import { useShortcuts } from '@/lib/shortcuts';
 import type { BreadcrumbItem } from '@/types';
 
@@ -68,6 +69,9 @@ let stopException: (() => void) | undefined;
 let stopStart: (() => void) | undefined;
 
 onMounted(() => {
+    // Thông báo đẩy trên trình duyệt: người đang bật thì đăng ký lại ngầm (lib/push.ts).
+    initializePush(page.props.push ?? null, page.props.auth.user?.id ?? null);
+
     // Yêu cầu không tới được máy chủ: hiện dải báo lỗi, dữ liệu đang nhập vẫn giữ nguyên.
     stopException = router.on('networkError', () => {
         failed.value = true;

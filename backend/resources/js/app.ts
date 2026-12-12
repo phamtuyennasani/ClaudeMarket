@@ -3,6 +3,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { initializeTheme } from '@/composables/useAppearance';
 import AuthLayout from '@/layouts/AuthLayout.vue';
 import { initializeFlashToast } from '@/lib/flashToast';
+import { initializePushMessages } from '@/lib/push';
 import { initializePwa } from '@/lib/pwa';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Sạp Rau Củ';
@@ -12,6 +13,9 @@ initializeTheme();
 
 // Service worker và nút cài CRM thành ứng dụng (lib/pwa.ts).
 initializePwa();
+
+// Tin từ service worker khi có thông báo đẩy hoặc người dùng bấm vào thông báo (lib/push.ts).
+initializePushMessages();
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

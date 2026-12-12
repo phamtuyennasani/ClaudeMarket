@@ -19,8 +19,10 @@ use RuntimeException;
  *
  * Mã truy cập OAuth lấy bằng JWT ký RS256 bằng khóa riêng trong tệp, giữ trong cache tới gần lúc hết hạn.
  *
- * Mỗi máy được nhắm bằng Firebase Installation ID (FID) mà app nhận từ FirebaseMessaging.onRegistered,
- * gửi ở trường `message.fid` (trường `token` kiểu cũ Google đã thôi khuyên dùng).
+ * Mỗi máy được nhắm bằng Firebase Installation ID (FID) mà app nhận từ FirebaseMessaging.onRegistered
+ * (trình duyệt của CRM: onRegistered của Firebase JS SDK), gửi ở trường `message.fid` (trường `token`
+ * kiểu cũ Google đã thôi khuyên dùng). Một tin dùng chung cho mọi nền tảng: khối `android` và `webpush`
+ * chỉ có tác dụng trên nền tảng tương ứng.
  */
 final class FcmClient
 {
@@ -28,6 +30,12 @@ final class FcmClient
 
     /** Kênh thông báo Android, app tạo kênh cùng mã khi khởi động. */
     public const ANDROID_CHANNEL = 'market_notices';
+
+    /**
+     * Thông báo tới trình duyệt được Firebase giữ tối đa chừng này giây khi máy đang tắt hoặc trình duyệt chưa chạy.
+     * Quá hạn thì bỏ: thông báo cũ vẫn nằm ở chuông của CRM, không dội cả loạt lên màn hình sau kỳ nghỉ dài.
+     */
+    public const WEB_TTL = 259200;
 
     /** Nội dung dài hơn thì cắt bớt: màn khóa chỉ cần vài dòng, bản đầy đủ nằm trong hộp thư của app. */
     private const BODY_LIMIT = 400;
@@ -110,6 +118,11 @@ final class FcmClient
                     'icon' => 'ic_notification',
                     'color' => '#0D8558',
                 ],
+            ],
+            // Trình duyệt của người dùng CRM. Tiêu đề, nội dung và data.url do service worker của CRM
+            // (public_html/sw.js) tự hiện và mở; ở đây chỉ đặt mức gấp và hạn giữ của Web Push.
+            'webpush' => [
+                'headers' => ['Urgency' => 'high', 'TTL' => (string) self::WEB_TTL],
             ],
         ], fn ($value) => $value !== null);
     }
