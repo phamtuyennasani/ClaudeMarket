@@ -248,9 +248,7 @@ class SystemPagesTest extends CrmWebTestCase
         $this->signIn($accountant);
 
         foreach (['/settings', '/team', '/team/'.$accountant->id.'/permissions'] as $url) {
-            $this->get($url)->assertForbidden()->assertInertia(fn (AssertableInertia $page) => $page
-                ->component('crm/Forbidden')
-                ->where('title', 'Chỉ chủ đầu mối dùng mục này'));
+            $this->get($url)->assertForbidden()->assertSee('Mục này chỉ chủ đầu mối dùng được.');
         }
 
         $this->act('put', '/settings', ['bao_due_days' => 9])->assertForbidden();

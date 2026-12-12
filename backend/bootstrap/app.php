@@ -15,6 +15,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -79,9 +80,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // Trang để lâu tới lúc phiên bị dọn (market:prune-sessions bỏ phiên của khách sau 30 phút)
         // thì lần gửi form kế tiếp sai mã chống giả mạo (419). Thay vì trang lỗi, quay lại đúng
         // trang đó kèm câu báo: trang tải lại với mã mới, người dùng bấm gửi lần nữa là được.
+        //
+        // Trang lỗi 403, 404, 429, 500 là Blade tự đứng một mình (resources/views/errors). Bấm chuyển
+        // trang trong CRM (lệnh Inertia GET) mà nhận trang HTML thì Inertia chỉ hiện nó trong khung nổi,
+        // nên báo trình duyệt tải lại cả trang để hiện đúng trang lỗi. Máy phát triển (APP_DEBUG) vẫn
+        // thấy lỗi 500 chi tiết trong khung nổi.
         $exceptions->respond(function (Response $response, Throwable $e, Request $request): Response {
-            if ($response->getStatusCode() === 419 && ! $request->is('api/*') && ! $request->expectsJson()) {
+            $status = $response->getStatusCode();
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return $response;
+            }
+
+            if ($status === 419) {
                 return back(303)->with('error', 'Trang để lâu nên đã hết hạn. Hãy thử lại.');
+            }
+
+            $hasPage = in_array($status, [403, 404, 429], true) || ($status >= 500 && ! config('app.debug'));
+            if ($hasPage && $request->header('X-Inertia') && $request->isMethod('GET')) {
+                return Inertia::location($request->fullUrl());
             }
 
             return $response;

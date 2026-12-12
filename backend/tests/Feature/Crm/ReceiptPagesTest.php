@@ -79,10 +79,8 @@ class ReceiptPagesTest extends CrmWebTestCase
         $user = $this->makeWholesale('viewer', levels: ['receipts' => 0]);
         $receipt = $this->sendReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt']]);
 
-        $this->signIn($user)->get('/receipts')->assertForbidden()->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('crm/Forbidden')
-            ->where('title', 'Phiếu nhập hàng')
-            ->where('needsCost', false));
+        $this->signIn($user)->get('/receipts')->assertForbidden()
+            ->assertSee('Tài khoản của bạn chưa được cấp quyền ở mục Phiếu nhập hàng.');
         $this->get('/receipts/'.$receipt->id)->assertForbidden();
     }
 

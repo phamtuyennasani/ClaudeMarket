@@ -174,8 +174,8 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->get('/returns?stall_id='.$this->stall->id)->assertNotFound();
 
         $none = $this->makeWholesale('viewer', levels: ['sales' => 0]);
-        $this->signIn($none)->get('/sales')->assertForbidden()->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('crm/Forbidden')->where('title', 'Đơn bán và khách trả hàng'));
+        $this->signIn($none)->get('/sales')->assertForbidden()
+            ->assertSee('Tài khoản của bạn chưa được cấp quyền ở mục Đơn bán và khách trả hàng.');
         $this->get('/returns')->assertForbidden();
     }
 

@@ -52,10 +52,7 @@ class ReportPagesTest extends CrmWebTestCase
         $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]);
 
         $this->signIn($this->makeWholesale('warehouse'))->get('/reports/hub-profit')->assertForbidden()
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->component('crm/Forbidden')
-                ->where('title', 'Lợi nhuận đầu mối')
-                ->where('needsCost', true));
+            ->assertSee('Lợi nhuận đầu mối cần quyền xem giá vốn và lợi nhuận đầu mối.');
         $this->signIn($this->makeWholesale('accountant', cost: false))->get('/reports/hub-profit')->assertForbidden();
         // Có quyền giá vốn nhưng không được cấp báo cáo này.
         $this->signIn($this->makeWholesale('accountant', levels: ['reports_hub' => 0]))->get('/reports/hub-profit')->assertForbidden();

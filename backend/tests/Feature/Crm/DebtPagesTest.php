@@ -209,10 +209,8 @@ class DebtPagesTest extends CrmWebTestCase
         $items = [['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Đà Lạt']->id]];
 
         // Thủ kho không có quyền giá vốn: trang báo rõ là cần quyền giá vốn.
-        $this->signIn($this->makeWholesale('warehouse'))->get('/payables')->assertForbidden()->assertInertia(fn (AssertableInertia $page) => $page
-            ->component('crm/Forbidden')
-            ->where('title', 'Nhà cung cấp')
-            ->where('needsCost', true));
+        $this->signIn($this->makeWholesale('warehouse'))->get('/payables')->assertForbidden()
+            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối.');
         $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08'])->assertForbidden();
 
         // Có mức quyền Công nợ nhà cung cấp nhưng bị tắt giá vốn thì vẫn không vào được.

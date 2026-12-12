@@ -3,7 +3,6 @@
 namespace Tests\Feature\Crm;
 
 use Illuminate\Support\Facades\Route;
-use Inertia\Testing\AssertableInertia;
 
 /**
  * Hai lớp chặn của CRM: "crm" (đúng loại tài khoản, còn hoạt động) và "crm.can" (quyền theo chức năng).
@@ -76,17 +75,15 @@ class CrmMiddlewareTest extends CrmWebTestCase
         $this->post('/_thu/receipts')->assertOk();
     }
 
-    public function test_page_without_permission_shows_the_forbidden_screen(): void
+    public function test_page_without_permission_shows_the_403_page_with_the_reason(): void
     {
         // Mẫu "Chỉ xem" không có mục Nhật ký và không được xem giá vốn.
         $this->signIn($this->makeWholesale('viewer'));
 
         $this->get('/_thu/payables')
             ->assertForbidden()
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->component('crm/Forbidden')
-                ->where('title', 'Nhà cung cấp')
-                ->where('needsCost', true));
+            ->assertSee('Bạn chưa được cấp quyền vào trang này')
+            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối.');
     }
 
     public function test_cost_features_need_the_cost_permission_even_when_the_level_is_set(): void
@@ -107,10 +104,7 @@ class CrmMiddlewareTest extends CrmWebTestCase
 
         $this->get('/_thu/staff')
             ->assertForbidden()
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->component('crm/Forbidden')
-                ->where('title', 'Chỉ chủ đầu mối dùng mục này')
-                ->where('needsCost', false));
+            ->assertSee('Mục này chỉ chủ đầu mối dùng được.');
     }
 
     public function test_json_and_write_requests_get_a_plain_403_message(): void
@@ -119,11 +113,11 @@ class CrmMiddlewareTest extends CrmWebTestCase
 
         $this->getJson('/_thu/payables')
             ->assertForbidden()
-            ->assertJsonPath('message', 'Tài khoản của bạn chưa được cấp quyền thao tác ở mục này.');
+            ->assertJsonPath('message', 'Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối. Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.');
 
         $this->postJson('/_thu/receipts')
             ->assertForbidden()
-            ->assertJsonPath('message', 'Tài khoản của bạn chưa được cấp quyền thao tác ở mục này.');
+            ->assertJsonPath('message', 'Tài khoản của bạn chỉ được xem ở mục Phiếu nhập hàng, chưa được thao tác. Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.');
     }
 
     public function test_unknown_feature_is_denied_for_staff(): void
