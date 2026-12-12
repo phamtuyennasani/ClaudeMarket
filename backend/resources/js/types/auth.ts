@@ -24,6 +24,8 @@ export type Auth = {
     can: Record<string, AccessLevel> | null;
     sees_cost: boolean;
     stalls: StallOption[] | null;
+    /** Chức năng bật, tắt theo .env của máy chủ. */
+    features: { wholesale_staff: boolean };
 };
 
 export type Nav = {

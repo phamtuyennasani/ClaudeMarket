@@ -172,13 +172,16 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
 
-        Route::get('/team', [TeamController::class, 'index'])->name('team.index');
-        Route::post('/team', [TeamController::class, 'store'])->name('team.store');
-        Route::put('/team/{member}', [TeamController::class, 'update'])->name('team.update');
-        Route::post('/team/{member}/password', [TeamController::class, 'password'])->name('team.password');
-        Route::post('/team/{member}/lock', [TeamController::class, 'lock'])->name('team.lock');
-        Route::post('/team/{member}/unlock', [TeamController::class, 'unlock'])->name('team.unlock');
-        Route::get('/team/{member}/permissions', [TeamController::class, 'permissions'])->name('team.permissions.edit');
-        Route::put('/team/{member}/permissions', [TeamController::class, 'updatePermissions'])->name('team.permissions.update');
+        // Nhân viên đầu mối: chỉ mở khi MARKET_WHOLESALE_STAFF bật, tắt thì 404 (config/market.php).
+        Route::middleware('crm.staff')->group(function () {
+            Route::get('/team', [TeamController::class, 'index'])->name('team.index');
+            Route::post('/team', [TeamController::class, 'store'])->name('team.store');
+            Route::put('/team/{member}', [TeamController::class, 'update'])->name('team.update');
+            Route::post('/team/{member}/password', [TeamController::class, 'password'])->name('team.password');
+            Route::post('/team/{member}/lock', [TeamController::class, 'lock'])->name('team.lock');
+            Route::post('/team/{member}/unlock', [TeamController::class, 'unlock'])->name('team.unlock');
+            Route::get('/team/{member}/permissions', [TeamController::class, 'permissions'])->name('team.permissions.edit');
+            Route::put('/team/{member}/permissions', [TeamController::class, 'updatePermissions'])->name('team.permissions.update');
+        });
     });
 });

@@ -34,7 +34,8 @@ final class Notifier
             ->whereIn('role', [UserRole::Admin, UserRole::WholesaleStaff])
             ->where('is_active', true)
             ->get()
-            ->filter(fn (User $user): bool => CrmAccess::inScope($user, $stallId)
+            ->filter(fn (User $user): bool => $user->usesCrm()
+                && CrmAccess::inScope($user, $stallId)
                 && ($feature === null || CrmAccess::canView($user, $feature)));
 
         Notification::send($users, new MarketNotification($kind, $title, $body, ['stall_id' => $stallId] + $data));

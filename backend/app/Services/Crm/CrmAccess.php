@@ -62,6 +62,15 @@ final class CrmAccess
         ]],
     ];
 
+    /** Câu báo khi nhân viên đầu mối đăng nhập hay đang dùng CRM lúc chức năng này tắt. */
+    public const STAFF_OFF = 'Tài khoản nhân viên đầu mối đang tạm tắt. Hãy báo chủ đầu mối.';
+
+    /** Chức năng Nhân viên đầu mối đang bật (MARKET_WHOLESALE_STAFF). Tắt thì chỉ chủ đầu mối dùng CRM. */
+    public static function staffEnabled(): bool
+    {
+        return (bool) config('market.wholesale_staff', false);
+    }
+
     public static function level(User $user, string $feature): int
     {
         $def = self::FEATURES[$feature] ?? null;

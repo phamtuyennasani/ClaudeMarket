@@ -3,13 +3,15 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\Crm\CrmAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động mới dùng CRM.
+ * Chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động mới dùng CRM (nhân viên đầu mối chỉ khi
+ * MARKET_WHOLESALE_STAFF bật).
  * Tài khoản bị khóa giữa chừng thì bị đăng xuất ở lần bấm kế tiếp.
  */
 class EnsureCrmUser
@@ -23,7 +25,9 @@ class EnsureCrmUser
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'phone' => 'Tài khoản này không dùng được CRM hoặc đã bị khóa.',
+                'phone' => $user instanceof User && $user->isWholesaleStaff() && ! CrmAccess::staffEnabled()
+                    ? CrmAccess::STAFF_OFF
+                    : 'Tài khoản này không dùng được CRM hoặc đã bị khóa.',
             ]);
         }
 

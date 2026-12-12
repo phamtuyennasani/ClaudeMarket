@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Services\Crm\CrmAccess;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -83,10 +84,16 @@ class User extends Authenticatable
         return $this->role === UserRole::Admin;
     }
 
-    /** Được đăng nhập CRM: chủ đầu mối hoặc nhân viên đầu mối. */
+    /** Được đăng nhập CRM: chủ đầu mối, hoặc nhân viên đầu mối khi chức năng này đang bật (MARKET_WHOLESALE_STAFF). */
     public function usesCrm(): bool
     {
-        return in_array($this->role, [UserRole::Admin, UserRole::WholesaleStaff], true);
+        return $this->isOwner() || ($this->isWholesaleStaff() && CrmAccess::staffEnabled());
+    }
+
+    /** Tài khoản nhân viên đầu mối, kể cả khi chức năng đang tắt. */
+    public function isWholesaleStaff(): bool
+    {
+        return $this->role === UserRole::WholesaleStaff;
     }
 
     public function isStallStaff(): bool

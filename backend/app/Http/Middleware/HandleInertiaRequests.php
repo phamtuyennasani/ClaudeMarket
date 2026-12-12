@@ -56,6 +56,8 @@ class HandleInertiaRequests extends Middleware
                 'sees_cost' => $user !== null && CrmAccess::seesCost($user),
                 // Các sạp trong phạm vi, dùng cho ô lọc và ô chọn sạp.
                 'stalls' => fn (): ?array => $user === null ? null : CrmAccess::stalls($user),
+                // Chức năng bật, tắt theo .env: tắt thì thanh bên, ô tìm và phím tắt ẩn mục tương ứng.
+                'features' => ['wholesale_staff' => CrmAccess::staffEnabled()],
             ],
             'nav' => [
                 // Số việc đang chờ hiện bên phải các mục của thanh bên.

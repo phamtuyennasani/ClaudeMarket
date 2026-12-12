@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\Crm\CrmAccess;
 use App\Support\LoginThrottle;
 use App\Support\VietText;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -72,6 +73,12 @@ class FortifyServiceProvider extends ServiceProvider
             }
 
             LoginThrottle::clear($phone);
+
+            if ($user->isWholesaleStaff() && ! CrmAccess::staffEnabled()) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => CrmAccess::STAFF_OFF,
+                ]);
+            }
 
             if (! $user->usesCrm()) {
                 throw ValidationException::withMessages([

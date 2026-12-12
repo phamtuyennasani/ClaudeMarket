@@ -36,7 +36,10 @@ export type NavEntry = {
     icon: CrmIcon;
     /** Dòng mô tả trong ô tìm chức năng. */
     hint: string;
-    /** Khóa quyền cần có mức xem; "owner" là chỉ chủ đầu mối; bỏ trống là ai cũng mở được. */
+    /**
+     * Khóa quyền cần có mức xem; "owner" là chỉ chủ đầu mối; "team" là trang Nhân viên đầu mối (chỉ chủ đầu mối,
+     * và chỉ khi máy chủ bật MARKET_WHOLESALE_STAFF); bỏ trống là ai cũng mở được.
+     */
     feature?: string;
     /** Các nhóm việc đang chờ cộng lại thành số bên phải mục. */
     badge?: (keyof NonNullable<Nav['todo']>)[];
@@ -252,7 +255,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'q',
                 icon: IconShield,
                 hint: 'Hệ thống · Tài khoản và phân quyền',
-                feature: 'owner',
+                feature: 'team',
                 keywords: 'phan quyen',
             },
             {
@@ -358,6 +361,10 @@ export function canOpen(auth: Auth, feature: string | undefined): boolean {
 
     if (feature === 'owner') {
         return auth.user?.is_owner === true;
+    }
+
+    if (feature === 'team') {
+        return auth.user?.is_owner === true && auth.features?.wholesale_staff === true;
     }
 
     return (auth.can?.[feature] ?? 0) >= 1;

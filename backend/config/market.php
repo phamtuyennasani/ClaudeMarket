@@ -21,6 +21,12 @@ return [
     // lệnh market:prune-sessions xóa sau số phút này không dùng. Để 0 thì sống như phiên thường.
     'guest_session_minutes' => (int) env('MARKET_GUEST_SESSION_MINUTES', 30),
 
+    // Nhân viên đầu mối: tài khoản CRM có phân quyền theo chức năng, do chủ đầu mối tạo ở trang Nhân viên
+    // đầu mối. Chưa dùng nên mặc định tắt: ẩn trang đó, tài khoản loại này không đăng nhập CRM được (phiên
+    // đang mở bị đăng xuất ở lần bấm kế tiếp) và không nhận thông báo. Bật lại bằng MARKET_WHOLESALE_STAFF=true;
+    // tài khoản và bảng quyền cũ vẫn giữ nguyên.
+    'wholesale_staff' => (bool) env('MARKET_WHOLESALE_STAFF', false),
+
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 

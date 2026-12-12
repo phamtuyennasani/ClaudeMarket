@@ -3,6 +3,7 @@
 use App\Exceptions\DomainException;
 use App\Http\Middleware\EnsureCrmAccess;
 use App\Http\Middleware\EnsureCrmUser;
+use App\Http\Middleware\EnsureWholesaleStaffEnabled;
 use App\Http\Middleware\GuestFloodGuard;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -62,6 +63,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'crm' => EnsureCrmUser::class,
             'crm.can' => EnsureCrmAccess::class,
+            'crm.staff' => EnsureWholesaleStaffEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
