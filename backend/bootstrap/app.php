@@ -43,10 +43,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // Địa chỉ mạng thật sau Cloudflare hay proxy: đặt TRUSTED_PROXIES (config/trustedproxy.php).
         $middleware->throttleApi('api');
 
+        // Header Link gợi ý trình duyệt tải trước font và tệp JS của trang. Để nguyên thì nó liệt kê
+        // mọi tệp Vite tách ra, trang nhiều tệp (/catalog/staff hơn 20 tệp, Link hơn 3KB) làm tổng
+        // header vượt bộ đệm 4KB mặc định của nginx và bị trả 502. Thẻ <link rel="modulepreload">
+        // trong HTML vẫn tải đủ các tệp còn lại, nên chỉ giữ vài tệp đầu trong header.
         $middleware->web(append: [
             HandleAppearance::class,
             HandleInertiaRequests::class,
-            AddLinkHeadersForPreloadedAssets::class,
+            AddLinkHeadersForPreloadedAssets::using(8),
             ThrottleWebPages::class,
         ]);
 
