@@ -821,6 +821,8 @@ Trước đây gõ đường dẫn vào mục không có quyền thì hiện tra
 
 Kiểm tra: `tests/Feature/Crm/ErrorPagesTest.php` 11 bài (404 cho đường dẫn lạ, 403 kèm lý do khi gõ đường dẫn, lý do "chỉ được xem" ở trang tạo phiếu, chuyển trang trong CRM nhận 409 tải lại, 500 không lộ chi tiết khi tắt debug, 503 và 429 đếm ngược theo `Retry-After`, mã 4xx khác, API vẫn trả JSON, giao diện tối theo cookie, tệp 502 tĩnh khớp bản Blade); 6 tệp test cũ đổi từ kiểm `crm/Forbidden` sang kiểm nội dung trang 403. `php artisan test` 377 bài đạt, `pint` sạch, `phpstan` 0 lỗi, `npm run types:check` sạch. Đã mở cả sáu trang trên trình duyệt ở cỡ máy tính và điện thoại, giao diện sáng và tối.
 
+Trên VPS sau khi triển khai (commit `6987675`): đường dẫn lạ trả trang 404 mới; tài khoản số 5 (đã tắt Điều chỉnh tồn) mở `/adjustments`, `/team`, `/payables` nhận trang 403 với đúng lý do từng mục, `/stock` vẫn mở được; API vẫn trả JSON. Nginx thêm `error_page 502 504 /errors/502.html;`; thử bằng một đường dẫn tạm trỏ tới ổ cắm PHP không tồn tại thì nhận mã 502 và đúng trang 502 (giống hệt tệp trong kho), rồi gỡ đường dẫn tạm. Chưa xem trang 500 và 503 chạy thật trên VPS (cần gây lỗi hay bật bảo trì); trang 503 sẽ hiện ở lần triển khai kế tiếp.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -905,7 +907,7 @@ Thứ tự dưới đây là thứ tự nên làm.
   - Laravel: giới hạn video theo ô "Dung lượng video tối đa" ở trang Cài đặt, trên VPS đang 200 MB; quá thì 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb`, app sạp đọc được. Ô này cho đặt tới 1.000 MB nhưng PHP chỉ nhận tới 256M, nên đặt quá khoảng 250 MB thì video lớn bị chặn ở PHP chứ không nhận câu báo `MEDIA_TOO_LARGE`.
   - Chỗ khác: tên miền trỏ thẳng về VPS, không qua Cloudflare (Cloudflare gói miễn phí chặn ở 100 MB). `/tmp` là tmpfs 2 GB nằm trong RAM (máy có 3,8 GB) nên vài video 200 MB tải cùng lúc sẽ chiếm RAM trong lúc PHP nhận tệp.
   - App sạp (`api_client.dart`, `uploadTimeout` 5 phút): cả lần tải phải xong trong 5 phút, tức video 200 MB cần mạng gửi lên ổn định khoảng 5,5 Mbps trở lên. 4G yếu ở chợ có thể hết giờ chờ.
-- [ ] VPS sau khi triển khai mục 2.42: thêm `error_page 502 504 /errors/502.html;` vào khối `server` của `app.clawfree.io.vn` trong nginx để trang 502 mới hiện khi PHP-FPM ngừng.
+- [x] VPS: nginx của `app.clawfree.io.vn` có `error_page 502 504 /errors/502.html;` (12/12/2026, mục 2.42). Bản cấu hình trước lưu ở `/root/app.clawfree.io.vn.nginx.bak-20261212020932`.
 
 ## 4. Quyết định đã chọn trong lúc làm
 
