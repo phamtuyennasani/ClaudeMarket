@@ -990,6 +990,7 @@ Thứ tự dưới đây là thứ tự nên làm.
   - Chỗ khác: tên miền trỏ thẳng về VPS, không qua Cloudflare (Cloudflare gói miễn phí chặn ở 100 MB). `/tmp` là tmpfs 2 GB nằm trong RAM (máy có 3,8 GB) nên vài video 200 MB tải cùng lúc sẽ chiếm RAM trong lúc PHP nhận tệp.
   - App sạp (`api_client.dart`, `uploadTimeout` 5 phút): cả lần tải phải xong trong 5 phút, tức video 200 MB cần mạng gửi lên ổn định khoảng 5,5 Mbps trở lên. 4G yếu ở chợ có thể hết giờ chờ.
 - [x] VPS: nginx của `app.clawfree.io.vn` có `error_page 502 504 /errors/502.html;` (12/12/2026, mục 2.42). Bản cấu hình trước lưu ở `/root/app.clawfree.io.vn.nginx.bak-20261212020932`.
+- [ ] **Chờ chủ dự án quyết: đề xuất áp dụng AI** (viết 12/12/2026, chưa duyệt, chưa viết mã). Bảy hướng, đề nghị làm trước: điền sẵn phiếu nhập từ ảnh hoặc tin nhắn; cảnh báo giá báo, hao hụt bất thường kèm bản tóm tắt hằng ngày. Tài liệu: `ClaudeMarket-thiet-ke-081226/DE_XUAT_NANG_CAP_AI.md`, có con trỏ ở mục 14.4 của plan V2. Không bắt đầu làm khi chưa có quyết định ở mục 6 của tài liệu đó.
 - [ ] Khi bắt đầu dùng nhân viên đầu mối: đặt `MARKET_WHOLESALE_STAFF=true` trong `.env` của VPS rồi chạy `php artisan config:cache` (mục 2.43).
 
 ## 4. Quyết định đã chọn trong lúc làm
