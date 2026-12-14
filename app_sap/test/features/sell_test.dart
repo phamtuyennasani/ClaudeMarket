@@ -6,6 +6,7 @@ import 'package:app_sap/data/order_draft.dart';
 import 'package:app_sap/features/sell/routes.dart';
 import 'package:app_sap/features/sell/widgets/order_panel.dart';
 import 'package:app_sap/features/sell/widgets/product_card.dart';
+import 'package:app_sap/widgets/buttons.dart';
 import 'package:app_sap/widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -171,6 +172,9 @@ Future<void> _settle(WidgetTester tester) async {
 Finder _fieldWithText(String text) =>
     find.byWidgetPredicate((w) => w is TextField && w.controller?.text == text);
 
+AppButton _button(WidgetTester tester, String label) =>
+    tester.widget<AppButton>(find.widgetWithText(AppButton, label));
+
 String _path(GoRouter router) =>
     router.routerDelegate.currentConfiguration.uri.path;
 
@@ -321,6 +325,145 @@ void main() {
     });
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'chọn lô: lô đã nằm hết trong đơn thì ẩn, kể cả đổi cách bán; xóa dòng thì hiện lại',
+    (tester) async {
+      // 4 thùng của lô 05/12 là cả lô.
+      _addEggplant();
+      _addEggplant();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+      expect(find.text('Lô nhận 05/12'), findsNothing);
+      expect(find.text('Lô nhận 07/12'), findsOneWidget);
+      // Chỉ còn một lô hiện nên không còn nhãn "cũ nhất".
+      expect(find.text('Cũ nhất, nên bán trước'), findsNothing);
+      expect(find.text('Còn 18 thùng ở 1 lô, tổng 360 kg'), findsOneWidget);
+      expect(
+        find.text('Đã trừ 80 kg đang có trong đơn, ẩn 1 lô đã lấy hết'),
+        findsOneWidget,
+      );
+      expect(find.text('thùng, tối đa 18'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Ký'));
+      await tester.tap(find.text('Ký'));
+      await tester.pump();
+      expect(find.text('Lô nhận 05/12'), findsNothing);
+      expect(find.text('Còn 360 kg'), findsOneWidget);
+
+      await tester.tap(find.text('Hủy'));
+      await _settle(tester);
+      expect(_draft.lines.single.quantity, 4);
+
+      _draftEdit.removeLine(0);
+      await tester.pump();
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+      expect(find.text('Lô nhận 05/12'), findsOneWidget);
+      expect(find.text('Còn 4 thùng'), findsOneWidget);
+      expect(find.text('Cũ nhất, nên bán trước'), findsOneWidget);
+      expect(find.textContaining('Đã trừ'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('chọn lô: mọi lô đã nằm hết trong đơn thì báo, không thêm được', (
+    tester,
+  ) async {
+    _addEggplant();
+    _addEggplant();
+    _draftEdit.addLine(
+      DraftLine(
+        productId: 1,
+        productName: 'Cà tím',
+        lotId: 9,
+        lotReceivedAt: DateTime(2026, 12, 7, 21, 40),
+        packagingId: 1,
+        byBaseUnit: false,
+        factorEditable: false,
+        defaultFactor: 20,
+        factor: 20,
+        optionLabel: 'Thùng 20 kg',
+        unitName: 'thùng',
+        baseUnit: 'kg',
+        quantity: 18,
+        unitPrice: 340000,
+      ),
+    );
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ban-hang', routes: _routes);
+    await _settle(tester);
+
+    await tester.tap(find.text('Cà tím'));
+    await _settle(tester);
+    expect(
+      find.text(
+        'Hàng của sản phẩm này đã nằm hết trong đơn. Bớt hoặc xóa dòng ở đơn thì chọn lại được.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Lô nhận'), findsNothing);
+    expect(_button(tester, 'Thêm vào đơn').onPressed, isNull);
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'chọn lô: thêm tiếp cùng lô thì cộng vào dòng cũ, tối đa phần còn',
+    (tester) async {
+      _addEggplant();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+      expect(find.text('Còn 2 thùng'), findsOneWidget);
+      expect(find.text('40 kg'), findsOneWidget);
+      expect(find.text('thùng, tối đa 2'), findsOneWidget);
+      expect(
+        find.text('Đơn đã có 40 kg của lô này, số tối đa đã trừ phần đó'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Thêm vào đơn'));
+      await _settle(tester);
+      expect(_draft.lines.single.quantity, 3);
+
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+      expect(find.text('Còn 1 thùng'), findsOneWidget);
+      expect(find.text('thùng, tối đa 1'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'sửa dòng: số tối đa không trừ chính dòng đó, lưu thì thay dòng',
+    (tester) async {
+      _addEggplant();
+      _addEggplant();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/don-dang-tao', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Lô nhận 05/12, 4 thùng × 340.000đ'));
+      await _settle(tester);
+      expect(find.text('Còn 4 thùng'), findsOneWidget);
+      expect(find.text('thùng, tối đa 4'), findsOneWidget);
+      expect(find.textContaining('Đã trừ'), findsNothing);
+
+      await tester.ensureVisible(find.text('Cập nhật dòng'));
+      await tester.tap(find.text('Cập nhật dòng'));
+      await _settle(tester);
+      expect(_draft.lineCount, 1);
+      expect(_draft.lines.single.quantity, 4);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('chọn khách sỉ từ API rồi tính thử có customer_id', (
     tester,

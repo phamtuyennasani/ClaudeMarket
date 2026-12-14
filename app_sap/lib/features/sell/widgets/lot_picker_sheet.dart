@@ -22,8 +22,9 @@ import '../sell_api.dart';
 /// A03 Chọn lô và số lượng: ngăn dưới trên điện thoại, hộp giữa 660 trên tablet.
 /// Lô lấy từ `GET /sell/products/{id}` mỗi lần mở nên tồn luôn mới.
 ///
-/// Sản phẩm đã có trong đơn thì nạp sẵn dòng đó (lô, cách bán, hệ số, số lượng, giá) và
-/// "Thêm vào đơn" thay dòng đó; [editIndex] để sửa đúng một dòng.
+/// Mở từ danh sách sản phẩm là thêm hàng: số bán được của mỗi lô đã trừ phần lô đó đang nằm
+/// trong đơn, nên không bán quá tồn dù thêm nhiều lần hay đổi cách bán. Có [editIndex] là sửa
+/// đúng dòng đó: nạp sẵn dòng (lô, cách bán, hệ số, số lượng, giá), lưu thì thay dòng đó.
 Future<void> showLotPicker(
   BuildContext context, {
   required int productId,
@@ -49,7 +50,7 @@ Future<void> showLotPicker(
               onPressed: () => Navigator.of(context).pop(),
             ),
             AppButton(
-              label: 'Thêm vào đơn',
+              label: editIndex == null ? 'Thêm vào đơn' : 'Cập nhật dòng',
               onPressed: canAdd
                   ? () {
                       ref.read(lotPickerProvider(opening).notifier).commit();
@@ -85,8 +86,10 @@ class LotPickerState {
     this._option,
     this.factor,
     this.quantity,
-    this.price,
-  );
+    this.price, {
+    this.lines = const [],
+    this.editIndex,
+  });
 
   const LotPickerState._loading() : this._(null, null, null, null, 0, 1, 0);
 
@@ -102,10 +105,31 @@ class LotPickerState {
   final num quantity;
   final int price;
 
+  /// Các dòng của đơn lúc mở hộp, để trừ phần lô đã nằm trong đơn.
+  final List<DraftLine> lines;
+
+  /// Dòng đang sửa (xem [LotPickerOpening.editIndex]); dòng này không tính vào phần đã lấy.
+  final int? editIndex;
+
   bool get loading => data == null && error == null;
 
-  /// Lô còn hàng, cũ trước.
-  List<SellLot> get lots => data?.lots ?? const [];
+  /// Mọi lô còn hàng của sản phẩm, cũ trước, kể cả lô đã nằm hết trong đơn.
+  List<SellLot> get allLots => data?.lots ?? const [];
+
+  /// Lô hiện để chọn, cũ trước. Lô đã nằm hết trong đơn thì ẩn; bớt hoặc xóa dòng đó ở đơn
+  /// thì lần mở sau lô hiện lại. Lô của dòng đang sửa luôn hiện.
+  List<SellLot> get lots {
+    final i = editIndex;
+    final editing = i == null ? null : lines[i].lotId;
+    return [
+      for (final l in allLots)
+        if (l.id == editing || baseLeft(l) > 0) l,
+    ];
+  }
+
+  /// Số lô bị ẩn vì đã nằm hết trong đơn.
+  int get hiddenLots => allLots.length - lots.length;
+
   bool get ready => data != null && lots.isNotEmpty;
   String get baseUnit => data?.baseUnit ?? '';
 
@@ -113,13 +137,41 @@ class LotPickerState {
   SellLot get lot => _lot!;
   SaleOption get option => _option!;
 
-  /// Bán tối đa bao nhiêu theo cách bán và hệ số đang chọn.
-  double get maxQty {
-    if (!ready) return 0;
-    if (factor == option.baseQty) return option.maxQuantity;
-    if (factor <= 0) return 0;
-    return (lot.remainingQty / factor * 1000).floor() / 1000;
+  /// Phần của lô [lotId] (đơn vị gốc, phần nghìn) đã nằm ở các dòng khác của đơn.
+  int _inOrderMilli(int lotId) {
+    var sum = 0;
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      if (i != editIndex && l.lotId == lotId) {
+        sum += (l.quantity * l.factor * 1000).round();
+      }
+    }
+    return sum;
   }
+
+  /// Phần của [lot] (đơn vị gốc) đã nằm ở các dòng khác của đơn.
+  double inOrderQty(SellLot lot) => _inOrderMilli(lot.id) / 1000;
+
+  /// Còn lại của [lot] theo đơn vị gốc sau khi trừ phần đã nằm trong đơn.
+  double baseLeft(SellLot lot) {
+    final left = (lot.remainingQty * 1000).round() - _inOrderMilli(lot.id);
+    return left <= 0 ? 0 : left / 1000;
+  }
+
+  /// Bán thêm được tối đa bao nhiêu ở [lot] theo [option] với hệ số [factor], đã trừ phần lô
+  /// này đang nằm trong đơn. Tính như máy chủ: làm tròn xuống tới phần nghìn.
+  double unitsLeft(SellLot lot, SaleOption option, double factor) {
+    final factorMilli = (factor * 1000).round();
+    if (factorMilli <= 0) return 0;
+    final inOrder = _inOrderMilli(lot.id);
+    if (inOrder == 0 && factor == option.baseQty) return option.maxQuantity;
+    final left = (lot.remainingQty * 1000).round() - inOrder;
+    if (left <= 0) return 0;
+    return (left * 1000 ~/ factorMilli) / 1000;
+  }
+
+  /// Bán tối đa bao nhiêu theo lô, cách bán và hệ số đang chọn.
+  double get maxQty => ready ? unitsLeft(lot, option, factor) : 0;
 
   int get total => (quantity * price).round();
 
@@ -140,6 +192,8 @@ class LotPickerState {
     factor ?? this.factor,
     quantity ?? this.quantity,
     price ?? this.price,
+    lines: lines,
+    editIndex: editIndex,
   );
 
   /// Số lượng không vượt số bán được, và không về 0.
@@ -205,30 +259,41 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     return true;
   }
 
-  /// Lựa chọn lúc mở: dòng đang có trong đơn của sản phẩm này, không thì lô cũ nhất.
+  /// Lựa chọn lúc mở: sửa một dòng thì nạp sẵn dòng đó; thêm hàng thì lô cũ nhất còn hiện
+  /// (chưa nằm hết trong đơn). Mọi lô đã nằm hết trong đơn thì không chọn lô nào.
   LotPickerState _initial(ProductLots data) {
     final lots = data.lots;
-    if (lots.isEmpty) return LotPickerState._(data, null, null, null, 0, 1, 0);
-    final draft = ref.read(orderDraftProvider);
+    final lines = ref.read(orderDraftProvider).lines;
     final i = opening.editIndex;
-    final existing = i != null && i < draft.lines.length
-        ? draft.lines[i]
-        : draft.lines
-              .where((l) => l.productId == opening.productId)
-              .firstOrNull;
+    final editIndex = i != null && i < lines.length ? i : null;
+    LotPickerState pick(
+      SellLot? lot,
+      SaleOption? option,
+      double factor,
+      num quantity,
+      int price,
+    ) => LotPickerState._(
+      data,
+      null,
+      lot,
+      option,
+      factor,
+      quantity,
+      price,
+      lines: lines,
+      editIndex: editIndex,
+    );
+
+    if (lots.isEmpty) return pick(null, null, 0, 1, 0);
+    final existing = editIndex == null ? null : lines[editIndex];
     if (existing == null) {
-      final lot = lots.first;
+      final empty = pick(null, null, 0, 1, 0);
+      final visible = empty.lots;
+      if (visible.isEmpty) return empty;
+      final lot = visible.first;
       final option = lot.lotOption;
       final factor = option.baseQty;
-      return LotPickerState._(
-        data,
-        null,
-        lot,
-        option,
-        factor,
-        1,
-        option.priceFor(factor),
-      )._clamped();
+      return pick(lot, option, factor, 1, option.priceFor(factor))._clamped();
     }
     final lot = lots.firstWhere(
       (l) => l.id == existing.lotId,
@@ -240,9 +305,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
           : o.packagingId == existing.packagingId,
       orElse: () => lot.lotOption,
     );
-    return LotPickerState._(
-      data,
-      null,
+    return pick(
       lot,
       option,
       option.factorEditable ? existing.factor : option.baseQty,
@@ -289,8 +352,8 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     state = state._with(price: value);
   }
 
-  /// Ghi lựa chọn vào đơn đang tạo: thay dòng đang sửa (hoặc dòng cùng lô, cùng cách bán
-  /// của sản phẩm này), không có thì thêm dòng mới.
+  /// Ghi lựa chọn vào đơn đang tạo: sửa thì thay dòng đang sửa; thêm hàng thì cộng vào dòng
+  /// cùng lô, cùng cách bán và giá, không có thì thêm dòng mới.
   void commit() {
     final s = state;
     final d = s.data;
@@ -314,16 +377,10 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
       quantity: s.quantity,
       unitPrice: s.price,
     );
-    final lines = ref.read(orderDraftProvider).lines;
     final draft = ref.read(orderDraftProvider.notifier);
-    final i = opening.editIndex;
-    final index = i != null && i < lines.length
-        ? i
-        : lines.indexWhere(
-            (l) => l.productId == d.productId && l.sameSaleAs(line),
-          );
-    if (index >= 0) {
-      draft.updateLine(index, line);
+    final i = s.editIndex;
+    if (i != null && i < ref.read(orderDraftProvider).lines.length) {
+      draft.updateLine(i, line);
     } else {
       draft.addLine(line);
     }
@@ -389,7 +446,9 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: Text(
-          'Sản phẩm này vừa hết hàng ở sạp. Đóng hộp này để xem lại danh sách.',
+          c.allLots.isEmpty
+              ? 'Sản phẩm này vừa hết hàng ở sạp. Đóng hộp này để xem lại danh sách.'
+              : 'Hàng của sản phẩm này đã nằm hết trong đơn. Bớt hoặc xóa dòng ở đơn thì chọn lại được.',
           style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
         ),
       );
@@ -397,6 +456,7 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
 
     final unit = c.option.unitName;
     final maxQty = c.maxQty;
+    final inOrder = c.inOrderQty(c.lot);
 
     final quantity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,9 +470,15 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
           fieldWidth: tablet ? 110 : 92,
           caption: maxQty > 0
               ? '$unit, tối đa ${qty(maxQty)}'
+              : inOrder > 0
+              ? '$unit, đơn đã lấy hết lô này'
               : '$unit, lô này không đủ',
           onChanged: _picker.setQuantity,
         ),
+        if (inOrder > 0)
+          FieldHint(
+            'Đơn đã có ${qty(inOrder)} ${c.baseUnit} của lô này, số tối đa đã trừ phần đó',
+          ),
       ],
     );
 
@@ -434,18 +500,11 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _StockSummary(data: c.data!, tablet: tablet),
+        _StockSummary(state: c, tablet: tablet),
         SizedBox(height: tablet ? 14 : 12),
-        for (var i = 0; i < c.lots.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          _LotOption(
-            lot: c.lots[i],
-            option: c.lots[i].optionLike(c.option),
-            remaining: c.lots[i].id == c.lot.id ? c.maxQty : null,
-            selected: c.lots[i].id == c.lot.id,
-            tablet: tablet,
-            onTap: () => _picker.selectLot(c.lots[i]),
-          ),
+        for (final l in c.lots) ...[
+          if (l != c.lots.first) const SizedBox(height: 8),
+          _lotOption(l, tablet),
         ],
         if (c.lot.saleOptions.length > 1) ...[
           SizedBox(height: tablet ? 13 : 11),
@@ -507,6 +566,25 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
     );
   }
 
+  /// Một lô để chọn. Số còn đã trừ phần lô đang nằm trong đơn; lô đang chọn tính theo hệ số
+  /// đang sửa.
+  Widget _lotOption(SellLot l, bool tablet) {
+    final selected = l.id == c.lot.id;
+    final option = l.optionLike(c.option);
+    final lots = c.lots;
+    return _LotOption(
+      lot: l,
+      option: option,
+      remaining: c.unitsLeft(l, option, selected ? c.factor : option.baseQty),
+      remainingBase: c.baseLeft(l),
+      // Lô cũ nhất trong các lô đang hiện (lô cũ hơn đã nằm hết trong đơn thì bị ẩn).
+      oldest: lots.length > 1 && l.id == lots.first.id,
+      selected: selected,
+      tablet: tablet,
+      onTap: () => _picker.selectLot(l),
+    );
+  }
+
   /// Ô hệ số của quy cách khác (cách bán thứ ba): "Một bịch thực tế bao nhiêu kg".
   Widget _factorField(bool tablet) {
     final o = c.option;
@@ -554,16 +632,20 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
   }
 }
 
-/// Đầu hộp: ảnh sản phẩm và tồn của mọi lô ("Còn 13 thùng ở 2 lô, tổng 260 kg").
+/// Đầu hộp: ảnh sản phẩm và số còn bán được của các lô đang hiện ("Còn 13 thùng ở 2 lô, tổng
+/// 260 kg"), đã trừ phần đang nằm trong đơn.
 class _StockSummary extends StatelessWidget {
-  const _StockSummary({required this.data, required this.tablet});
-  final ProductLots data;
+  const _StockSummary({required this.state, required this.tablet});
+  final LotPickerState state;
   final bool tablet;
 
+  ProductLots get data => state.data!;
+
   /// "Còn 13 thùng ở 2 lô, tổng 260 kg"; các lô khác quy cách thì tính theo đơn vị gốc.
-  static String text(ProductLots d) {
-    final lots = d.lots;
-    final base = lots.fold<double>(0, (sum, l) => sum + l.remainingQty);
+  static String text(LotPickerState s) {
+    final d = s.data!;
+    final lots = s.lots;
+    final base = lots.fold<double>(0, (sum, l) => sum + s.baseLeft(l));
     final first = lots.first.lotOption;
     final samePack = lots.every((l) {
       final o = l.lotOption;
@@ -575,13 +657,28 @@ class _StockSummary extends StatelessWidget {
     }
     final units = lots.fold<double>(
       0,
-      (sum, l) => sum + l.lotOption.maxQuantity,
+      (sum, l) => sum + s.unitsLeft(l, l.lotOption, l.lotOption.baseQty),
     );
     return 'Còn ${qty(units)} ${first.unitName} ở $where, tổng ${qty(base)} ${d.baseUnit}';
   }
 
+  /// Dòng phụ: phần đã trừ vì đang nằm trong đơn, không thì nhắc bán lô cũ trước.
+  static String? note(LotPickerState s) {
+    final inOrder = s.allLots.fold<double>(
+      0,
+      (sum, l) => sum + s.inOrderQty(l),
+    );
+    if (inOrder > 0) {
+      final hidden = s.hiddenLots;
+      final taken = 'Đã trừ ${qty(inOrder)} ${s.baseUnit} đang có trong đơn';
+      return hidden > 0 ? '$taken, ẩn $hidden lô đã lấy hết' : taken;
+    }
+    return s.lots.length > 1 ? 'Bán lô cũ trước để hàng không bị tồn' : null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sub = note(state);
     return Row(
       children: [
         ProductThumb(
@@ -596,16 +693,16 @@ class _StockSummary extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                text(data),
+                text(state),
                 style: AppText.s(
                   tablet ? 15 : 14.5,
                   w: AppText.semibold,
                   lh: tablet ? 20.5 : 19.5,
                 ),
               ),
-              if (data.lots.length > 1)
+              if (sub != null)
                 Text(
-                  'Bán lô cũ trước để hàng không bị tồn',
+                  sub,
                   style: AppText.s(
                     tablet ? 13.5 : 12.5,
                     c: AppColors.textSecondary,
@@ -628,10 +725,15 @@ class _LotOption extends StatelessWidget {
     required this.selected,
     required this.tablet,
     required this.onTap,
-    this.remaining,
+    required this.remaining,
+    required this.remainingBase,
+    required this.oldest,
   });
 
   final SellLot lot;
+
+  /// Lô cũ nhất trong các lô đang hiện: gắn nhãn "Cũ nhất, nên bán trước".
+  final bool oldest;
 
   /// Cách bán đang chọn, quy về lô này (để hiện "Còn 4 thùng").
   final SaleOption option;
@@ -639,14 +741,18 @@ class _LotOption extends StatelessWidget {
   final bool tablet;
   final VoidCallback onTap;
 
-  /// Còn bao nhiêu theo hệ số đang sửa (chỉ lô đang chọn).
-  final double? remaining;
+  /// Còn bán được bao nhiêu theo [option] (lô đang chọn: theo hệ số đang sửa), đã trừ phần
+  /// lô này đang nằm trong đơn.
+  final double remaining;
+
+  /// Như [remaining] nhưng theo đơn vị gốc.
+  final double remainingBase;
 
   @override
   Widget build(BuildContext context) {
     final subSize = tablet ? 13.0 : 12.5;
     final subLh = tablet ? 17.0 : 16.5;
-    final tag = lot.isOldest
+    final tag = oldest
         ? const StatusTag('Cũ nhất, nên bán trước', tone: TagTone.warn)
         : null;
     final title = Text(
@@ -673,7 +779,7 @@ class _LotOption extends StatelessWidget {
                 else
                   title,
                 Text(
-                  lot.isOldest && lot.ageDays > 0
+                  oldest && lot.ageDays > 0
                       ? '$code, đã tồn ${lot.ageDays} ngày'
                       : code,
                   style: AppText.s(
@@ -694,13 +800,13 @@ class _LotOption extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                'Còn ${qty(remaining ?? option.maxQuantity)} ${option.unitName}',
+                'Còn ${qty(remaining)} ${option.unitName}',
                 style: AppText.s(15, w: AppText.semibold, lh: 19.5),
               ),
               // Đang bán theo đơn vị gốc thì dòng trên đã là số ký, không lặp lại.
               if (option.unitName != lot.baseUnit)
                 Text(
-                  '${qty(lot.remainingQty)} ${lot.baseUnit}',
+                  '${qty(remainingBase)} ${lot.baseUnit}',
                   style: AppText.s(
                     subSize,
                     c: AppColors.textSecondary,
