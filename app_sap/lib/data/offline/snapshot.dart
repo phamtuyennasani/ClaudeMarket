@@ -420,7 +420,7 @@ class OfflineView {
       'lots': left,
       'lots_count': left.length,
       'remaining_qty': qtyNum(total),
-      'remaining_units': sameUnit ? qtyNum(toUnits(total, unitBase)) : null,
+      'remaining_units': qtyNum(sameUnit ? toUnits(total, unitBase) : total),
       'unit_name': sameUnit ? first['unit_name'] : p['base_unit'],
       'default_sale_price': left.first['default_sale_price'],
       'price_unit_name': first['unit_name'],

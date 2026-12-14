@@ -32,8 +32,8 @@ class SellProduct {
     id: j.integer('id'),
     name: j.str('name'),
     lotsCount: j.integer('lots_count'),
-    // Các lô khác quy cách thì máy chủ không gửi `remaining_units`
-    // và `unit_name` là đơn vị gốc: hiện theo `remaining_qty`.
+    // Các lô khác quy cách thì `unit_name` là đơn vị gốc; máy chủ cũ gửi
+    // `remaining_units` là null, khi đó hiện theo `remaining_qty`.
     remaining: j.numberOrNull('remaining_units') ?? j.number('remaining_qty'),
     unitName: j.str('unit_name'),
     defaultSalePrice: j.integerOrNull('default_sale_price'),

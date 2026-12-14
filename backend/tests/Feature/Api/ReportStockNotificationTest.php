@@ -31,6 +31,23 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonCount(2, 'data.0.lots');
     }
 
+    public function test_product_with_lots_of_different_packaging_reports_remaining_in_base_unit(): void
+    {
+        // Su su đã có lô 12 bịch 10 kg; thêm lô 35 kg bán theo ký.
+        $this->makeLot($this->stall, 'Su su', 'Ký', 35, 10000, '2026-12-08 05:00');
+
+        $suSu = fn (array $rows): array => collect($rows)->firstWhere('name', 'Su su');
+
+        $stock = $suSu($this->getJson('/api/v1/stock')->assertOk()->json('data'));
+        $this->assertSame('kg', $stock['unit_name']);
+        $this->assertSame(155, $stock['remaining_qty']);
+        $this->assertSame(155, $stock['remaining_units']);
+        $this->assertCount(2, $stock['lots']);
+
+        $sell = $suSu($this->getJson('/api/v1/sell/products')->assertOk()->json('data'));
+        $this->assertSame(155, $sell['remaining_units']);
+    }
+
     public function test_lot_detail_shows_sales_figures_and_default_price_can_change_while_in_stock(): void
     {
         $lot = $this->lots['Cà tím'];

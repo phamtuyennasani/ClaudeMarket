@@ -90,7 +90,7 @@ Mã lỗi: `INVALID_CREDENTIALS`, `TOO_MANY_ATTEMPTS`, `ACCOUNT_LOCKED`, `NO_STA
 
 | Lệnh | Việc |
 |---|---|
-| `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name`, `lots_count`, `default_sale_price` của lô cũ nhất và `image_url` (ảnh đầu mối tải lên ở CRM, `null` khi chưa có ảnh). |
+| `GET /sell/products?q=` | Sản phẩm còn hàng tại sạp. `q` tìm không dấu. Mỗi dòng có `remaining_units` + `unit_name` (các lô khác quy cách thì `unit_name` là đơn vị gốc và `remaining_units` bằng `remaining_qty`; `GET /stock` và bản chụp offline cũng vậy), `lots_count`, `default_sale_price` của lô cũ nhất và `image_url` (ảnh đầu mối tải lên ở CRM, `null` khi chưa có ảnh). |
 | `GET /sell/products/{id}` | Màn chọn lô. `product` có `image_url` như trên. `lots` xếp cũ trước. Sản phẩm có từ hai lô thì lô đầu có `is_oldest: true` (chỉ một lô thì không đánh dấu). Mỗi lô có `sale_options`: từng cách bán với `base_qty` (hệ số), `suggested_price` và `max_quantity`. |
 | `GET /products/{id}/image?v=` | Ảnh sản phẩm (WebP, cạnh dài tối đa 800). Gọi đúng `image_url` máy chủ trả, kèm token như các lệnh khác. `v` đổi theo mỗi lần đổi ảnh nên app giữ ảnh trong bộ nhớ đệm được (`Cache-Control: private, max-age=31536000, immutable`). Chưa có ảnh: 404 `PRODUCT_IMAGE_NOT_FOUND`. |
 | `POST /sales/quote` | Tính thử màn Thanh toán, không lưu. Cùng nội dung với `POST /sales`. |

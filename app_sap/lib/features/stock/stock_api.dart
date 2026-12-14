@@ -146,7 +146,10 @@ class StockProduct {
     imageUrl: j.strOrNull('image_url'),
     baseUnit: j.str('base_unit'),
     remainingQty: j.number('remaining_qty'),
-    remainingUnits: j.number('remaining_units'),
+    // Các lô khác quy cách thì `unit_name` là đơn vị gốc; máy chủ cũ gửi
+    // `remaining_units` là null, khi đó lấy `remaining_qty` (cùng đơn vị gốc).
+    remainingUnits:
+        j.numberOrNull('remaining_units') ?? j.number('remaining_qty'),
     unitName: j.str('unit_name'),
     lots: j.listOf('lots', StockLot.fromJson),
   );

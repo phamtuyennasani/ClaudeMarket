@@ -131,8 +131,9 @@ class SellController extends ApiController
             'image_url' => ProductImage::url($first->product, 'api.v1.products.image'),
             'lots_count' => $lots->count(),
             'remaining_qty' => Qty::num($remaining),
-            // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng.
-            'remaining_units' => $sameUnit ? Qty::num(Qty::toUnits($remaining, $first->unit_base_qty)) : null,
+            // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng. Các lô khác quy cách
+            // thì `unit_name` là đơn vị gốc nên số cũng theo đơn vị gốc (app sạp bản cũ cần số này, gửi null là lỗi).
+            'remaining_units' => Qty::num($sameUnit ? Qty::toUnits($remaining, $first->unit_base_qty) : $remaining),
             'unit_name' => $sameUnit ? $first->unit_name : $first->product->base_unit,
             'default_sale_price' => $first->default_sale_price,
             'price_unit_name' => $first->unit_name,

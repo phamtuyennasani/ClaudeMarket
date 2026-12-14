@@ -61,6 +61,35 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets(
+    'D01: sản phẩm có lô khác quy cách, máy chủ cũ gửi remaining_units null',
+    (tester) async {
+      final stock = FakeApi.fixture('GET/stock');
+      final first = (stock['data'] as List).first as Map<String, dynamic>;
+      // Lô thứ hai bán theo ký: sản phẩm tính theo đơn vị gốc.
+      (first['lots'] as List)[1]['packaging'] = {
+        'id': 2,
+        'label': 'Ký',
+        'unit_name': 'kg',
+        'base_qty': 1,
+      };
+      first['remaining_units'] = null;
+      first['unit_name'] = 'kg';
+      FakeApi.overrides['GET /stock'] = (_) => http.Response(
+        jsonEncode(stock),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ton-kho', routes: stockRoutes);
+
+      expect(find.text('Thử lại'), findsNothing);
+      expect(find.text('440 kg'), findsOneWidget);
+      expect(find.text('Lô nhận 05/12'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('D02: chi tiết lô, đổi giá thấp hơn giá báo thì cảnh báo', (
     tester,
   ) async {
