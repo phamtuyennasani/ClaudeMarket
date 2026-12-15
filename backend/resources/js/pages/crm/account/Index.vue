@@ -40,7 +40,8 @@ function reset() {
 
 fill();
 // Chỉ điền lại khi thông tin đã lưu thật sự đổi; lần lưu bị báo lỗi thì giữ nguyên những gì đang gõ.
-watch(() => [props.account.name, props.account.phone], fill);
+// So theo giá trị chứ không theo đối tượng: trang được tải lại (cùng số liệu) thì không xóa những gì đang gõ.
+watch(() => `${props.account.name}\n${props.account.phone ?? ''}`, fill);
 
 const digits = (value: string) => value.replace(/\D/g, '');
 const name = computed(() => form.name.trim().replace(/\s+/g, ' '));
@@ -142,16 +143,54 @@ watch(
     },
 );
 
+// Mật khẩu hiện tại không chặn nút Lưu: thiếu thì bấm Lưu sẽ báo ngay ở ô mật khẩu, để người dùng biết vì sao
+// chưa lưu được (trước đây nút chỉ mờ đi, sửa cùng lúc tên và số thì dễ tưởng là lưu hỏng).
 const ready = computed(
     () =>
         changed.value &&
         name.value.length >= 2 &&
         digits(form.phone).length >= 9 &&
-        (!phoneChanged.value ||
-            (phoneCheck.value.state === 'ok' && form.current_password !== '')),
+        (!phoneChanged.value || phoneCheck.value.state === 'ok'),
 );
 
+const passwordRow = ref<HTMLElement | null>(null);
+
+// Gõ mật khẩu thì bỏ câu nhắc "nhập mật khẩu" của lần bấm Lưu trước.
+watch(
+    () => form.current_password,
+    (value) => {
+        if (value !== '' && action.errors.value.current_password) {
+            const { current_password: _stale, ...rest } = action.errors.value;
+            action.errors.value = rest;
+        }
+    },
+);
+
+function passwordInput(): HTMLInputElement | null {
+    return passwordRow.value?.querySelector('input') ?? null;
+}
+
 async function save() {
+    if (phoneChanged.value) {
+        // Trình duyệt tự điền mật khẩu đã lưu thì ô có chữ nhưng trang chưa nhận: lấy thẳng từ ô.
+        const typed = passwordInput()?.value ?? '';
+
+        if (form.current_password === '' && typed !== '') {
+            form.current_password = typed;
+        }
+
+        if (form.current_password === '') {
+            action.errors.value = {
+                ...action.errors.value,
+                current_password:
+                    'Nhập mật khẩu hiện tại để lưu số điện thoại mới.',
+            };
+            passwordInput()?.focus();
+
+            return;
+        }
+    }
+
     const ok = await confirm({
         title: 'Lưu thay đổi tài khoản?',
         body: phoneChanged.value
@@ -323,7 +362,7 @@ const errorClass =
                 />
             </span>
         </div>
-        <div v-if="needsPassword" :class="rowClass">
+        <div v-if="needsPassword" ref="passwordRow" :class="rowClass">
             <span :class="labelClass">
                 <span class="font-medium text-ink">Mật khẩu hiện tại</span>
                 <span class="text-[13px] text-ink-3">
