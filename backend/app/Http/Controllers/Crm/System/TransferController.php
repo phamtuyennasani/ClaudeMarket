@@ -7,6 +7,7 @@ use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
 use App\Models\BankTransfer;
 use App\Services\Activity;
+use App\Services\BankTransferService;
 use App\Support\MarketTime;
 use App\Support\SepayWebhook;
 use Illuminate\Http\RedirectResponse;
@@ -122,6 +123,7 @@ class TransferController extends CrmController
         return [
             'id' => $t->id,
             'provider_id' => $t->provider_id,
+            'is_test' => $t->provider === BankTransferService::TEST_PROVIDER,
             'transacted_at' => MarketTime::iso($t->transacted_at ?? $t->created_at),
             'gateway' => $t->gateway,
             'account_number' => $t->account_number,

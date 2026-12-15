@@ -4,6 +4,7 @@ namespace Tests\Feature\Api;
 
 use App\Models\BankTransfer;
 use App\Models\Stall;
+use App\Services\BankTransferService;
 use App\Support\SepayWebhook;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -220,6 +221,30 @@ class SepayWebhookTest extends MarketTestCase
         );
         $this->assertSame(0, BankTransfer::query()->whereNotNull('sale_id')->count());
         $this->assertSame(0, $this->staff->notifications()->count());
+    }
+
+    /** Chế độ thử của SePay gửi `id` bằng 0: phải nhận được, nhưng không được coi là tiền đã về. */
+    public function test_sepay_test_transactions_are_accepted_but_never_count_as_money(): void
+    {
+        $sale = $this->transferSale();
+        $test = $this->payload(['id' => 0, 'referenceCode' => 'SB1A2B3C4D5E']);
+
+        $this->webhook($test)->assertOk()->assertExactJson(['success' => true]);
+        $this->webhook($test)->assertOk();
+        $this->assertSame(1, BankTransfer::query()->count());
+        // Lần thử khác cũng mang id 0 nhưng vẫn hiện thành dòng riêng.
+        $this->webhook($this->payload(['id' => 0, 'referenceCode' => 'SB5E4D3C2B1A']))->assertOk();
+        $this->assertSame(2, BankTransfer::query()->where('provider', BankTransferService::TEST_PROVIDER)->count());
+
+        // Giao dịch mô phỏng có id thật vẫn là giao dịch thử, và không chiếm id của giao dịch thật.
+        $this->withHeaders(['User-Agent' => 'SePay-Testmode-Webhook/1.0']);
+        $this->webhook($this->payload(['id' => 92704]))->assertOk();
+        $this->assertSame(0, BankTransfer::query()->whereNotNull('sale_id')->count());
+        $this->getJson('/api/v1/sales/'.$sale['id'].'/transfer')->assertOk()->assertJsonPath('data.status', 'waiting');
+
+        $this->withHeaders(['User-Agent' => 'SePay']);
+        $this->webhook($this->payload(['id' => 92704]))->assertOk();
+        $this->assertSame($sale['id'], BankTransfer::query()->where('provider', 'sepay')->sole()->sale_id);
     }
 
     public function test_codes_of_other_stalls_are_told_apart(): void

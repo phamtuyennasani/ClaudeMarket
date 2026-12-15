@@ -29,17 +29,25 @@ final class BankTransferService
 {
     private const PROVIDER = 'sepay';
 
+    /** Giao dịch từ nút gửi thử và chế độ thử của SePay, không phải tiền thật. */
+    public const TEST_PROVIDER = 'sepay_test';
+
     /**
      * Ghi một giao dịch SePay báo về. SePay gửi lại giao dịch đã ghi (retry, gửi lại tay) thì trả
      * bản cũ và không báo lần nữa.
      *
+     * Giao dịch thử ($test) chỉ ghi để hiện ở CRM: không gắn vào đơn hay lần thu dù nội dung có mã,
+     * vì không có tiền thật về. SePay gửi thử luôn với `id` bằng 0 nên chống trùng theo cả nội dung.
+     *
      * @param  array<string, mixed>  $payload
      * @return array{0: BankTransfer, 1: bool} giao dịch và có phải lần ghi đầu tiên không
      */
-    public function record(array $payload): array
+    public function record(array $payload, bool $test = false): array
     {
-        $providerId = (int) $payload['id'];
-        $existing = $this->find($providerId);
+        $provider = $test ? self::TEST_PROVIDER : self::PROVIDER;
+        // 15 chữ số hex là 60 bit, vừa cột số nguyên.
+        $providerId = $test ? (int) hexdec(substr(hash('sha256', (string) json_encode($payload)), 0, 15)) : (int) $payload['id'];
+        $existing = $this->find($provider, $providerId);
         if ($existing !== null) {
             return [$existing, false];
         }
@@ -48,11 +56,11 @@ final class BankTransferService
         $content = self::text($payload['content'] ?? null);
         $description = self::text($payload['description'] ?? null);
         $code = self::text($payload['code'] ?? null);
-        $match = $incoming ? $this->findDocument(implode(' ', array_filter([$content, $code, $description]))) : null;
+        $match = $incoming && ! $test ? $this->findDocument(implode(' ', array_filter([$content, $code, $description]))) : null;
 
         try {
             $transfer = BankTransfer::query()->create([
-                'provider' => self::PROVIDER,
+                'provider' => $provider,
                 'provider_id' => $providerId,
                 'gateway' => Str::limit(self::text($payload['gateway'] ?? null) ?? '', 60, '') ?: null,
                 'account_number' => Str::limit(self::text($payload['accountNumber'] ?? null) ?? '', 40, '') ?: null,
@@ -72,7 +80,7 @@ final class BankTransferService
             ]);
         } catch (UniqueConstraintViolationException) {
             // Hai lần gửi cùng một giao dịch tới cùng lúc: lần kia đã ghi.
-            return [$this->find($providerId) ?? throw new \RuntimeException('Giao dịch vừa ghi không đọc lại được.'), false];
+            return [$this->find($provider, $providerId) ?? throw new \RuntimeException('Giao dịch vừa ghi không đọc lại được.'), false];
         }
 
         if ($match !== null) {
@@ -188,9 +196,9 @@ final class BankTransferService
         return null;
     }
 
-    private function find(int $providerId): ?BankTransfer
+    private function find(string $provider, int $providerId): ?BankTransfer
     {
-        return BankTransfer::query()->where('provider', self::PROVIDER)->where('provider_id', $providerId)->first();
+        return BankTransfer::query()->where('provider', $provider)->where('provider_id', $providerId)->first();
     }
 
     /**

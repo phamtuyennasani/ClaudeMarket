@@ -37,6 +37,7 @@ type Status = 'matched' | 'unmatched' | 'outgoing';
 type TransferRow = {
     id: number;
     provider_id: number;
+    is_test: boolean;
     transacted_at: string | null;
     gateway: string | null;
     account_number: string | null;
@@ -162,6 +163,10 @@ async function disable() {
 }
 
 function statusTone(row: TransferRow): Tone {
+    if (row.is_test) {
+        return 'idle';
+    }
+
     if (row.status === 'outgoing') {
         return 'idle';
     }
@@ -176,6 +181,10 @@ function statusTone(row: TransferRow): Tone {
 }
 
 function statusLabel(row: TransferRow): string {
+    if (row.is_test) {
+        return 'Giao dịch thử';
+    }
+
     if (row.status === 'outgoing') {
         return 'Tiền ra';
     }
@@ -339,7 +348,8 @@ function statusLabel(row: TransferRow): string {
                 </li>
                 <li>
                     Bấm Gửi thử trên SePay: giao dịch thử hiện trong bảng dưới
-                    với nhãn Chưa khớp mã là đã thông.
+                    với nhãn Giao dịch thử là đã thông. Giao dịch thử không tính
+                    vào tiền của đơn hay lần thu nợ nào.
                 </li>
             </ol>
             <p class="mt-1.5 text-ink-3">

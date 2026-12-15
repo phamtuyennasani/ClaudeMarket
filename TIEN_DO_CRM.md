@@ -1014,6 +1014,10 @@ Bảng mới thêm sau này phải khai ở `CLEARED` hoặc `KEPT` của `Clear
 
 Cùng ngày: khóa ký APK cũ đã mất, đã tạo khóa mới và APK trên trang tải ký bằng khóa này. Máy cài bản cũ phải gửi hết giao dịch đang chờ, gỡ app rồi cài lại.
 
+### 2.56 Webhook SePay nhận giao dịch thử (15/12/2026)
+
+Gửi thử từ SePay bị trả 422 "Id tối thiểu 1.": chế độ thử gửi `id` không dương (suy từ độ dài câu trả lời trong log nginx), máy chủ bắt từ 1 trở lên. Nay nhận, ghi với `provider` là `sepay_test`, CRM hiện nhãn "Giao dịch thử" và không gắn vào đơn hay lần thu nợ dù nội dung có mã. Chống trùng theo nội dung vì `id` luôn như nhau. Lệnh bị từ chối vì sai dữ liệu nay ghi tên trường sai vào log.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
