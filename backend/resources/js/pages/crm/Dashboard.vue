@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
-import DateRange from '@/components/crm/DateRange.vue';
 import LineChart from '@/components/crm/LineChart.vue';
+import KpiStrip from '@/components/crm/overview/KpiStrip.vue';
+import OverviewTop from '@/components/crm/overview/OverviewTop.vue';
 import Segmented from '@/components/crm/Segmented.vue';
 import {
     date,
     dateTime,
     dayMonth,
-    delta,
     money,
     moneyShort,
     number,
@@ -23,26 +23,55 @@ import {
     IconCheck,
     IconClock,
     IconCoins,
-    IconRefresh,
     IconRight,
     IconStore,
     IconTag,
-    IconTrending,
     IconTruck,
     IconUsers,
     IconWallet,
 } from '@/lib/icons';
 import type { CrmIcon } from '@/lib/icons';
-import { RECEIPT_STATUS, TODO_GROUPS } from '@/lib/status';
+import {
+    FLAT,
+    change,
+    chartAxis as axisOf,
+    daysOf,
+    moneyUnit,
+    percent,
+    rangeShort,
+    series,
+    spark,
+} from '@/lib/overview';
+import type { Kpi, OverviewFilters } from '@/lib/overview';
+import { TODO_GROUPS } from '@/lib/status';
 import type { ActivityRow, ReceiptStatus, StallRef } from '@/types';
 
-// T02 Tổng quan. Khối nào người xem không có quyền thì máy chủ trả null và khối đó không hiện.
-defineOptions({ layout: { breadcrumbs: [{ title: 'Tổng quan', href: '/' }] } });
+// T02 Tổng quan vựa (trang chủ CRM, nhóm Tổng quan ở thanh bên). Khối nào người xem không có quyền thì máy chủ
+// trả null và khối đó không hiện. Lợi nhuận thương lái, phiếu nhập ở Tổng quan thương lái (overview/Hub.vue);
+// nợ nhà cung cấp ở Tổng quan NCC (overview/Suppliers.vue).
+defineOptions({
+    layout: {
+        breadcrumbs: [
+            { title: 'Tổng quan' },
+            { title: 'Tổng quan vựa', href: '/' },
+        ],
+    },
+});
 
 type Totals = {
     orders_count: number;
     revenue: number;
     collected: number;
+    /** Tiền khách trả ngay lúc mua (bán mới). */
+    sales_paid: number;
+    sales_paid_transfer: number;
+    /** Tiền thu nợ cũ, đã trừ các lần đảo. */
+    debt_collected: number;
+    debt_collected_transfer: number;
+    /** Tiền mặt trả lại khách khi khách trả hàng. */
+    cash_refunded: number;
+    cash_collected: number;
+    transfer_collected: number;
     new_debt: number;
     profit: number;
     lots_missing_bao_price: number;
@@ -64,16 +93,8 @@ type TodoReceipt = {
     age_days: number;
 };
 
-type HubDay = { date: string; profit: number | null; missing_prices: number };
-
 const props = defineProps<{
-    filters: {
-        from: string;
-        to: string;
-        previous_from: string;
-        previous_to: string;
-        stall_id: number | null;
-    };
+    filters: OverviewFilters;
     aging_days: number;
     todo: {
         waiting?: TodoReceipt[];
@@ -115,14 +136,6 @@ const props = defineProps<{
         }[];
         open_shifts_count: number;
     } | null;
-    hub: {
-        profit: number | null;
-        missing_prices: number;
-        lots_count: number;
-        previous_profit: number | null;
-        by_day: HubDay[];
-        previous_by_day: HubDay[];
-    } | null;
     stalls: (StallRef & {
         staff_count: number;
         customer_debt?: number;
@@ -135,10 +148,6 @@ const props = defineProps<{
             closed_at: string | null;
         } | null;
     })[];
-    receipts: {
-        by_status: Record<ReceiptStatus, number>;
-        total: number;
-    } | null;
     debtors: {
         total: number;
         count: number;
@@ -151,108 +160,15 @@ const props = defineProps<{
             debt_balance: number;
         }[];
     } | null;
-    payables: { count: number; amount: number; waiting_count: number } | null;
     activity: ActivityRow[] | null;
 }>();
 
 const page = usePage();
 const can = computed(() => page.props.auth.can ?? {});
-const loadedAt = ref(new Date().toISOString());
-
-function visit(params: {
-    from?: string | null;
-    to?: string | null;
-    stall_id?: number | null;
-}) {
-    const next = { ...props.filters, ...params };
-
-    router.get(
-        '/',
-        {
-            ...(next.from ? { from: next.from } : {}),
-            ...(next.to ? { to: next.to } : {}),
-            ...(next.stall_id ? { stall_id: next.stall_id } : {}),
-        },
-        {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true,
-            onSuccess: () => {
-                loadedAt.value = new Date().toISOString();
-            },
-        },
-    );
-}
-
-function reload() {
-    router.reload({
-        onSuccess: () => {
-            loadedAt.value = new Date().toISOString();
-        },
-    });
-}
-
-/** Các ngày của một khoảng, từ đầu tới cuối. */
-function daysOf(from: string, to: string): string[] {
-    const out: string[] = [];
-
-    for (let day = from; day <= to; day = shiftDay(day, 1)) {
-        out.push(day);
-    }
-
-    return out;
-}
-
 const days = computed(() => daysOf(props.filters.from, props.filters.to));
 const previousDays = computed(() =>
     daysOf(props.filters.previous_from, props.filters.previous_to),
 );
-
-// Các kỳ chọn nhanh; kỳ đang chọn không khớp kỳ nào thì không nút nào sáng.
-const presets = computed(() => {
-    const now = today();
-    const yesterday = shiftDay(now, -1);
-    const lastMonthEnd = shiftDay(`${now.slice(0, 7)}-01`, -1);
-
-    return [
-        {
-            value: 'yesterday',
-            label: 'Hôm qua',
-            from: yesterday,
-            to: yesterday,
-        },
-        { value: '7d', label: '7 ngày', from: shiftDay(now, -6), to: now },
-        { value: '30d', label: '30 ngày', from: shiftDay(now, -29), to: now },
-        {
-            value: 'last-month',
-            label: 'Tháng trước',
-            from: `${lastMonthEnd.slice(0, 7)}-01`,
-            to: lastMonthEnd,
-        },
-    ];
-});
-
-const preset = computed(
-    () =>
-        presets.value.find(
-            (p) => p.from === props.filters.from && p.to === props.filters.to,
-        )?.value ?? null,
-);
-
-function choosePreset(value: string | null) {
-    const found = presets.value.find((p) => p.value === value);
-
-    if (found) {
-        visit({ from: found.from, to: found.to });
-    }
-}
-
-const stallOptions = computed(() => [
-    { value: null as number | null, label: 'Tất cả vựa' },
-    ...(page.props.auth.stalls ?? [])
-        .filter((s) => s.is_active || s.id === props.filters.stall_id)
-        .map((s) => ({ value: s.id as number | null, label: s.name })),
-]);
 
 const periodText = computed(() =>
     props.filters.from === props.filters.to
@@ -260,89 +176,10 @@ const periodText = computed(() =>
         : `${date(props.filters.from)} – ${date(props.filters.to)}`,
 );
 
-const compareText = computed(() =>
-    days.value.length === 1
-        ? `ngày ${dayMonth(props.filters.previous_from)}`
-        : `${days.value.length} ngày trước đó, ${dayMonth(props.filters.previous_from)} – ${dayMonth(props.filters.previous_to)}`,
-);
-
 // Các ô chỉ số: số của kỳ, phần trăm so với kỳ trước và đường nhỏ theo ngày.
-type Kpi = {
-    key: string;
-    label: string;
-    icon: CrmIcon;
-    box: string;
-    stroke: string;
-    value: string;
-    chip: string;
-    chipClass: string;
-    sub: string;
-    spark: string;
-};
-
-const UP = 'bg-brand-soft text-brand-strong';
-const DOWN = 'bg-danger-bg text-danger-fg';
-const FLAT = 'bg-idle-bg text-idle-fg';
-
-/** Phần trăm so với kỳ trước. $costly: số càng tăng càng xấu (chi phí), tăng thì tô đỏ. */
-function change(
-    current: number | null,
-    previous: number | null,
-    costly = false,
-) {
-    const pc =
-        current === null || previous === null ? null : delta(current, previous);
-
-    if (pc === null) {
-        return { chip: 'Kỳ đầu', chipClass: FLAT };
-    }
-
-    return {
-        chip: `${pc >= 0 ? '▲' : '▼'} ${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(Math.abs(pc))}%`,
-        chipClass: (costly ? pc <= 0 : pc >= 0) ? UP : DOWN,
-    };
-}
-
-/** Điểm của đường nhỏ 44×24 trong ô chỉ số. */
-function spark(values: number[]): string {
-    if (values.length === 0) {
-        return '';
-    }
-
-    if (values.length === 1) {
-        return '1,12 43,12';
-    }
-
-    const min = Math.min(...values);
-    const span = Math.max(...values) - min || 1;
-
-    return values
-        .map(
-            (v, i) =>
-                `${(1 + (i / (values.length - 1)) * 42).toFixed(1)},${(21 - ((v - min) / span) * 18).toFixed(1)}`,
-        )
-        .join(' ');
-}
-
-function series<T extends { date: string }>(
-    rows: T[],
-    dates: string[],
-    pick: (row: T) => number,
-): number[] {
-    const map = new Map(rows.map((row) => [row.date, pick(row)]));
-
-    return dates.map((day) => map.get(day) ?? 0);
-}
-
 const kpis = computed<Kpi[]>(() => {
     const out: Kpi[] = [];
     const sales = props.sales;
-    const percent = (part: number, whole: number) =>
-        whole > 0
-            ? new Intl.NumberFormat('vi-VN', {
-                  maximumFractionDigits: 1,
-              }).format((part / whole) * 100)
-            : '0';
 
     if (sales) {
         out.push({
@@ -355,25 +192,6 @@ const kpis = computed<Kpi[]>(() => {
             ...change(sales.totals.revenue, sales.previous.revenue),
             sub: `${number(sales.totals.orders_count)} đơn`,
             spark: spark(series(sales.by_day, days.value, (d) => d.revenue)),
-        });
-    }
-
-    if (props.hub) {
-        out.push({
-            key: 'hub',
-            label: 'Lợi nhuận thương lái',
-            icon: IconTrending,
-            box: 'bg-violet-bg text-violet-strong',
-            stroke: 'var(--color-violet-strong)',
-            value: moneyShort(props.hub.profit),
-            ...change(props.hub.profit, props.hub.previous_profit),
-            sub:
-                props.hub.missing_prices > 0
-                    ? `${props.hub.missing_prices} dòng thiếu giá`
-                    : `${props.hub.lots_count} dòng đủ giá`,
-            spark: spark(
-                series(props.hub.by_day, days.value, (d) => d.profit ?? 0),
-            ),
         });
     }
 
@@ -458,9 +276,8 @@ const kpis = computed<Kpi[]>(() => {
 
 // Biểu đồ: chọn một chỉ số, kỳ này so với kỳ trước.
 // "Dòng tiền" vẽ chung ba đường cùng đơn vị tiền: doanh thu, tiền thực tế, phát sinh; bấm chú thích để ẩn, hiện
-// từng đường. Lợi nhuận (có thể âm, lợi nhuận thương lái tính theo ngày nhận hàng) và số đơn (khác đơn vị) vẽ riêng,
-// so với kỳ trước.
-type Metric = 'cash' | 'hub' | 'net_profit' | 'orders_count';
+// từng đường. Lợi nhuận vựa (có thể âm) và số đơn (khác đơn vị) vẽ riêng, so với kỳ trước.
+type Metric = 'cash' | 'net_profit' | 'orders_count';
 type CashKey = 'revenue' | 'net_collected' | 'expenses_total';
 
 const CASH_LINES: {
@@ -494,15 +311,8 @@ const metricOptions = computed(() => {
     const out: { value: Metric; label: string }[] = [];
 
     if (props.sales) {
-        out.push({ value: 'cash', label: 'Dòng tiền' });
-    }
-
-    if (props.hub) {
-        out.push({ value: 'hub', label: 'Lợi nhuận thương lái' });
-    }
-
-    if (props.sales) {
         out.push(
+            { value: 'cash', label: 'Dòng tiền' },
             { value: 'net_profit', label: 'Lợi nhuận vựa' },
             { value: 'orders_count', label: 'Số đơn' },
         );
@@ -543,34 +353,7 @@ const cashLegend = computed(() =>
     }),
 );
 
-/** Đơn vị trục dọc theo giá trị lớn nhất. */
-function moneyUnit(max: number): { scale: number; name: string } {
-    return max >= 4_000_000_000
-        ? { scale: 1_000_000_000, name: 'tỷ đồng' }
-        : max >= 4_000_000
-          ? { scale: 1_000_000, name: 'triệu đồng' }
-          : max >= 4_000
-            ? { scale: 1_000, name: 'nghìn đồng' }
-            : { scale: 1, name: 'đồng' };
-}
-
-const WEEKDAY = [
-    'Chủ nhật',
-    'Thứ Hai',
-    'Thứ Ba',
-    'Thứ Tư',
-    'Thứ Năm',
-    'Thứ Sáu',
-    'Thứ Bảy',
-];
-
-const chartAxis = computed(() => ({
-    labels: days.value.map((d) => dayMonth(d)),
-    titles: days.value.map(
-        (d) =>
-            `${WEEKDAY[new Date(`${d}T00:00:00Z`).getUTCDay()]}, ${dayMonth(d)}`,
-    ),
-}));
+const chartAxis = computed(() => axisOf(days.value));
 
 /** Các đường đang hiện của Dòng tiền. */
 const cashChart = computed(() => {
@@ -595,22 +378,12 @@ const cashChart = computed(() => {
 
 const chart = computed(() => {
     const m = metric.value === 'cash' ? 'revenue' : metric.value;
-    const current =
-        m === 'hub'
-            ? series(props.hub?.by_day ?? [], days.value, (d) => d.profit ?? 0)
-            : series(props.sales?.by_day ?? [], days.value, (d) => d[m]);
-    const previous =
-        m === 'hub'
-            ? series(
-                  props.hub?.previous_by_day ?? [],
-                  previousDays.value,
-                  (d) => d.profit ?? 0,
-              )
-            : series(
-                  props.sales?.previous_by_day ?? [],
-                  previousDays.value,
-                  (d) => d[m],
-              );
+    const current = series(props.sales?.by_day ?? [], days.value, (d) => d[m]);
+    const previous = series(
+        props.sales?.previous_by_day ?? [],
+        previousDays.value,
+        (d) => d[m],
+    );
     const total = current.reduce((sum, v) => sum + v, 0);
     const before = previous.reduce((sum, v) => sum + v, 0);
     const max = Math.max(0, ...current, ...previous);
@@ -631,10 +404,6 @@ function formatMetric(value: number): string {
     return metric.value === 'orders_count'
         ? `${number(value)} đơn`
         : moneyShort(value);
-}
-
-function rangeShort(from: string, to: string): string {
-    return from === to ? dayMonth(from) : `${dayMonth(from)} – ${dayMonth(to)}`;
 }
 
 // Việc cần xử lý: mỗi nhóm một dòng, kèm mô tả ngắn từ chứng từ cũ nhất.
@@ -763,6 +532,84 @@ const stallRows = computed(() => {
 });
 
 /** Độ dài thanh của một loại chi phí phát sinh, so với loại nhiều tiền nhất. */
+// Chi tiết dòng tiền: tiền đã thu chia theo nguồn (bán mới, thu nợ) và hình thức (tiền mặt, chuyển khoản).
+const cashflow = computed(() => {
+    const t = props.sales?.totals;
+
+    if (!t) {
+        return null;
+    }
+
+    const rows = [
+        {
+            key: 'sale',
+            label: 'Bán mới',
+            hint: `khách trả lúc mua, ${number(t.orders_count)} đơn`,
+            cash: t.sales_paid - t.sales_paid_transfer,
+            transfer: t.sales_paid_transfer,
+            total: t.sales_paid,
+        },
+        {
+            key: 'debt',
+            label: 'Thu nợ',
+            hint: 'khách trả nợ cũ',
+            cash: t.debt_collected - t.debt_collected_transfer,
+            transfer: t.debt_collected_transfer,
+            total: t.debt_collected,
+        },
+        ...(t.cash_refunded > 0
+            ? [
+                  {
+                      key: 'refund',
+                      label: 'Trả lại khách',
+                      hint: 'tiền mặt khi khách trả hàng',
+                      cash: -t.cash_refunded,
+                      transfer: 0,
+                      total: -t.cash_refunded,
+                  },
+              ]
+            : []),
+    ];
+    const parts = [
+        {
+            key: 'sale-cash',
+            label: 'Bán mới, tiền mặt',
+            amount: rows[0].cash,
+            color: 'var(--color-chart-green)',
+        },
+        {
+            key: 'sale-transfer',
+            label: 'Bán mới, chuyển khoản',
+            amount: rows[0].transfer,
+            color: 'var(--color-chart-blue)',
+        },
+        {
+            key: 'debt-cash',
+            label: 'Thu nợ, tiền mặt',
+            amount: rows[1].cash,
+            color: 'var(--color-chart-teal)',
+        },
+        {
+            key: 'debt-transfer',
+            label: 'Thu nợ, chuyển khoản',
+            amount: rows[1].transfer,
+            color: 'var(--color-chart-violet)',
+        },
+    ];
+    const sum = parts.reduce((acc, p) => acc + Math.max(0, p.amount), 0);
+
+    return {
+        totals: t,
+        rows,
+        parts: parts.map((p) => ({
+            ...p,
+            share: sum > 0 ? (Math.max(0, p.amount) / sum) * 100 : 0,
+        })),
+        cashShare: percent(t.cash_collected, t.collected),
+        transferShare: percent(t.transfer_collected, t.collected),
+    };
+});
+
 function expenseShare(amount: number): number {
     const max = Math.max(
         0,
@@ -831,21 +678,6 @@ const productRows = computed(() => {
     });
 });
 
-const RECEIPT_BARS: { status: ReceiptStatus; color: string }[] = [
-    { status: 'draft', color: 'var(--color-chart-gray)' },
-    { status: 'waiting', color: 'var(--color-chart-blue)' },
-    { status: 'short', color: 'var(--color-chart-orange)' },
-    { status: 'received', color: 'var(--color-chart-teal)' },
-    { status: 'completed', color: 'var(--color-chart-green)' },
-];
-
-const receiptMax = computed(() =>
-    Math.max(
-        1,
-        ...RECEIPT_BARS.map((b) => props.receipts?.by_status[b.status] ?? 0),
-    ),
-);
-
 function activityColor(row: ActivityRow): string {
     if (row.action.endsWith('cancelled') || row.action.endsWith('deleted')) {
         return 'var(--color-chart-red)';
@@ -872,104 +704,11 @@ function activityText(row: ActivityRow): string {
 </script>
 
 <template>
-    <Head title="Tổng quan" />
+    <Head title="Tổng quan vựa" />
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-            <h1 class="text-xl leading-[1.3] font-semibold text-ink">
-                Tổng quan
-            </h1>
-            <div class="text-[13px] text-ink-3">
-                Kỳ {{ periodText }}, so với {{ compareText }}
-            </div>
-        </div>
-        <div class="flex items-center gap-2 text-[13px] text-ink-3">
-            <span class="size-2 rounded-full bg-chart-live" />
-            Cập nhật lúc {{ time(loadedAt) }}
-            <button
-                type="button"
-                data-tour="dash-refresh"
-                class="crm-icon-btn-line"
-                aria-label="Tải lại số liệu"
-                @click="reload"
-            >
-                <IconRefresh />
-            </button>
-        </div>
-    </div>
+    <OverviewTop title="Tổng quan vựa" path="/" :filters="filters" />
 
-    <div data-tour="dash-filters" class="flex flex-wrap items-center gap-2.5">
-        <Segmented
-            :options="presets.map((p) => ({ value: p.value, label: p.label }))"
-            :model-value="preset"
-            @update:model-value="choosePreset"
-        />
-        <DateRange
-            look="pill"
-            :from="filters.from"
-            :to="filters.to"
-            :clearable="false"
-            @change="(range) => visit(range)"
-        />
-        <span class="h-[22px] w-px bg-field" />
-        <Segmented
-            :options="stallOptions"
-            :model-value="filters.stall_id"
-            @update:model-value="(id) => visit({ stall_id: id })"
-        />
-    </div>
-
-    <div v-if="kpis.length > 0" class="crm-stats">
-        <div
-            v-for="kpi in kpis"
-            :key="kpi.key"
-            class="flex min-w-0 flex-[1_1_200px] flex-col gap-2.5 bg-card p-4"
-        >
-            <div class="flex items-center gap-2.5">
-                <span
-                    class="flex size-[30px] flex-none items-center justify-center rounded-lg"
-                    :class="kpi.box"
-                >
-                    <component :is="kpi.icon" />
-                </span>
-                <span class="text-[13px] font-medium text-ink-3">
-                    {{ kpi.label }}
-                </span>
-            </div>
-            <div class="flex items-end justify-between gap-2">
-                <span
-                    class="text-2xl leading-[1.2] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink"
-                >
-                    {{ kpi.value }}
-                </span>
-                <svg
-                    aria-hidden="true"
-                    width="44"
-                    height="24"
-                    viewBox="0 0 44 24"
-                    class="flex-none"
-                >
-                    <polyline
-                        :points="kpi.spark"
-                        fill="none"
-                        :style="{ stroke: kpi.stroke }"
-                        stroke-width="1.75"
-                        stroke-linejoin="round"
-                        stroke-linecap="round"
-                    />
-                </svg>
-            </div>
-            <div class="flex items-center gap-2 text-xs text-ink-3">
-                <span
-                    class="rounded-md px-1.5 py-px font-semibold whitespace-nowrap"
-                    :class="kpi.chipClass"
-                >
-                    {{ kpi.chip }}
-                </span>
-                <span class="whitespace-nowrap">{{ kpi.sub }}</span>
-            </div>
-        </div>
-    </div>
+    <KpiStrip :kpis="kpis" />
 
     <div class="flex flex-wrap items-stretch gap-4">
         <section
@@ -1162,6 +901,141 @@ function activityText(row: ActivityRow): string {
             </Link>
         </section>
     </div>
+
+    <section
+        v-if="cashflow"
+        data-tour="dash-cashflow"
+        class="crm-panel overflow-hidden"
+        style="--px: 12px; --py: 10px"
+    >
+        <div
+            class="flex flex-wrap items-baseline justify-between gap-2.5 px-5 pt-3.5"
+        >
+            <div class="flex items-baseline gap-2.5">
+                <h2 class="crm-panel-title">Chi tiết dòng tiền</h2>
+                <span class="text-xs text-ink-3">
+                    {{ rangeShort(filters.from, filters.to) }}, tiền các vựa đã
+                    thu theo nguồn và hình thức
+                </span>
+            </div>
+            <span class="text-xs text-ink-3">
+                Tiền mặt
+                <b class="text-ink">{{ cashflow.cashShare }}%</b>, chuyển khoản
+                <b class="text-ink">{{ cashflow.transferShare }}%</b>
+            </span>
+        </div>
+        <div class="px-5 pt-3">
+            <div
+                class="flex h-2.5 overflow-hidden rounded-[5px] bg-idle-bg"
+                role="img"
+                :aria-label="
+                    cashflow.parts
+                        .map((p) => `${p.label} ${moneyShort(p.amount)}`)
+                        .join(', ')
+                "
+            >
+                <span
+                    v-for="part in cashflow.parts"
+                    :key="part.key"
+                    class="crm-grow-x block h-full"
+                    :style="{ width: `${part.share}%`, background: part.color }"
+                />
+            </div>
+            <div
+                class="flex flex-wrap gap-x-4 gap-y-1.5 pt-2 text-xs text-ink-3"
+            >
+                <span
+                    v-for="part in cashflow.parts"
+                    :key="part.key"
+                    class="flex items-center gap-1.5"
+                >
+                    <span
+                        class="size-2 rounded-full"
+                        :style="{ background: part.color }"
+                    />
+                    {{ part.label }}
+                    <b class="text-ink">{{ moneyShort(part.amount) }}</b>
+                </span>
+            </div>
+        </div>
+        <div class="overflow-x-auto pt-2">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Nguồn tiền</th>
+                        <th class="r">Tiền mặt</th>
+                        <th class="r">Chuyển khoản</th>
+                        <th class="r">Cộng</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="row in cashflow.rows" :key="row.key">
+                        <td>
+                            <span class="font-medium">{{ row.label }}</span>
+                            <span class="ml-1.5 text-xs text-ink-3">
+                                {{ row.hint }}
+                            </span>
+                        </td>
+                        <td class="r tabular-nums">{{ money(row.cash) }}</td>
+                        <td class="r tabular-nums">
+                            {{
+                                row.key === 'refund' ? '–' : money(row.transfer)
+                            }}
+                        </td>
+                        <td class="r font-medium tabular-nums">
+                            {{ money(row.total) }}
+                        </td>
+                    </tr>
+                    <tr class="font-semibold">
+                        <td>Tổng đã thu</td>
+                        <td class="r tabular-nums">
+                            {{ money(cashflow.totals.cash_collected) }}
+                        </td>
+                        <td class="r tabular-nums">
+                            {{ money(cashflow.totals.transfer_collected) }}
+                        </td>
+                        <td class="r tabular-nums">
+                            {{ money(cashflow.totals.collected) }}
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="text-ink-3">
+                            Trừ chi phí phát sinh
+                            <span class="text-xs">vựa ghi lúc chốt ca</span>
+                        </td>
+                        <td />
+                        <td />
+                        <td class="r text-ink-2 tabular-nums">
+                            −{{ money(cashflow.totals.expenses_total) }}
+                        </td>
+                    </tr>
+                    <tr class="font-semibold">
+                        <td>Tiền thực tế</td>
+                        <td />
+                        <td />
+                        <td class="r tabular-nums">
+                            {{ money(cashflow.totals.net_collected) }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="border-t border-line px-5 py-2.5 text-xs text-ink-3">
+            Doanh thu {{ money(cashflow.totals.revenue) }} gồm
+            {{ money(cashflow.totals.sales_paid) }} khách trả ngay và
+            {{ money(cashflow.totals.new_debt) }} bán nợ chưa thu<template
+                v-if="
+                    cashflow.totals.revenue !==
+                    cashflow.totals.sales_paid + cashflow.totals.new_debt
+                "
+                >, đã trừ hàng khách trả lại</template
+            >.
+            <template v-if="sales && sales.open_shifts_count > 0">
+                Có {{ sales.open_shifts_count }} ca chưa chốt nên chi phí phát
+                sinh chưa đủ.
+            </template>
+        </div>
+    </section>
 
     <section
         data-tour="dash-stalls"
@@ -1453,62 +1327,6 @@ function activityText(row: ActivityRow): string {
         </section>
 
         <section
-            v-if="receipts"
-            class="crm-panel flex min-w-0 flex-[1_1_250px] flex-col gap-3.5 px-4 pt-3.5 pb-4"
-        >
-            <div class="flex items-center justify-between">
-                <h2 class="crm-panel-title">Phiếu nhập hàng</h2>
-                <span class="text-xs text-ink-3">Hiện tại</span>
-            </div>
-            <div>
-                <span class="text-[22px] leading-[1.2] font-semibold">
-                    {{ receipts.total }} phiếu
-                </span>
-                <div class="text-xs text-ink-3">
-                    đang theo dõi<template
-                        v-if="receipts.by_status.cancelled > 0"
-                        >, không tính {{ receipts.by_status.cancelled }} phiếu
-                        đã hủy
-                    </template>
-                </div>
-            </div>
-            <div class="flex flex-col gap-[11px] text-[13px]">
-                <Link
-                    v-for="bar in RECEIPT_BARS"
-                    :key="bar.status"
-                    :href="`/receipts?status=${bar.status}`"
-                    class="flex items-center gap-2.5 text-ink"
-                >
-                    <span
-                        class="size-2 flex-none rounded-full"
-                        :style="{ background: bar.color }"
-                    />
-                    <span class="flex-[0_0_118px]">
-                        {{ RECEIPT_STATUS[bar.status].short }}
-                    </span>
-                    <span class="h-1.5 flex-1 rounded-[3px] bg-idle-bg">
-                        <span
-                            class="crm-grow-x block h-1.5 rounded-[3px]"
-                            :style="{
-                                background: bar.color,
-                                width: `${(receipts.by_status[bar.status] / receiptMax) * 100}%`,
-                            }"
-                        />
-                    </span>
-                    <span class="w-5 text-right font-semibold">
-                        {{ receipts.by_status[bar.status] }}
-                    </span>
-                </Link>
-            </div>
-            <Link
-                href="/receipts"
-                class="mt-auto text-[13px] font-medium text-brand-strong hover:text-brand-hover"
-            >
-                Mở danh sách phiếu
-            </Link>
-        </section>
-
-        <section
             v-if="debtors"
             class="crm-panel flex min-w-0 flex-[1_1_250px] flex-col px-4 pt-3.5 pb-3"
         >
@@ -1545,20 +1363,6 @@ function activityText(row: ActivityRow): string {
                     {{ moneyShort(row.debt_balance) }}
                 </span>
             </Link>
-            <div
-                v-if="payables"
-                class="mt-auto flex justify-between gap-2 border-t border-line pt-2.5 text-[13px]"
-            >
-                <span class="text-ink-3">
-                    Nợ nhà cung cấp, {{ payables.count }} khoản
-                </span>
-                <Link
-                    href="/payables"
-                    class="font-semibold whitespace-nowrap text-brand-strong hover:text-brand-hover"
-                >
-                    {{ moneyShort(payables.amount) }}
-                </Link>
-            </div>
         </section>
 
         <section

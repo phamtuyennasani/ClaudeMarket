@@ -73,6 +73,12 @@ class Receipt extends Model
         return $this->belongsTo(User::class, 'cancelled_by');
     }
 
+    /** @return HasMany<ReceiptExpense, $this> */
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(ReceiptExpense::class)->orderBy('id');
+    }
+
     /** @return HasMany<Lot, $this> */
     public function lots(): HasMany
     {

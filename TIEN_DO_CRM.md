@@ -673,7 +673,7 @@ Kiểm tra: `flutter analyze` sạch, `flutter test` 870 bài đạt. Thử trê
 
 Mỗi chức năng trong ô tìm chức năng và menu Tạo mới có phím tắt, ghi ngay bên phải dòng đó. Phím của từng mục khai báo trong `lib/nav.ts` (trường `shortcut`), bộ bắt phím ở `lib/shortcuts.ts`, gắn một lần trong `CrmLayout.vue`. Chỉ ghi và chỉ chạy các mục người dùng có quyền.
 
-- **Đi tới trang: G rồi phím** (bấm G, nhả ra rồi bấm phím, chờ tối đa 2 giây). T Tổng quan, P Phiếu nhập hàng, K Tồn kho, D Điều chỉnh tồn, B Đơn bán, R Khách trả hàng, C Ca và chốt ca, N Khách của sạp, E Nhà cung cấp (công nợ), L Lợi nhuận đầu mối, U Doanh thu sạp, O Lợi nhuận theo lô, H Hao hụt, S Sạp, V Nhân viên sạp, M Sản phẩm, A Nhà cung cấp (danh mục), I Thông báo, Y Nhật ký, Q Nhân viên đầu mối, X Cài đặt. Không chạy khi đang gõ trong ô nhập hay đang mở hộp thoại. Bấm G thì cuối màn hình hiện dòng nhắc.
+- **Đi tới trang: G rồi phím** (bấm G, nhả ra rồi bấm phím, chờ tối đa 2 giây). T Tổng quan vựa, F Tổng quan thương lái, J Tổng quan NCC, P Phiếu nhập hàng, K Tồn kho, D Điều chỉnh tồn, B Đơn bán, R Khách trả hàng, C Ca và chốt ca, N Khách của sạp, E Nhà cung cấp (công nợ), L Lợi nhuận đầu mối, U Doanh thu sạp, O Lợi nhuận theo lô, H Hao hụt, S Sạp, V Nhân viên sạp, M Sản phẩm, A Nhà cung cấp (danh mục), I Thông báo, Y Nhật ký, Q Nhân viên đầu mối, X Cài đặt. Không chạy khi đang gõ trong ô nhập hay đang mở hộp thoại. Bấm G thì cuối màn hình hiện dòng nhắc.
 - **Tạo mới: Ctrl + chữ** (⌘ + chữ trên máy Mac), theo yêu cầu dùng tổ hợp phím. Ctrl+I Phiếu nhập hàng, Ctrl+D Điều chỉnh tồn, Ctrl+G Sản phẩm, Ctrl+U Nhà cung cấp, Ctrl+J Khách sỉ, Ctrl+O Sạp, Ctrl+E Nhân viên sạp, Ctrl+B Thông báo chung. Chỉ dùng chữ trình duyệt nhường cho trang web và không đụng việc gõ chữ; không dùng T, W, N (trình duyệt không nhường), R, P, F, L, S, A, C, V, X, Z (tải lại, in, tìm, thanh địa chỉ, lưu, sao chép, dán), Y (làm lại trên Windows), H, M, Q (máy Mac). Chạy được cả khi đang gõ trong ô nhập; biểu mẫu đang sửa dở thì vẫn hỏi "Rời trang mà chưa lưu?". Trên máy Mac chỉ nhận ⌘, vì Control + chữ là phím sửa chữ của macOS. Đang mở hộp thoại thì không mở trang mới, phím vẫn bị giữ lại để trình duyệt không làm việc riêng (Ctrl+D đánh dấu trang).
 - Menu Tạo mới đang mở: bấm riêng chữ là đủ, mũi tên lên xuống để chọn. Bấm phím tắt mở trang khác thì menu và bảng Trợ giúp tự đóng.
 - Bảng Trợ giúp (nút ? hoặc bấm phím ?) liệt kê đủ ba nhóm: phím chung, Đi tới trang theo nhóm của thanh bên, Tạo mới. Bổ sung sau: **Ctrl+Shift+S** (⌘+Shift+S trên Mac) thu gọn, mở thanh bên, chạy cả khi đang gõ trong ô nhập, có trong Phím chung và trên nút thu gọn. Không dùng riêng Ctrl+Shift như ý ban đầu vì trùng phím chuyển kiểu gõ của Unikey, EVKey và phím đổi bàn phím của Windows.
@@ -903,6 +903,55 @@ Cách chạy:
 Kiểm tra: `tests/Feature/Crm/TourTest.php` 8 bài (người mới chưa xem gì và đang bật tự mở, trang đăng nhập không chia sẻ, ghi một lần và chia sẻ ở trang sau, nhân viên chỉ xem cũng tự ghi được của mình, bật tắt tự mở, khóa sai dạng bị từ chối, chỉ giữ 100 khóa mới nhất, khách và nhân viên sạp không ghi được). `php artisan test` 408 bài đạt, `pint` sạch, `phpstan` 0 lỗi, `types:check` sạch, `vp lint` sạch, `vp check` sạch với các tệp của mục này. Trên khung trình duyệt của app, bản dựng ở `localhost:8000` với một tài khoản chủ đầu mối tạm (đã xóa sau khi thử): phần giới thiệu 17 bước tự mở, đi hết thì nối hướng dẫn Tổng quan; mở 26 trang đều tự mở đúng hướng dẫn với số bước như dự kiến (Khách trả hàng chỉ còn 1 bước vì dữ liệu mẫu chưa có lần trả nào, hộp thư Thông báo trống thì bỏ bước danh sách); chưa mở được hai trang Nhân viên đầu mối và Phân quyền vì chức năng đang tắt (mục 2.43); nút ở menu Trợ giúp, "Tôi đã quen CRM" và công tắc tự mở đều ghi đúng xuống cơ sở dữ liệu; giao diện tối hiển thị đúng. Cơ sở dữ liệu của máy phát triển đã chạy migration này (kèm hai migration 11/12 còn thiếu ở máy). Người dùng đang có tài khoản cũng sẽ thấy phần giới thiệu một lần sau khi triển khai; bấm "Tôi đã quen CRM" là tắt.
 
 Trên VPS sau khi triển khai (commit `c378d52`, 12/12/2026): quy trình "Triển khai CRM lên VPS" chạy xong mọi bước, gồm `php artisan migrate --force` (thêm hai cột `tours_seen`, `tours_auto`). `https://app.clawfree.io.vn/login` trả 200, `GET /tours/seen` trả 405 (đường dẫn đã có, chỉ nhận POST), tệp JS và CSS của bản dựng có mã hướng dẫn. Chưa đăng nhập CRM thật trên VPS để xem hướng dẫn chạy.
+
+### 2.46 Nhóm Tổng quan: Tổng quan vựa, Tổng quan thương lái, Tổng quan NCC (15/12/2026)
+
+Thanh bên có nhóm **Tổng quan** đứng đầu với ba trang, cùng bộ lọc kỳ và vựa, so với kỳ trước dài bằng kỳ này:
+
+| Trang | Đường dẫn, phím | Quyền | Nội dung |
+|---|---|---|---|
+| Tổng quan vựa | `/` (`crm.dashboard`), G rồi T | Ai dùng CRM cũng mở | Trang Tổng quan cũ, đổi tên. Doanh thu, lợi nhuận, tiền thực tế, phát sinh, khách nợ của các vựa, việc cần xử lý, hiệu quả theo vựa, doanh thu theo sản phẩm, khách nợ nhiều nhất, hoạt động gần đây. Bỏ ba khối đã chuyển đi: ô và đường Lợi nhuận thương lái, khối Phiếu nhập hàng, dòng Nợ nhà cung cấp |
+| Tổng quan thương lái | `/overview/hub` (`crm.overview.hub`), G rồi F | Xem Lợi nhuận thương lái hoặc Phiếu nhập hàng (controller kiểm, không có cả hai thì 403); khối nào không có quyền thì ẩn | Lợi nhuận thương lái theo ngày vựa nhận hàng so với kỳ trước, tiền hàng đã giao vựa (theo giá cho lái), giá vốn (chỉ dòng đủ hai giá), số dòng thiếu giá; lợi nhuận theo vựa, 5 nhà cung cấp và 5 sản phẩm lãi nhiều nhất (bấm mở báo cáo lọc sẵn); phiếu nhập theo trạng thái và số phiếu nhận trong kỳ. Mặc định 7 ngày |
+| Tổng quan NCC | `/overview/suppliers` (`crm.overview.suppliers`), G rồi J | Công nợ nhà cung cấp (`crm.can:payables`, cần quyền giá vốn) | Còn nợ (số hiện tại), tiền hàng nhập theo giá vốn (theo ngày vựa nhận, chỉ khoản đủ giá vốn), đã trả (theo ngày trả), khoản chờ giá vốn, khoản nợ lâu nhất; biểu đồ nhập và trả theo ngày; bảng theo nhà cung cấp, nợ nhiều trước, bấm tên mở trang Nhà cung cấp (công nợ) lọc sẵn. Mặc định 30 ngày |
+
+- Máy chủ: `OverviewController` (mới), `DashboardController` bỏ `hub`, `receipts`, `payables`; `CrmController::comparedRange()` và `overviewFilters()` dùng chung cho ba trang. `HubProfitService::report()` khai kiểu trả về đầy đủ.
+- Giao diện: `components/crm/overview/OverviewTop.vue` (tên trang, kỳ, tải lại, bộ lọc), `KpiStrip.vue` (hàng ô chỉ số), `lib/overview.ts` (so với kỳ trước, đường nhỏ, trục ngày); `pages/crm/overview/Hub.vue`, `Suppliers.vue`; `Dashboard.vue` dùng phần chung. `lib/nav.ts`: nhóm `overview`, mục có thể khai nhiều quyền (`feature: ['reports_hub', 'receipts']`, có một là mở được); biểu tượng mới `IconFactory`. Hướng dẫn từng bước có thêm hai trang mới.
+- Test: `OverviewPagesTest` 4 bài (số liệu và lọc vựa của hai trang, ẩn khối theo quyền, 403, ngoài phạm vi); `DashboardPageTest` sửa theo các khối đã chuyển. `php artisan test` 440 bài đạt.
+
+
+### 2.47 Chi phí phát sinh của phiếu nhập (15/12/2026)
+
+- Chi tiết phiếu nhập có khối **Chi phí phát sinh**: thương lái ghi từng khoản gồm loại chi (gõ tự do, có gợi ý các loại đã dùng), số tiền, ghi chú; sửa, xóa từng khoản (xóa có hộp xác nhận đỏ). Dòng tổng ở chân bảng.
+- Quyền: xem cần quyền giá vốn (người không có thì máy chủ trả `expenses: null`); ghi cần thêm quyền thao tác Phiếu nhập hàng (`crm.can:receipts,act`). Phiếu đã hủy thì chỉ xem, không ghi được nữa (409 `RECEIPT_CANCELLED`).
+- Mỗi lần thêm, sửa, xóa ghi Nhật ký và Lịch sử phiếu (`receipt.expense_added|updated|deleted`, kind `expense`, ẩn với người không xem giá vốn); Lịch sử phiếu có thêm bộ lọc "Chi phí".
+- Tổng quan thương lái: ô **Chi phí phát sinh** (so với kỳ trước, đường nhỏ theo ngày) thay ô "Phiếu đang theo dõi" khi người xem có khối lợi nhuận (số phiếu vẫn ở khối Phiếu nhập hàng), và khối **Chi phí phát sinh theo loại** (6 loại tốn nhất, gộp loại chi không phân biệt hoa thường). Tính theo **ngày phiếu**, không tính phiếu đã hủy, theo vựa đang lọc và phạm vi người xem. Chưa trừ vào lợi nhuận thương lái vì lợi nhuận tính theo ngày vựa nhận hàng.
+- Máy chủ: bảng `receipt_expenses` (migration `2026_12_18_090000`), model `ReceiptExpense`, `ReceiptExpenseService`, `ReceiptExpenseController` (route `crm.receipts.expenses.store|update|destroy`), `OverviewController::receiptExpenses()`.
+- Test: `ReceiptExpenseTest` 4 bài (thêm, sửa, xóa và lịch sử; kiểm dữ liệu và khoản của phiếu khác; quyền, phạm vi, phiếu hủy; số liệu ở Tổng quan thương lái). `php artisan test` 444 bài đạt.
+
+### 2.48 Chi tiết dòng tiền ở Tổng quan vựa (15/12/2026)
+
+- Khối **Chi tiết dòng tiền** (`data-tour="dash-cashflow"`) ngay trên bảng Hiệu quả theo vựa: bảng nguồn tiền × hình thức. Dòng: Bán mới (khách trả lúc mua), Thu nợ (nợ cũ, đã trừ các lần đảo), Trả lại khách (tiền mặt, chỉ hiện khi có); cột: Tiền mặt, Chuyển khoản, Cộng. Dưới là Tổng đã thu, trừ chi phí phát sinh, Tiền thực tế. Thanh màu chia 4 phần (bán mới / thu nợ × tiền mặt / chuyển khoản) và tỷ lệ tiền mặt, chuyển khoản. Dòng chú thích: doanh thu = khách trả ngay + bán nợ chưa thu.
+- Cùng bộ lọc kỳ và vựa, cùng quyền với khối doanh thu (`reports_stall`).
+- Máy chủ: `StallReportService` cộng thêm `cash_collected`, `transfer_collected`, `sales_paid_transfer`, `debt_collected_transfer` (tiền bán mới khách chuyển khoản lấy từ `sales.payment_method`, phần chuyển khoản còn lại là thu nợ). `MetricsService::perShift()` không đổi nên API app sạp giữ nguyên.
+- Test: `DashboardPageTest::test_cash_flow_splits_new_sales_and_debt_collections_by_payment_method`.
+
+### 2.49 Hình thức trả nhà cung cấp (15/12/2026)
+
+- Hộp **Đánh dấu đã trả** (H09, `components/crm/dialogs/PayDialog.vue`, dùng ở Công nợ nhà cung cấp và chi tiết phiếu nhập) có thêm ô **Hình thức trả**: Tiền mặt (mặc định) hoặc Chuyển khoản.
+- Bảng `supplier_payments` thêm cột `payment_method` (migration `2026_12_18_100000`, các lần trả cũ coi là tiền mặt). Máy chủ nhận `payment_method` (`cash|transfer`), bỏ trống thì là tiền mặt; Nhật ký ghi kèm hình thức.
+- Hiện hình thức ở: cột **Hình thức** trong thẻ Đã trả và Tất cả của Công nợ nhà cung cấp, hộp Bỏ đánh dấu, cột "Ngày trả, hình thức" trong khối Khoản phải trả nhà cung cấp ở chi tiết phiếu, dòng phụ ô "Đã trả nhà cung cấp" ở Tổng quan NCC (tiền mặt bao nhiêu, chuyển khoản bao nhiêu).
+- Test: `DebtPagesTest` (hình thức sai bị từ chối, lưu và hiện chuyển khoản), `OverviewPagesTest` (`paid_transfer_amount`).
+
+### 2.50 Tổng quan NCC lọc theo nhà cung cấp (15/12/2026)
+
+- Tổng quan NCC bỏ nút chọn vựa (Tất cả vựa / từng vựa), thay bằng ô chọn **nhà cung cấp** có tìm kiếm (`Combobox`, dòng đầu "Tất cả nhà cung cấp"). Chọn một nhà cung cấp thì mọi số trên trang (còn nợ, nhập, đã trả, chờ giá vốn, biểu đồ, bảng) chỉ tính các khoản của nhà cung cấp đó; vẫn trong phạm vi vựa của người xem.
+- Máy chủ: `OverviewController::suppliers()` nhận `supplier_id` (không tồn tại thì 404), bỏ `stall_id`; trả thêm `supplier_options`. `OverviewTop.vue` có prop `suppliers`: có thì ô cuối là chọn nhà cung cấp, không thì vẫn là chọn vựa như hai trang Tổng quan kia. Liên kết sang Công nợ nhà cung cấp giữ nhà cung cấp đang chọn.
+
+### 2.51 Sản phẩm đã giao trong kỳ ở Tổng quan NCC (15/12/2026)
+
+- Khối **Sản phẩm đã giao trong kỳ** (`data-tour="ncc-products"`) cuối trang Tổng quan NCC: tên sản phẩm, số lượng (số thực nhận sau điều chỉnh, theo đơn vị gốc), số lô, số nhà cung cấp (chỉ khi xem tất cả), tổng tiền nhập theo giá vốn; dòng tổng ở chân bảng. Lô chưa có giá vốn không cộng tiền, ghi "chưa tính n lô thiếu giá vốn".
+- Theo ngày vựa nhận hàng trong kỳ, theo nhà cung cấp đang chọn, trong phạm vi vựa của người xem. Tiền nhiều trước.
+- Máy chủ: `OverviewController::deliveredProducts()`, prop `products`. Test trong `OverviewPagesTest`.
 
 ## 3. Chưa làm
 

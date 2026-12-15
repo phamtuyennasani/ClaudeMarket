@@ -82,6 +82,36 @@ abstract class CrmController extends Controller
     }
 
     /**
+     * Kỳ đang xem của các trang Tổng quan và kỳ trước dài bằng kỳ này, nằm liền ngay trước, để so sánh.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable, 2: CarbonImmutable, 3: CarbonImmutable} từ, tới, từ (kỳ trước), tới (kỳ trước)
+     */
+    protected function comparedRange(Request $request, int $defaultDays = 7): array
+    {
+        [$from, $to] = $this->range($request, $defaultDays);
+        $days = (int) $from->diffInDays($to) + 1;
+        $prevTo = $from->subDay();
+
+        return [$from, $to, $prevTo->subDays($days - 1), $prevTo];
+    }
+
+    /**
+     * Bộ lọc của các trang Tổng quan, trả về trang như nhau.
+     *
+     * @return array{from: string, to: string, previous_from: string, previous_to: string, stall_id: int|null}
+     */
+    protected function overviewFilters(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $prevFrom, CarbonImmutable $prevTo, ?int $stallId): array
+    {
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'previous_from' => $prevFrom->toDateString(),
+            'previous_to' => $prevTo->toDateString(),
+            'stall_id' => $stallId,
+        ];
+    }
+
+    /**
      * Lọc một cột thời gian (lưu theo UTC) theo ngày nghiệp vụ, chỉ khi người dùng có chọn ngày.
      *
      * @template TBuilder of Builder<*>|QueryBuilder

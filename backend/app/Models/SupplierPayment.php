@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,7 +12,7 @@ class SupplierPayment extends Model
 
     protected function casts(): array
     {
-        return ['amount' => 'integer', 'paid_on' => 'date'];
+        return ['amount' => 'integer', 'paid_on' => 'date', 'payment_method' => PaymentMethod::class];
     }
 
     /** @return BelongsTo<Receipt, $this> */

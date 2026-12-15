@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Services\Crm\CrmAccess;
+use App\Services\DebtService;
+use App\Services\SaleService;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T02 Tổng quan: ai dùng CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
- * có quyền ở chức năng tương ứng và chỉ tính các vựa trong phạm vi.
+ * T02 Tổng quan vựa: ai dùng CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
+ * có quyền ở chức năng tương ứng và chỉ tính các vựa trong phạm vi. Lợi nhuận thương lái, phiếu nhập và nợ nhà
+ * cung cấp nằm ở hai trang Tổng quan khác, xem OverviewPagesTest.
  */
 class DashboardPageTest extends CrmWebTestCase
 {
@@ -36,9 +40,9 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('sales.by_product.0.name', 'Cà tím')
             ->where('sales.by_product.0.revenue', 680000)
             ->where('sales.other_products_revenue', 0)
-            // Chưa có phiếu nào nhận hàng trong kỳ nên chưa có lợi nhuận thương lái, không phải bằng 0.
-            ->where('hub.profit', null)
-            ->where('hub.lots_count', 0)
+            ->missing('hub')
+            ->missing('receipts')
+            ->missing('payables')
             ->has('stalls', 2)
             ->where('stalls.0.code', 'A1')
             ->where('stalls.0.staff_count', 1)
@@ -48,11 +52,9 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('stalls.0.aging_lots_count', 1)
             ->where('stalls.0.open_shift.work_date', '2026-12-08')
             ->where('stalls.0.open_shift.is_due', false)
-            ->where('receipts.total', 0)
             ->where('debtors.total', 18915000)
             ->where('debtors.top.0.name', 'Quán cơm Út Mười')
             ->where('debtors.top.0.stall.code', 'A1')
-            ->where('payables', ['count' => 0, 'amount' => 0, 'waiting_count' => 0])
             ->where('activity.0.action', 'sale.created'));
     }
 
@@ -76,26 +78,39 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('filters.to', '2026-12-08'));
     }
 
-    public function test_staff_without_cost_permission_gets_no_hub_profit_or_payables(): void
+    public function test_cash_flow_splits_new_sales_and_debt_collections_by_payment_method(): void
+    {
+        // Bán mới: 1.000.000đ tiền mặt, rồi một đơn khách chuyển khoản đủ 1.515.000đ.
+        $this->sell();
+        app(SaleService::class)->create($this->stall, $this->staff, $this->designOrder(1515000) + ['payment_method' => 'transfer']);
+        // Thu nợ: 200.000đ tiền mặt và 300.000đ chuyển khoản.
+        $debts = app(DebtService::class);
+        $debts->collect($this->stall, $this->staff, $this->customer->id, 200000);
+        $debts->collect($this->stall, $this->staff, $this->customer->id, 300000, null, PaymentMethod::Transfer);
+
+        $this->signIn($this->admin)->get('/')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sales.totals.sales_paid', 2515000)
+            ->where('sales.totals.sales_paid_transfer', 1515000)
+            ->where('sales.totals.debt_collected', 500000)
+            ->where('sales.totals.debt_collected_transfer', 300000)
+            ->where('sales.totals.cash_refunded', 0)
+            ->where('sales.totals.cash_collected', 1200000)
+            ->where('sales.totals.transfer_collected', 1815000)
+            ->where('sales.totals.collected', 3015000)
+            ->where('sales.by_stall.0.debt_collected_transfer', 300000));
+    }
+
+    public function test_blocks_follow_the_viewer_permissions(): void
     {
         $this->sell();
-        $receipt = $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]);
-        $this->assertNotNull($receipt->received_at);
 
         $this->signIn($this->makeWholesale('warehouse'))->get('/')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('hub', null)
-            ->where('payables', null)
             ->where('activity', null)
             ->where('sales.totals.revenue', 1515000)
-            ->where('receipts.by_status.received', 1)
             ->where('debtors.total', 18915000));
 
-        // Kế toán có quyền giá vốn: 5 bịch, giá cho lái 80.000đ, giá vốn 60.000đ.
+        // Kế toán xem được Nhật ký, kể cả dòng về giá vốn.
         $this->signIn($this->makeWholesale('accountant'))->get('/')->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('hub.profit', 100000)
-            ->where('hub.missing_prices', 0)
-            ->where('payables', ['count' => 1, 'amount' => 300000, 'waiting_count' => 0])
-            // Kế toán xem được Nhật ký, kể cả dòng về giá vốn.
             ->has('activity'));
     }
 
@@ -111,7 +126,6 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('stalls.0.customer_debt', 0)
             ->where('sales.totals.revenue', 0)
             ->where('sales.by_stall', [])
-            ->where('receipts.total', 0)
             ->where('debtors.total', 0)
             ->where('debtors.top', [])
             ->where('todo.waiting', []));
@@ -129,10 +143,7 @@ class DashboardPageTest extends CrmWebTestCase
             ->component('crm/Dashboard')
             ->where('todo', [])
             ->where('sales', null)
-            ->where('hub', null)
-            ->where('receipts', null)
             ->where('debtors', null)
-            ->where('payables', null)
             ->where('activity', null)
             ->has('stalls', 2)
             ->missing('stalls.0.customer_debt')

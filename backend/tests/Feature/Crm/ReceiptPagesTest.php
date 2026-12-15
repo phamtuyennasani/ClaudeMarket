@@ -94,6 +94,7 @@ class ReceiptPagesTest extends CrmWebTestCase
             ->where('can', [
                 'edit' => false, 'cancel' => false, 'receive' => false, 'confirm_short' => false,
                 'set_prices' => false, 'set_cost' => false, 'delete_line' => false, 'complete' => false,
+                'expenses' => false,
             ]));
 
         // Phiếu nháp: người chỉ xem vẫn ở trang chi tiết, không bị đưa sang màn sửa.

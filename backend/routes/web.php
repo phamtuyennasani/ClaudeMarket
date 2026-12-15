@@ -8,8 +8,10 @@ use App\Http\Controllers\Crm\Catalog\StallStaffController;
 use App\Http\Controllers\Crm\Catalog\SupplierController;
 use App\Http\Controllers\Crm\CustomerController;
 use App\Http\Controllers\Crm\DashboardController;
+use App\Http\Controllers\Crm\OverviewController;
 use App\Http\Controllers\Crm\PayableController;
 use App\Http\Controllers\Crm\ReceiptController;
+use App\Http\Controllers\Crm\ReceiptExpenseController;
 use App\Http\Controllers\Crm\ReportController;
 use App\Http\Controllers\Crm\SaleController;
 use App\Http\Controllers\Crm\ShiftController;
@@ -35,8 +37,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('/manifest.webmanifest', PwaManifestController::class)->name('pwa.manifest');
 
 Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
-    // Tổng quan: ai dùng CRM cũng mở được, mỗi khối tự ẩn theo quyền.
+    // Tổng quan vựa (trang chủ, nhóm Tổng quan): ai dùng CRM cũng mở được, mỗi khối tự ẩn theo quyền.
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    // Tổng quan thương lái: cần quyền xem Lợi nhuận thương lái hoặc Phiếu nhập hàng (controller kiểm).
+    Route::get('/overview/hub', [OverviewController::class, 'hub'])->name('overview.hub');
+    // Tổng quan NCC: tiền hàng, đã trả, còn nợ nhà cung cấp; cần quyền Công nợ nhà cung cấp.
+    Route::get('/overview/suppliers', [OverviewController::class, 'suppliers'])->middleware('crm.can:payables')->name('overview.suppliers');
 
     // Ảnh sản phẩm: danh mục dùng chung nên ai vào CRM cũng xem được.
     Route::get('/product-images/{product}', [ProductController::class, 'image'])->name('product-images.show');
@@ -57,6 +63,10 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
             Route::put('/receipts/{receipt}/prices', [ReceiptController::class, 'prices'])->name('receipts.prices');
             Route::post('/receipts/{receipt}/complete', [ReceiptController::class, 'complete'])->name('receipts.complete');
             Route::delete('/receipts/{receipt}/lines/{line}', [ReceiptController::class, 'destroyLine'])->name('receipts.lines.destroy');
+            // Chi phí phát sinh của phiếu: cần thêm quyền giá vốn, dịch vụ kiểm.
+            Route::post('/receipts/{receipt}/expenses', [ReceiptExpenseController::class, 'store'])->name('receipts.expenses.store');
+            Route::put('/receipts/{receipt}/expenses/{expense}', [ReceiptExpenseController::class, 'update'])->name('receipts.expenses.update');
+            Route::delete('/receipts/{receipt}/expenses/{expense}', [ReceiptExpenseController::class, 'destroy'])->name('receipts.expenses.destroy');
         });
 
         Route::get('/receipts/{receipt}', [ReceiptController::class, 'show'])->name('receipts.show');

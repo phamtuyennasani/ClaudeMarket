@@ -169,7 +169,7 @@ const RECEIPT_FLOW =
 
 export const PAGE_TOURS: Record<string, PageTour> = {
     'crm/Dashboard': {
-        title: 'Tổng quan',
+        title: 'Tổng quan vựa',
         steps: [
             {
                 element: '[data-tour="dash-filters"]',
@@ -185,8 +185,9 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Chỉ số chính',
                 side: 'bottom',
                 body:
-                    'Doanh thu, lợi nhuận thương lái, lợi nhuận và tiền thực tế của các vựa, chi phí phát sinh, khách nợ. ' +
-                    'Ô màu dưới số cho biết tăng hay giảm so với kỳ trước.',
+                    'Doanh thu, lợi nhuận và tiền thực tế của các vựa, chi phí phát sinh, khách nợ. ' +
+                    'Ô màu dưới số cho biết tăng hay giảm so với kỳ trước. ' +
+                    'Lợi nhuận thương lái và phiếu nhập xem ở Tổng quan thương lái, nợ nhà cung cấp ở Tổng quan NCC.',
             },
             {
                 element: '[data-tour="dash-chart"]',
@@ -203,12 +204,20 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                     'Bấm vào một dòng để mở đúng danh sách cần làm.',
             },
             {
+                element: '[data-tour="dash-cashflow"]',
+                title: 'Chi tiết dòng tiền',
+                side: 'top',
+                body:
+                    'Tiền các vựa đã thu trong kỳ chia theo nguồn (bán mới, thu nợ cũ, trả lại khách) và hình thức ' +
+                    '(tiền mặt, chuyển khoản), rồi trừ chi phí phát sinh ra tiền thực tế.',
+            },
+            {
                 element: '[data-tour="dash-stalls"]',
                 title: 'Hiệu quả theo vựa',
                 side: 'top',
                 body:
                     'So doanh thu và lợi nhuận giữa các vựa trong kỳ. Kéo xuống còn doanh thu theo sản phẩm, chi phí phát sinh, ' +
-                    'phiếu nhập, khách nợ nhiều nhất và hoạt động gần đây.',
+                    'khách nợ nhiều nhất và hoạt động gần đây.',
             },
             {
                 element: '[data-tour="dash-refresh"]',
@@ -216,6 +225,98 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'bottom',
                 align: 'end',
                 body: 'Bấm để lấy số mới nhất mà không phải tải lại cả trang.',
+            },
+        ],
+    },
+
+    'crm/overview/Hub': {
+        title: 'Tổng quan thương lái',
+        steps: [
+            {
+                element: '[data-tour="dash-filters"]',
+                title: 'Chọn kỳ và vựa',
+                side: 'bottom',
+                align: 'start',
+                body:
+                    'Lợi nhuận tính theo ngày vựa nhận hàng trong kỳ, so với kỳ trước dài bằng kỳ này. ' +
+                    'Chọn một vựa để chỉ xem hàng giao cho vựa đó.',
+            },
+            {
+                element: STATS,
+                title: 'Chỉ số chính',
+                side: 'bottom',
+                body:
+                    'Lợi nhuận thương lái là tiền hàng đã giao vựa (tính theo giá cho lái) trừ giá vốn, chỉ tính dòng đủ cả hai giá. ' +
+                    'Dòng thiếu giá chưa được tính, nhập giá ở phiếu nhập để có số đủ.',
+            },
+            {
+                element: '[data-tour="hub-chart"]',
+                title: 'Lợi nhuận theo ngày',
+                side: 'top',
+                body: 'Đường liền là kỳ này, đường đứt là kỳ trước. Bấm “Mở báo cáo lợi nhuận thương lái” để xem từng lô.',
+            },
+            {
+                element: '[data-tour="hub-receipts"]',
+                title: 'Phiếu nhập hàng',
+                side: 'left',
+                body: `Số phiếu đang ở từng bước: ${RECEIPT_FLOW} Bấm một dòng để mở danh sách phiếu ở bước đó.`,
+            },
+            {
+                element: '[data-tour="hub-stalls"]',
+                title: 'Theo vựa, nhà cung cấp, sản phẩm',
+                side: 'top',
+                body: 'Lợi nhuận của từng vựa, rồi các nhà cung cấp và sản phẩm lãi nhiều nhất. Bấm một tên để mở báo cáo lọc sẵn.',
+            },
+            {
+                element: '[data-tour="hub-expenses"]',
+                title: 'Chi phí phát sinh',
+                side: 'top',
+                body:
+                    'Tổng các khoản chi ghi trên phiếu nhập trong kỳ (theo ngày phiếu, không tính phiếu đã hủy), ' +
+                    'gộp theo loại chi. Ghi chi phí ở chi tiết từng phiếu nhập.',
+            },
+        ],
+    },
+
+    'crm/overview/Suppliers': {
+        title: 'Tổng quan NCC',
+        steps: [
+            {
+                element: '[data-tour="dash-filters"]',
+                title: 'Chọn kỳ và nhà cung cấp',
+                side: 'bottom',
+                align: 'start',
+                body:
+                    'Tiền hàng nhập tính theo ngày vựa nhận hàng, tiền đã trả theo ngày trả, so với kỳ trước dài bằng kỳ này. ' +
+                    'Số còn nợ là số hiện tại, không theo kỳ. Chọn một nhà cung cấp để chỉ xem các khoản của nhà cung cấp đó.',
+            },
+            {
+                element: STATS,
+                title: 'Chỉ số chính',
+                side: 'bottom',
+                body:
+                    'Còn nợ, tiền hàng nhập theo giá vốn, đã trả, khoản chờ giá vốn và khoản nợ lâu nhất. ' +
+                    'Khoản còn dòng thiếu giá vốn chưa tính được tiền nên chưa cộng vào số nợ.',
+            },
+            {
+                element: '[data-tour="ncc-chart"]',
+                title: 'Nhập hàng và trả tiền theo ngày',
+                side: 'top',
+                body: 'Hai đường tiền hàng nhập và tiền đã trả của từng ngày trong kỳ.',
+            },
+            {
+                element: '[data-tour="ncc-suppliers"]',
+                title: 'Theo nhà cung cấp',
+                side: 'top',
+                body: 'Nợ nhiều đứng trước. Bấm tên nhà cung cấp để mở các khoản phải trả và đánh dấu đã trả.',
+            },
+            {
+                element: '[data-tour="ncc-products"]',
+                title: 'Sản phẩm đã giao',
+                side: 'top',
+                body:
+                    'Các sản phẩm nhà cung cấp đã giao trong kỳ (theo ngày vựa nhận): số lượng thực nhận và tổng tiền nhập theo giá vốn. ' +
+                    'Lô chưa có giá vốn chưa được cộng tiền.',
             },
         ],
     },
@@ -316,6 +417,14 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 body:
                     'Số gửi và số vựa thực nhận của từng dòng, ảnh và video lúc nhận, giá cho lái và giá vốn. ' +
                     'Phiếu đã nhận hàng thì nhập giá ngay trên bảng này.',
+            },
+            {
+                element: '[data-tour="receipt-expenses"]',
+                title: 'Chi phí phát sinh',
+                side: 'top',
+                body:
+                    'Ghi tiền xe, bốc xếp, bao bì… của phiếu: loại chi, số tiền, ghi chú. ' +
+                    'Tổng chi được cộng vào Tổng quan thương lái theo ngày phiếu.',
             },
             {
                 element: '[data-tour="receipt-history"]',

@@ -70,6 +70,9 @@ final class CrmPresent
         'receipt.cost_price_entered' => 'Nhập giá vốn',
         'receipt.cost_price_changed' => 'Sửa giá vốn',
         'receipt.default_price_changed' => 'Đổi giá bán mặc định',
+        'receipt.expense_added' => 'Thêm chi phí phát sinh phiếu nhập',
+        'receipt.expense_updated' => 'Sửa chi phí phát sinh phiếu nhập',
+        'receipt.expense_deleted' => 'Xóa chi phí phát sinh phiếu nhập',
         'receipt.completed' => 'Hoàn tất phiếu',
         'receipt.cancelled' => 'Hủy phiếu',
         'sale.created' => 'Tạo đơn bán',
@@ -329,7 +332,7 @@ final class CrmPresent
     {
         return str_starts_with($log->action, 'payable.')
             || str_contains($log->action, 'cost_price')
-            || (($log->properties['kind'] ?? null) === 'cost');
+            || in_array($log->properties['kind'] ?? null, ['cost', 'expense'], true);
     }
 
     /**

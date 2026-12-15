@@ -2,6 +2,7 @@
 
 namespace App\Services\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Exceptions\DomainException;
 use App\Models\Lot;
 use App\Models\Receipt;
@@ -45,10 +46,11 @@ class PayableService
             })
             ->whereNotNull('lots.supplier_id')
             ->groupBy('lots.receipt_id', 'lots.supplier_id', 'receipts.code', 'receipts.stall_id', 'receipts.received_at',
-                'sp.id', 'sp.amount', 'sp.paid_on', 'sp.note', 'sp.paid_by')
+                'sp.id', 'sp.amount', 'sp.paid_on', 'sp.payment_method', 'sp.note', 'sp.paid_by')
             ->select([
                 'lots.receipt_id', 'lots.supplier_id', 'receipts.code', 'receipts.stall_id', 'receipts.received_at',
-                'sp.id as payment_id', 'sp.amount as paid_amount', 'sp.paid_on', 'sp.note as paid_note', 'sp.paid_by',
+                'sp.id as payment_id', 'sp.amount as paid_amount', 'sp.paid_on', 'sp.payment_method as paid_method',
+                'sp.note as paid_note', 'sp.paid_by',
                 DB::raw('COUNT(lots.id) as lines_count'),
                 DB::raw('SUM(CASE WHEN lots.cost_price IS NULL THEN 1 ELSE 0 END) as missing_cost'),
                 DB::raw('SUM('.self::AMOUNT_SQL.') as amount'),
@@ -90,6 +92,8 @@ class PayableService
             },
             'payment_id' => $row->payment_id === null ? null : (int) $row->payment_id,
             'paid_on' => $row->paid_on === null ? null : substr((string) $row->paid_on, 0, 10),
+            'paid_method' => $row->paid_method,
+            'paid_method_label' => $row->paid_method === null ? null : PaymentMethod::from((string) $row->paid_method)->label(),
             'paid_note' => $row->paid_note,
             'paid_by_name' => $payerName,
         ];
@@ -108,9 +112,9 @@ class PayableService
      * @param  array<int, array{receipt_id: int, supplier_id: int}>  $items
      * @return array<int, SupplierPayment>
      */
-    public function markPaid(User $actor, array $items, string $paidOn, ?string $note): array
+    public function markPaid(User $actor, array $items, string $paidOn, ?string $note, PaymentMethod $method = PaymentMethod::Cash): array
     {
-        return DB::transaction(function () use ($actor, $items, $paidOn, $note) {
+        return DB::transaction(function () use ($actor, $items, $paidOn, $note, $method) {
             $payments = [];
 
             foreach ($items as $item) {
@@ -141,13 +145,15 @@ class PayableService
                     'supplier_id' => $supplier->id,
                     'amount' => $amount,
                     'paid_on' => $paidOn,
+                    'payment_method' => $method,
                     'note' => $note,
                     'paid_by' => $actor->id,
                 ]);
 
                 Activity::log($receipt->stall_id, $actor, 'payable.paid', $payment, [
                     'receipt_id' => $receipt->id, 'supplier_id' => $supplier->id, 'amount' => $amount, 'paid_on' => $paidOn,
-                ], $label, 'Chưa trả', 'Đã trả '.number_format($amount, 0, ',', '.').'đ');
+                    'payment_method' => $method->value,
+                ], $label, 'Chưa trả', 'Đã trả '.number_format($amount, 0, ',', '.').'đ, '.mb_strtolower($method->label()));
             }
 
             return $payments;
@@ -166,6 +172,7 @@ class PayableService
                 'supplier_id' => $payment->supplier_id,
                 'amount' => $payment->amount,
                 'paid_on' => $payment->paid_on->format('Y-m-d'),
+                'payment_method' => $payment->payment_method->value,
                 'reason' => $reason,
             ], $receipt->code.', '.($supplier->name ?? ''), 'Đã trả '.number_format($payment->amount, 0, ',', '.').'đ', 'Chưa trả. Lý do: '.$reason);
 

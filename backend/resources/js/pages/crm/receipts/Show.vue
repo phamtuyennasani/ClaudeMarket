@@ -44,7 +44,9 @@ import {
     IconInfo,
     IconLeft,
     IconPlay,
+    IconPlus,
     IconRight,
+    IconTrash,
     IconX,
 } from '@/lib/icons';
 import { keys } from '@/lib/keys';
@@ -97,6 +99,15 @@ type Line = {
 
 type PriceField = 'default_sale_price' | 'bao_price' | 'cost_price';
 
+type Expense = {
+    id: number;
+    kind: string;
+    amount: number;
+    note: string | null;
+    created_by: string | null;
+    created_at: string | null;
+};
+
 type Payable = {
     supplier_id: number;
     supplier_name: string;
@@ -104,6 +115,7 @@ type Payable = {
     status: string;
     amount: number | null;
     paid_on: string | null;
+    paid_method_label: string | null;
 };
 
 const props = defineProps<{
@@ -137,6 +149,8 @@ const props = defineProps<{
         hub_profit?: { profit: number | null; missing_prices: number };
     };
     payables: Payable[] | null;
+    /** Null khi người xem không có quyền giá vốn. */
+    expenses: { rows: Expense[]; total: number; kinds: string[] } | null;
     history: ActivityRow[];
     can: {
         edit: boolean;
@@ -147,6 +161,7 @@ const props = defineProps<{
         set_cost: boolean;
         delete_line: boolean;
         complete: boolean;
+        expenses: boolean;
     };
 }>();
 
@@ -874,6 +889,66 @@ function openPay(row: Payable) {
     ];
 }
 
+// Chi phí phát sinh của phiếu: thương lái ghi loại chi, số tiền, ghi chú.
+const expenseOpen = ref(false);
+const expenseEditing = ref<Expense | null>(null);
+const expenseForm = reactive<{
+    kind: string;
+    amount: number | null;
+    note: string;
+}>({ kind: '', amount: null, note: '' });
+
+function openExpense(row: Expense | null) {
+    action.clear();
+    expenseEditing.value = row;
+    expenseForm.kind = row?.kind ?? '';
+    expenseForm.amount = row?.amount ?? null;
+    expenseForm.note = row?.note ?? '';
+    expenseOpen.value = true;
+}
+
+function saveExpense() {
+    const url = `/receipts/${props.receipt.id}/expenses`;
+    const data = {
+        kind: expenseForm.kind.trim(),
+        amount: expenseForm.amount,
+        note: expenseForm.note.trim() || null,
+    };
+    const done = () => {
+        expenseOpen.value = false;
+    };
+
+    if (expenseEditing.value) {
+        action.run('put', `${url}/${expenseEditing.value.id}`, data, done);
+    } else {
+        action.run('post', url, data, done);
+    }
+}
+
+async function deleteExpense(row: Expense) {
+    const ok = await confirm({
+        title: `Xóa chi phí ${row.kind}?`,
+        body: 'Khoản chi bị bỏ khỏi phiếu và khỏi số tổng ở Tổng quan thương lái. Lần xóa được ghi vào lịch sử của phiếu.',
+        tone: 'red',
+        icon: IconTrash,
+        confirmText: 'Xóa chi phí',
+        details: [
+            { label: 'Phiếu', value: props.receipt.code },
+            {
+                label: 'Khoản chi',
+                value: `${row.kind}, ${money(row.amount)}${row.note ? `, ${row.note}` : ''}`,
+            },
+        ],
+    });
+
+    if (ok) {
+        action.run(
+            'delete',
+            `/receipts/${props.receipt.id}/expenses/${row.id}`,
+        );
+    }
+}
+
 // H13 Xem ảnh và video
 const viewer = ref<{ line: Line; index: number } | null>(null);
 const viewing = computed(() =>
@@ -911,7 +986,12 @@ const historyKind = ref<string | null>(null);
 const historyKinds = computed(() => [
     { value: null, label: 'Tất cả' },
     { value: 'bao', label: 'Giá cho lái' },
-    ...(seesCost.value ? [{ value: 'cost', label: 'Giá vốn' }] : []),
+    ...(seesCost.value
+        ? [
+              { value: 'cost', label: 'Giá vốn' },
+              { value: 'expense', label: 'Chi phí' },
+          ]
+        : []),
     { value: 'qty', label: 'Số lượng' },
     { value: 'status', label: 'Trạng thái' },
 ]);
@@ -1112,7 +1192,8 @@ function historyLine(row: ActivityRow): string {
             !cancelOpen &&
             !receiveOpen &&
             !shortOpen &&
-            !completeOpen
+            !completeOpen &&
+            !expenseOpen
         "
         tone="error"
         title="Chưa lưu được."
@@ -1422,6 +1503,104 @@ function historyLine(row: ActivityRow): string {
         </span>
     </div>
 
+    <section
+        v-if="expenses"
+        data-tour="receipt-expenses"
+        class="crm-panel overflow-hidden"
+        style="--px: 12px; --py: 11px"
+    >
+        <div
+            class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
+        >
+            <div class="flex items-baseline gap-2.5">
+                <h2 class="crm-panel-title">Chi phí phát sinh</h2>
+                <span class="text-xs text-ink-3">
+                    Xe, bốc xếp, bao bì… của phiếu này, tính vào Tổng quan
+                    thương lái
+                </span>
+            </div>
+            <button
+                v-if="can.expenses"
+                type="button"
+                class="crm-btn crm-btn-brand-outline crm-btn-sm px-3"
+                @click="openExpense(null)"
+            >
+                <IconPlus class="size-4" />
+                Thêm chi phí
+            </button>
+        </div>
+        <div v-if="expenses.rows.length" class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Loại chi</th>
+                        <th class="r">Số tiền</th>
+                        <th>Ghi chú</th>
+                        <th>Người ghi</th>
+                        <th v-if="can.expenses" class="w-[76px]" />
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="row in expenses.rows" :key="row.id">
+                        <td class="font-medium">{{ row.kind }}</td>
+                        <td class="r tabular-nums">{{ money(row.amount) }}</td>
+                        <td class="text-ink-2">{{ row.note ?? '' }}</td>
+                        <td class="text-ink-3">
+                            {{
+                                [
+                                    row.created_by,
+                                    row.created_at
+                                        ? stamp(row.created_at)
+                                        : null,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')
+                            }}
+                        </td>
+                        <td v-if="can.expenses">
+                            <div class="flex justify-end gap-0.5">
+                                <button
+                                    type="button"
+                                    class="crm-icon-btn"
+                                    :aria-label="`Sửa chi phí ${row.kind}`"
+                                    @click="openExpense(row)"
+                                >
+                                    <IconEdit class="size-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    class="crm-icon-btn hover:text-danger-fg"
+                                    :aria-label="`Xóa chi phí ${row.kind}`"
+                                    @click="deleteExpense(row)"
+                                >
+                                    <IconTrash class="size-4" />
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td class="font-semibold">
+                            Tổng {{ expenses.rows.length }} khoản
+                        </td>
+                        <td class="r font-semibold tabular-nums">
+                            {{ money(expenses.total) }}
+                        </td>
+                        <td :colspan="can.expenses ? 3 : 2" />
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <p v-else class="px-5 pb-4 text-[13px] text-ink-3">
+            Chưa có khoản chi nào.
+            <template v-if="can.expenses">
+                Bấm “Thêm chi phí” để ghi tiền xe, bốc xếp hay các khoản khác
+                của phiếu.
+            </template>
+        </p>
+    </section>
+
     <div
         v-if="payables || status === 'received'"
         class="flex flex-wrap items-start gap-4"
@@ -1443,7 +1622,7 @@ function historyLine(row: ActivityRow): string {
                             <th class="r">Số tiền</th>
                             <th>Trạng thái</th>
                             <th v-if="payables.some((row) => row.paid_on)">
-                                Ngày trả
+                                Ngày trả, hình thức
                             </th>
                             <th
                                 v-if="
@@ -1487,7 +1666,11 @@ function historyLine(row: ActivityRow): string {
                                 </StatusBadge>
                             </td>
                             <td v-if="payables.some((item) => item.paid_on)">
-                                {{ row.paid_on ? date(row.paid_on) : '' }}
+                                {{
+                                    row.paid_on
+                                        ? `${date(row.paid_on)}, ${(row.paid_method_label ?? '').toLowerCase()}`
+                                        : ''
+                                }}
                             </td>
                             <td
                                 v-if="
@@ -1547,6 +1730,78 @@ function historyLine(row: ActivityRow): string {
             </button>
         </section>
     </div>
+
+    <!-- Thêm, sửa chi phí phát sinh -->
+    <Modal
+        :open="expenseOpen"
+        :title="
+            expenseEditing ? 'Sửa chi phí phát sinh' : 'Thêm chi phí phát sinh'
+        "
+        :description="`${receipt.code}, ${stallName}`"
+        :busy="action.busy.value"
+        :errors="action.errors.value"
+        @close="expenseOpen = false"
+    >
+        <div v-if="action.errors.value.domain" class="crm-note crm-note-danger">
+            <IconAlert />
+            <span>{{ action.errors.value.domain }}</span>
+        </div>
+        <Field label="Loại chi" required :error="action.errors.value.kind">
+            <input
+                v-model="expenseForm.kind"
+                type="text"
+                maxlength="100"
+                class="crm-input"
+                list="receipt-expense-kinds"
+                placeholder="Ví dụ: Tiền xe, Bốc xếp, Bao bì"
+                autofocus
+            />
+            <datalist id="receipt-expense-kinds">
+                <option
+                    v-for="kind in expenses?.kinds ?? []"
+                    :key="kind"
+                    :value="kind"
+                />
+            </datalist>
+        </Field>
+        <Field label="Số tiền" required :error="action.errors.value.amount">
+            <MoneyInput
+                v-model="expenseForm.amount"
+                :invalid="!!action.errors.value.amount"
+            />
+        </Field>
+        <Field label="Ghi chú" :error="action.errors.value.note">
+            <textarea
+                v-model="expenseForm.note"
+                rows="2"
+                maxlength="500"
+                class="crm-input"
+                placeholder="Không bắt buộc"
+            />
+        </Field>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="expenseOpen = false"
+            >
+                Đóng
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="
+                    action.busy.value ||
+                    !expenseForm.kind.trim() ||
+                    !expenseForm.amount
+                "
+                @click="saveExpense"
+            >
+                {{ expenseEditing ? 'Lưu chi phí' : 'Thêm chi phí' }}
+            </button>
+        </template>
+    </Modal>
 
     <!-- H08 Hủy phiếu -->
     <Modal

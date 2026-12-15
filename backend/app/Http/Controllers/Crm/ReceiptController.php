@@ -6,6 +6,7 @@ use App\Enums\ReceiptStatus;
 use App\Http\Presenters\CrmPresent;
 use App\Models\ActivityLog;
 use App\Models\Receipt;
+use App\Models\ReceiptExpense;
 use App\Models\ReceiptLine;
 use App\Models\ReceiptLineMedia;
 use App\Models\SupplierPayment;
@@ -114,6 +115,8 @@ class ReceiptController extends CrmController
             'receipt' => CrmPresent::receiptDetail($receipt, $seesCost, $this->lotStats->forLots($receipt->lots->modelKeys()), $paid),
             // Khoản phải trả nhà cung cấp của phiếu: cần quyền Công nợ nhà cung cấp, vốn đã gồm quyền giá vốn.
             'payables' => $status->isReceived() && CrmAccess::canView($user, 'payables') ? $this->payables->forReceipt($receipt) : null,
+            // Chi phí phát sinh là chi phí của thương lái: chỉ người có quyền giá vốn mới thấy.
+            'expenses' => $seesCost ? $this->expenses($receipt) : null,
             'history' => $this->history($receipt, $seesCost),
             'can' => [
                 'edit' => $canAct && $status->isEditable(),
@@ -124,6 +127,7 @@ class ReceiptController extends CrmController
                 'set_cost' => $canAct && $seesCost && $status->isPricing(),
                 'delete_line' => $canAct && $status->isPricing(),
                 'complete' => $canAct && $status === ReceiptStatus::Received,
+                'expenses' => $canAct && $seesCost && $status !== ReceiptStatus::Cancelled,
             ],
         ]);
     }
@@ -301,6 +305,38 @@ class ReceiptController extends CrmController
 
         return redirect()->route('crm.receipts.show', $receipt)
             ->with('success', $receipt->wasChanged('status') ? 'Đã gửi phiếu '.$receipt->code.' cho vựa.' : 'Đã lưu phiếu '.$receipt->code.'.');
+    }
+
+    /**
+     * Chi phí phát sinh của phiếu cùng gợi ý loại chi đã dùng (nhiều lần trước).
+     *
+     * @return array{rows: array<int, array<string, mixed>>, total: int, kinds: array<int, string>}
+     */
+    private function expenses(Receipt $receipt): array
+    {
+        $rows = $receipt->expenses()->with('creator')->get();
+
+        return [
+            'rows' => $rows->map(fn (ReceiptExpense $e): array => [
+                'id' => $e->id,
+                'kind' => $e->kind,
+                'amount' => $e->amount,
+                'note' => $e->note,
+                'created_by' => $e->creator?->name,
+                'created_at' => $e->created_at?->toIso8601String(),
+            ])->all(),
+            'total' => (int) $rows->sum('amount'),
+            'kinds' => ReceiptExpense::query()
+                ->toBase()
+                ->select('kind')
+                ->groupBy('kind')
+                ->orderByRaw('COUNT(*) DESC')
+                ->orderBy('kind')
+                ->limit(30)
+                ->pluck('kind')
+                ->map(fn ($kind): string => (string) $kind)
+                ->all(),
+        ];
     }
 
     /**

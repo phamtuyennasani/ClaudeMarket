@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\User;
@@ -11,6 +12,7 @@ use App\Support\MarketTime;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -86,16 +88,24 @@ class PayableController extends CrmController
     /** H09 Đánh dấu đã trả một hoặc nhiều khoản trong một lần. */
     public function pay(Request $request): RedirectResponse
     {
-        /** @var array{items: array<int, array{receipt_id: int, supplier_id: int}>, paid_on: string, note?: string|null} $data */
+        /** @var array{items: array<int, array{receipt_id: int, supplier_id: int}>, paid_on: string, payment_method?: string, note?: string|null} $data */
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.receipt_id' => ['required', 'integer'],
             'items.*.supplier_id' => ['required', 'integer'],
             'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.MarketTime::today()->toDateString()],
+            // Bỏ trống thì coi là tiền mặt, như các lần trả ghi trước khi có ô này.
+            'payment_method' => ['sometimes', Rule::enum(PaymentMethod::class)],
             'note' => ['nullable', 'string', 'max:500'],
-        ]);
+        ], [], ['payment_method' => 'hình thức trả']);
 
-        $payments = $this->payables->markPaid($this->user($request), $data['items'], $data['paid_on'], $data['note'] ?? null);
+        $payments = $this->payables->markPaid(
+            $this->user($request),
+            $data['items'],
+            $data['paid_on'],
+            $data['note'] ?? null,
+            PaymentMethod::from($data['payment_method'] ?? PaymentMethod::Cash->value),
+        );
 
         return back()->with('success', sprintf(
             'Đã đánh dấu trả %d khoản, tổng %sđ.',

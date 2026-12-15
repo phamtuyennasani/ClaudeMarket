@@ -46,6 +46,8 @@ type Row = {
     amount: number | null;
     payment_id: number | null;
     paid_on: string | null;
+    paid_method: 'cash' | 'transfer' | null;
+    paid_method_label: string | null;
     paid_note: string | null;
     paid_by_name: string | null;
     stall: StallRef | null;
@@ -379,6 +381,7 @@ function submitUnmark() {
                         <th class="r">Số tiền</th>
                         <th v-if="tab !== 'paid'">Trạng thái</th>
                         <th v-if="tab !== 'unpaid'">Ngày trả</th>
+                        <th v-if="tab !== 'unpaid'">Hình thức</th>
                         <template v-if="tab === 'paid'">
                             <th>Người đánh dấu</th>
                             <th>Ghi chú</th>
@@ -451,6 +454,19 @@ function submitUnmark() {
                             <template v-if="row.paid_on">
                                 {{ date(row.paid_on) }}
                             </template>
+                        </td>
+                        <td v-if="tab !== 'unpaid'">
+                            <span
+                                v-if="row.paid_method"
+                                class="inline-flex rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap"
+                                :class="
+                                    row.paid_method === 'transfer'
+                                        ? 'bg-info-bg text-info-strong'
+                                        : 'bg-idle-bg text-ink-2'
+                                "
+                            >
+                                {{ row.paid_method_label }}
+                            </span>
                         </td>
                         <template v-if="tab === 'paid'">
                             <td>{{ row.paid_by_name ?? '' }}</td>
@@ -535,7 +551,7 @@ function submitUnmark() {
                     { label: 'Số tiền', value: money(unmarking.amount) },
                     {
                         label: 'Đã đánh dấu',
-                        value: `${date(unmarking.paid_on)} bởi ${unmarking.paid_by_name ?? 'không rõ'}`,
+                        value: `${date(unmarking.paid_on)}, ${(unmarking.paid_method_label ?? 'tiền mặt').toLowerCase()}, bởi ${unmarking.paid_by_name ?? 'không rõ'}`,
                     },
                 ]"
             />

@@ -62,7 +62,7 @@ const tips = [
     { keys: 'Esc', text: 'Đóng hộp thoại hoặc bảng chọn' },
 ];
 
-/** Trang mở được, theo nhóm của thanh bên. Tổng quan không có nhóm thì đứng đầu, tên "Chung". */
+/** Trang mở được, theo nhóm của thanh bên. Nhóm không có tên thì gọi là "Chung". */
 const goGroups = computed(() =>
     NAV.map((group) => ({
         title: group.title ?? 'Chung',

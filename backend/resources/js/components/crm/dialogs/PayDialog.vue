@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import DateField from '@/components/crm/DateField.vue';
 import Field from '@/components/crm/Field.vue';
 import Modal from '@/components/crm/Modal.vue';
+import Segmented from '@/components/crm/Segmented.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { money, today } from '@/lib/format';
@@ -30,6 +31,11 @@ const emit = defineEmits<{ close: []; done: [] }>();
 const action = useAction();
 const paidOn = ref(props.day ?? today());
 const note = ref('');
+const method = ref<'cash' | 'transfer'>('cash');
+const METHODS: { value: 'cash' | 'transfer'; label: string }[] = [
+    { value: 'cash', label: 'Tiền mặt' },
+    { value: 'transfer', label: 'Chuyển khoản' },
+];
 
 watch(
     () => props.open,
@@ -38,6 +44,7 @@ watch(
             action.clear();
             paidOn.value = props.day ?? today();
             note.value = '';
+            method.value = 'cash';
         }
     },
 );
@@ -56,6 +63,7 @@ function submit() {
                 supplier_id: item.supplier_id,
             })),
             paid_on: paidOn.value,
+            payment_method: method.value,
             note: note.value.trim() === '' ? null : note.value.trim(),
         },
         () => {
@@ -74,6 +82,7 @@ function submit() {
         :busy="action.busy.value"
         :errors="{
             paid_on: action.errors.value.paid_on,
+            payment_method: action.errors.value.payment_method,
             note: action.errors.value.note,
         }"
         @close="emit('close')"
@@ -103,6 +112,13 @@ function submit() {
                 </span>
             </div>
         </div>
+        <Field
+            label="Hình thức trả"
+            required
+            :error="action.errors.value.payment_method"
+        >
+            <Segmented v-model="method" :options="METHODS" class="self-start" />
+        </Field>
         <div class="flex flex-wrap gap-3.5">
             <Field
                 class="flex-[1_1_160px]"

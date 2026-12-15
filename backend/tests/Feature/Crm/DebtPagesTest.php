@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Models\Customer;
 use App\Models\SupplierPayment;
 use App\Services\CustomerImage;
@@ -182,12 +183,15 @@ class DebtPagesTest extends CrmWebTestCase
         $this->act('post', '/payables/pay', ['items' => [['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Lâm Đồng']->id]], 'paid_on' => '2026-12-08'])
             ->assertSessionHas('error');
         $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-09'])->assertSessionHasErrors('paid_on');
+        $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08', 'payment_method' => 'card'])
+            ->assertSessionHasErrors('payment_method');
         $this->assertSame(0, SupplierPayment::query()->count());
 
-        $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08', 'note' => 'Chuyển khoản'])
+        $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08', 'payment_method' => 'transfer', 'note' => 'VCB'])
             ->assertRedirect('/')
             ->assertSessionHas('success', 'Đã đánh dấu trả 1 khoản, tổng 300.000đ.');
         $payment = SupplierPayment::query()->firstOrFail();
+        $this->assertSame(PaymentMethod::Transfer, $payment->payment_method);
 
         $this->get('/payables?tab=paid')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('tab', 'paid')
@@ -195,7 +199,9 @@ class DebtPagesTest extends CrmWebTestCase
             ->where('payables.0.status', 'paid')
             ->where('payables.0.amount', 300000)
             ->where('payables.0.paid_on', '2026-12-08')
-            ->where('payables.0.paid_note', 'Chuyển khoản')
+            ->where('payables.0.paid_method', 'transfer')
+            ->where('payables.0.paid_method_label', 'Chuyển khoản')
+            ->where('payables.0.paid_note', 'VCB')
             ->where('payables.0.paid_by_name', 'Thương lái')
             ->where('payables.0.payment_id', $payment->id)
             ->where('summary.paid_amount', 300000)

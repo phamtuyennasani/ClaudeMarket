@@ -547,7 +547,7 @@ const LEVELS = [
                         không.
                     </span>
                     <span class="text-ink-3">
-                        Tổng quan luôn hiện, chỉ gồm các khối thuộc mục được
+                        Tổng quan vựa luôn hiện, chỉ gồm các khối thuộc mục được
                         xem. Nhân viên thương lái và Cài đặt chỉ thương lái
                         dùng.
                     </span>

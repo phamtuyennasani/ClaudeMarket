@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Crm;
 
-use App\Enums\ReceiptStatus;
 use App\Enums\ShiftStatus;
 use App\Http\Controllers\Crm\System\ActivityController;
 use App\Http\Presenters\CrmPresent;
@@ -10,13 +9,10 @@ use App\Models\ActivityLog;
 use App\Models\Customer;
 use App\Models\DebtEntry;
 use App\Models\Lot;
-use App\Models\Receipt;
 use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
-use App\Services\Crm\HubProfitService;
-use App\Services\Crm\PayableService;
 use App\Services\Crm\StallReportService;
 use App\Services\Crm\TodoService;
 use App\Support\MarketTime;
@@ -27,50 +23,34 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T02 Tổng quan. Ai đăng nhập CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
+ * T02 Tổng quan vựa (trang chủ, nhóm Tổng quan). Ai đăng nhập CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
  * có quyền ở chức năng tương ứng; khối không có quyền mang giá trị null để trang ẩn đi.
+ *
+ * Lợi nhuận thương lái và phiếu nhập ở Tổng quan thương lái, nợ nhà cung cấp ở Tổng quan NCC ({@see OverviewController}).
  */
 class DashboardController extends CrmController
 {
     public function __construct(
         private readonly TodoService $todo,
         private readonly StallReportService $reports,
-        private readonly HubProfitService $hub,
-        private readonly PayableService $payables,
     ) {}
 
     public function index(Request $request): Response
     {
         $user = $this->user($request);
         $stallId = $this->stallFilter($request);
-        [$from, $to] = $this->range($request, 7);
-
-        // Kỳ trước dài bằng kỳ này và nằm liền ngay trước.
-        $days = (int) $from->diffInDays($to) + 1;
-        $prevTo = $from->subDay();
-        $prevFrom = $prevTo->subDays($days - 1);
+        [$from, $to, $prevFrom, $prevTo] = $this->comparedRange($request, 7);
 
         return Inertia::render('crm/Dashboard', [
-            'filters' => [
-                'from' => $from->toDateString(),
-                'to' => $to->toDateString(),
-                'previous_from' => $prevFrom->toDateString(),
-                'previous_to' => $prevTo->toDateString(),
-                'stall_id' => $stallId,
-            ],
+            'filters' => $this->overviewFilters($from, $to, $prevFrom, $prevTo, $stallId),
             // Số ngày tồn tối đa trước khi lô bị coi là tồn lâu, để trang ghi "lô quá 2 ngày".
             'aging_days' => (int) config('market.aging_days', 2),
             'todo' => $this->todo->lists($user),
             'sales' => CrmAccess::canView($user, 'reports_stall')
                 ? $this->sales($user, $from, $to, $prevFrom, $prevTo, $stallId)
                 : null,
-            'hub' => CrmAccess::canView($user, 'reports_hub')
-                ? $this->hubProfit($user, $from, $to, $prevFrom, $prevTo, $stallId)
-                : null,
             'stalls' => $this->stallRows($user, $stallId),
-            'receipts' => CrmAccess::canView($user, 'receipts') ? $this->receiptCounts($user, $stallId) : null,
             'debtors' => CrmAccess::canView($user, 'customers') ? $this->debtors($user, $stallId, $from, $to) : null,
-            'payables' => CrmAccess::canView($user, 'payables') ? $this->unpaid($user, $stallId) : null,
             'activity' => CrmAccess::canView($user, 'activity') ? $this->recentActivity($user, $stallId) : null,
         ]);
     }
@@ -101,26 +81,6 @@ class DashboardController extends CrmController
             'expenses_by_kind' => $this->reports->expensesByKind($shifts->modelKeys()),
             // Ca chưa chốt chưa có chi phí phát sinh: trang ghi chú để không hiểu nhầm tiền thực tế là số cuối.
             'open_shifts_count' => $shifts->filter(fn (Shift $shift): bool => $shift->isOpen())->count(),
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private function hubProfit(User $user, CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $prevFrom, CarbonImmutable $prevTo, ?int $stallId): array
-    {
-        $filter = fn (CarbonImmutable $a, CarbonImmutable $b): array => array_filter(
-            ['from' => $a->toDateString(), 'to' => $b->toDateString(), 'stall_id' => $stallId],
-            fn ($v): bool => $v !== null,
-        );
-        $current = $this->hub->report($user, $filter($from, $to));
-        $previous = $this->hub->report($user, $filter($prevFrom, $prevTo));
-
-        return [
-            'profit' => $current['summary']['profit'],
-            'missing_prices' => $current['summary']['missing_prices'],
-            'lots_count' => $current['summary']['lots_count'],
-            'previous_profit' => $previous['summary']['profit'],
-            'by_day' => $current['by_day'],
-            'previous_by_day' => $previous['by_day'],
         ];
     }
 
@@ -201,21 +161,6 @@ class DashboardController extends CrmController
         })->all();
     }
 
-    /** @return array{by_status: array<string, int>, total: int} */
-    private function receiptCounts(User $user, ?int $stallId): array
-    {
-        $counts = CrmAccess::scope(Receipt::query(), $user)
-            ->when($stallId !== null, fn ($q) => $q->where('stall_id', $stallId))
-            ->toBase()->groupBy('status')->selectRaw('status, COUNT(*) as c')->pluck('c', 'status');
-
-        $byStatus = [];
-        foreach (ReceiptStatus::cases() as $status) {
-            $byStatus[$status->value] = (int) ($counts[$status->value] ?? 0);
-        }
-
-        return ['by_status' => $byStatus, 'total' => array_sum($byStatus) - $byStatus[ReceiptStatus::Cancelled->value]];
-    }
-
     /**
      * Khách đang nợ: tổng nợ, số khách, bốn khách nợ nhiều nhất và tổng nợ cuối mỗi ngày của kỳ để vẽ đường nhỏ.
      *
@@ -278,26 +223,6 @@ class DashboardController extends CrmController
         }
 
         return array_reverse($rows);
-    }
-
-    /**
-     * Các khoản nhà cung cấp chưa trả. Khoản còn dòng thiếu giá vốn chưa có số tiền nên đếm riêng.
-     *
-     * @return array{count: int, amount: int, waiting_count: int}
-     */
-    private function unpaid(User $user, ?int $stallId): array
-    {
-        $rows = CrmAccess::scope($this->payables->query(), $user, 'receipts.stall_id')
-            ->when($stallId !== null, fn ($q) => $q->where('receipts.stall_id', $stallId))
-            ->whereNull('sp.id')
-            ->get();
-        $ready = $rows->filter(fn (\stdClass $row): bool => (int) $row->missing_cost === 0);
-
-        return [
-            'count' => $ready->count(),
-            'amount' => (int) round((float) $ready->sum('amount')),
-            'waiting_count' => $rows->count() - $ready->count(),
-        ];
     }
 
     /** @return array<int, array<string, mixed>> */

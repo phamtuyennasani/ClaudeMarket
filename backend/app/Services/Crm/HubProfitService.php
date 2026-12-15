@@ -13,6 +13,9 @@ use Carbon\CarbonImmutable;
 /**
  * Lợi nhuận thương lái theo lô: (giá cho lái − giá vốn) × số thực nhận sau điều chỉnh.
  * Lô thiếu giá cho lái hoặc giá vốn là "thiếu giá" (profit = null), không bao giờ tính là 0.
+ *
+ * @phpstan-type HubSummary array{lots_count: int, missing_prices: int, profit: int|null}
+ * @phpstan-type HubRow array{lot_id: int, lot_code: string, receipt_id: int, receipt_code: string, received_date: string, stall_id: int, stall_name: string, product_id: int, product_name: string, supplier_id: int|null, supplier_name: string|null, net_received_qty: int|float, bao_value: int|null, cost_value: int|null, profit: int|null, price_status: string}
  */
 class HubProfitService
 {
@@ -21,7 +24,7 @@ class HubProfitService
      * Ngày nhận là ngày lịch của phiếu theo giờ nghiệp vụ, không phải ngày lập phiếu hay ngày ca.
      *
      * @param  array{stall_id?: int, product_id?: int, supplier_id?: int, from?: string, to?: string}  $filters
-     * @return array<string, mixed>
+     * @return array{rows: array<int, HubRow>, summary: HubSummary, by_stall: array<int, array<string, mixed>>, by_day: array<int, array<string, mixed>>, by_supplier: array<int, array<string, mixed>>, by_product: array<int, array<string, mixed>>}
      */
     public function report(User $user, array $filters = []): array
     {

@@ -4,8 +4,10 @@ import {
     IconBuilding,
     IconChart,
     IconClock,
+    IconCoins,
     IconCog,
     IconDashboard,
+    IconFactory,
     IconHistory,
     IconLayers,
     IconPackage,
@@ -37,10 +39,11 @@ export type NavEntry = {
     /** Dòng mô tả trong ô tìm chức năng. */
     hint: string;
     /**
-     * Khóa quyền cần có mức xem; "owner" là chỉ thương lái; "team" là trang Nhân viên thương lái (chỉ thương lái,
-     * và chỉ khi máy chủ bật MARKET_WHOLESALE_STAFF); bỏ trống là ai cũng mở được.
+     * Khóa quyền cần có mức xem; danh sách nhiều khóa là có một trong các quyền đó là mở được; "owner" là chỉ thương
+     * lái; "team" là trang Nhân viên thương lái (chỉ thương lái, và chỉ khi máy chủ bật MARKET_WHOLESALE_STAFF); bỏ
+     * trống là ai cũng mở được.
      */
-    feature?: string;
+    feature?: string | string[];
     /** Các nhóm việc đang chờ cộng lại thành số bên phải mục. */
     badge?: (keyof NonNullable<Nav['todo']>)[];
     /** Từ khóa tìm thêm ngoài tên. */
@@ -60,16 +63,38 @@ export type NavGroup = {
 
 export const NAV: NavGroup[] = [
     {
-        key: 'home',
-        title: null,
+        // Nhóm Tổng quan: Tổng quan vựa (trang chủ của CRM), Tổng quan thương lái, Tổng quan NCC.
+        key: 'overview',
+        title: 'Tổng quan',
         items: [
             {
-                title: 'Tổng quan',
+                title: 'Tổng quan vựa',
                 href: '/',
                 shortcut: 't',
                 icon: IconDashboard,
-                hint: 'Số liệu trong kỳ và việc cần xử lý',
-                guide: 'Số liệu bán hàng, lợi nhuận trong kỳ và danh sách việc đang chờ xử lý. Nên mở đầu tiên mỗi ngày.',
+                hint: 'Tổng quan · Bán hàng, lợi nhuận của các vựa và việc cần xử lý',
+                guide: 'Số liệu bán hàng, lợi nhuận của các vựa trong kỳ và danh sách việc đang chờ xử lý. Nên mở đầu tiên mỗi ngày.',
+                keywords: 'tong quan dashboard trang chu',
+            },
+            {
+                title: 'Tổng quan thương lái',
+                href: '/overview/hub',
+                shortcut: 'f',
+                icon: IconCoins,
+                hint: 'Tổng quan · Lợi nhuận thương lái và phiếu nhập hàng',
+                guide: 'Lợi nhuận thương lái theo ngày vựa nhận hàng, theo vựa, nhà cung cấp, sản phẩm, và phiếu nhập theo trạng thái.',
+                feature: ['reports_hub', 'receipts'],
+                keywords: 'tong quan thuong lai loi nhuan',
+            },
+            {
+                title: 'Tổng quan NCC',
+                href: '/overview/suppliers',
+                shortcut: 'j',
+                icon: IconFactory,
+                hint: 'Tổng quan · Tiền hàng, đã trả, còn nợ nhà cung cấp',
+                guide: 'Tiền hàng nhập theo giá vốn, tiền đã trả và còn nợ của từng nhà cung cấp.',
+                feature: 'payables',
+                keywords: 'tong quan ncc nha cung cap cong no',
             },
         ],
     },
@@ -397,9 +422,16 @@ export const CREATE: CreateEntry[] = [
 ];
 
 /** Người dùng có mở được mục này không, theo bảng quyền máy chủ chia sẻ. */
-export function canOpen(auth: Auth, feature: string | undefined): boolean {
+export function canOpen(
+    auth: Auth,
+    feature: string | string[] | undefined,
+): boolean {
     if (feature === undefined) {
         return true;
+    }
+
+    if (Array.isArray(feature)) {
+        return feature.some((one) => canOpen(auth, one));
     }
 
     if (feature === 'owner') {

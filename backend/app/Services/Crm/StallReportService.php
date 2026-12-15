@@ -2,6 +2,7 @@
 
 namespace App\Services\Crm;
 
+use App\Enums\PaymentMethod;
 use App\Enums\ShiftExpenseKind;
 use App\Models\Customer;
 use App\Models\Lot;
@@ -26,6 +27,10 @@ class StallReportService
         'orders_count', 'revenue',
         // Tiền đã thu (collected) bằng tiền bán hàng (sales_paid) cộng thu nợ cũ (debt_collected), trừ tiền trả lại khách (cash_refunded).
         'collected', 'sales_paid', 'debt_collected', 'cash_refunded',
+        // Cùng số tiền đó chia theo hình thức: tiền mặt (cash_collected) và chuyển khoản (transfer_collected); phần
+        // chuyển khoản lại chia ra bán mới (sales_paid_transfer) và thu nợ (debt_collected_transfer). Tiền trả lại
+        // khách luôn là tiền mặt.
+        'cash_collected', 'transfer_collected', 'sales_paid_transfer', 'debt_collected_transfer',
         'new_debt', 'profit', 'lots_missing_bao_price',
     ];
 
@@ -58,6 +63,7 @@ class StallReportService
     public function summarize(Collection $shifts, ?CarbonImmutable $from = null, ?CarbonImmutable $to = null): array
     {
         $stats = $this->metrics->perShift($shifts->modelKeys());
+        $salesTransfer = $this->salesTransfer($shifts->modelKeys());
         $zero = array_fill_keys(self::SUMS, 0) + ['shrink_qty' => 0, 'expenses_total' => 0];
 
         $totals = $zero;
@@ -71,7 +77,10 @@ class StallReportService
 
         foreach ($shifts as $shift) {
             // Chi phí phát sinh (bốc xếp, cước xe, lương, khoản khác) vựa ghi lúc chốt ca; ca đang mở chưa có.
-            $row = array_intersect_key($stats[$shift->id], array_flip(self::SUMS)) + [
+            $stat = $stats[$shift->id];
+            $stat['sales_paid_transfer'] = $salesTransfer[$shift->id] ?? 0;
+            $stat['debt_collected_transfer'] = (int) $stat['transfer_collected'] - $stat['sales_paid_transfer'];
+            $row = array_intersect_key($stat, array_flip(self::SUMS)) + [
                 'shrink_qty' => (int) $shift->shrink_qty,
                 'expenses_total' => (int) $shift->expenses_total,
             ];
@@ -229,6 +238,28 @@ class StallReportService
             ])
             ->sortByDesc('amount')
             ->all());
+    }
+
+    /**
+     * Tiền khách trả lúc mua bằng chuyển khoản, theo ca.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return array<int, int>
+     */
+    private function salesTransfer(array $shiftIds): array
+    {
+        if ($shiftIds === []) {
+            return [];
+        }
+
+        return Sale::query()->toBase()
+            ->whereIn('shift_id', $shiftIds)
+            ->where('payment_method', PaymentMethod::Transfer->value)
+            ->groupBy('shift_id')
+            ->selectRaw('shift_id, SUM(paid_amount) as p')
+            ->pluck('p', 'shift_id')
+            ->map(fn ($p): int => (int) $p)
+            ->all();
     }
 
     /**
