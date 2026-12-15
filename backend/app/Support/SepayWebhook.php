@@ -25,6 +25,9 @@ final class SepayWebhook
     /** Lệnh ký bằng HMAC phải trong khoảng này quanh giờ máy chủ (giây), chặn gửi lại lệnh cũ. */
     public const MAX_SKEW = 300;
 
+    /** Số lệnh webhook nhận từ một địa chỉ mạng trong một phút (giới hạn "sepay-webhook"). */
+    public const MAX_PER_MINUTE = 600;
+
     public static function key(): ?string
     {
         $stored = Setting::query()->whereKey(self::KEY)->first();

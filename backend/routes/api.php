@@ -24,7 +24,12 @@ use Illuminate\Support\Facades\Route;
 */
 
 // SePay báo giao dịch ngân hàng (tiền khách chuyển khoản theo mã QR). Xác thực bằng khóa tạo ở CRM.
-Route::post('webhooks/sepay', SepayWebhookController::class)->name('api.webhooks.sepay');
+// SePay gọi từ vài địa chỉ mạng cố định cho mọi giao dịch, nên không dùng giới hạn "api" (60 lệnh một
+// phút cho địa chỉ chưa đăng nhập) mà có giới hạn riêng, xem AppServiceProvider.
+Route::post('webhooks/sepay', SepayWebhookController::class)
+    ->withoutMiddleware('throttle:api')
+    ->middleware('throttle:sepay-webhook')
+    ->name('api.webhooks.sepay');
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');

@@ -254,6 +254,33 @@ class SepayWebhookTest extends MarketTestCase
         $this->getJson('/api/v1/collections/999/transfer')->assertNotFound()->assertJsonPath('code', 'COLLECTION_NOT_FOUND');
     }
 
+    public function test_webhook_has_its_own_rate_limit_apart_from_guest_api_calls(): void
+    {
+        // SePay gọi không kèm token của app: bỏ người dùng bộ test đặt sẵn.
+        $this->app['auth']->forgetGuards();
+
+        // Quá cả 60 lệnh một phút của API chưa đăng nhập lẫn 120 của lớp chặn dồn dập: vẫn nhận đủ.
+        for ($i = 1; $i <= 130; $i++) {
+            $this->webhook($this->payload(['id' => $i, 'content' => 'chuyen tien']))
+                ->assertOk()
+                ->assertHeader('X-RateLimit-Limit', (string) SepayWebhook::MAX_PER_MINUTE);
+        }
+        $this->assertSame(130, BankTransfer::query()->count());
+
+        // Lệnh sai khóa cũng tính vào ngưỡng riêng của webhook: người lạ gọi dồn dập thì bị chặn.
+        for ($i = 131; $i <= SepayWebhook::MAX_PER_MINUTE; $i++) {
+            $this->webhook($this->payload(['id' => $i]), 'khoa-sai')->assertUnauthorized();
+        }
+        $this->webhook($this->payload(['id' => 9999]))
+            ->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+        $this->assertSame(130, BankTransfer::query()->count());
+
+        // Webhook không ăn vào phần của app chưa đăng nhập cùng địa chỉ mạng.
+        $this->flushHeaders()->getJson('/api/v1/me')->assertUnauthorized();
+    }
+
     private function actingAsStaffOf(Stall $stall): void
     {
         Sanctum::actingAs($this->makeStaff($stall, '0935555449', 'Nhân viên A2'), ['stall-app']);

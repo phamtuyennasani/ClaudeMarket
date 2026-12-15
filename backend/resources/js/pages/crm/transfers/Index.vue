@@ -328,6 +328,16 @@ function statusLabel(row: TransferRow): string {
                     khóa ở trên.
                 </li>
                 <li>
+                    Bật "Tự động gửi lại khi server trả lỗi": lúc máy chủ bận
+                    hoặc đang cập nhật, SePay báo lại giao dịch sau một hai
+                    phút, không bị sót.
+                </li>
+                <li>
+                    Để tắt "Chỉ gửi khi có mã thanh toán" và "Lọc theo mã thanh
+                    toán": SePay không nhận ra mã đơn, mã thu nợ là mã thanh
+                    toán, bật lên thì tiền về không được báo.
+                </li>
+                <li>
                     Bấm Gửi thử trên SePay: giao dịch thử hiện trong bảng dưới
                     với nhãn Chưa khớp mã là đã thông.
                 </li>

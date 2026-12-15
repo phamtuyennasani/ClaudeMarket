@@ -24,6 +24,9 @@ use Symfony\Component\HttpFoundation\Response;
  * - Trang CRM: lệnh không có cookie phiên do chính máy chủ này cấp. Cookie tự bịa không giải mã
  *   được nên vẫn bị đếm; cookie thật dùng lại thì không tạo thêm phiên nào.
  *
+ * - Webhook (`api/webhooks/*`): bên gọi xác thực bằng khóa riêng, không có token hay phiên, và gọi
+ *   từ vài địa chỉ cố định cho mọi giao dịch. Lớp này bỏ qua; route có giới hạn riêng và không mở phiên.
+ *
  * Người dùng thật chỉ gọi kiểu này vài lần (mở trang đăng nhập, gửi đăng nhập ở app), còn người
  * đã đăng nhập sau cùng một địa chỉ mạng không bị đếm, nên nhiều máy chung một mạng không chặn nhau.
  */
@@ -33,7 +36,7 @@ class GuestFloodGuard
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($this->carriesLogin($request)) {
+        if ($request->is('api/webhooks/*') || $this->carriesLogin($request)) {
             return $next($request);
         }
 

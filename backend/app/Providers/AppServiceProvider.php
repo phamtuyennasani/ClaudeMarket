@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Support\Push\FcmClient;
+use App\Support\SepayWebhook;
 use App\Support\TooManyRequests;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -64,6 +65,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api', fn (Request $request): Limit => $request->user()
             ? Limit::perMinute(600)->by('api-user:'.$request->user()->getAuthIdentifier())->response(self::tooMany(...))
             : Limit::perMinute(60)->by('api-ip:'.$request->ip())->response(self::tooMany(...)));
+
+        // Webhook SePay: mọi giao dịch của các tài khoản đã liên kết đều tới từ vài địa chỉ của SePay.
+        // Bị 429 thì SePay chỉ gửi lại khi webhook bật "Tự động gửi lại khi server trả lỗi", nên
+        // ngưỡng đặt cao hơn hẳn lượng giao dịch thật; vẫn chặn được người lạ gọi dồn dập không khóa.
+        RateLimiter::for('sepay-webhook', fn (Request $request): Limit => Limit::perMinute(SepayWebhook::MAX_PER_MINUTE)
+            ->by('sepay-webhook:'.$request->ip())
+            ->response(self::tooMany(...)));
 
         // Tải ảnh, video nhận hàng: mỗi tệp tới 15 MB ảnh hoặc vài trăm MB video, chặn đầy ổ đĩa.
         RateLimiter::for('uploads', function (Request $request): array {
