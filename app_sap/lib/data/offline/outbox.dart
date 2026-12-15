@@ -724,7 +724,7 @@ class OutboxNotifier extends Notifier<List<OutboxOp>> {
     await _save();
   }
 
-  /// Phiếu đã được nhận ở nơi khác (máy khác, đầu mối nhận hộ) nên lần nhận trên máy [id] bị
+  /// Phiếu đã được nhận ở nơi khác (máy khác, thương lái nhận hộ) nên lần nhận trên máy [id] bị
   /// từ chối: bỏ lần nhận đó, các đơn đang bán lô của nó chuyển sang lô đã có trên máy chủ
   /// ([lots]: mã tạm sang mã thật). Lô không có trong [lots] (dòng đó hàng không về) thì đơn
   /// bán lô đó vẫn chờ, người bán mở lại đơn để chọn lô khác.

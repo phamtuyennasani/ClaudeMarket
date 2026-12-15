@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/data/order_draft.dart';
+import 'package:app_sap/data/session.dart';
+import 'package:app_sap/data/transfer_qr.dart';
 import 'package:app_sap/features/sell/routes.dart';
 import 'package:app_sap/features/sell/widgets/order_panel.dart';
 import 'package:app_sap/features/sell/widgets/product_card.dart';
@@ -120,7 +122,7 @@ void _seedFigmaOrder() {
   );
 }
 
-/// `GET /customers` của một sạp có 25 khách sỉ, máy chủ chia hai trang: 20 khách rồi 5 khách.
+/// `GET /customers` của một vựa có 25 khách sỉ, máy chủ chia hai trang: 20 khách rồi 5 khách.
 http.Response _customersPage(http.Request req) {
   final page = int.parse(req.url.queryParameters['page'] ?? '1');
   final ids = page == 1
@@ -534,6 +536,72 @@ void main() {
   );
 
   testWidgets(
+    'chọn khách: Thêm khách sỉ xong thì đặt luôn khách mới cho đơn đang tạo',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+      _addEggplant();
+      await _settle(tester);
+
+      await tester.tap(find.text('Khách lẻ'));
+      await _settle(tester);
+      await tester.tap(find.text('Thêm khách sỉ'));
+      await _settle(tester);
+      // Hộp Thêm khách mở chồng lên hộp Chọn khách, không rời màn Bán hàng.
+      expect(find.text('Thêm khách'), findsOneWidget);
+      final fields = find.byType(TextField);
+      await tester.enterText(
+        fields.at(fields.evaluate().length - 3),
+        'Quán bún Cô Ba',
+      );
+      await tester.tap(find.text('Thêm khách'));
+      await _settle(tester);
+
+      expect(
+        (FakeApi.bodies['POST /customers']! as Map<String, Object?>)['name'],
+        'Quán bún Cô Ba',
+      );
+      expect(_draft.customer.id, 9);
+      expect(_draft.customer.name, 'Quán bún Cô Ba');
+      expect(_draft.lines, hasLength(1));
+      expect(
+        find.text('Đã thêm khách Quán bún Cô Ba và chọn cho đơn này'),
+        findsOneWidget,
+      );
+      expect(find.text('Chọn khách'), findsNothing);
+      expect(find.text('Thêm khách'), findsNothing);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('màn Chọn khách: thêm khách xong thì về Bán hàng với khách mới', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    final router = await pumpApp(
+      tester,
+      '/ban-hang/chon-khach',
+      routes: _routes,
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('Thêm khách sỉ'));
+    await _settle(tester);
+    final fields = find.byType(TextField);
+    await tester.enterText(
+      fields.at(fields.evaluate().length - 3),
+      'Quán bún Cô Ba',
+    );
+    await tester.tap(find.text('Thêm khách'));
+    await _settle(tester);
+
+    expect(_draft.customer.id, 9);
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/ban-hang');
+    await unmountApp(tester);
+  });
+
+  testWidgets(
     'chọn khách: tải trang sau lỗi thì hiện Thử lại, không tự gọi lại',
     (tester) async {
       var broken = true;
@@ -577,7 +645,7 @@ void main() {
   );
 
   testWidgets(
-    'chọn khách: sạp còn khách chưa tải thì tìm thêm trên máy chủ bằng q',
+    'chọn khách: vựa còn khách chưa tải thì tìm thêm trên máy chủ bằng q',
     (tester) async {
       FakeApi.overrides['GET /customers'] = (req) {
         if (req.url.queryParameters['q'] == null) return _customersPage(req);
@@ -783,6 +851,251 @@ void main() {
       await unmountApp(tester);
     },
   );
+
+  group('mã QR chuyển khoản', () {
+    /// Địa chỉ ảnh QR đang hiện trong khối mã QR.
+    Uri qrUri(WidgetTester tester) {
+      final image = tester.widget<Image>(
+        find.descendant(
+          of: find.byKey(const Key('transfer-qr-image')),
+          matching: find.byType(Image),
+        ),
+      );
+      return Uri.parse((image.image as NetworkImage).url);
+    }
+
+    String textOf(WidgetTester tester, Key key) =>
+        tester.widget<Text>(find.byKey(key)).data ??
+        tester.widget<Text>(find.byKey(key)).textSpan!.toPlainText();
+
+    /// Trạng thái tiền về máy chủ trả cho `GET /sales/11/transfer`.
+    Map<String, Object?> transfer(
+      String status, {
+      int received = 0,
+      String code = 'DB-A1-081226-008',
+    }) => {
+      'code': code,
+      'status': status,
+      'expected_amount': 680000,
+      'received_amount': received,
+      'remaining_amount': received >= 680000 ? 0 : 680000 - received,
+      'received_at': received > 0 ? '2026-12-09T12:15:20+07:00' : null,
+      'gateway': received > 0 ? 'Vietcombank' : null,
+      'transfers_count': received > 0 ? 1 : 0,
+    };
+
+    void answerTransfer(Map<String, Object?> data) =>
+        FakeApi.overrides['GET /sales/11/transfer'] = (_) =>
+            http.Response(jsonEncode({'data': data}), 200, headers: _json);
+
+    int transferCalls() =>
+        FakeApi.calls.where((c) => c == 'GET /sales/11/transfer').length;
+
+    testWidgets('chọn chuyển khoản thì nhắc mã QR hiện sau khi lưu đơn', (
+      tester,
+    ) async {
+      _addEggplant();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/thanh-toan', routes: _routes);
+      await _settle(tester);
+
+      expect(find.byKey(const Key('transfer-qr-hint')), findsNothing);
+      await tester.tap(find.text('Chuyển khoản'));
+      await _settle(tester);
+      // Đơn chưa có mã thật nên chưa có mã QR, chỉ nhắc.
+      expect(find.byKey(const Key('transfer-qr')), findsNothing);
+      expect(
+        find.text(
+          'Bấm Lưu đơn, app hiện mã QR có mã đơn cho khách quét. Tiền về tài khoản vựa là app báo ngay.',
+        ),
+        findsOneWidget,
+      );
+
+      // Ghi nợ cả đơn (khách chuyển 0đ) thì không nhắc.
+      await tester.enterText(find.byType(TextField).first, '');
+      await _settle(tester);
+      expect(find.byKey(const Key('transfer-qr-hint')), findsNothing);
+      await unmountApp(tester);
+    });
+
+    testWidgets('vựa chưa có tài khoản nhận tiền thì báo, không có mã QR', (
+      tester,
+    ) async {
+      final me = FakeApi.fixture('GET/me');
+      (me['stall'] as Map<String, dynamic>).remove('bank');
+      FakeApi.container.read(sessionProvider.notifier).signInForTest(me);
+      _addEggplant();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/thanh-toan', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Chuyển khoản'));
+      await _settle(tester);
+      expect(find.byKey(const Key('transfer-qr-hint')), findsNothing);
+      expect(find.byKey(const Key('transfer-qr-missing')), findsOneWidget);
+      await unmountApp(tester);
+    });
+
+    /// Bán cà tím bằng chuyển khoản; máy chủ trả đơn 11 mã [code].
+    Future<void> saveTransfer(
+      WidgetTester tester, {
+      String code = 'DB-A1-081226-008',
+    }) async {
+      _addEggplant();
+      FakeApi.overrides['POST /sales'] = (_) {
+        final body = FakeApi.fixture('POST/sales');
+        (body['data'] as Map<String, dynamic>)
+          ..['code'] = code
+          ..['cash_given'] = 680000
+          ..['change_amount'] = 0
+          ..['payment_method'] = 'transfer';
+        return http.Response(jsonEncode(body), 201, headers: _json);
+      };
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+      router.push('/ban-hang/thanh-toan');
+      await _settle(tester);
+      await tester.tap(find.text('Chuyển khoản'));
+      await _settle(tester);
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(find.text('Đã lưu đơn'), findsOneWidget);
+    }
+
+    testWidgets(
+      'lưu đơn chuyển khoản: mã QR có mã đơn thật, tiền về thì đổi sang đã nhận',
+      (tester) async {
+        answerTransfer(transfer('waiting'));
+        await saveTransfer(tester);
+
+        // Mã QR dựng sau khi lưu, nội dung là mã thật máy chủ đánh.
+        expect(find.byKey(const Key('transfer-qr')), findsOneWidget);
+        expect(find.text('Vietcombank'), findsOneWidget);
+        expect(find.text('0071000123456'), findsOneWidget);
+        expect(find.text('TRAN THI MAI'), findsOneWidget);
+        expect(
+          textOf(tester, const Key('transfer-qr-content')),
+          'DB-A1-081226-008',
+        );
+        expect(
+          textOf(tester, const Key('transfer-qr-amount')),
+          'Số tiền 680.000đ',
+        );
+        expect(qrUri(tester).queryParameters, {
+          'acc': '0071000123456',
+          'bank': '970436',
+          'amount': '680000',
+          'des': 'DB-A1-081226-008',
+          'template': 'qronly',
+        });
+        expect(find.byKey(const Key('transfer-wait-line')), findsOneWidget);
+        expect(
+          find.textContaining('Đóng hộp này lúc nào cũng được'),
+          findsOneWidget,
+        );
+        expect(find.text('Tổng tiền đơn'), findsOneWidget);
+        expect(find.text('Khách chuyển'), findsOneWidget);
+        expect(transferCalls(), 1);
+
+        // Bấm vào mã: hộp phóng to, ảnh có biểu tượng VietQR và ngân hàng.
+        // Ảnh trong bài thử không tải được (nút "Tải lại" giữa ảnh): bấm dòng chữ dưới ảnh.
+        await tester.ensureVisible(find.text('Bấm mã để phóng to'));
+        await tester.tap(find.text('Bấm mã để phóng to'));
+        await _settle(tester);
+        final large = tester.widget<Image>(
+          find.descendant(
+            of: find.byKey(const Key('transfer-qr-large')),
+            matching: find.byType(Image),
+          ),
+        );
+        expect(
+          Uri.parse((large.image as NetworkImage).url).queryParameters,
+          containsPair('template', 'compact'),
+        );
+        await tester.tap(find.text('Đóng').last);
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-qr-large')), findsNothing);
+
+        // Chưa thấy tiền: vài giây hỏi lại một lần.
+        await tester.pump(TransferWatch.interval);
+        await tester.pump();
+        expect(transferCalls(), greaterThanOrEqualTo(2));
+        expect(find.byKey(const Key('transfer-qr')), findsOneWidget);
+
+        // SePay báo tiền về, máy chủ đối chiếu xong: hộp đổi sang đã nhận.
+        answerTransfer(transfer('received', received: 680000));
+        await tester.pump(TransferWatch.interval);
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-received')), findsOneWidget);
+        expect(find.text('Đã nhận chuyển khoản'), findsOneWidget);
+        expect(
+          textOf(tester, const Key('transfer-received-amount')),
+          '680.000đ',
+        );
+        expect(find.text('Vietcombank lúc 12:15'), findsOneWidget);
+        expect(find.byKey(const Key('transfer-qr')), findsNothing);
+        expect(
+          find.textContaining('Đóng hộp này lúc nào cũng được'),
+          findsNothing,
+        );
+
+        // Đủ tiền thì thôi hỏi.
+        final calls = transferCalls();
+        await tester.pump(TransferWatch.interval * 3);
+        expect(transferCalls(), calls);
+        await unmountApp(tester);
+      },
+    );
+
+    testWidgets('tiền về thiếu: báo số còn thiếu, mã QR đổi sang số đó', (
+      tester,
+    ) async {
+      answerTransfer(transfer('partial', received: 500000));
+      await saveTransfer(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+
+      expect(
+        find.text(
+          'Mới nhận 500.000đ trên 680.000đ. Khách chuyển thêm 180.000đ, nội dung vẫn ghi DB-A1-081226-008.',
+        ),
+        findsOneWidget,
+      );
+      expect(qrUri(tester).queryParameters['amount'], '180000');
+      expect(find.byKey(const Key('transfer-received')), findsNothing);
+
+      // Khách chuyển dư: đổi sang đã nhận, kèm nhắc trả lại phần dư.
+      answerTransfer(transfer('over', received: 700000));
+      await tester.pump(TransferWatch.interval);
+      await _settle(tester);
+      expect(find.byKey(const Key('transfer-received')), findsOneWidget);
+      expect(
+        find.text(
+          'Khách chuyển dư 20.000đ so với 680.000đ. Trả lại khách phần dư.',
+        ),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    });
+
+    testWidgets(
+      'mất mạng hỏi không được thì vẫn hiện mã QR, có mạng hỏi tiếp',
+      (tester) async {
+        FakeApi.overrides['GET /sales/11/transfer'] = (_) =>
+            throw http.ClientException('offline');
+        await saveTransfer(tester);
+        expect(find.byKey(const Key('transfer-qr')), findsOneWidget);
+        expect(find.byKey(const Key('transfer-wait-line')), findsOneWidget);
+
+        answerTransfer(transfer('received', received: 680000));
+        await tester.tap(find.text('Kiểm tra lại'));
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-received')), findsOneWidget);
+        await unmountApp(tester);
+      },
+    );
+  });
 
   testWidgets('mất mạng khi lưu: đơn nằm trên máy, có mạng lại tự gửi đúng mã cũ', (
     tester,
@@ -1038,6 +1351,70 @@ void main() {
       expect(_networkImage(tester, find.byType(OrderLineRow)).url, url);
       await unmountApp(tester);
       expect(errors, isEmpty, reason: errors.join('\n\n'));
+    },
+  );
+
+  testWidgets('chọn lô: dưới mã phiếu có nhà cung cấp của từng lô', (
+    tester,
+  ) async {
+    final detail = FakeApi.fixture('GET/sell/products/1');
+    final lots = (detail['lots'] as List).cast<Map<String, Object?>>();
+    lots[0]['supplier_name'] = 'Vườn rau Đà Lạt';
+    lots[1]['supplier_name'] = null;
+    FakeApi.overrides['GET /sell/products/1'] = (_) =>
+        http.Response(jsonEncode(detail), 200, headers: _json);
+
+    for (final size in [phoneSize, tabletSize]) {
+      setScreenSize(tester, size);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+
+      expect(find.text('Nhà cung cấp: Vườn rau Đà Lạt'), findsOneWidget);
+      // Dòng nhà cung cấp nằm ngay dưới mã phiếu của lô đó.
+      final code = tester.getRect(find.textContaining('PN-051226-01'));
+      final supplier = tester.getRect(
+        find.text('Nhà cung cấp: Vườn rau Đà Lạt'),
+      );
+      expect(supplier.top, closeTo(code.bottom, 1));
+      expect(supplier.left, code.left);
+      // Lô không có nhà cung cấp thì không có dòng này.
+      expect(
+        find.byKey(ValueKey('lot-supplier-${lots[1]['id']}')),
+        findsNothing,
+      );
+      await unmountApp(tester);
+    }
+  });
+
+  testWidgets(
+    'chọn lô: lô chưa có giá bán mặc định thì ô giá trống, nhập tay',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/sell/products/1');
+      for (final lot in (detail['lots'] as List).cast<Map<String, Object?>>()) {
+        lot['default_sale_price'] = null;
+        for (final o
+            in (lot['sale_options'] as List).cast<Map<String, Object?>>()) {
+          o['suggested_price'] = null;
+        }
+      }
+      FakeApi.overrides['GET /sell/products/1'] = (_) =>
+          http.Response(jsonEncode(detail), 200, headers: _json);
+
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang', routes: _routes);
+      await _settle(tester);
+      await tester.tap(find.text('Cà tím'));
+      await _settle(tester);
+
+      expect(
+        find.text('Lô chưa có giá bán mặc định, nhập giá tay'),
+        findsOneWidget,
+      );
+      expect(find.text('Nạp sẵn giá mặc định của lô, sửa được'), findsNothing);
+      expect(_button(tester, 'Thêm vào đơn').onPressed, isNull);
+      await unmountApp(tester);
     },
   );
 

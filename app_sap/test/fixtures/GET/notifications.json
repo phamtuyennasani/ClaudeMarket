@@ -1,11 +1,12 @@
 {
  "unread_count": 2,
+ "read_count": 4,
  "data": [
   {
    "id": "1f913279-802a-4f18-a04d-5a0b9cbd8276",
    "kind": "receipt.new",
    "title": "Có phiếu nhập hàng mới",
-   "body": "PN-081226-01, 6 dòng hàng, chờ sạp nhận.",
+   "body": "PN-081226-01, 6 dòng hàng, chờ vựa nhận.",
    "data": {
     "stall_id": 1,
     "receipt_id": 6
@@ -16,7 +17,7 @@
   {
    "id": "24af762f-5e61-4db1-a68c-e6aba688b7c8",
    "kind": "receipt.bao_price_changed",
-   "title": "Đầu mối sửa giá báo",
+   "title": "Thương lái sửa giá cho lái",
    "body": "Bắp cải, PN-071226-02: 9.000đ thành 9.500đ.",
    "data": {
     "stall_id": 1,
@@ -30,7 +31,7 @@
    "id": "f1ac1124-9e12-478c-bc45-ed1767e346a2",
    "kind": "receipt.new",
    "title": "Có phiếu nhập hàng mới",
-   "body": "PN-071226-02, 6 dòng hàng, chờ sạp nhận.",
+   "body": "PN-071226-02, 6 dòng hàng, chờ vựa nhận.",
    "data": {
     "stall_id": 1,
     "receipt_id": 5
@@ -42,7 +43,7 @@
    "id": "892253e4-be17-4e8e-a10b-263486ef412d",
    "kind": "receipt.new",
    "title": "Có phiếu nhập hàng mới",
-   "body": "PN-071226-01, 1 dòng hàng, chờ sạp nhận.",
+   "body": "PN-071226-01, 1 dòng hàng, chờ vựa nhận.",
    "data": {
     "stall_id": 1,
     "receipt_id": 4
@@ -54,7 +55,7 @@
    "id": "acf72282-3158-4c91-8140-c8a599aefa2b",
    "kind": "receipt.new",
    "title": "Có phiếu nhập hàng mới",
-   "body": "PN-061226-01, 2 dòng hàng, chờ sạp nhận.",
+   "body": "PN-061226-01, 2 dòng hàng, chờ vựa nhận.",
    "data": {
     "stall_id": 1,
     "receipt_id": 3
@@ -66,7 +67,7 @@
    "id": "e7720608-58d9-4557-a3da-26014af042f9",
    "kind": "receipt.new",
    "title": "Có phiếu nhập hàng mới",
-   "body": "PN-051226-01, 4 dòng hàng, chờ sạp nhận.",
+   "body": "PN-051226-01, 4 dòng hàng, chờ vựa nhận.",
    "data": {
     "stall_id": 1,
     "receipt_id": 1

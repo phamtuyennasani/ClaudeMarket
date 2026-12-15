@@ -22,7 +22,7 @@ use Inertia\Response;
 
 /**
  * T08 Đơn bán, N02 Chi tiết đơn và T09 Khách trả hàng. CRM chỉ xem:
- * tạo đơn, sửa đơn, thu nợ và trả hàng đều làm trên app của sạp.
+ * tạo đơn, sửa đơn, thu nợ và trả hàng đều làm trên app của vựa.
  */
 class SaleController extends CrmController
 {
@@ -40,7 +40,7 @@ class SaleController extends CrmController
             ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
             ->when($customerId > 0, fn ($b) => $b->where('customer_id', $customerId))
             ->when($shiftId > 0, fn ($b) => $b->where('shift_id', $shiftId))
-            // Như app sạp: đơn ghi nợ hết (khách không đưa tiền) không thuộc hình thức nào.
+            // Như app vựa: đơn ghi nợ hết (khách không đưa tiền) không thuộc hình thức nào.
             ->when($method !== null, fn ($b) => $b->where('payment_method', $method)->where('cash_given', '>', 0))
             ->when($q !== '', fn ($b) => $b->where(fn ($w) => $w
                 ->where('code', 'like', '%'.$q.'%')
@@ -154,7 +154,7 @@ class SaleController extends CrmController
         CrmAccess::assertStall($user, $sale->stall_id);
 
         $data = Present::sale($sale, detail: true);
-        // Hai cờ này dành cho app của sạp; trên CRM đơn chỉ để xem.
+        // Hai cờ này dành cho app của vựa; trên CRM đơn chỉ để xem.
         unset($data['can_edit'], $data['can_return']);
 
         return $data + [
@@ -166,7 +166,7 @@ class SaleController extends CrmController
     }
 
     /**
-     * Các lần sạp sửa đơn, cũ trước: ai sửa, lúc nào, số tiền của đơn trước và sau.
+     * Các lần vựa sửa đơn, cũ trước: ai sửa, lúc nào, số tiền của đơn trước và sau.
      * Lấy từ nhật ký `sale.updated` mà SaleService ghi mỗi lần sửa.
      *
      * @return array<int, array<string, mixed>>

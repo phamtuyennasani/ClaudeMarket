@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * Thông báo đẩy tới trình duyệt của người dùng CRM: đăng ký trình duyệt, gửi kèm thông báo sạp báo về đầu mối,
+ * Thông báo đẩy tới trình duyệt của người dùng CRM: đăng ký trình duyệt, gửi kèm thông báo vựa báo về thương lái,
  * mở đúng chứng từ khi bấm, và gỡ trình duyệt khi đăng xuất, đổi tài khoản, đổi mật khẩu.
  * Google được giả bằng Http::fake như ở Api\PushNotificationTest.
  */
@@ -149,7 +149,7 @@ class BrowserPushTest extends CrmWebTestCase
 
         $this->putJson('/push-installations/'.$id, ['fid' => 'fid-1', 'permission_status' => 'authorized'])->assertUnauthorized();
 
-        // Nhân viên sạp dùng app, không đăng ký qua CRM.
+        // Nhân viên vựa dùng app, không đăng ký qua CRM.
         $this->signIn($this->staff)->put('/push-installations/'.$id, ['fid' => 'fid-1', 'permission_status' => 'authorized'])
             ->assertRedirect(route('login'));
 
@@ -174,7 +174,7 @@ class BrowserPushTest extends CrmWebTestCase
         $this->fakeGoogle();
         $this->browser($this->admin);
 
-        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1: ca ngày 12/12 đã chốt.', ['shift_id' => 9]);
+        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Vựa đã chốt ca', 'Sạp A1: ca ngày 12/12 đã chốt.', ['shift_id' => 9]);
         Http::assertNothingSent();
         $this->app->terminate();
 
@@ -182,7 +182,7 @@ class BrowserPushTest extends CrmWebTestCase
         $this->assertCount(1, $messages);
         $inbox = $this->admin->notifications()->firstOrFail();
         $this->assertSame('fid-trinh-duyet', $messages[0]['fid']);
-        $this->assertSame(['title' => 'Sạp đã chốt ca', 'body' => 'Sạp A1: ca ngày 12/12 đã chốt.'], $messages[0]['notification']);
+        $this->assertSame(['title' => 'Vựa đã chốt ca', 'body' => 'Sạp A1: ca ngày 12/12 đã chốt.'], $messages[0]['notification']);
         $this->assertSame([
             'notification_id' => $inbox->id,
             'kind' => 'shift.closed',
@@ -197,7 +197,7 @@ class BrowserPushTest extends CrmWebTestCase
         // Nhân viên chỉ phụ trách Sạp A2 không nhận thông báo của Sạp A1.
         $this->browser($this->makeWholesale('viewer', [$this->stallB]), 'fid-ngoai-pham-vi');
 
-        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.');
+        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Vựa đã chốt ca', 'Sạp A1 chốt ca.');
         $this->app->terminate();
 
         $this->assertSame([], $this->sentMessages());
@@ -205,7 +205,7 @@ class BrowserPushTest extends CrmWebTestCase
 
     public function test_clicking_a_push_marks_it_read_and_opens_the_document(): void
     {
-        $this->admin->notify(new MarketNotification('shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.', ['stall_id' => $this->stall->id, 'shift_id' => 9]));
+        $this->admin->notify(new MarketNotification('shift.closed', 'Vựa đã chốt ca', 'Sạp A1 chốt ca.', ['stall_id' => $this->stall->id, 'shift_id' => 9]));
         $notice = $this->admin->notifications()->firstOrFail();
 
         $this->signIn($this->admin)->get("/notifications/{$notice->id}/open")->assertRedirect('/shifts/9');
@@ -255,7 +255,7 @@ class BrowserPushTest extends CrmWebTestCase
 
     public function test_another_account_signing_in_on_the_same_browser_takes_it_away_from_the_previous_one(): void
     {
-        // Phiên của chủ đầu mối hết hạn chứ chưa đăng xuất, trình duyệt vẫn đang đăng ký cho người đó.
+        // Phiên của thương lái hết hạn chứ chưa đăng xuất, trình duyệt vẫn đang đăng ký cho người đó.
         $shared = $this->browser($this->admin, 'fid-may-chung');
         $elsewhere = $this->browser($this->admin, 'fid-may-rieng');
         $next = $this->makeWholesale('viewer');

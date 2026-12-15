@@ -1,6 +1,7 @@
 {
  "data": {
   "id": 4,
+  "code": "TN-A1-081226-002",
   "customer_id": 1,
   "shift_id": 4,
   "sale_id": null,
@@ -12,7 +13,8 @@
   "reversed_at": null,
   "reversal_reason": null,
   "can_edit": true,
-  "can_reverse": true
+  "can_reverse": true,
+  "payment_method": "cash"
  },
  "customer": {
   "id": 1,

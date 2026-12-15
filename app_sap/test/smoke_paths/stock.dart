@@ -1,4 +1,4 @@
-/// D01, D02 (id lô của API). Lô 9 có một lần đầu mối điều chỉnh tồn.
+/// D01, D02 (id lô của API). Lô 9 có một lần thương lái điều chỉnh tồn.
 const stockSmokePaths = [
   '/ton-kho',
   '/ton-kho?demo=empty',

@@ -7,7 +7,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * App sạp nhận đường dẫn ảnh sản phẩm ở màn Bán hàng và tải ảnh kèm token.
+ * App vựa nhận đường dẫn ảnh sản phẩm ở màn Bán hàng và tải ảnh kèm token.
  */
 class ProductImageTest extends MarketTestCase
 {

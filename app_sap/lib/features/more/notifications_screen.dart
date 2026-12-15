@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +13,7 @@ import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
+import '../../widgets/inputs.dart';
 import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import 'more_api.dart';
@@ -18,11 +21,12 @@ import 'more_data.dart';
 import 'more_providers.dart';
 import 'widgets/more_widgets.dart';
 
-/// G02 Thông báo (`GET /notifications`); I07 khi `?demo=empty`, khung xương khi `?demo=loading`.
-/// Bấm một thông báo thì đánh dấu đã đọc và mở chứng từ liên quan.
-/// Cuộn gần tới cuối thì tự tải trang sau.
+/// G02 Thông báo, hai thẻ Chưa xem (`GET /notifications?unread=1`) và Đã xem (`?read=1`);
+/// I07 khi `?demo=empty`, khung xương khi `?demo=loading`.
+/// Bấm một thông báo thì đánh dấu đã xem và mở chứng từ liên quan. Cuộn gần tới cuối thì tự tải
+/// trang sau của thẻ đang xem.
 ///
-/// `?id=<mã thông báo>` (mở từ push): tải thông báo đó, đánh dấu đã đọc rồi mở chứng từ.
+/// `?id=<mã thông báo>` (mở từ push): tải thông báo đó, đánh dấu đã xem rồi mở chứng từ.
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -34,10 +38,14 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   bool _started = false;
 
-  /// Đang gọi "Đánh dấu đã đọc hết" (nút đang quay).
+  /// Thẻ đang xem, mở màn là thẻ Chưa xem.
+  NoticeTab _tab = NoticeTab.unread;
+
+  /// Đang gọi "Đánh dấu đã xem hết" (nút đang quay).
   bool _readingAll = false;
 
-  NoticesNotifier get _notices => ref.read(noticesProvider.notifier);
+  NoticesNotifier _notices(NoticeTab tab) =>
+      ref.read(noticesProvider(tab).notifier);
 
   /// Khung "đang tải" và "trống" chỉ là giao diện, không gọi API.
   static bool _isMock(DemoState demo) =>
@@ -54,17 +62,30 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     if (pushId != null && pushId.isNotEmpty) _openFromPush(pushId);
   }
 
-  /// Kéo xuống để tải lại: lỗi thì giữ danh sách đang hiện, chỉ báo lỗi.
+  /// Kéo xuống để tải lại cả hai thẻ: lỗi thì giữ danh sách đang hiện, chỉ báo lỗi.
   Future<void> _refresh() async {
-    final error = await _notices.load();
+    final errors = await Future.wait([
+      for (final tab in NoticeTab.values) _notices(tab).load(),
+    ]);
+    final error = errors.nonNulls.firstOrNull;
     if (error != null && mounted) showApiError(context, error);
   }
 
-  /// Đánh dấu đã đọc rồi mở chứng từ của thông báo. Không chờ máy chủ trả lời để mở màn ngay.
+  /// Thẻ Đã xem tải lại trang đầu sau khi có thông báo vừa thành đã xem.
+  void _reloadRead() {
+    if (mounted) unawaited(_notices(NoticeTab.read).load());
+  }
+
+  /// Đánh dấu đã xem rồi mở chứng từ của thông báo. Không chờ máy chủ trả lời để mở màn ngay;
+  /// thông báo không có chứng từ thì ở lại màn, máy chủ ghi xong thì thẻ Đã xem có nó.
   void _open(AppNotice n) {
-    _notices.markRead(n);
+    final saved = _notices(NoticeTab.unread).markRead(n);
     final route = n.route;
-    if (route != null) context.go(route);
+    if (route != null) {
+      context.go(route);
+      return;
+    }
+    unawaited(saved.then((ok) => ok ? _reloadRead() : null));
   }
 
   Future<void> _openFromPush(String id) async {
@@ -76,12 +97,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     }
   }
 
-  /// "Đánh dấu đã đọc hết": `POST /notifications/read-all`.
+  /// "Đánh dấu đã xem hết": `POST /notifications/read-all`.
   Future<void> _readAll() async {
     if (_readingAll) return;
     setState(() => _readingAll = true);
     try {
-      await _notices.readAll();
+      await _notices(NoticeTab.unread).readAll();
+      _reloadRead();
     } on ApiException catch (e) {
       if (mounted) showApiError(context, e);
     } finally {
@@ -94,35 +116,75 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
     // Khung mẫu không đụng tới provider nên không có lệnh gọi nào.
-    final state = _isMock(demo)
-        ? const Paged<NoticePage>()
-        : ref.watch(noticesProvider);
+    const none = Paged<NoticePage>();
+    final mock = _isMock(demo);
+    final unreadState = mock
+        ? none
+        : ref.watch(noticesProvider(NoticeTab.unread));
+    final readState = mock ? none : ref.watch(noticesProvider(NoticeTab.read));
+    final state = _tab == NoticeTab.unread ? unreadState : readState;
     final data = state.data;
 
+    // Số trên hai thẻ: thẻ Chưa xem đổi ngay khi bấm đọc trên máy nên lấy số của thẻ đó trước.
+    final counts = unreadState.data ?? readState.data;
+    final unreadCount = demo == DemoState.empty ? 0 : counts?.unreadCount;
+    final readCount = demo == DemoState.empty
+        ? 0
+        : unreadState.data?.readCount ?? readState.data?.readCount;
+
+    final nothingAtAll =
+        demo == DemoState.empty || (unreadCount == 0 && readCount == 0);
     final empty =
-        demo == DemoState.empty ||
-        (data != null && data.items.isEmpty && !state.loading);
+        nothingAtAll || (data != null && data.items.isEmpty && !state.loading);
     final loading = demo == DemoState.loading || (!empty && state.isFirstLoad);
     final error = state.error;
-    final unread = empty || loading ? 0 : data?.unreadCount ?? 0;
+    final unread = loading ? 0 : unreadCount ?? 0;
     final subtitle = loading
         ? 'Đang tải thông báo'
         : unread > 0
-        ? '$unread thông báo chưa đọc'
-        : 'Không có thông báo chưa đọc';
-    final canReadAll = !loading && error == null && unread > 0;
+        ? '$unread thông báo chưa xem'
+        : 'Không có thông báo chưa xem';
+    final canReadAll = !loading && unreadState.error == null && unread > 0;
 
-    final Widget body;
+    final Widget content;
     if (loading) {
-      body = _LoadingList(tablet: tablet);
+      content = _LoadingList(tablet: tablet);
     } else if (error != null) {
-      body = LoadErrorView(error: error, onRetry: () => _notices.load());
+      content = LoadErrorView(
+        error: error,
+        onRetry: () => _notices(_tab).load(),
+      );
+    } else if (nothingAtAll) {
+      content = _EmptyBody(
+        tablet: tablet,
+        title: 'Chưa có thông báo',
+        message:
+            'Phiếu nhập hàng mới, nhắc chốt ca, nhắc về giá cho lái và các lần '
+            'thương lái đổi giá sẽ hiện ở đây.',
+        onRefresh: mock ? null : _refresh,
+      );
     } else if (empty || data == null) {
-      body = _EmptyBody(tablet: tablet);
+      content = _tab == NoticeTab.unread
+          ? _EmptyBody(
+              tablet: tablet,
+              icon: AppIcons.check,
+              title: 'Đã xem hết thông báo',
+              message:
+                  'Thông báo mới sẽ hiện ở đây. Thông báo đã xem nằm ở thẻ Đã xem.',
+              onRefresh: _refresh,
+            )
+          : _EmptyBody(
+              tablet: tablet,
+              title: 'Chưa có thông báo đã xem',
+              message:
+                  'Bấm vào một thông báo hoặc đánh dấu đã xem hết thì thông báo chuyển sang đây.',
+              onRefresh: _refresh,
+            );
     } else {
-      body = LoadMoreOnScroll.paged(
+      void loadMore() => _notices(_tab).loadMore();
+      content = LoadMoreOnScroll.paged(
         state: state,
-        onLoadMore: () => _notices.loadMore(),
+        onLoadMore: loadMore,
         child: RefreshIndicator(
           onRefresh: _refresh,
           child: _List(
@@ -132,13 +194,41 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             // Vòng tải trang sau; tải lỗi thì hiện nút "Thử lại" chứ không tự gọi lại.
             footer: LoadMoreFooter.paged(
               state: state,
-              onRetry: () => _notices.loadMore(),
+              onRetry: loadMore,
               padding: const EdgeInsets.only(top: 12),
             ),
           ),
         ),
       );
     }
+
+    String label(NoticeTab tab) {
+      final n = tab == NoticeTab.unread ? unreadCount : readCount;
+      return n == null || loading ? tab.label : '${tab.label}, $n';
+    }
+
+    final tabs = SegmentedTabs<NoticeTab>(
+      options: NoticeTab.values,
+      selected: _tab,
+      onChanged: (v) => setState(() => _tab = v),
+      labelOf: label,
+    );
+    final h = tablet ? 20.0 : 16.0;
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(h, tablet ? 16 : 14, h, 0),
+          child: tablet
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(width: 280, child: tabs),
+                )
+              : tabs,
+        ),
+        Expanded(child: content),
+      ],
+    );
 
     return AppPage(
       tab: NavTab.notifications,
@@ -151,7 +241,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       tabletActions: [
         if (canReadAll) ...[
           AppButton(
-            label: 'Đánh dấu đã đọc hết',
+            label: 'Đánh dấu đã xem hết',
             variant: ButtonVariant.secondary,
             height: 44,
             fontSize: 14,
@@ -170,7 +260,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 }
 
-/// Chữ "Đọc hết" bên phải đầu trang điện thoại.
+/// Chữ "Đã xem hết" bên phải đầu trang điện thoại.
 class _ReadAllLink extends StatelessWidget {
   const _ReadAllLink({required this.onTap});
   final VoidCallback onTap;
@@ -186,7 +276,7 @@ class _ReadAllLink extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
           child: Text(
-            'Đọc hết',
+            'Đã xem hết',
             style: AppText.s(
               14,
               w: AppText.semibold,
@@ -374,14 +464,25 @@ class _TabletRow extends StatelessWidget {
   }
 }
 
-/// I07: thẻ trắng kéo hết chiều cao, giữa có chuông.
+/// I07 và thẻ trống: thẻ trắng kéo hết chiều cao, giữa có biểu tượng. Có [onRefresh] thì kéo
+/// xuống để tải lại được.
 class _EmptyBody extends StatelessWidget {
-  const _EmptyBody({required this.tablet});
+  const _EmptyBody({
+    required this.tablet,
+    required this.title,
+    required this.message,
+    this.icon = AppIcons.bell,
+    this.onRefresh,
+  });
   final bool tablet;
+  final AppIcons icon;
+  final String title;
+  final String message;
+  final RefreshCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final card = Padding(
       padding: tablet
           ? const EdgeInsets.fromLTRB(20, 16, 20, 20)
           : const EdgeInsets.fromLTRB(16, 14, 16, 20),
@@ -389,15 +490,14 @@ class _EmptyBody extends StatelessWidget {
         child: AppCard(
           child: LayoutBuilder(
             builder: (context, box) => SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: box.maxHeight),
                 child: Center(
                   child: MoreEmptyState(
-                    icon: AppIcons.bell,
-                    title: 'Chưa có thông báo',
-                    message:
-                        'Phiếu nhập hàng mới, nhắc chốt ca, nhắc nhập giá báo và các lần '
-                        'đầu mối đổi giá sẽ hiện ở đây.',
+                    icon: icon,
+                    title: title,
+                    message: message,
                     tablet: tablet,
                   ),
                 ),
@@ -407,6 +507,10 @@ class _EmptyBody extends StatelessWidget {
         ),
       ),
     );
+    final refresh = onRefresh;
+    return refresh == null
+        ? card
+        : RefreshIndicator(onRefresh: refresh, child: card);
   }
 }
 

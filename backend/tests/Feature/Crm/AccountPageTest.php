@@ -37,7 +37,7 @@ class AccountPageTest extends CrmWebTestCase
             ->where('account.id', $this->admin->id)
             ->where('account.is_owner', true));
 
-        // Nhân viên sạp không dùng CRM nên không mở được.
+        // Nhân viên vựa không dùng CRM nên không mở được.
         $this->signIn($this->staff)->get('/account')->assertRedirect(route('login'));
     }
 
@@ -67,7 +67,7 @@ class AccountPageTest extends CrmWebTestCase
             ->assertSessionHasErrors(['current_password' => 'Nhập mật khẩu hiện tại để đổi số điện thoại đăng nhập.']);
         $this->act('put', '/account', ['name' => 'Lý Văn Kho', 'phone' => '0901555021', 'current_password' => 'sai-mat-khau'])
             ->assertSessionHasErrors(['current_password' => 'Mật khẩu hiện tại không đúng.']);
-        // Mỗi số chỉ gắn với một tài khoản, kể cả tài khoản của sạp. Nhân viên không được biết số đó của ai.
+        // Mỗi số chỉ gắn với một tài khoản, kể cả tài khoản của vựa. Nhân viên không được biết số đó của ai.
         $this->act('put', '/account', ['name' => 'Lý Văn Kho', 'phone' => '0935555447', 'current_password' => $password])
             ->assertSessionHasErrors(['phone' => 'Số điện thoại này đã có trong hệ thống, hãy dùng số khác.']);
         $this->assertSame('0901555020', $member->refresh()->phone);
@@ -91,7 +91,7 @@ class AccountPageTest extends CrmWebTestCase
         // Số của chính mình thì không tính là trùng.
         $this->postJson('/account/phone-check', ['phone' => '0901555020'])->assertOk()
             ->assertJson(['available' => true, 'unchanged' => true]);
-        // Số đã gắn với tài khoản khác, của sạp hay của đầu mối đều không dùng được.
+        // Số đã gắn với tài khoản khác, của vựa hay của thương lái đều không dùng được.
         foreach (['0935555447', '0901 555 001'] as $taken) {
             $this->postJson('/account/phone-check', ['phone' => $taken])->assertOk()
                 ->assertExactJson(['available' => false, 'message' => 'Số điện thoại này đã có trong hệ thống, hãy dùng số khác.']);
@@ -100,10 +100,10 @@ class AccountPageTest extends CrmWebTestCase
             ->assertExactJson(['available' => false, 'message' => 'Số điện thoại cần từ 9 tới 11 chữ số.']);
         $this->postJson('/account/phone-check', [])->assertStatus(422);
 
-        // Chủ đầu mối quản lý mọi tài khoản nên được biết số đó của ai.
+        // Thương lái quản lý mọi tài khoản nên được biết số đó của ai.
         $this->signIn($this->admin)->postJson('/account/phone-check', ['phone' => '0935555447'])->assertOk()
             ->assertExactJson(['available' => false, 'message' => 'Số điện thoại này đã gắn với tài khoản Trần Thị Mai.']);
-        $this->act('put', '/account', ['name' => 'Chủ đầu mối', 'phone' => '0935555447', 'current_password' => 'password'])
+        $this->act('put', '/account', ['name' => 'Thương lái', 'phone' => '0935555447', 'current_password' => 'password'])
             ->assertSessionHasErrors(['phone' => 'Số điện thoại này đã gắn với tài khoản Trần Thị Mai.']);
 
         // Kiểm tra không ghi gì vào tài khoản.
@@ -129,7 +129,7 @@ class AccountPageTest extends CrmWebTestCase
         $this->assertTrue(Hash::check($next, $member->refresh()->password));
         $this->assertNotNull($member->password_changed_at);
 
-        // Chỉ đổi của chính mình: mật khẩu chủ đầu mối không bị đụng tới, phiên đang dùng vẫn còn.
+        // Chỉ đổi của chính mình: mật khẩu thương lái không bị đụng tới, phiên đang dùng vẫn còn.
         $this->assertFalse(Hash::check($next, $this->admin->refresh()->password));
         $this->get('/account')->assertOk();
     }
@@ -139,7 +139,7 @@ class AccountPageTest extends CrmWebTestCase
         $member = $this->member(Str::random(10).'a1');
         $this->signIn($member)->get('/account')->assertOk();
 
-        // Mật khẩu đổi ở máy khác (hoặc chủ đầu mối đặt lại): phiên này còn giữ dấu mật khẩu cũ.
+        // Mật khẩu đổi ở máy khác (hoặc thương lái đặt lại): phiên này còn giữ dấu mật khẩu cũ.
         User::query()->whereKey($member->id)->update(['password' => Hash::make(Str::random(10).'a1')]);
         $this->app['auth']->forgetGuards();
 

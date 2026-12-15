@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DebtCollection extends Model
 {
@@ -18,6 +19,7 @@ class DebtCollection extends Model
     protected function casts(): array
     {
         return [
+            'seq' => 'integer',
             'amount' => 'integer',
             'payment_method' => PaymentMethod::class,
             'reversed_at' => 'datetime',
@@ -46,5 +48,11 @@ class DebtCollection extends Model
     public function collector(): BelongsTo
     {
         return $this->belongsTo(User::class, 'collected_by');
+    }
+
+    /** Tiền chuyển khoản ngân hàng báo về có mã của lần thu này. @return HasMany<BankTransfer, $this> */
+    public function bankTransfers(): HasMany
+    {
+        return $this->hasMany(BankTransfer::class, 'debt_collection_id');
     }
 }

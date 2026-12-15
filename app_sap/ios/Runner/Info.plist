@@ -8,7 +8,7 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<!-- Tên hiện dưới icon. -->
 	<key>CFBundleDisplayName</key>
-	<string>Sạp Rau Củ</string>
+	<string>Nông Sản Số</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -16,7 +16,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Sạp Rau Củ</string>
+	<string>Nông Sản Số</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -77,9 +77,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Mở app bằng Face ID thay cho gõ mật khẩu trên máy này.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Chụp ảnh, quay video hàng lúc nhận hàng để gửi đầu mối.</string>
+	<string>Chụp ảnh, quay video hàng lúc nhận hàng để gửi thương lái.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Chọn ảnh, video hàng lúc nhận hàng để gửi đầu mối.</string>
+	<string>Chọn ảnh, video hàng lúc nhận hàng để gửi thương lái.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ghi tiếng khi quay video hàng lúc nhận hàng.</string>
 </dict>

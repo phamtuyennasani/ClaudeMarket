@@ -18,7 +18,7 @@ use Inertia\Response;
 
 /**
  * Tài khoản của tôi: người đang đăng nhập CRM tự sửa họ tên, số điện thoại đăng nhập và đổi mật khẩu của chính mình.
- * Ai dùng CRM cũng mở được, không cần quyền riêng. Quyền và phạm vi sạp vẫn do chủ đầu mối cấp ở T27.
+ * Ai dùng CRM cũng mở được, không cần quyền riêng. Quyền và phạm vi vựa vẫn do thương lái cấp ở T27.
  */
 class AccountController extends CrmController
 {
@@ -41,7 +41,7 @@ class AccountController extends CrmController
         ]);
 
         $name = trim((string) preg_replace('/\s+/u', ' ', $data['name']));
-        // Số đã có người dùng thì dừng ở đây; chỉ chủ đầu mối được biết số đó của tài khoản nào.
+        // Số đã có người dùng thì dừng ở đây; chỉ thương lái được biết số đó của tài khoản nào.
         $phone = $this->accounts->phone($data['phone'], $user->id, $user->isOwner());
 
         if ($name === $user->name && $phone === $user->phone) {

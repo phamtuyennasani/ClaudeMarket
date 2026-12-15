@@ -6,6 +6,7 @@ use App\Models\DebtCollection;
 use App\Models\ProductPackaging;
 use App\Models\Sale;
 use App\Models\Stall;
+use App\Models\Supplier;
 
 class SaleTest extends MarketTestCase
 {
@@ -44,6 +45,23 @@ class SaleTest extends MarketTestCase
         $this->assertSame(4, $options['thùng']['max_quantity']);
         $this->assertSame(17000, $options['kg']['suggested_price']);
         $this->assertSame(80, $options['kg']['max_quantity']);
+    }
+
+    /** Hộp Chọn lô hiện nhà cung cấp hàng của từng lô dưới mã phiếu; bản chụp mất mạng cũng có. */
+    public function test_lot_picker_shows_the_supplier_of_each_lot(): void
+    {
+        $supplier = Supplier::create(['code' => 'NCC-001', 'name' => 'Vườn rau Đà Lạt']);
+        $this->lots['Cà tím']->forceFill(['supplier_id' => $supplier->id])->save();
+        $this->makeLot($this->stall, 'Cà tím', 'Thùng 20 kg', 9, 340000, '2026-12-07 21:40');
+
+        $this->getJson('/api/v1/sell/products/'.$this->products['Cà tím']->id)
+            ->assertOk()
+            ->assertJsonPath('lots.0.supplier_name', 'Vườn rau Đà Lạt')
+            ->assertJsonPath('lots.1.supplier_name', null);
+
+        $lots = collect($this->getJson('/api/v1/offline/snapshot')->assertOk()->json('products'))
+            ->firstWhere('name', 'Cà tím')['lots'];
+        $this->assertSame(['Vườn rau Đà Lạt', null], array_column($lots, 'supplier_name'));
     }
 
     public function test_wholesale_customer_paying_part_gets_the_rest_recorded_as_debt(): void
@@ -141,7 +159,7 @@ class SaleTest extends MarketTestCase
 
     public function test_every_lot_can_be_sold_by_the_base_unit_even_without_a_factor_one_packaging(): void
     {
-        // Đầu mối chỉ khai "Bịch 10 kg", không khai quy cách hệ số 1.
+        // Thương lái chỉ khai "Bịch 10 kg", không khai quy cách hệ số 1.
         $this->makeProduct('Cà rốt', 'kg', ['Bịch 10 kg' => ['bịch', 10]]);
         $lot = $this->makeLot($this->stall, 'Cà rốt', 'Bịch 10 kg', 5, 100000, '2026-12-07 21:00', 80000);
 
@@ -175,7 +193,7 @@ class SaleTest extends MarketTestCase
 
         $this->assertSame(35000, $lot->refresh()->remaining_qty);
 
-        // Lợi nhuận tính theo giá báo quy về đơn vị gốc: 15 kg × (10.000đ − 8.000đ).
+        // Lợi nhuận tính theo giá cho lái quy về đơn vị gốc: 15 kg × (10.000đ − 8.000đ).
         $this->getJson('/api/v1/reports/summary')->assertOk()->assertJsonPath('summary.profit', 30000);
     }
 
@@ -233,7 +251,7 @@ class SaleTest extends MarketTestCase
         $this->assertFalse($options['bịch']['factor_editable']);
         $this->assertFalse($options['kg']['factor_editable']);
 
-        // Thùng thực tế chỉ 18,5 kg: sạp sửa hệ số ngay trên dòng bán.
+        // Thùng thực tế chỉ 18,5 kg: vựa sửa hệ số ngay trên dòng bán.
         $line = ['lot_id' => $this->lots['Su su']->id, 'packaging_id' => $crate->id, 'unit_base_qty' => 18.5, 'quantity' => 2, 'unit_price' => 180000];
 
         $this->postJson('/api/v1/sales/quote', ['lines' => [$line]])
@@ -250,7 +268,7 @@ class SaleTest extends MarketTestCase
 
         $this->assertSame(83000, $this->remaining('Su su'));
 
-        // Giá mua của phần đã bán: 37 kg × 8.000đ một kg (giá báo 80.000đ một bịch 10 kg).
+        // Giá mua của phần đã bán: 37 kg × 8.000đ một kg (giá cho lái 80.000đ một bịch 10 kg).
         $this->getJson('/api/v1/reports/summary')->assertOk()->assertJsonPath('summary.profit', 360000 - 296000);
     }
 

@@ -6,7 +6,7 @@ use App\Enums\ShiftExpenseKind;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Một khoản sạp chi trong ca, ghi lúc chốt ca. */
+/** Một khoản vựa chi trong ca, ghi lúc chốt ca. */
 class ShiftExpense extends Model
 {
     protected $guarded = [];

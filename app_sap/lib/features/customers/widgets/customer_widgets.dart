@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/format.dart';
 import '../../../core/theme.dart';
+import '../../../data/payment_method.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/display.dart';
 import '../customers_api.dart';
@@ -22,11 +23,12 @@ String dayTimeLabel(DateTime d, DateTime? serverTime) =>
     '${dayLabel(d, serverTime)} ${time(d)}';
 
 /// Cột "Chứng từ" của một dòng sổ nợ: "DB-A1-071226-002, trả một phần",
-/// "Nguyễn Văn Hùng thu tiền mặt", "Trần Thị Mai đảo lần thu ngày 07/12, ghi nhầm khách".
+/// "TN-A1-081226-001, Nguyễn Văn Hùng thu tiền mặt",
+/// "Trần Thị Mai đảo lần thu TN-A1-071226-002 ngày 07/12, ghi nhầm khách".
 String ledgerDocument(LedgerEntry e) {
   final sale = e.sale;
   final c = e.collection;
-  final who = c?.collectedBy ?? e.user ?? 'Sạp';
+  final who = c?.collectedBy ?? e.user ?? 'Vựa';
   final String base;
   switch (e.kind) {
     case LedgerKind.sale:
@@ -40,12 +42,17 @@ String ledgerDocument(LedgerEntry e) {
           ? 'Khách trả hàng, trừ nợ'
           : '${sale.code}, trả hàng trừ nợ';
     case LedgerKind.collection:
-      base = sale == null
-          ? '$who thu tiền mặt'
+      final how = c?.method == SalePaymentMethod.transfer
+          ? 'chuyển khoản'
+          : 'tiền mặt';
+      final what = sale == null
+          ? '$who thu $how'
           : '$who thu tiền dư đơn ${sale.code}';
+      base = c?.code == null ? what : '${c!.code}, $what';
     case LedgerKind.reversal:
+      final code = c?.code == null ? '' : ' ${c!.code}';
       final when = c == null ? '' : ' ${_collectedWhen(c.createdAt, e.at)}';
-      base = '${e.user ?? 'Sạp'} đảo lần thu$when';
+      base = '${e.user ?? 'Vựa'} đảo lần thu$code$when';
     case LedgerKind.opening:
       base = 'Nợ cũ ghi khi mở sổ';
     case LedgerKind.other:

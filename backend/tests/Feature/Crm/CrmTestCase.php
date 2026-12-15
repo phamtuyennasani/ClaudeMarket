@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Date;
 use Tests\Feature\Api\MarketTestCase;
 
 /**
- * Nền cho test tầng dịch vụ CRM: thêm chủ đầu mối, Sạp A2 và hai nhà cung cấp vào bộ dữ liệu của MarketTestCase.
+ * Nền cho test tầng dịch vụ CRM: thêm thương lái, Sạp A2 và hai nhà cung cấp vào bộ dữ liệu của MarketTestCase.
  * Các test gọi thẳng dịch vụ vì trang CRM chưa có controller.
  */
 abstract class CrmTestCase extends MarketTestCase
@@ -41,7 +41,7 @@ abstract class CrmTestCase extends MarketTestCase
 
         MarketSettings::flush();
 
-        $this->admin = User::factory()->create(['name' => 'Chủ đầu mối']);
+        $this->admin = User::factory()->create(['name' => 'Thương lái']);
         $this->admin->forceFill(['role' => UserRole::Admin, 'phone' => '0901555001'])->save();
         $this->admin->refresh();
 
@@ -68,7 +68,7 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Nhân viên đầu mối theo một mẫu quyền. $stalls null là thấy mọi sạp.
+     * Nhân viên thương lái theo một mẫu quyền. $stalls null là thấy mọi vựa.
      *
      * @param  array<int, Stall>|null  $stalls
      * @param  array<string, int>  $levels  Mức quyền ghi đè lên mẫu.
@@ -96,7 +96,7 @@ abstract class CrmTestCase extends MarketTestCase
 
     /**
      * Dữ liệu một phiếu như trang Tạo phiếu gửi lên.
-     * Mỗi dòng: [sản phẩm, quy cách, số lượng, nhà cung cấp, giá bán mặc định, giá báo, giá vốn]; ba giá có thể bỏ trống.
+     * Mỗi dòng: [sản phẩm, quy cách, số lượng, nhà cung cấp, giá bán mặc định, giá cho lái, giá vốn]; ba giá có thể bỏ trống.
      *
      * @param  array<int, array<int, mixed>>  $lines
      * @return array{stall_id: int, receipt_date: string, note: string|null, lines: array<int, array<string, mixed>>}
@@ -127,7 +127,7 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Đầu mối lập phiếu và gửi cho sạp.
+     * Thương lái lập phiếu và gửi cho vựa.
      *
      * @param  array<int, array<int, mixed>>  $lines
      */
@@ -137,7 +137,7 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Nhân viên sạp nhận hàng. Mặc định nhận đủ số trên phiếu.
+     * Nhân viên vựa nhận hàng. Mặc định nhận đủ số trên phiếu.
      *
      * @param  array<string, int|float>  $received  Tên sản phẩm => số thực nhận khi khác số trên phiếu.
      */
@@ -155,7 +155,7 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Gửi phiếu rồi sạp nhận luôn.
+     * Gửi phiếu rồi vựa nhận luôn.
      *
      * @param  array<int, array<int, mixed>>  $lines
      * @param  array<string, int|float>  $received
@@ -176,7 +176,7 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Đầu mối nhập giá cho các dòng của phiếu đã nhận.
+     * Thương lái nhập giá cho các dòng của phiếu đã nhận.
      *
      * @param  array<string, array{bao?: int, cost?: int, sale?: int}>  $prices  Tên sản phẩm => các giá cần ghi.
      */
@@ -198,9 +198,9 @@ abstract class CrmTestCase extends MarketTestCase
     }
 
     /**
-     * Sạp chốt ca đang mở với số đếm khớp sổ. Phải đặt giờ sang ngày sau ngày của ca trước khi gọi.
+     * Vựa chốt ca đang mở với số đếm khớp sổ. Phải đặt giờ sang ngày sau ngày của ca trước khi gọi.
      *
-     * @param  array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>  $expenses  Các khoản sạp chi trong ca.
+     * @param  array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>  $expenses  Các khoản vựa chi trong ca.
      */
     protected function closeShift(Stall $stall, array $expenses = []): Shift
     {

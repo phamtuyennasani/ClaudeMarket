@@ -8,9 +8,12 @@ use App\Models\Stall;
 use App\Models\User;
 use App\Support\VietText;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
- * Thêm và sửa khách sỉ của sạp. App của sạp và CRM (tạo thay sạp) dùng chung để luật không lệch nhau.
+ * Thêm và sửa khách sỉ của vựa. App của vựa và CRM (tạo thay vựa) dùng chung để luật không lệch nhau.
  */
 class CustomerService
 {
@@ -83,7 +86,64 @@ class CustomerService
         return $customer->refresh();
     }
 
-    /** Trong một sạp, mỗi số điện thoại chỉ gắn với một khách. */
+    /**
+     * Ảnh tải lên cho khách: kiểm loại và cỡ tệp rồi thu nhỏ. Gọi trước khi ghi để ảnh hỏng bị báo lỗi
+     * mà chưa ghi gì.
+     *
+     * @return array{bytes: string, ext: string, name: string, width: int|null, height: int|null}
+     */
+    public function prepareImage(Request $request): array
+    {
+        $maxKb = (int) config('market.media.customer_image_max_kb');
+        $request->validate(
+            ['image' => ['required', 'file', 'mimetypes:'.ProductImage::MIMES, 'max:'.$maxKb]],
+            ['image.max' => 'Ảnh khách tối đa '.intdiv($maxKb, 1024).' MB.'],
+            ['image' => 'ảnh khách'],
+        );
+
+        /** @var UploadedFile $file */
+        $file = $request->file('image');
+
+        return ProductImage::prepare($file);
+    }
+
+    /**
+     * Đặt ảnh mới cho khách ($prepared từ {@see self::prepareImage()}), hoặc bỏ ảnh khi $prepared là null.
+     * Tệp ảnh cũ chỉ xóa sau khi đã lưu xong; lưu lỗi thì xóa tệp vừa ghi.
+     *
+     * @param  array{bytes: string, ext: string, name: string, width: int|null, height: int|null}|null  $prepared
+     */
+    public function setImage(Customer $customer, User $actor, ?array $prepared): Customer
+    {
+        $written = null;
+
+        try {
+            $old = DB::transaction(function () use ($customer, $actor, $prepared, &$written): array {
+                if ($prepared === null) {
+                    $old = CustomerImage::clear($customer);
+                } else {
+                    $old = CustomerImage::put($customer, $prepared);
+                    $written = CustomerImage::file($customer);
+                }
+
+                Activity::log($customer->stall_id, $actor, 'customer.updated', $customer, ['changes' => ['image']], $customer->name);
+
+                return $old;
+            });
+        } catch (Throwable $e) {
+            if ($written !== null) {
+                ProductImage::delete($written);
+            }
+
+            throw $e;
+        }
+
+        ProductImage::delete($old);
+
+        return $customer->refresh();
+    }
+
+    /** Trong một vựa, mỗi số điện thoại chỉ gắn với một khách. */
     private function assertPhoneFree(int $stallId, ?string $phone, ?int $exceptId = null): void
     {
         if ($phone === null) {

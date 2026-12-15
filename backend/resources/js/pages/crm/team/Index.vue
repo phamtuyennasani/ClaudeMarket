@@ -21,12 +21,12 @@ import { dateTime, fold, phone } from '@/lib/format';
 import { IconAlert, IconInfo, IconLock, IconPlus } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
-// T26 Nhân viên đầu mối, cùng hộp H19 Thêm nhân viên, H20 Đặt lại mật khẩu, H21 Khóa, X22 Mở khóa.
+// T26 Nhân viên thương lái, cùng hộp H19 Thêm nhân viên, H20 Đặt lại mật khẩu, H21 Khóa, X22 Mở khóa.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Hệ thống' },
-            { title: 'Nhân viên đầu mối', href: '/team' },
+            { title: 'Nhân viên thương lái', href: '/team' },
         ],
     },
 });
@@ -72,17 +72,17 @@ const rows = computed(() => {
 
 function scope(member: AccountRow): string {
     if (member.is_owner || member.stall_scope !== 'selected') {
-        return 'Tất cả sạp';
+        return 'Tất cả vựa';
     }
 
     const names = (member.stall_ids ?? []).map(
-        (id) => stallNames.value.get(id) ?? `Sạp ${id}`,
+        (id) => stallNames.value.get(id) ?? `Vựa ${id}`,
     );
 
-    return names.length === 0 ? 'Chưa gán sạp nào' : names.join(', ');
+    return names.length === 0 ? 'Chưa gán vựa nào' : names.join(', ');
 }
 
-// H19 Thêm nhân viên đầu mối
+// H19 Thêm nhân viên thương lái
 const adding = ref(false);
 const form = reactive({
     name: '',
@@ -137,11 +137,11 @@ async function unlock(member: AccountRow) {
 </script>
 
 <template>
-    <Head title="Nhân viên đầu mối" />
+    <Head title="Nhân viên thương lái" />
 
     <PageHeader
-        title="Nhân viên đầu mối"
-        :description="`${members.filter((m) => !m.is_owner).length} nhân viên dùng CRM cùng chủ đầu mối. Chỉ chủ đầu mối tạo tài khoản và cấp quyền.`"
+        title="Nhân viên thương lái"
+        :description="`${members.filter((m) => !m.is_owner).length} nhân viên dùng CRM cùng thương lái. Chỉ thương lái tạo tài khoản và cấp quyền.`"
     >
         <button type="button" class="crm-btn crm-btn-primary" @click="openAdd">
             <IconPlus />
@@ -161,7 +161,7 @@ async function unlock(member: AccountRow) {
                     placeholder="Tên hoặc số điện thoại"
                 />
             </FilterField>
-            <FilterField label="Phạm vi sạp" :basis="160" :max="200">
+            <FilterField label="Phạm vi vựa" :basis="160" :max="200">
                 <StallSelect v-model="stallFilter" all-label="Tất cả" />
             </FilterField>
             <FilterField label="Trạng thái" :basis="160" :max="200">
@@ -191,7 +191,7 @@ async function unlock(member: AccountRow) {
                     <tr>
                         <th>Họ tên</th>
                         <th>Quyền</th>
-                        <th>Phạm vi sạp</th>
+                        <th>Phạm vi vựa</th>
                         <th>Trạng thái</th>
                         <th>Đăng nhập gần nhất</th>
                         <th />
@@ -311,17 +311,17 @@ async function unlock(member: AccountRow) {
         </div>
 
         <div class="border-t border-line px-5 py-3 text-[13px] text-ink-3">
-            Nhân viên bán hàng ở sạp dùng ứng dụng và quản lý ở mục
+            Nhân viên bán hàng ở vựa dùng ứng dụng và quản lý ở mục
             <Link href="/catalog/staff" class="crm-link">
-                Danh mục, Nhân viên sạp</Link
+                Danh mục, Nhân viên vựa</Link
             >.
         </div>
     </section>
 
-    <!-- H19 Thêm nhân viên đầu mối -->
+    <!-- H19 Thêm nhân viên thương lái -->
     <Modal
         :open="adding"
-        title="Thêm nhân viên đầu mối"
+        title="Thêm nhân viên thương lái"
         :width="520"
         :busy="action.busy.value"
         :errors="action.errors.value"
@@ -409,8 +409,8 @@ async function unlock(member: AccountRow) {
             <div class="crm-note crm-note-info">
                 <IconInfo />
                 <span>
-                    Tài khoản mới chưa được gán sạp nào. Bước tiếp theo là chọn
-                    sạp và chỉnh quyền theo từng chức năng.
+                    Tài khoản mới chưa được gán vựa nào. Bước tiếp theo là chọn
+                    vựa và chỉnh quyền theo từng chức năng.
                 </span>
             </div>
             <button type="submit" class="hidden" />

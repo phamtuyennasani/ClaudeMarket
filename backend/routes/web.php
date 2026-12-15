@@ -20,14 +20,15 @@ use App\Http\Controllers\Crm\System\NotificationController;
 use App\Http\Controllers\Crm\System\SettingsController;
 use App\Http\Controllers\Crm\System\TeamController;
 use App\Http\Controllers\Crm\System\TourController;
+use App\Http\Controllers\Crm\System\TransferController;
 use App\Http\Controllers\PwaManifestController;
 use Illuminate\Support\Facades\Route;
 
 /*
-| Trang web là CRM của đầu mối. Đăng nhập và đăng xuất do Fortify đăng ký (/login, /logout).
+| Trang web là CRM của thương lái. Đăng nhập và đăng xuất do Fortify đăng ký (/login, /logout).
 | Mọi trang bên trong đều qua "auth" rồi "crm"; quyền theo chức năng gắn thêm bằng
 | crm.can:<chức năng> (xem), crm.can:<chức năng>,act (thao tác) hoặc crm.can:owner.
-| Phạm vi sạp và quyền giá vốn do controller và tầng dịch vụ kiểm trên từng chứng từ.
+| Phạm vi vựa và quyền giá vốn do controller và tầng dịch vụ kiểm trên từng chứng từ.
 */
 
 // Tệp khai báo ứng dụng web: mở được cả khi chưa đăng nhập, để cài CRM thành ứng dụng từ trang đăng nhập.
@@ -71,7 +72,7 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::get('/adjustments', [AdjustmentController::class, 'index'])->middleware('crm.can:adjustments')->name('adjustments.index');
     Route::post('/adjustments', [AdjustmentController::class, 'store'])->middleware('crm.can:adjustments,act')->name('adjustments.store');
 
-    // Hoạt động của sạp. Đơn bán và khách trả hàng chỉ xem.
+    // Hoạt động của vựa. Đơn bán và khách trả hàng chỉ xem.
     Route::middleware('crm.can:sales')->group(function () {
         Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
         Route::get('/returns', [SaleController::class, 'returns'])->name('returns.index');
@@ -87,6 +88,7 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::middleware('crm.can:customers')->group(function () {
         Route::get('/customers', [CustomerController::class, 'index'])->name('customers.index');
         Route::get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
+        Route::get('/customer-images/{customer}', [CustomerController::class, 'image'])->name('customer-images.show');
         Route::post('/customers', [CustomerController::class, 'store'])->middleware('crm.can:customers,act')->name('customers.store');
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->middleware('crm.can:customers,act')->name('customers.update');
     });
@@ -163,7 +165,7 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         ->middleware('throttle:30,1')->name('push-installations.update');
     Route::delete('/push-installations/{installation}', [BrowserPushController::class, 'destroy'])
         ->middleware('throttle:30,1')->name('push-installations.destroy');
-    // Thông báo gửi hàng loạt tới nhân viên các sạp: giới hạn để một tài khoản không dội thông báo liên tục.
+    // Thông báo gửi hàng loạt tới nhân viên các vựa: giới hạn để một tài khoản không dội thông báo liên tục.
     Route::post('/announcements', [NotificationController::class, 'announce'])
         ->middleware(['crm.can:notifications,act', 'throttle:10,1'])->name('announcements.store');
 
@@ -185,7 +187,12 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
 
-        // Nhân viên đầu mối: chỉ mở khi MARKET_WHOLESALE_STAFF bật, tắt thì 404 (config/market.php).
+        // Chuyển khoản: thiết lập webhook SePay và nhật ký tiền ngân hàng báo về.
+        Route::get('/transfers', [TransferController::class, 'index'])->name('transfers.index');
+        Route::post('/transfers/key', [TransferController::class, 'generateKey'])->middleware('throttle:10,1')->name('transfers.key');
+        Route::delete('/transfers/key', [TransferController::class, 'disable'])->name('transfers.key.destroy');
+
+        // Nhân viên thương lái: chỉ mở khi MARKET_WHOLESALE_STAFF bật, tắt thì 404 (config/market.php).
         Route::middleware('crm.staff')->group(function () {
             Route::get('/team', [TeamController::class, 'index'])->name('team.index');
             Route::post('/team', [TeamController::class, 'store'])->name('team.store');

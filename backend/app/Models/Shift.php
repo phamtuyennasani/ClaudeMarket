@@ -24,6 +24,8 @@ class Shift extends Model
             'revenue' => 'integer',
             'collected' => 'integer',
             'expenses_total' => 'integer',
+            'expense_draft' => 'array',
+            'expense_draft_at' => 'datetime',
             'shrink_qty' => QtyCast::class,
             'confirmed_at' => 'datetime',
             'received_amount' => 'integer',
@@ -35,19 +37,34 @@ class Shift extends Model
         return $this->status === ShiftStatus::Open;
     }
 
-    /** Ca đã chốt và đang chờ đầu mối nhận tiền, xác nhận. */
+    /** Ca đã chốt và đang chờ thương lái nhận tiền, xác nhận. */
     public function isPendingConfirm(): bool
     {
         return ! $this->isOpen() && $this->confirmed_at === null;
     }
 
     /**
-     * Tiền sạp phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca trừ tổng chi sạp ghi lúc chốt.
-     * Âm khi sạp chi nhiều hơn tiền thu được. Chỉ có nghĩa với ca đã chốt.
+     * Tiền vựa phải nộp về thương lái (tiền báo cáo): tiền đã thu của ca trừ tổng chi vựa ghi lúc chốt.
+     * Âm khi vựa chi nhiều hơn tiền thu được. Chỉ có nghĩa với ca đã chốt.
      */
     public function dueAmount(): int
     {
         return (int) $this->collected - (int) $this->expenses_total;
+    }
+
+    /** Tổng các khoản chi vựa đã lưu nháp cho ca (nút "Lưu nháp" ở màn chốt ca), 0 khi chưa lưu. */
+    public function draftExpensesTotal(): int
+    {
+        return array_sum(array_map(fn ($row): int => (int) ($row['amount'] ?? 0), (array) $this->expense_draft));
+    }
+
+    /**
+     * Tiền vựa đã chi trong ca: ca đã chốt là tổng chi ghi lúc chốt, ca đang mở là các khoản đã lưu nháp
+     * (tạm tính, như doanh thu của ca đang mở).
+     */
+    public function spentAmount(): int
+    {
+        return $this->isOpen() ? $this->draftExpensesTotal() : (int) $this->expenses_total;
     }
 
     /** @return BelongsTo<Stall, $this> */
@@ -60,6 +77,16 @@ class Shift extends Model
     public function closer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    /**
+     * Người bấm "Lưu nháp" khoản chi lần gần nhất.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function draftSaver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'expense_draft_by');
     }
 
     /** @return BelongsTo<User, $this> */

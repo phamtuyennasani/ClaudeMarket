@@ -8,8 +8,8 @@ export const RECEIPT_STATUS: Record<
 > = {
     draft: { label: 'Lưu nháp', short: 'Lưu nháp', tone: 'idle' },
     waiting: {
-        label: 'Chờ sạp nhận hàng',
-        short: 'Chờ sạp nhận',
+        label: 'Chờ vựa nhận hàng',
+        short: 'Chờ vựa nhận',
         tone: 'info',
     },
     short: { label: 'Nhận thiếu hàng', short: 'Nhận thiếu hàng', tone: 'warn' },
@@ -45,7 +45,7 @@ export const TODO_GROUPS: Record<
     { label: string; tone: Tone; href: string }
 > = {
     waiting: {
-        label: 'Chờ sạp nhận hàng',
+        label: 'Chờ vựa nhận hàng',
         tone: 'info',
         href: '/receipts?status=waiting',
     },
@@ -55,17 +55,17 @@ export const TODO_GROUPS: Record<
         href: '/receipts?status=short',
     },
     bao_overdue: {
-        label: 'Quá hạn chưa có giá báo',
+        label: 'Quá hạn chưa có giá cho lái',
         tone: 'danger',
         href: '/receipts?overdue=1',
     },
     missing_cost: {
-        label: 'Có giá báo, chờ nhập giá vốn',
+        label: 'Có giá cho lái, chờ nhập giá vốn',
         tone: 'amber',
         href: '/receipts?status=received',
     },
     unclosed_shifts: {
-        label: 'Sạp chưa chốt ca',
+        label: 'Vựa chưa chốt ca',
         tone: 'warn',
         href: '/shifts?status=open',
     },

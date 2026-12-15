@@ -18,7 +18,7 @@ class CrmAccessTest extends CrmTestCase
         $this->assertTrue(CrmAccess::seesCost($this->admin));
         $this->assertNull(CrmAccess::stallIds($this->admin));
         $this->assertTrue(CrmAccess::inScope($this->admin, $this->stallB->id));
-        // Mục chỉ xem thì chủ đầu mối cũng không có nút thao tác.
+        // Mục chỉ xem thì thương lái cũng không có nút thao tác.
         $this->assertFalse(CrmAccess::canAct($this->admin, 'sales'));
         $this->assertTrue(CrmAccess::canAct($this->admin, 'receipts'));
     }

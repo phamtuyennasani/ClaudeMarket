@@ -22,15 +22,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Vòng đời phiếu nhập hàng phía đầu mối:
- * Lưu nháp → Chờ sạp nhận hàng → (Nhận thiếu hàng →) Đã nhận hàng → Hoàn tất; hủy được khi còn nháp hoặc chờ nhận.
+ * Vòng đời phiếu nhập hàng phía thương lái:
+ * Lưu nháp → Chờ vựa nhận hàng → (Nhận thiếu hàng →) Đã nhận hàng → Hoàn tất; hủy được khi còn nháp hoặc chờ nhận.
  */
 class ReceiptAdminService
 {
     public function __construct(private readonly ReceiptService $receipts) {}
 
     /**
-     * Tạo mới hoặc sửa toàn bộ phiếu khi còn nháp hoặc đang chờ sạp nhận. $send bật thì gửi luôn cho sạp.
+     * Tạo mới hoặc sửa toàn bộ phiếu khi còn nháp hoặc đang chờ vựa nhận. $send bật thì gửi luôn cho vựa.
      *
      * @param  array{stall_id: int, receipt_date: string, note?: string|null, lines?: array<int, array<string, mixed>>}  $data
      */
@@ -39,11 +39,11 @@ class ReceiptAdminService
         return DB::transaction(function () use ($actor, $receipt, $data, $send) {
             if ($receipt !== null) {
                 $receipt = Receipt::query()->whereKey($receipt->id)->lockForUpdate()->firstOrFail();
-                // Kiểm cả sạp hiện tại của phiếu, không chỉ sạp gửi lên: người ngoài phạm vi không được kéo phiếu về sạp của mình.
+                // Kiểm cả vựa hiện tại của phiếu, không chỉ vựa gửi lên: người ngoài phạm vi không được kéo phiếu về vựa của mình.
                 CrmAccess::assertStall($actor, $receipt->stall_id);
                 if (! $receipt->status->isEditable()) {
                     throw DomainException::conflict(
-                        'Sạp đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Tải lại trang để xem trạng thái mới.',
+                        'Vựa đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Tải lại trang để xem trạng thái mới.',
                         'RECEIPT_NOT_EDITABLE',
                     );
                 }
@@ -52,10 +52,10 @@ class ReceiptAdminService
             $stall = Stall::query()->findOrFail((int) $data['stall_id']);
             CrmAccess::assertStall($actor, $stall->id);
             if (! $stall->is_active) {
-                throw ValidationException::withMessages(['stall_id' => 'Sạp này đã ngừng, không lập phiếu nhập được.']);
+                throw ValidationException::withMessages(['stall_id' => 'Vựa này đã ngừng, không lập phiếu nhập được.']);
             }
 
-            // Phiếu đã gửi thì sạp đang thấy: sửa cũng phải đủ dòng và đủ số lượng như lúc gửi.
+            // Phiếu đã gửi thì vựa đang thấy: sửa cũng phải đủ dòng và đủ số lượng như lúc gửi.
             $strict = $send || $receipt?->status === ReceiptStatus::Waiting;
             $lines = $this->normalizeLines($actor, array_values($data['lines'] ?? []), $strict);
             $isNew = $receipt === null;
@@ -77,7 +77,7 @@ class ReceiptAdminService
                     'note' => $data['note'] ?? null,
                 ]);
                 if ($receipt->status === ReceiptStatus::Waiting) {
-                    // App của sạp so số này để biết phiếu đã đổi từ lúc sạp mở.
+                    // App của vựa so số này để biết phiếu đã đổi từ lúc vựa mở.
                     $receipt->revision++;
                 }
                 $receipt->save();
@@ -93,9 +93,9 @@ class ReceiptAdminService
 
             if ($send && $receipt->status === ReceiptStatus::Draft) {
                 $receipt->forceFill(['status' => ReceiptStatus::Waiting, 'sent_at' => now()])->save();
-                $this->history($receipt, $actor, 'receipt.sent', 'status', 'Gửi phiếu cho sạp', 'Lưu nháp', 'Chờ sạp nhận hàng');
+                $this->history($receipt, $actor, 'receipt.sent', 'status', 'Gửi phiếu cho vựa', 'Lưu nháp', 'Chờ vựa nhận hàng');
                 Notifier::stall($stall->id, 'receipt.new', 'Có phiếu nhập hàng mới',
-                    sprintf('%s, %d dòng hàng, chờ sạp nhận.', $receipt->code, count($lines)),
+                    sprintf('%s, %d dòng hàng, chờ vựa nhận.', $receipt->code, count($lines)),
                     ['receipt_id' => $receipt->id]);
             }
 
@@ -251,7 +251,7 @@ class ReceiptAdminService
         return DB::transaction(function () use ($actor, $receipt, $reason) {
             $receipt = $this->lock($actor, $receipt);
             if (! $receipt->status->isEditable()) {
-                throw DomainException::conflict('Chỉ hủy được phiếu Lưu nháp hoặc Chờ sạp nhận hàng.', 'RECEIPT_NOT_CANCELLABLE');
+                throw DomainException::conflict('Chỉ hủy được phiếu Lưu nháp hoặc Chờ vựa nhận hàng.', 'RECEIPT_NOT_CANCELLABLE');
             }
 
             $before = $receipt->status;
@@ -272,7 +272,7 @@ class ReceiptAdminService
     }
 
     /**
-     * Nhận hàng thay sạp. Ghi nhận như sạp tự nhận: tồn tăng ngay theo số thực nhận.
+     * Nhận hàng thay vựa. Ghi nhận như vựa tự nhận: tồn tăng ngay theo số thực nhận.
      *
      * @param  array<int, array{line_id: int, received_qty: int|float|string}>  $lines
      */
@@ -345,7 +345,7 @@ class ReceiptAdminService
     }
 
     /**
-     * Nhập và sửa giá tại chỗ trên chi tiết phiếu đã nhận hàng: giá bán mặc định, giá báo, giá vốn.
+     * Nhập và sửa giá tại chỗ trên chi tiết phiếu đã nhận hàng: giá bán mặc định, giá cho lái, giá vốn.
      * Chỉ ghi những ô có gửi lên và khác giá đang có.
      *
      * @param  array<int, array{line_id: int, default_sale_price?: int|null, bao_price?: int|null, cost_price?: int|null}>  $lines
@@ -365,7 +365,7 @@ class ReceiptAdminService
 
             $lots = Lot::query()->where('receipt_id', $receipt->id)->lockForUpdate()->with(['product', 'line'])->get()->keyBy('receipt_line_id');
             $stallSetters = User::query()->whereIn('id', $lots->pluck('bao_price_set_by')->filter())->get()->keyBy('id');
-            // Các lô mà sạp đã từng tự nhập giá báo; chỉ tra khi có dòng đổi giá báo.
+            // Các lô mà vựa đã từng tự về giá cho lái; chỉ tra khi có dòng đổi giá cho lái.
             $pricedByStall = null;
             $paid = [];
 
@@ -383,9 +383,9 @@ class ReceiptAdminService
                         if ($lot->remaining_qty <= 0) {
                             throw DomainException::conflict($name.': lô đã hết hàng nên không đổi giá bán mặc định.', 'LOT_EMPTY');
                         }
-                        $this->history($receipt, $actor, 'receipt.default_price_changed', 'default', 'Đổi giá bán mặc định '.$name.' thay sạp',
+                        $this->history($receipt, $actor, 'receipt.default_price_changed', 'default', 'Đổi giá bán mặc định '.$name.' thay vựa',
                             self::money($lot->default_sale_price), self::money($price), $name);
-                        Notifier::stall($receipt->stall_id, 'lot.default_price_changed', 'Đầu mối đổi giá bán mặc định',
+                        Notifier::stall($receipt->stall_id, 'lot.default_price_changed', 'Thương lái đổi giá bán mặc định',
                             sprintf('%s, %s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $name, $receipt->code, self::money($lot->default_sale_price), self::money($price)),
                             ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
                         $lot->default_sale_price = $price;
@@ -395,18 +395,18 @@ class ReceiptAdminService
                 if (array_key_exists('bao_price', $row) && self::price($row['bao_price']) !== null) {
                     $price = (int) $row['bao_price'];
                     if ($price !== $lot->bao_price) {
-                        // "Giá báo mà sạp đã nhập" (plan 6.4): sạp đã từng tự nhập giá báo cho dòng này.
-                        // Đầu mối sửa lần đầu hay các lần sau đều báo cho sạp, vì con số sạp đang thấy
-                        // và lợi nhuận của sạp đổi theo mỗi lần sửa. Dòng chỉ có đầu mối nhập thì không báo.
+                        // "Giá cho lái mà vựa đã nhập" (plan 6.4): vựa đã từng tự về giá cho lái ở dòng này.
+                        // Thương lái sửa lần đầu hay các lần sau đều báo cho vựa, vì con số vựa đang thấy
+                        // và lợi nhuận của vựa đổi theo mỗi lần sửa. Dòng chỉ có thương lái nhập thì không báo.
                         $byStall = $lot->bao_price !== null && (
                             ($stallSetters->get($lot->bao_price_set_by)?->isStallStaff() ?? false)
                             || in_array($lot->id, $pricedByStall ??= self::lotsPricedByStall($receipt), true)
                         );
                         $this->history($receipt, $actor, $lot->bao_price === null ? 'receipt.bao_price_entered' : 'receipt.bao_price_changed', 'bao',
-                            ($lot->bao_price === null ? 'Nhập giá báo ' : 'Sửa giá báo ').$name.($byStall ? ', đã báo cho sạp' : ''),
+                            ($lot->bao_price === null ? 'Về giá cho lái ' : 'Sửa giá cho lái ').$name.($byStall ? ', đã báo cho vựa' : ''),
                             self::money($lot->bao_price), self::money($price), $name);
                         if ($byStall) {
-                            Notifier::stall($receipt->stall_id, 'receipt.bao_price_changed', 'Đầu mối sửa giá báo',
+                            Notifier::stall($receipt->stall_id, 'receipt.bao_price_changed', 'Thương lái sửa giá cho lái',
                                 sprintf('%s, %s: %s thành %s.', $name, $receipt->code, self::money($lot->bao_price), self::money($price)),
                                 ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
                         }
@@ -475,7 +475,7 @@ class ReceiptAdminService
             $missing = $lines->filter(fn (ReceiptLine $l): bool => $l->bao_price === null || $l->cost_price === null);
             if ($missing->isNotEmpty()) {
                 throw DomainException::invalid(
-                    'Còn '.$missing->count().' dòng chưa đủ giá báo và giá vốn: '.$missing->map(fn (ReceiptLine $l): string => $l->product->name)->implode(', ').'.',
+                    'Còn '.$missing->count().' dòng chưa đủ giá cho lái và giá vốn: '.$missing->map(fn (ReceiptLine $l): string => $l->product->name)->implode(', ').'.',
                     'RECEIPT_MISSING_PRICES',
                 );
             }
@@ -488,8 +488,8 @@ class ReceiptAdminService
     }
 
     /**
-     * Mã các lô của phiếu mà sạp đã từng tự nhập giá báo, đọc từ nhật ký `receipt.bao_prices_saved`
-     * (ReceiptService ghi mỗi lần sạp lưu giá báo, kèm từng lô đã đổi).
+     * Mã các lô của phiếu mà vựa đã từng tự về giá cho lái, đọc từ nhật ký `receipt.bao_prices_saved`
+     * (ReceiptService ghi mỗi lần vựa lưu giá cho lái, kèm từng lô đã đổi).
      *
      * @return array<int, int>
      */

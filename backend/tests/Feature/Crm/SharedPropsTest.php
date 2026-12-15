@@ -8,7 +8,7 @@ use Inertia\Testing\AssertableInertia;
 
 /**
  * Dữ liệu khung HandleInertiaRequests chia sẻ cho mọi trang: người dùng, bảng quyền,
- * sạp trong phạm vi, số việc đang chờ, thông báo chưa đọc, thông báo thành công và lỗi.
+ * vựa trong phạm vi, số việc đang chờ, thông báo chưa đọc, thông báo thành công và lỗi.
  */
 class SharedPropsTest extends CrmWebTestCase
 {
@@ -31,10 +31,10 @@ class SharedPropsTest extends CrmWebTestCase
             ->component('crm/Dashboard')
             ->where('auth.user', [
                 'id' => $this->admin->id,
-                'name' => 'Chủ đầu mối',
+                'name' => 'Thương lái',
                 'phone' => '0901555001',
                 'role' => 'admin',
-                'role_label' => 'Chủ đầu mối',
+                'role_label' => 'Thương lái',
                 'is_owner' => true,
             ])
             ->where('auth.can', collect(CrmAccess::FEATURES)->map(fn (array $def): int => $def['max'])->all())
@@ -84,7 +84,7 @@ class SharedPropsTest extends CrmWebTestCase
         $user->forceFill(['permission_template' => 'custom'])->save();
 
         $this->signIn($user)->get('/')->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('auth.user.role_label', 'Nhân viên đầu mối'));
+            ->where('auth.user.role_label', 'Nhân viên thương lái'));
     }
 
     public function test_sidebar_counts_follow_the_stall_scope(): void

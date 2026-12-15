@@ -99,16 +99,16 @@ const stats = computed<Stat[]>(() => {
             label: props.date
                 ? `Ca ngày ${dayMonth(props.date)}`
                 : 'Ca đã chốt',
-            value: `${props.shifts.length} trên ${Math.max(scope.length, props.shifts.length)} sạp đã chốt`,
+            value: `${props.shifts.length} trên ${Math.max(scope.length, props.shifts.length)} vựa đã chốt`,
             sub:
                 waiting.length === 0
-                    ? 'mọi sạp đã chốt'
+                    ? 'mọi vựa đã chốt'
                     : `${waiting.map((stall) => stall.name).join(', ')} chưa chốt`,
         },
         {
             label: 'Lô có tồn chốt',
             value: `${all.value.filter((l) => l.counted_qty > 0).length} lô`,
-            sub: `của ${props.shifts.length} sạp đã chốt`,
+            sub: `của ${props.shifts.length} vựa đã chốt`,
         },
         {
             label: 'Tổng tồn chốt',
@@ -130,7 +130,7 @@ const stats = computed<Stat[]>(() => {
 
     <PageHeader
         title="Tồn kho"
-        description="Tồn của từng sạp tại lần chốt ca của một ngày đã qua"
+        description="Tồn của từng vựa tại lần chốt ca của một ngày đã qua"
     />
 
     <StatStrip :items="stats" />
@@ -156,7 +156,7 @@ const stats = computed<Stat[]>(() => {
                     @update:model-value="(day) => filters.set('date', day)"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -177,7 +177,7 @@ const stats = computed<Stat[]>(() => {
             v-if="shifts.length === 0"
             :icon="IconClock"
             title="Chưa có ca nào chốt trong ngày này"
-            description="Chọn ngày khác, hoặc mở Ca và chốt ca để chốt thay cho sạp chưa chốt."
+            description="Chọn ngày khác, hoặc mở Ca và chốt ca để chốt thay cho vựa chưa chốt."
         />
         <EmptyState
             v-else-if="rows.length === 0"
@@ -192,7 +192,7 @@ const stats = computed<Stat[]>(() => {
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Sản phẩm</th>
                         <th>Lô</th>
                         <th class="r">Tồn trên sổ</th>

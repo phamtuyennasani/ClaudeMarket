@@ -19,7 +19,7 @@ use Illuminate\Http\Request;
 
 /**
  * Nền cho controller của CRM. Quyền theo chức năng đã được middleware crm.can chặn ở route;
- * ở đây lo phần còn lại: phạm vi sạp, bộ lọc trên thanh địa chỉ và phân trang.
+ * ở đây lo phần còn lại: phạm vi vựa, bộ lọc trên thanh địa chỉ và phân trang.
  * Bộ lọc sai định dạng thì bỏ qua thay vì báo lỗi, vì người dùng có thể sửa tay đường dẫn.
  */
 abstract class CrmController extends Controller
@@ -37,7 +37,7 @@ abstract class CrmController extends Controller
         return min(max($request->integer('per_page', $default), 1), 100);
     }
 
-    /** Sạp đang lọc. Sạp ngoài phạm vi thì dừng với 404, giống như sạp không tồn tại. */
+    /** Vựa đang lọc. Vựa ngoài phạm vi thì dừng với 404, giống như vựa không tồn tại. */
     protected function stallFilter(Request $request): ?int
     {
         $id = $request->integer('stall_id');

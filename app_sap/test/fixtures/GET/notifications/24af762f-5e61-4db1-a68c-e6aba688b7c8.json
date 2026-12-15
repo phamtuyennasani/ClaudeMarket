@@ -2,7 +2,7 @@
  "data": {
   "id": "24af762f-5e61-4db1-a68c-e6aba688b7c8",
   "kind": "receipt.bao_price_changed",
-  "title": "Đầu mối sửa giá báo",
+  "title": "Thương lái sửa giá cho lái",
   "body": "Bắp cải, PN-071226-02: 9.000đ thành 9.500đ.",
   "data": {
    "stall_id": 1,

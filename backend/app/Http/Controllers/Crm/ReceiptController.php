@@ -135,7 +135,7 @@ class ReceiptController extends CrmController
 
         if (! $receipt->status->isEditable()) {
             return redirect()->route('crm.receipts.show', $receipt)
-                ->with('error', 'Sạp đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Giá vẫn nhập được ngay trên chi tiết phiếu.');
+                ->with('error', 'Vựa đã nhận hàng nên không sửa toàn bộ phiếu được nữa. Giá vẫn nhập được ngay trên chi tiết phiếu.');
         }
 
         $receipt->load('lines');
@@ -181,7 +181,7 @@ class ReceiptController extends CrmController
     {
         CrmAccess::assertStall($this->user($request), $receipt->stall_id);
 
-        // Phiếu đã gửi thì sạp đang thấy: phải có lý do để sạp và người khác biết vì sao hủy.
+        // Phiếu đã gửi thì vựa đang thấy: phải có lý do để vựa và người khác biết vì sao hủy.
         $data = $request->validate([
             'reason' => [Rule::requiredIf($receipt->status === ReceiptStatus::Waiting), 'nullable', 'string', 'max:500'],
         ]);
@@ -192,7 +192,7 @@ class ReceiptController extends CrmController
         return redirect()->route('crm.receipts.show', $receipt)->with('success', 'Đã hủy phiếu '.$receipt->code.'.');
     }
 
-    /** H14 Nhận hàng thay sạp. */
+    /** H14 Nhận hàng thay vựa. */
     public function receive(Request $request, Receipt $receipt): RedirectResponse
     {
         /** @var array{lines: array<int, array{line_id: int, received_qty: int|float|string}>, note?: string|null} $data */
@@ -206,8 +206,8 @@ class ReceiptController extends CrmController
         $receipt = $this->receipts->receiveOnBehalf($this->user($request), $receipt, $data['lines'], $data['note'] ?? null);
 
         return back()->with('success', $receipt->status === ReceiptStatus::Short
-            ? 'Đã nhận hàng thay sạp. Phiếu có dòng thiếu, cần xác nhận phần thiếu.'
-            : 'Đã nhận hàng thay sạp. Tồn kho của sạp đã tăng.');
+            ? 'Đã nhận hàng thay vựa. Phiếu có dòng thiếu, cần xác nhận phần thiếu.'
+            : 'Đã nhận hàng thay vựa. Tồn kho của vựa đã tăng.');
     }
 
     /** H06 Xác nhận phiếu thiếu hàng, kèm xóa các dòng không về hàng nếu có chọn. */
@@ -256,7 +256,7 @@ class ReceiptController extends CrmController
         return back()->with('success', 'Đã hoàn tất phiếu '.$receipt->code.'.');
     }
 
-    /** H13 Ảnh và video sạp chụp lúc nhận hàng. */
+    /** H13 Ảnh và video vựa chụp lúc nhận hàng. */
     public function media(Request $request, ReceiptLineMedia $media): StreamedResponse
     {
         $media->load('line.receipt');
@@ -300,7 +300,7 @@ class ReceiptController extends CrmController
         }
 
         return redirect()->route('crm.receipts.show', $receipt)
-            ->with('success', $receipt->wasChanged('status') ? 'Đã gửi phiếu '.$receipt->code.' cho sạp.' : 'Đã lưu phiếu '.$receipt->code.'.');
+            ->with('success', $receipt->wasChanged('status') ? 'Đã gửi phiếu '.$receipt->code.' cho vựa.' : 'Đã lưu phiếu '.$receipt->code.'.');
     }
 
     /**

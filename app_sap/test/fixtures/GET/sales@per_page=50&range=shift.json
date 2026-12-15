@@ -28,6 +28,8 @@
   "debt_orders_count": 1,
   "revenue": 13069800,
   "collected": 11273800,
+  "cash_collected": 11083800,
+  "transfer_collected": 190000,
   "debt_collected": 500000,
   "new_debt": 2296000,
   "debt_customers_count": 1,

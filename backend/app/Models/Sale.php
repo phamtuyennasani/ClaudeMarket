@@ -75,6 +75,12 @@ class Sale extends Model
         return $this->hasMany(SaleReturn::class);
     }
 
+    /** Tiền chuyển khoản ngân hàng báo về có mã của đơn này. @return HasMany<BankTransfer, $this> */
+    public function bankTransfers(): HasMany
+    {
+        return $this->hasMany(BankTransfer::class);
+    }
+
     /**
      * Lần thu nợ sinh từ đơn: tiền dư lúc thanh toán, hoặc phần cấn nợ cũ khi sửa giảm đơn.
      *

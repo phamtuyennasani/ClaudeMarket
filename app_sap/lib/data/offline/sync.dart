@@ -434,7 +434,7 @@ class SyncNotifier extends Notifier<SyncStatus> {
           code: 'SERVER_ERROR',
           message:
               'Máy chủ báo lỗi cả $errors lần nhận giao dịch này, trong khi các lệnh '
-              'khác vẫn chạy. Bấm Gửi lại để thử tiếp, hoặc báo đầu mối.',
+              'khác vẫn chạy. Bấm Gửi lại để thử tiếp, hoặc báo thương lái.',
         ),
       );
       return _Step.next;

@@ -9,10 +9,10 @@ import 'app_icon.dart';
 
 /// Loại thông báo nhanh: quyết định biểu tượng và màu.
 enum ToastTone {
-  /// Đã làm xong việc ("Đã lưu giá báo...").
+  /// Đã làm xong việc ("Đã lưu giá cho lái...").
   success,
 
-  /// Nhắc nhẹ, không phải lỗi ("Giá báo chưa đổi.").
+  /// Nhắc nhẹ, không phải lỗi ("Giá cho lái chưa đổi.").
   info,
 
   /// Cần sửa trước khi làm tiếp ("Còn Su su chưa kiểm...").

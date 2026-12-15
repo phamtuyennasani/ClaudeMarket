@@ -170,7 +170,7 @@ final class ProductImage
     }
 
     /**
-     * Đường dẫn ảnh theo nơi đang gọi: lệnh API của app sạp nhận đường dẫn API (tải kèm token),
+     * Đường dẫn ảnh theo nơi đang gọi: lệnh API của app vựa nhận đường dẫn API (tải kèm token),
      * trang CRM nhận đường dẫn web. Dùng cho dữ liệu trình bày chung cho cả hai nơi.
      */
     public static function urlFor(Product $product): ?string

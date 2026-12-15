@@ -6,12 +6,15 @@ import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/payment_method.dart';
+import '../../data/session.dart';
+import '../../data/transfer_qr.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/transfer_qr.dart';
 import 'customers_api.dart';
 import 'customers_data.dart';
 
@@ -66,6 +69,27 @@ Future<CollectionResult?> showCollectDebt(
     ),
   );
   if (reverse) onReverse?.call();
+  // Thu mới bằng chuyển khoản: giờ lần thu đã có mã thật, hiện mã QR có mã đó và chờ tiền về.
+  final saved = result?.collection;
+  if (edit == null &&
+      saved != null &&
+      saved.method == SalePaymentMethod.transfer &&
+      saved.code != null &&
+      context.mounted &&
+      ProviderScope.containerOf(
+            context,
+            listen: false,
+          ).read(sessionProvider).bank !=
+          null) {
+    await showTransferWait(
+      context,
+      title: 'Đã ghi lần thu',
+      subtitle: '${saved.code}, ${customer.name}',
+      target: TransferTarget.collection(saved.id),
+      code: saved.code!,
+      amount: saved.amount,
+    );
+  }
   return result;
 }
 
@@ -115,6 +139,24 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
   int get _value => parseMoney(_amount.text);
   bool get _tooMuch => _value > _maxDebt;
   bool get _saving => widget.saving.value;
+
+  /// Thu mới bằng chuyển khoản: nhắc mã QR hiện sau khi lưu. Sửa lần thu thì không (khách
+  /// đã chuyển số cũ).
+  bool get _transferHint =>
+      widget.edit == null && _method == SalePaymentMethod.transfer;
+
+  /// Lần thu đang sửa là chuyển khoản có mã (và vựa có tài khoản nhận tiền): cho mở lại mã QR.
+  DebtCollection? get _qrOfEdit {
+    final e = widget.edit;
+    if (e == null ||
+        e.method != SalePaymentMethod.transfer ||
+        e.code == null ||
+        e.saleId != null ||
+        ref.watch(sessionProvider.select((s) => s.bank)) == null) {
+      return null;
+    }
+    return e;
+  }
 
   @override
   void dispose() {
@@ -276,6 +318,35 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
           ],
         ),
         const SizedBox(height: 12),
+        if (_transferHint) ...[
+          const TransferQrHint(saveLabel: 'Lưu lần thu', document: 'mã thu nợ'),
+          const SizedBox(height: 12),
+        ],
+        // Sửa lần thu chuyển khoản: mở lại mã QR của lần thu (khách chưa quét kịp).
+        if (_qrOfEdit case final e?) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AppButton(
+              key: const Key('collect-show-qr'),
+              label: 'Hiện mã QR của lần thu này',
+              variant: ButtonVariant.secondary,
+              height: 40,
+              fontSize: 14.5,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              onPressed: _saving
+                  ? null
+                  : () => showTransferWait(
+                      context,
+                      title: 'Mã QR chuyển khoản',
+                      subtitle: '${e.code}, ${widget.customer.name}',
+                      target: TransferTarget.collection(e.id),
+                      code: e.code!,
+                      amount: e.amount,
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         SummaryBox(
           lines: [
             SummaryLine(

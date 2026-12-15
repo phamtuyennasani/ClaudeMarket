@@ -2,10 +2,10 @@
 
 return [
 
-    // Múi giờ nghiệp vụ: ngày của ca, hạn giá báo và tuổi lô tính theo giờ này.
+    // Múi giờ nghiệp vụ: ngày của ca, hạn giá cho lái và tuổi lô tính theo giờ này.
     'timezone' => env('MARKET_TIMEZONE', 'Asia/Ho_Chi_Minh'),
 
-    // Số ngày sau ngày nhận hàng mà sạp còn được nhập giá báo.
+    // Số ngày sau ngày nhận hàng mà vựa còn được về giá cho lái.
     'bao_price_due_days' => (int) env('MARKET_BAO_PRICE_DUE_DAYS', 2),
 
     // Lô tồn quá số ngày này thì bị đánh dấu tồn lâu.
@@ -21,8 +21,8 @@ return [
     // lệnh market:prune-sessions xóa sau số phút này không dùng. Để 0 thì sống như phiên thường.
     'guest_session_minutes' => (int) env('MARKET_GUEST_SESSION_MINUTES', 30),
 
-    // Nhân viên đầu mối: tài khoản CRM có phân quyền theo chức năng, do chủ đầu mối tạo ở trang Nhân viên
-    // đầu mối. Chưa dùng nên mặc định tắt: ẩn trang đó, tài khoản loại này không đăng nhập CRM được (phiên
+    // Nhân viên thương lái: tài khoản CRM có phân quyền theo chức năng, do thương lái tạo ở trang Nhân viên
+    // thương lái. Chưa dùng nên mặc định tắt: ẩn trang đó, tài khoản loại này không đăng nhập CRM được (phiên
     // đang mở bị đăng xuất ở lần bấm kế tiếp) và không nhận thông báo. Bật lại bằng MARKET_WHOLESALE_STAFF=true;
     // tài khoản và bảng quyền cũ vẫn giữ nguyên.
     'wholesale_staff' => (bool) env('MARKET_WHOLESALE_STAFF', false),
@@ -30,7 +30,7 @@ return [
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 
-    // Dung lượng video tối đa không đặt ở đây: chủ đầu mối đặt ở trang Cài đặt của CRM (video_max_mb).
+    // Dung lượng video tối đa không đặt ở đây: thương lái đặt ở trang Cài đặt của CRM (video_max_mb).
     'media' => [
         'disk' => env('MARKET_MEDIA_DISK', 'local'),
         'image_max_kb' => 15 * 1024,
@@ -38,6 +38,8 @@ return [
         'max_images_per_line' => (int) env('MARKET_MAX_IMAGES_PER_LINE', 30),
         // Ảnh sản phẩm tải lên ở CRM (N03). Máy chủ thu nhỏ sau khi nhận nên ảnh lưu nhỏ hơn nhiều.
         'product_image_max_kb' => 5 * 1024,
+        // Ảnh khách sỉ vựa tải lên ở app. App đã thu nhỏ trước khi gửi, máy chủ thu nhỏ thêm như ảnh sản phẩm.
+        'customer_image_max_kb' => 5 * 1024,
     ],
 
     // Báo cáo dạng danh sách (lợi nhuận theo lô, hao hụt) tải tối đa số dòng này; vượt thì trang báo rõ là chưa đủ.

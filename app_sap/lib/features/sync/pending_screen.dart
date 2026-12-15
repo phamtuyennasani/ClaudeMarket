@@ -30,7 +30,7 @@ import '../sell/sell_offline.dart';
 /// Chờ gửi (`/cho-gui`): các đơn bán, lần thu nợ, khách sỉ, lần nhận hàng và lần khách trả
 /// hàng lưu trên máy lúc mất mạng.
 ///
-/// - Cần xem lại: máy chủ không nhận (lô đã hết, nợ đã đổi, trùng số điện thoại, đầu mối vừa
+/// - Cần xem lại: máy chủ không nhận (lô đã hết, nợ đã đổi, trùng số điện thoại, thương lái vừa
 ///   sửa phiếu...). Đơn bán thì mở lại để sửa rồi lưu lại; lần thu thì thu bằng số nợ hiện
 ///   tại; khách trùng số điện thoại thì dùng khách đã có hoặc sửa số; phiếu đã nhận ở nơi khác
 ///   thì dùng lô đã nhận, phiếu vừa sửa thì kiểm lại; lần trả hàng khác số tiền thì ghi theo số
@@ -74,7 +74,7 @@ class PendingScreen extends ConsumerWidget {
         const SizedBox(height: 12),
         Callout(
           'Máy còn ${device.unreadable} giao dịch lưu lúc mất mạng mà bản app này không đọc được. '
-          'App giữ nguyên chúng trên máy, chưa gửi. Đừng xóa dữ liệu app; hãy báo đầu mối.',
+          'App giữ nguyên chúng trên máy, chưa gửi. Đừng xóa dữ liệu app; hãy báo thương lái.',
           tone: CalloutTone.warn,
         ),
       ],
@@ -442,7 +442,7 @@ class PendingScreen extends ConsumerWidget {
   void _continueEditing(BuildContext context) =>
       context.go(isTablet(context) ? '/ban-hang' : '/ban-hang/don-dang-tao');
 
-  /// Phiếu đã được nhận ở nơi khác (máy khác, đầu mối nhận hộ): bỏ lần nhận trên máy, các đơn
+  /// Phiếu đã được nhận ở nơi khác (máy khác, thương lái nhận hộ): bỏ lần nhận trên máy, các đơn
   /// bán lô của nó ghi vào lô đã có trên máy chủ.
   Future<void> _useReceived(
     BuildContext context,
@@ -490,7 +490,7 @@ class PendingScreen extends ConsumerWidget {
     });
   }
 
-  /// Đầu mối vừa sửa phiếu (hoặc lần nhận thiếu giá, thiếu dòng): mở phiếu mới để kiểm lại.
+  /// Thương lái vừa sửa phiếu (hoặc lần nhận thiếu giá, thiếu dòng): mở phiếu mới để kiểm lại.
   /// Lần nhận mới thay chỗ lần cũ, các đơn bán lô của lần cũ gửi theo lần mới.
   void _recheck(BuildContext context, OutboxOp o, bool online) {
     final id = o.receiptId;
@@ -498,14 +498,14 @@ class PendingScreen extends ConsumerWidget {
     if (!online) {
       return showToast(
         context,
-        'Cần có mạng để tải lại phiếu đầu mối vừa sửa.',
+        'Cần có mạng để tải lại phiếu thương lái vừa sửa.',
       );
     }
     context.push('/nhan-hang/$id');
   }
 
-  /// Máy chủ tính tiền trả lại khách khác số sạp đã trả lúc mất mạng: ghi lần trả theo số của
-  /// máy chủ, phần chênh sạp tự xử lý với khách.
+  /// Máy chủ tính tiền trả lại khách khác số vựa đã trả lúc mất mạng: ghi lần trả theo số của
+  /// máy chủ, phần chênh vựa tự xử lý với khách.
   Future<void> _refundAsServer(
     BuildContext context,
     WidgetRef ref,
@@ -520,9 +520,9 @@ class PendingScreen extends ConsumerWidget {
         context,
         title: 'Ghi theo ${money(refund)}?',
         message:
-            'Máy chủ tính tiền trả lại khách là ${money(refund)}, lúc mất mạng sạp đã trả ${money(paid)}. '
+            'Máy chủ tính tiền trả lại khách là ${money(refund)}, lúc mất mạng vựa đã trả ${money(paid)}. '
             'Lần trả hàng sẽ ghi theo ${money(refund)}; '
-            '${diff > 0 ? 'sạp đã trả dư ${money(diff)}, thu lại của khách nếu được.' : 'sạp còn phải trả khách ${money(-diff)}.'}',
+            '${diff > 0 ? 'vựa đã trả dư ${money(diff)}, thu lại của khách nếu được.' : 'vựa còn phải trả khách ${money(-diff)}.'}',
         confirmLabel: 'Ghi theo ${money(refund)}',
       );
       if (!ok) return;
@@ -546,7 +546,7 @@ class PendingScreen extends ConsumerWidget {
       context,
       title: 'Thu ${money(amount)}?',
       message:
-          'Khách ${o.customerName} chỉ còn nợ ${money(amount)}. Lần thu ${money(o.amount)} lúc ${time(o.createdAt)} sẽ đổi thành ${money(amount)}; phần dư ${money(o.amount - amount)} sạp trả lại khách.',
+          'Khách ${o.customerName} chỉ còn nợ ${money(amount)}. Lần thu ${money(o.amount)} lúc ${time(o.createdAt)} sẽ đổi thành ${money(amount)}; phần dư ${money(o.amount - amount)} vựa trả lại khách.',
       confirmLabel: 'Thu ${money(amount)}',
     );
     if (!ok) return;
@@ -607,7 +607,7 @@ class PendingScreen extends ConsumerWidget {
     }
   }
 
-  /// Máy chủ báo số điện thoại đã có ở khách [existing] của sạp: thôi thêm khách mới, các đơn
+  /// Máy chủ báo số điện thoại đã có ở khách [existing] của vựa: thôi thêm khách mới, các đơn
   /// và lần thu đang chờ ghi cho khách đã có.
   Future<void> _useExisting(
     BuildContext context,
@@ -621,7 +621,7 @@ class PendingScreen extends ConsumerWidget {
       context,
       title: 'Dùng khách đã có?',
       message:
-          '${o.errorMessage ?? 'Số điện thoại này đã có ở một khách của sạp.'} '
+          '${o.errorMessage ?? 'Số điện thoại này đã có ở một khách của vựa.'} '
           'Khách ${o.customerName} thêm lúc mất mạng sẽ không được tạo'
           '${waiting > 0 ? '; $waiting đơn, lần thu đang chờ sẽ ghi cho khách đã có' : ''}.',
       confirmLabel: 'Dùng khách đã có',

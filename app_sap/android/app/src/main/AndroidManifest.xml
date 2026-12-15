@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Không sao lưu dữ liệu app: máy giữ bản chụp công nợ khách, hàng chờ gửi và token đăng nhập. -->
     <application
-        android:label="Sạp Rau Củ"
+        android:label="Nông Sản Số"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"

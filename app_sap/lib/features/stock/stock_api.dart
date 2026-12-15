@@ -157,7 +157,7 @@ class StockProduct {
   final int id;
   final String name;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final String baseUnit;
   final double remainingQty;
@@ -178,7 +178,7 @@ class StockData {
   final List<StockProduct> products;
 }
 
-/// Một lần đầu mối điều chỉnh tồn trên lô.
+/// Một lần thương lái điều chỉnh tồn trên lô.
 class LotAdjustment {
   const LotAdjustment({
     required this.createdAt,
@@ -241,14 +241,14 @@ class LotDetail {
   /// Giá bán bình quân một quy cách; `null` là chưa bán.
   final int? avgSalePrice;
 
-  /// Lợi nhuận của sạp trên lô; `null` khi chưa có giá báo.
+  /// Lợi nhuận của vựa trên lô; `null` khi chưa có giá cho lái.
   final int? profit;
 
-  /// Thực nhận sau điều chỉnh của đầu mối.
+  /// Thực nhận sau điều chỉnh của thương lái.
   final double netReceivedUnits;
   final double adjustedUnits;
 
-  /// Hao hụt theo đơn vị gốc (phần đầu mối điều chỉnh không tính).
+  /// Hao hụt theo đơn vị gốc (phần thương lái điều chỉnh không tính).
   final double shrinkQty;
 
   /// Lô còn hàng thì đổi được giá bán mặc định.
@@ -268,7 +268,7 @@ Future<StockData> fetchStock() async =>
 Future<LotDetail> fetchLot(int id) async =>
     LotDetail.fromJson((await _api.get(ApiPaths.lot(id))).obj('data'));
 
-/// `PUT /lots/{id}/default-price`. Trả lô mới và `below_bao_price` (giá thấp hơn giá báo).
+/// `PUT /lots/{id}/default-price`. Trả lô mới và `below_bao_price` (giá thấp hơn giá cho lái).
 ///
 /// Lỗi: `LOT_EMPTY` (409, lô đã hết hàng), `LOT_NOT_FOUND` (404).
 Future<(LotDetail, bool)> updateLotDefaultPrice(

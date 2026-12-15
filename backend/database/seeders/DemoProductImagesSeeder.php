@@ -9,7 +9,7 @@ use Illuminate\Http\UploadedFile;
 
 /**
  * Ảnh mẫu của các sản phẩm trong dữ liệu mẫu, lấy từ trang "Ảnh sản phẩm" của Figma.
- * Ảnh đi qua đúng đường tải lên ở CRM (thu nhỏ, lưu WebP vào ổ riêng tư), nên CRM và app sạp hiện như ảnh thật.
+ * Ảnh đi qua đúng đường tải lên ở CRM (thu nhỏ, lưu WebP vào ổ riêng tư), nên CRM và app vựa hiện như ảnh thật.
  *
  * {@see MarketDemoSeeder} gọi seeder này sau khi tạo danh mục. Máy đã có dữ liệu thì chạy riêng để gắn
  * hoặc thay ảnh cho các sản phẩm cùng tên:

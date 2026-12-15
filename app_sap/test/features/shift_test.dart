@@ -32,6 +32,32 @@ http.Response _json(Object body, int status) => http.Response(
 
 const _closeKey = 'POST /shifts/current/close';
 
+const _draftKey = 'PUT /shifts/current/expense-draft';
+
+/// Máy chủ lưu nháp khoản chi: trả lại đúng các khoản đã gửi, lưu lúc 10:20 ngày 08/12.
+http.Response _savedDraft(http.Request req) {
+  final sent = ((jsonDecode(req.body) as Map)['expenses'] as List)
+      .cast<Map<String, dynamic>>();
+  const labels = {'loading': 'Bốc xếp', 'freight': 'Cước xe', 'wage': 'Lương'};
+  final expenses = [
+    for (final e in sent)
+      {
+        'kind': e['kind'],
+        'name': labels[e['kind']] ?? e['name'] ?? '',
+        'amount': e['amount'],
+        'note': e['note'],
+      },
+  ];
+  return _json({
+    'data': {
+      'expenses': expenses,
+      'total': expenses.fold<int>(0, (s, e) => s + (e['amount']! as int)),
+      'saved_at': '2026-12-08T10:20:00+07:00',
+      'saved_by': 'Trần Thị Mai',
+    },
+  }, 200);
+}
+
 /// Ghi lại header `Idempotency-Key` của các lần chốt ca, trả lời bằng [reply].
 List<String?> _captureClose(http.Response Function() reply) {
   final keys = <String?>[];
@@ -186,7 +212,7 @@ void main() {
     expect(find.text('gồm 500.000đ thu nợ'), findsOneWidget);
     expect(find.text('1.368.000đ'), findsOneWidget);
     expect(
-      find.textContaining('Lợi nhuận chưa tính 2 lô chưa có giá báo'),
+      find.textContaining('Lợi nhuận chưa tính 2 lô chưa có giá cho lái'),
       findsOneWidget,
     );
     expect(find.textContaining('sau khi chốt ca 07/12'), findsOneWidget);
@@ -221,28 +247,29 @@ void main() {
     },
   );
 
-  testWidgets('ca trước: chờ đầu mối xác nhận và đã xác nhận có chênh lệch', (
-    tester,
-  ) async {
-    setScreenSize(tester, phoneSize);
-    await pumpApp(tester, '/ca', routes: _routes);
+  testWidgets(
+    'ca trước: chờ thương lái xác nhận và đã xác nhận có chênh lệch',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ca', routes: _routes);
 
-    await tester.scrollUntilVisible(find.text('Ca 05/12'), 200);
-    // Ca 07/12 đã chốt, đầu mối chưa nhận tiền.
-    expect(find.text('Chờ xác nhận'), findsOneWidget);
-    expect(find.text('Tiền nộp về đầu mối 4.800.000đ'), findsOneWidget);
-    // Ca 05/12 phải nộp 2.320.000đ, đầu mối nhận 2.300.000đ.
-    await tester.scrollUntilVisible(
-      find.text('Ghi chú của đầu mối: Sạp giữ lại tiền xe'),
-      200,
-    );
-    expect(find.text('Đã xác nhận'), findsOneWidget);
-    expect(
-      find.text('Đầu mối đã nhận 2.300.000đ, thiếu 20.000đ'),
-      findsOneWidget,
-    );
-    await unmountApp(tester);
-  });
+      await tester.scrollUntilVisible(find.text('Ca 05/12'), 200);
+      // Ca 07/12 đã chốt, thương lái chưa nhận tiền.
+      expect(find.text('Chờ xác nhận'), findsOneWidget);
+      expect(find.text('Tiền nộp về thương lái 4.800.000đ'), findsOneWidget);
+      // Ca 05/12 phải nộp 2.320.000đ, thương lái nhận 2.300.000đ.
+      await tester.scrollUntilVisible(
+        find.text('Ghi chú của thương lái: Vựa giữ lại tiền xe'),
+        200,
+      );
+      expect(find.text('Đã xác nhận'), findsOneWidget);
+      expect(
+        find.text('Thương lái đã nhận 2.300.000đ, thiếu 20.000đ'),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('ca trước có khoản chi: ghi tổng chi, tiền nộp đã trừ chi', (
     tester,
@@ -253,7 +280,7 @@ void main() {
 
     await tester.scrollUntilVisible(find.text('Ca 07/12'), 200);
     expect(find.text('2 đơn, chi 730.000đ, hao hụt 6 kg'), findsOneWidget);
-    expect(find.text('Tiền nộp về đầu mối 4.070.000đ'), findsOneWidget);
+    expect(find.text('Tiền nộp về thương lái 4.070.000đ'), findsOneWidget);
     await unmountApp(tester);
   });
 
@@ -290,8 +317,8 @@ void main() {
 
     await tester.scrollUntilVisible(find.text('Ca 05/12'), 200);
     expect(find.text('Đã chốt'), findsNWidgets(2));
-    expect(find.textContaining('Tiền nộp về đầu mối'), findsNothing);
-    expect(find.textContaining('Đầu mối đã nhận'), findsNothing);
+    expect(find.textContaining('Tiền nộp về thương lái'), findsNothing);
+    expect(find.textContaining('Thương lái đã nhận'), findsNothing);
     await unmountApp(tester);
   });
 
@@ -383,7 +410,7 @@ void main() {
       await _settle(tester);
 
       // Tổng doanh thu: tiền đơn mới cộng tiền thu nợ. Chưa nhập khoản chi nào nên
-      // tiền báo cáo (nộp về đầu mối) bằng tổng doanh thu.
+      // tiền báo cáo (nộp về thương lái) bằng tổng doanh thu.
       expect(find.text('Tổng doanh thu'), findsOneWidget);
       expect(find.text('11.273.800đ'), findsNWidgets(2));
       expect(find.text('Tổng chi'), findsOneWidget);
@@ -433,7 +460,7 @@ void main() {
     expect(find.text('chưa nhập'), findsOneWidget);
     expect(find.text('Tiền báo cáo'), findsOneWidget);
     expect(
-      find.text('tổng doanh thu trừ tổng chi, nộp về đầu mối'),
+      find.text('tổng doanh thu trừ tổng chi, nộp về thương lái'),
       findsOneWidget,
     );
     // Hai hàng 4 cột: hàng trên bốn ô tiền thu, hàng dưới chuyển khoản, tổng chi
@@ -457,7 +484,7 @@ void main() {
     await pumpApp(tester, '/ca/chot/xac-nhan', routes: _routes);
     await _settle(tester);
 
-    // Tách theo nguồn tiền, giống cách đầu mối đối chiếu trên CRM. Chưa có khoản chi
+    // Tách theo nguồn tiền, giống cách thương lái đối chiếu trên CRM. Chưa có khoản chi
     // nên tiền báo cáo bằng tổng doanh thu.
     expect(_inDialog('Tổng doanh thu'), findsOneWidget);
     expect(_inDialog('11.273.800đ'), findsNWidgets(2));
@@ -474,7 +501,7 @@ void main() {
     expect(_inDialog('2.000.000đ'), findsOneWidget);
     // Không còn dòng doanh thu gồm ghi nợ, để khỏi lẫn với tổng doanh thu.
     expect(_inDialog('Doanh thu'), findsNothing);
-    expect(_inDialog('Tiền nộp về đầu mối'), findsNothing);
+    expect(_inDialog('Tiền nộp về thương lái'), findsNothing);
     await unmountApp(tester);
   });
 
@@ -799,6 +826,149 @@ void main() {
     },
   );
 
+  testWidgets('Lưu nháp: gửi khoản chi đang nhập lên máy chủ, chưa chốt ca', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    FakeApi.overrides[_draftKey] = _savedDraft;
+    final keys = _captureClose(_closed);
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+
+    await tester.scrollUntilVisible(
+      find.text('Thêm khoản chi khác'),
+      300,
+      scrollable: _listScroll,
+    );
+    await _settle(tester);
+    // Chưa lưu nháp lần nào thì không có dòng báo.
+    expect(find.byKey(const ValueKey('expense-draft-status')), findsNothing);
+    await tester.enterText(_fixedExpense('Bốc xếp'), '120000');
+    await tester.tap(find.text('Thêm khoản chi khác'));
+    await _settle(tester);
+    // Khoản khác chưa có tên vẫn lưu nháp được, lúc chốt mới bắt.
+    await tester.enterText(_hinted('0').last, '50000');
+    await _settle(tester);
+
+    await tester.tap(find.text('Lưu nháp'));
+    await _settle(tester);
+    expect(FakeApi.bodies[_draftKey], {
+      'expenses': [
+        {'kind': 'loading', 'amount': 120000},
+        {'kind': 'other', 'name': '', 'amount': 50000},
+      ],
+    });
+    expect(keys, isEmpty);
+    expect(
+      find.text(
+        'Đã lưu nháp 2 khoản chi, tổng 170.000đ. Lúc chốt ca app điền sẵn.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Đã lưu nháp lúc 10:20 08/12, Trần Thị Mai.'),
+      findsOneWidget,
+    );
+
+    // Sửa thêm sau lần lưu thì nhắc còn thay đổi chưa lưu.
+    await tester.enterText(_fixedExpense('Lương'), '300000');
+    await _settle(tester);
+    expect(
+      find.text(
+        'Đã lưu nháp lúc 10:20 08/12, Trần Thị Mai. Có thay đổi chưa lưu nháp.',
+      ),
+      findsOneWidget,
+    );
+    await _waitToast(tester);
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'mở màn chốt ca thì điền sẵn khoản chi đã lưu nháp, chốt thì gửi đủ',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      _captureClose(_closed);
+      FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) => _json({
+        ...FakeApi.fixture('GET/shifts/current/count-sheet'),
+        'expense_draft': {
+          'expenses': [
+            {
+              'kind': 'loading',
+              'name': 'Bốc xếp',
+              'amount': 120000,
+              'note': null,
+            },
+            {
+              'kind': 'other',
+              'name': 'Đá lạnh',
+              'amount': 40000,
+              'note': '2 bao',
+            },
+          ],
+          'total': 160000,
+          'saved_at': '2026-12-08T10:20:00+07:00',
+          'saved_by': 'Nguyễn Văn Hùng',
+        },
+      }, 200);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+
+      await tester.scrollUntilVisible(
+        find.text('Thêm khoản chi khác'),
+        300,
+        scrollable: _listScroll,
+      );
+      await _settle(tester);
+      expect(find.text('Tổng chi 160.000đ'), findsOneWidget);
+      expect(find.text('120.000'), findsOneWidget);
+      expect(find.text('Đá lạnh'), findsOneWidget);
+      expect(find.text('2 bao'), findsOneWidget);
+      expect(
+        find.text('Đã lưu nháp lúc 10:20 08/12, Nguyễn Văn Hùng.'),
+        findsOneWidget,
+      );
+
+      await _closeAndConfirm(tester);
+      expect(_sentExpenses(), [
+        {'kind': 'loading', 'amount': 120000},
+        {'kind': 'other', 'name': 'Đá lạnh', 'amount': 40000, 'note': '2 bao'},
+      ]);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('tablet: nút Lưu nháp cạnh nút Chốt ca; mất mạng thì báo', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    FakeApi.overrides[_draftKey] = _savedDraft;
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+    await _settle(tester);
+
+    final save = find.text('Lưu nháp');
+    expect(save, findsOneWidget);
+    expect(
+      tester.getCenter(save).dx,
+      lessThan(tester.getCenter(find.text('Chốt ca').last).dx),
+    );
+    await tester.tap(save);
+    await _settle(tester);
+    expect(FakeApi.bodies[_draftKey], {'expenses': <Object>[]});
+    expect(find.text('Đã lưu nháp: chưa có khoản chi nào.'), findsOneWidget);
+    await _waitToast(tester);
+
+    FakeApi.offline = true;
+    await tester.tap(save);
+    await _settle(tester);
+    expect(
+      find.text(
+        'Mất mạng: khoản chi vẫn giữ trên máy này. Có mạng lại thì bấm Lưu nháp để máy khác cũng thấy.',
+      ),
+      findsOneWidget,
+    );
+    FakeApi.offline = false;
+    await _waitToast(tester);
+    await unmountApp(tester);
+  });
+
   testWidgets('chi khác thiếu tên thì không gửi; bỏ dòng đó thì chốt được', (
     tester,
   ) async {
@@ -917,7 +1087,7 @@ void main() {
     expect(find.text('Quá số trên sổ'), findsOneWidget);
     expect(
       find.text(
-        'Số đếm phải từ 0 tới 80 kg. Nếu thừa hàng, báo đầu mối điều chỉnh tồn.',
+        'Số đếm phải từ 0 tới 80 kg. Nếu thừa hàng, báo thương lái điều chỉnh tồn.',
       ),
       findsOneWidget,
     );
@@ -927,7 +1097,7 @@ void main() {
     expect(
       find.text(
         'Cà tím: số đếm phải từ 0 tới tồn trên sổ (80 kg). '
-        'Nếu thừa hàng, báo đầu mối điều chỉnh tồn.',
+        'Nếu thừa hàng, báo thương lái điều chỉnh tồn.',
       ),
       findsOneWidget,
     );

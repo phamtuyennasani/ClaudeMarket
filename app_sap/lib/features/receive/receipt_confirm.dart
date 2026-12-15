@@ -86,8 +86,8 @@ final class ReceiveQueued extends ReceiveOutcome {
   final String code;
 }
 
-/// Máy chủ không nhận và người dùng phải quay lại C02: thiếu giá bán mặc định, thiếu dòng,
-/// phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu. [message] là câu báo.
+/// Máy chủ không nhận và người dùng phải quay lại C02: thiếu dòng, phiếu đã nhận ở máy khác,
+/// thương lái vừa sửa hoặc hủy phiếu. [message] là câu báo.
 final class ReceiveRejected extends ReceiveOutcome {
   const ReceiveRejected(this.message);
   final String message;
@@ -111,7 +111,7 @@ class ReceiveNotifier extends Notifier<ReceiveState> {
   /// Gửi số đã kiểm [c]. Trả `null` khi chưa gửi được và hộp nên ở lại để gửi tiếp
   /// (lỗi nằm ở [ReceiveState.error]).
   ///
-  /// Lần nhận trước của phiếu này bị máy chủ từ chối (đầu mối vừa sửa phiếu) thì lần này thay
+  /// Lần nhận trước của phiếu này bị máy chủ từ chối (thương lái vừa sửa phiếu) thì lần này thay
   /// chỗ nó trong hàng chờ: các đơn đã bán lô của lần trước gửi theo lần này.
   Future<ReceiveOutcome?> confirm(ReceiptCheck c) async {
     if (state.sending) return null;
@@ -121,7 +121,7 @@ class ReceiveNotifier extends Notifier<ReceiveState> {
     final session = ref.read(sessionProvider.notifier);
     final sync = ref.read(syncProvider.notifier);
     final who = ref.read(sessionProvider);
-    // Bản chụp còn giữ bản sửa cũ của phiếu (đầu mối vừa sửa) thì không dựng lô trên máy từ
+    // Bản chụp còn giữ bản sửa cũ của phiếu (thương lái vừa sửa) thì không dựng lô trên máy từ
     // nó: quy cách, số trên phiếu có thể đã khác. Lô đó bán được sau khi lần nhận gửi xong.
     final snapshot = switch (ref
         .read(offlineSnapshotProvider)
@@ -158,15 +158,10 @@ class ReceiveNotifier extends Notifier<ReceiveState> {
         _end(e);
         return null;
       }
-      if (e.code == 'DEFAULT_PRICE_REQUIRED') {
-        checks.setPriceError(receiptId, (e.meta['line_id'] as num?)?.toInt());
-        _end();
-        return ReceiveRejected(e.message);
-      }
       if (e.code == 'RECEIPT_LINES_INCOMPLETE' ||
           e.isConflict ||
           e.status == 410) {
-        // Phiếu đã nhận ở máy khác, đầu mối vừa sửa hoặc hủy phiếu: tải lại C02.
+        // Phiếu đã nhận ở máy khác, thương lái vừa sửa hoặc hủy phiếu: tải lại C02.
         revision.bump();
         _end();
         return ReceiveRejected(e.message);
@@ -220,8 +215,8 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         showToast(
           context,
           r.shortLinesCount > 0
-              ? 'Đã cập nhật nhận hàng ${r.code}. Tồn kho đã tăng, phần thiếu chờ đầu mối xác nhận.'
-              : 'Đã cập nhật nhận hàng ${r.code}. Tồn kho của sạp đã tăng.',
+              ? 'Đã cập nhật nhận hàng ${r.code}. Tồn kho đã tăng, phần thiếu chờ thương lái xác nhận.'
+              : 'Đã cập nhật nhận hàng ${r.code}. Tồn kho của vựa đã tăng.',
         );
         context.go(
           r.state == ReceiptState.needsBaoPrice
@@ -279,7 +274,7 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
     final (String title, String message) = switch (detail.error) {
       _ when _id == null => (
         'Không tìm thấy phiếu',
-        'Phiếu này không có trong danh sách phiếu nhập của sạp.',
+        'Phiếu này không có trong danh sách phiếu nhập của vựa.',
       ),
       final Object e when receipt == null => (
         'Không tải được phiếu',
@@ -335,9 +330,9 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         tablet,
         'Cập nhật đã nhận hàng?',
         online
-            ? 'Tồn kho của sạp tăng ngay theo số thực nhận. Sau khi cập nhật, sạp không sửa lại số nhận trên phiếu được.'
+            ? 'Tồn kho của vựa tăng ngay theo số thực nhận. Sau khi cập nhật, vựa không sửa lại số nhận trên phiếu được.'
             : 'Mất mạng: lần nhận được ghi trên máy, hàng bán được ngay và app tự gửi khi có mạng. '
-                  'Đầu mối sửa hoặc hủy phiếu trước lúc đó thì máy chủ không nhận, app báo để kiểm lại.',
+                  'Thương lái sửa hoặc hủy phiếu trước lúc đó thì máy chủ không nhận, app báo để kiểm lại.',
       ),
       SizedBox(height: tablet ? 16 : 14),
       KeyValueBox(rows: _rows(c, tablet), labelMaxWidth: tablet ? 200 : 96),
@@ -450,7 +445,10 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
 
   List<(String, String)> _rows(ReceiptCheck c, bool tablet) {
     final short = c.short;
+    final noPrice = c.lines.where((l) => l.noPrice).toList();
     String unit(LineCheck l) => l.line.unit;
+    String note(LineCheck l) =>
+        l.sentNote == null ? '' : '\nGhi chú: ${l.sentNote}';
     return [
       ('Dòng đủ', '${c.full.length} dòng'),
       (
@@ -459,23 +457,30 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
             ? 'Không có'
             : short
                   .map(
-                    (l) => l.received == 0
-                        ? '${l.line.productName}, không về (0 trên ${qty(l.line.expectedQty)} ${unit(l)})'
-                        : tablet
-                        ? '${l.line.productName}, nhận ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}'
-                        : '${l.line.productName}, ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}',
+                    (l) =>
+                        (l.received == 0
+                            ? '${l.line.productName}, không về (0 trên ${qty(l.line.expectedQty)} ${unit(l)})'
+                            : tablet
+                            ? '${l.line.productName}, nhận ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}'
+                            : '${l.line.productName}, ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}') +
+                        note(l),
                   )
                   .join('\n'),
       ),
+      if (noPrice.isNotEmpty)
+        (
+          'Chưa có giá bán',
+          '${noPrice.map((l) => l.line.productName).join(', ')}. Lúc bán nhập giá tay.',
+        ),
       (
         'Sau khi cập nhật',
         short.isEmpty
             ? (tablet
-                  ? 'Phiếu chuyển sang chờ nhập giá báo'
-                  : 'Chờ nhập giá báo')
+                  ? 'Phiếu chuyển sang chờ về giá cho lái'
+                  : 'Chờ về giá cho lái')
             : (tablet
-                  ? 'Phiếu chờ đầu mối xác nhận phần thiếu'
-                  : 'Chờ đầu mối xác nhận phần thiếu'),
+                  ? 'Phiếu chờ thương lái xác nhận phần thiếu'
+                  : 'Chờ thương lái xác nhận phần thiếu'),
       ),
     ];
   }

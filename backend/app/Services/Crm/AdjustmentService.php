@@ -15,8 +15,8 @@ use App\Support\Qty;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Đầu mối sửa số tồn trên sổ của một lô khi có sai sót, ví dụ sạp tích nhầm lúc nhận hàng.
- * Lợi nhuận đầu mối và khoản phải trả nhà cung cấp tính theo số thực nhận sau điều chỉnh.
+ * Thương lái sửa số tồn trên sổ của một lô khi có sai sót, ví dụ vựa tích nhầm lúc nhận hàng.
+ * Lợi nhuận thương lái và khoản phải trả nhà cung cấp tính theo số thực nhận sau điều chỉnh.
  */
 class AdjustmentService
 {
@@ -37,7 +37,7 @@ class AdjustmentService
             }
             CrmAccess::assertStall($actor, (int) $stallId);
 
-            // Khóa ca của sạp trước rồi mới khóa lô, cùng thứ tự với bán hàng và chốt ca.
+            // Khóa ca của vựa trước rồi mới khóa lô, cùng thứ tự với bán hàng và chốt ca.
             $lot = Lot::query()->with(['stall', 'product', 'receipt'])->findOrFail($lotId);
             $shift = $this->shifts->current($lot->stall, lock: true);
             $lot = Lot::query()->whereKey($lotId)->lockForUpdate()->with(['product', 'receipt'])->firstOrFail();

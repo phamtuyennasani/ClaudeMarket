@@ -11,7 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Lọc theo khách của danh sách đơn và báo cáo: `retail` (khách lẻ), `wholesale` (mọi khách sỉ)
- * hoặc id khách sỉ của sạp. Nhiều giá trị thì hợp lại bằng OR.
+ * hoặc id khách sỉ của vựa. Nhiều giá trị thì hợp lại bằng OR.
  */
 final class CustomerFilter
 {
@@ -27,7 +27,7 @@ final class CustomerFilter
     ) {}
 
     /**
-     * Khách của sạp khác (hoặc id không có) thì 404 CUSTOMER_NOT_FOUND như các lệnh khách sỉ.
+     * Khách của vựa khác (hoặc id không có) thì 404 CUSTOMER_NOT_FOUND như các lệnh khách sỉ.
      * Không có giá trị nào thì trả null (không lọc).
      *
      * @param  array<int, mixed>  $values
@@ -67,7 +67,7 @@ final class CustomerFilter
             : Customer::query()->where('stall_id', $stall->id)->whereIn('id', $ids)->get()->keyBy('id')->all();
 
         if (count($customers) < count(array_unique($ids))) {
-            throw new DomainException('Không tìm thấy khách này ở sạp.', 'CUSTOMER_NOT_FOUND', 404);
+            throw new DomainException('Không tìm thấy khách này ở vựa.', 'CUSTOMER_NOT_FOUND', 404);
         }
 
         return new self(in_array('retail', $keys, true), in_array('wholesale', $keys, true), $customers, $keys);

@@ -64,7 +64,7 @@ void main() {
     expect(AppColors.isDark, isTrue);
     expect(_firstCardColor(tester), AppPalette.dark.surface);
     expect(
-      find.text('Nền tối, đỡ chói khi trời tối hoặc trong sạp.'),
+      find.text('Nền tối, đỡ chói khi trời tối hoặc trong vựa.'),
       findsOneWidget,
     );
 

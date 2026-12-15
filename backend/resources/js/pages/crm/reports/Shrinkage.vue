@@ -80,7 +80,7 @@ const stats = computed(() => [
         sub: `${props.rows.length} lô có hao hụt`,
     },
     ...props.by_stall.map((item) => ({
-        label: item.stall?.name ?? 'Sạp',
+        label: item.stall?.name ?? 'Vựa',
         value: sumByUnit(
             props.rows.filter((row) => row.stall?.id === item.stall?.id),
         ),
@@ -111,14 +111,14 @@ watch(
 
     <PageHeader
         title="Hao hụt"
-        description="Hao hụt chỉ ghi khi sạp chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế, kèm ghi chú."
+        description="Hao hụt chỉ ghi khi vựa chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế, kèm ghi chú."
     />
 
     <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">
         Kỳ này có nhiều hơn {{ number(truncated_at) }} dòng hao hụt nên trang
         chỉ hiện {{ number(truncated_at) }} dòng của các ca gần nhất, và các số
         tổng bên dưới chỉ tính trên phần đó. Thu hẹp khoảng ngày hoặc lọc theo
-        sạp, sản phẩm để xem đủ.
+        vựa, sản phẩm để xem đủ.
     </Banner>
 
     <StatStrip :items="stats" />
@@ -142,7 +142,7 @@ watch(
                 <thead>
                     <tr>
                         <th>Ca ngày</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Lô</th>
                         <th>Sản phẩm</th>
                         <th class="r">Tồn trên sổ</th>

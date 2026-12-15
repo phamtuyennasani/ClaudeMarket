@@ -189,6 +189,47 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets(
+    'B01 điện thoại: thu tiền mặt, chuyển khoản là hàng thứ ba, dưới Tiền đã thu',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don', routes: _routes);
+      await _settle(tester);
+
+      expect(find.text('11.083.800đ'), findsOneWidget);
+      expect(find.text('98% tiền đã thu'), findsOneWidget);
+      expect(find.text('2% tiền đã thu'), findsOneWidget);
+      final paid = tester.getTopLeft(find.text('Tiền đã thu'));
+      final debt = tester.getTopLeft(find.text('Ghi nợ mới'));
+      final cash = tester.getTopLeft(find.text('Thu tiền mặt'));
+      final transfer = tester.getTopLeft(find.text('Thu chuyển khoản'));
+      expect(cash.dx, paid.dx);
+      expect(cash.dy, greaterThan(paid.dy));
+      expect(transfer.dx, debt.dx);
+      expect(transfer.dy, cash.dy);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'B01 tablet: hai hàng 3 ô, Tiền đã thu đứng cạnh tiền mặt, chuyển khoản',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don', routes: _routes);
+      await _settle(tester);
+
+      Offset at(String label) => tester.getTopLeft(find.text(label));
+      expect(at('Doanh thu').dy, at('Số đơn').dy);
+      expect(at('Ghi nợ mới').dy, at('Số đơn').dy);
+      expect(at('Tiền đã thu').dy, greaterThan(at('Số đơn').dy));
+      expect(at('Thu tiền mặt').dy, at('Tiền đã thu').dy);
+      expect(at('Thu chuyển khoản').dy, at('Tiền đã thu').dy);
+      expect(at('Tiền đã thu').dx, at('Số đơn').dx);
+      expect(find.text('190.000đ'), findsWidgets);
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('B01 tablet: bấm dòng mở ngăn chi tiết, nút theo can_edit', (
     tester,
   ) async {
@@ -319,6 +360,9 @@ void main() {
     expect(find.text('DB-A1-081226-006'), findsNothing);
     expect(find.text('Khách đã trả'), findsOneWidget); // số liệu trên đơn khớp
     expect(_button('Xóa bộ lọc'), findsOneWidget);
+    // Có lọc: tiền thu không chia được theo đơn nên không có hai ô này.
+    expect(find.text('Thu tiền mặt'), findsNothing);
+    expect(find.text('Thu chuyển khoản'), findsNothing);
     await unmountApp(tester);
   });
 
@@ -602,6 +646,54 @@ void main() {
     expect(find.text('Su su 2 bịch'), findsOneWidget);
     expect(find.text('trừ nợ 184.000đ'), findsOneWidget);
     expect(tester.widget<AppButton>(_button('Sửa đơn')).onPressed, isNull);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B02: đơn chuyển khoản báo tiền về, chưa đủ thì mở lại mã QR', (
+    tester,
+  ) async {
+    Map<String, Object?> transfer(String status, int received) => {
+      'code': 'DB-A1-081226-004',
+      'status': status,
+      'expected_amount': 190000,
+      'received_amount': received,
+      'remaining_amount': 190000 - received,
+      'received_at': received > 0 ? '2026-12-08T11:21:00+07:00' : null,
+      'gateway': received > 0 ? 'VPBank' : null,
+      'transfers_count': received > 0 ? 1 : 0,
+    };
+    final sale = FakeApi.fixture('GET/sales/8')['data'] as Map<String, dynamic>;
+    sale['transfer'] = transfer('waiting', 0);
+    FakeApi.overrides['GET /sales/8'] = (_) => _json({'data': sale});
+    FakeApi.overrides['GET /sales/8/transfer'] = (_) =>
+        _json({'data': transfer('received', 190000)});
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/8', routes: _routes);
+    await _settle(tester);
+
+    expect(
+      find.text('Chưa thấy tiền chuyển khoản 190.000đ về tài khoản vựa.'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Hiện mã QR'));
+    // Hộp mã QR hỏi máy chủ ngay: tiền đã về.
+    expect(find.text('DB-A1-081226-004, Khách lẻ'), findsOneWidget);
+    expect(find.byKey(const Key('transfer-received')), findsOneWidget);
+    await _tap(tester, find.text('Xong'));
+
+    expect(
+      find.text('Đã nhận chuyển khoản 190.000đ, VPBank lúc 11:21 08/12.'),
+      findsOneWidget,
+    );
+    expect(find.text('Hiện mã QR'), findsNothing);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B02: đơn tiền mặt không có dòng chuyển khoản', (tester) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9', routes: _routes);
+    await _settle(tester);
+    expect(find.byKey(const Key('transfer-status-note')), findsNothing);
     await unmountApp(tester);
   });
 

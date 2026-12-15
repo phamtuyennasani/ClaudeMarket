@@ -5,7 +5,7 @@ import '../api/api_config.dart';
 import '../core/theme.dart';
 import 'app_icon.dart';
 
-/// Ảnh sản phẩm đầu mối tải lên ở CRM, lấp đầy khung (cắt mép nếu khác tỉ lệ).
+/// Ảnh sản phẩm thương lái tải lên ở CRM, lấp đầy khung (cắt mép nếu khác tỉ lệ).
 ///
 /// Ảnh tải từ API kèm token như các lệnh khác. Chưa có ảnh, đang tải hoặc tải lỗi (mất mạng,
 /// ảnh đã bị xóa) thì hiện ô màu có chữ cái đầu của tên sản phẩm, như ghi chú ở ngăn Thêm sản phẩm

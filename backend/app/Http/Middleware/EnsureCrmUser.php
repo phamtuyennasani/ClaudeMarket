@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động mới dùng CRM (nhân viên đầu mối chỉ khi
+ * Chỉ thương lái và nhân viên thương lái đang hoạt động mới dùng CRM (nhân viên thương lái chỉ khi
  * MARKET_WHOLESALE_STAFF bật).
  * Tài khoản bị khóa giữa chừng thì bị đăng xuất ở lần bấm kế tiếp.
  */

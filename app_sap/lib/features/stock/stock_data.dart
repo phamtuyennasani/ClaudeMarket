@@ -11,7 +11,7 @@ import 'stock_api.dart';
 /// Tăng sau khi đổi giá bán mặc định của một lô; màn tồn kho nghe để tải lại.
 final stockRevisionProvider = NotifierProvider<Revision, int>(Revision.new);
 
-/// Tồn kho của sạp đang hiện ở D01, giữ bởi [StockNotifier].
+/// Tồn kho của vựa đang hiện ở D01, giữ bởi [StockNotifier].
 ///
 /// - Chưa có [data], không có [error]: đang tải lần đầu (màn hiện khung xương).
 /// - Chưa có [data], có [error]: tải lần đầu lỗi (màn hiện "Không tải được" và nút Thử lại).
@@ -24,8 +24,8 @@ class StockState {
   final Object? error;
 }
 
-/// Tồn kho của màn D01 (`GET /stock`). Tải cả sạp trong một lệnh: đây là hàng đang bán của
-/// sạp, gom theo sản phẩm kèm số tổng, nên không chia trang. Rời màn là bỏ.
+/// Tồn kho của màn D01 (`GET /stock`). Tải cả vựa trong một lệnh: đây là hàng đang bán của
+/// vựa, gom theo sản phẩm kèm số tổng, nên không chia trang. Rời màn là bỏ.
 final stockProvider = NotifierProvider.autoDispose<StockNotifier, StockState>(
   StockNotifier.new,
 );

@@ -9,7 +9,7 @@ import { dateTime, phone } from '@/lib/format';
 import { IconAlert } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
-// H16 và H21 Khóa tài khoản nhân viên sạp hoặc nhân viên đầu mối.
+// H16 và H21 Khóa tài khoản nhân viên vựa hoặc nhân viên thương lái.
 const props = defineProps<{
     open: boolean;
     account: AccountRow | null;
@@ -45,7 +45,7 @@ const rows = computed(() => {
 
     if (props.kind === 'stall') {
         return [
-            { label: 'Sạp', value: account.stall?.name ?? null },
+            { label: 'Vựa', value: account.stall?.name ?? null },
             { label: 'Số điện thoại', value: phone(account.phone) },
             lastLogin,
         ];
@@ -57,8 +57,8 @@ const rows = computed(() => {
             ? (account.stall_ids ?? [])
                   .map((id) => stalls.find((stall) => stall.id === id)?.name)
                   .filter(Boolean)
-                  .join(', ') || 'Chưa gán sạp nào'
-            : 'Tất cả sạp';
+                  .join(', ') || 'Chưa gán vựa nào'
+            : 'Tất cả vựa';
 
     return [
         {
@@ -67,7 +67,7 @@ const rows = computed(() => {
                 ? `${account.template_label ?? 'Tùy chỉnh'}, ${account.summary.act} mục được thao tác`
                 : (account.template_label ?? null),
         },
-        { label: 'Phạm vi sạp', value: scope },
+        { label: 'Phạm vi vựa', value: scope },
         lastLogin,
     ];
 });

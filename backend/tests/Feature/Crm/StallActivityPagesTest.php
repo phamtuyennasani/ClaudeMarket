@@ -63,7 +63,7 @@ class StallActivityPagesTest extends CrmWebTestCase
 
     public function test_sale_detail_and_activity_log_show_who_edited_an_order_and_the_amounts(): void
     {
-        // Đơn mẫu: 1.515.000đ, khách đưa 1.000.000đ, ghi nợ 515.000đ. Sạp sửa Cà tím từ 2 xuống 1 thùng.
+        // Đơn mẫu: 1.515.000đ, khách đưa 1.000.000đ, ghi nợ 515.000đ. Vựa sửa Cà tím từ 2 xuống 1 thùng.
         $sale = $this->sell();
         $lines = $sale->lines()->orderBy('sort_order')->get();
         app(SaleService::class)->update($this->stall, $this->staff, $sale->id, ['lines' => $lines
@@ -203,7 +203,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('summary.closed_today.count', 0)
             ->where('summary.closed_today.shrink_units', [])
             ->where('shifts.data.0.shrink_units', [])
-            // Giờ báo sạp chưa chốt ca lấy từ Cài đặt, hiện trong câu mô tả đầu trang.
+            // Giờ báo vựa chưa chốt ca lấy từ Cài đặt, hiện trong câu mô tả đầu trang.
             ->where('alert_time', '09:00')
             ->where('closing', null));
 
@@ -227,12 +227,20 @@ class StallActivityPagesTest extends CrmWebTestCase
         $shift = app(ShiftService::class)->current($this->stall);
         $this->at('2026-12-09 09:30');
 
-        // H11: bảng đếm mở ra với tồn trên sổ của mọi lô còn hàng.
+        // H11: bảng đếm mở ra với tồn trên sổ của mọi lô còn hàng, chưa có nháp khoản chi.
         $this->signIn($this->admin)->get('/shifts?close='.$shift->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('closing.shift.id', $shift->id)
             ->has('closing.lines', 3)
             ->where('closing.lines.0.product_name', 'Cà tím')
-            ->where('closing.lines.0.book_qty', 40));
+            ->where('closing.lines.0.book_qty', 40)
+            ->where('closing.expense_draft', null));
+
+        // Vựa lưu nháp khoản chi trên app: bảng chốt thay có sẵn để điền.
+        app(ShiftService::class)->saveExpenseDraft($this->stall, $this->staff, [['kind' => 'loading', 'amount' => 80000]]);
+        $this->get('/shifts?close='.$shift->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('closing.expense_draft.total', 80000)
+            ->where('closing.expense_draft.saved_by', $this->staff->name)
+            ->where('closing.expense_draft.expenses.0.name', 'Bốc xếp'));
 
         $response = $this->act('post', '/shifts/'.$shift->id.'/close');
         $response->assertRedirect('/shifts/'.$shift->id)->assertSessionHas('success', 'Đã chốt thay Sạp A1 ca ngày 08/12.');
@@ -247,7 +255,7 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->get('/shifts/'.$shift->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->component('crm/shifts/Show')
             ->where('shift.status', 'closed')
-            ->where('shift.closed_by', 'Chủ đầu mối')
+            ->where('shift.closed_by', 'Thương lái')
             ->where('shift.revenue', 1515000)
             ->where('stats.orders_count', 1)
             ->where('stats.collected', 1000000)
@@ -259,7 +267,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('lots.0.amount', 680000)
             ->where('lots.0.profit', 90000));
 
-        // Chốt lần nữa ca đã chốt: báo lỗi, không chốt nhầm ca mới của sạp.
+        // Chốt lần nữa ca đã chốt: báo lỗi, không chốt nhầm ca mới của vựa.
         $this->act('post', '/shifts/'.$shift->id.'/close')->assertRedirect('/')->assertSessionHas('error');
         $this->assertSame(1, Shift::query()->where('stall_id', $this->stall->id)->where('status', ShiftStatus::Closed)->count());
     }
@@ -325,7 +333,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('rows.0.product_name', 'Su su')
             ->where('rows.0.shrink_qty', 6)
             ->where('rows.0.note', 'Héo 6 kg')
-            ->where('rows.0.closed_by', 'Chủ đầu mối')
+            ->where('rows.0.closed_by', 'Thương lái')
             ->where('rows.0.stall.code', 'A1')
             ->where('by_stall.0.shrink_qty', 6)
             ->where('truncated_at', null)

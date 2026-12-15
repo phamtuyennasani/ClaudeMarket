@@ -411,6 +411,26 @@ class CustomerActions {
     return saved;
   }
 
+  /// Đặt ảnh mới cho khách ([data] là nội dung tệp, đọc theo luồng), hoặc bỏ ảnh khi [data]
+  /// là `null`. Cần mạng: ảnh không xếp vào hàng chờ gửi.
+  Future<WholesaleCustomer> setCustomerImage(
+    int customerId, {
+    Stream<List<int>>? data,
+    int length = 0,
+    String filename = 'anh-khach.jpg',
+  }) async {
+    final saved = data == null
+        ? await api.deleteCustomerImage(customerId)
+        : await api.uploadCustomerImage(
+            customerId,
+            data: data,
+            length: length,
+            filename: filename,
+          );
+    _afterWrite();
+    return saved;
+  }
+
   /// `PATCH /customers/{id}` với `is_active`: ngừng khách hoặc mở lại. Lỗi: `CUSTOMER_HAS_DEBT`.
   Future<WholesaleCustomer> setCustomerActive(
     int customerId,

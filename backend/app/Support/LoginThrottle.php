@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
- * Giới hạn số lần nhập sai mật khẩu trên một số điện thoại, tính chung cho CRM và app sạp và
+ * Giới hạn số lần nhập sai mật khẩu trên một số điện thoại, tính chung cho CRM và app vựa và
  * không phụ thuộc địa chỉ mạng. Giới hạn theo cặp số điện thoại + địa chỉ mạng (5 lần một phút)
  * vẫn chạy riêng ở từng cửa; lớp này chặn việc đổi địa chỉ mạng để dò tiếp mật khẩu của một số.
  */

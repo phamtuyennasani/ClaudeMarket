@@ -2,8 +2,8 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 
-/// Loại khoản sạp chi trong ca. Ba khoản cố định ([fixed]) sạp chỉ nhập số tiền;
-/// khoản khác ([other]) sạp tự đặt tên.
+/// Loại khoản vựa chi trong ca. Ba khoản cố định ([fixed]) vựa chỉ nhập số tiền;
+/// khoản khác ([other]) vựa tự đặt tên.
 enum ExpenseKind {
   loading('loading', 'Bốc xếp'),
   freight('freight', 'Cước xe'),
@@ -23,7 +23,7 @@ enum ExpenseKind {
       values.firstWhere((k) => k.code == code, orElse: () => other);
 }
 
-/// Một khoản sạp đã chi trong ca (`expenses` của ca đã chốt).
+/// Một khoản vựa đã chi trong ca (`expenses` của ca đã chốt).
 class ShiftExpense {
   const ShiftExpense({
     required this.kind,
@@ -41,13 +41,44 @@ class ShiftExpense {
 
   final ExpenseKind kind;
 
-  /// Tên khoản: tên loại với khoản cố định, tên sạp đặt với khoản khác.
+  /// Tên khoản: tên loại với khoản cố định, tên vựa đặt với khoản khác.
   final String name;
   final int amount;
   final String? note;
 }
 
-/// Một ca làm việc của sạp (`Present::shift` trong API). Ca mang tên ngày mở ("Ca ngày 08/12").
+/// Khoản chi đã lưu nháp trên máy chủ cho ca đang mở (`expense_draft`): bấm "Lưu nháp" ở màn
+/// chốt ca, máy nào mở màn chốt ca của ca đó cũng điền sẵn. Chưa phải khoản chi của ca.
+class ExpenseDraft {
+  const ExpenseDraft({
+    required this.expenses,
+    required this.total,
+    required this.savedAt,
+    required this.savedAtRaw,
+    this.savedBy,
+  });
+
+  factory ExpenseDraft.fromJson(Json j) => ExpenseDraft(
+    expenses: j.listOf('expenses', ShiftExpense.fromJson),
+    total: j.integerOrNull('total') ?? 0,
+    savedAt: j.dateOrNull('saved_at'),
+    savedAtRaw: j.strOrNull('saved_at'),
+    savedBy: j.strOrNull('saved_by'),
+  );
+
+  /// Khoản khác có thể còn thiếu tên ([ShiftExpense.name] rỗng) hoặc số tiền (0).
+  final List<ShiftExpense> expenses;
+  final int total;
+  final DateTime? savedAt;
+
+  /// `saved_at` nguyên văn của máy chủ: nháp trên máy ghi lại để biết đã có ai lưu bản mới hơn.
+  final String? savedAtRaw;
+
+  /// Tên người lưu gần nhất.
+  final String? savedBy;
+}
+
+/// Một ca làm việc của vựa (`Present::shift` trong API). Ca mang tên ngày mở ("Ca ngày 08/12").
 class ShiftInfo {
   const ShiftInfo({
     required this.id,
@@ -121,24 +152,24 @@ class ShiftInfo {
   /// hoặc máy chủ cũ chưa trả `shrink_by_unit`.
   final List<({String unit, double qty})>? shrinkByUnit;
 
-  /// Tổng các khoản sạp chi trong ca, ghi lúc chốt. 0 với ca đang mở hoặc máy chủ cũ.
+  /// Tổng các khoản vựa chi trong ca, ghi lúc chốt. 0 với ca đang mở hoặc máy chủ cũ.
   final int expensesTotal;
 
-  /// Các khoản chi của ca đã chốt, theo thứ tự sạp nhập. `null` khi máy chủ không trả.
+  /// Các khoản chi của ca đã chốt, theo thứ tự vựa nhập. `null` khi máy chủ không trả.
   final List<ShiftExpense>? expenses;
 
-  /// Đầu mối xác nhận ca: `pending` khi ca đã chốt và chờ đầu mối nhận tiền,
+  /// Thương lái xác nhận ca: `pending` khi ca đã chốt và chờ thương lái nhận tiền,
   /// `confirmed` khi đã xác nhận. `null` với ca đang mở hoặc máy chủ cũ.
   final String? confirmStatus;
 
-  /// Tiền sạp phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca trừ tổng chi,
+  /// Tiền vựa phải nộp về thương lái (tiền báo cáo): tiền đã thu của ca trừ tổng chi,
   /// tính lúc chốt.
   final int? dueAmount;
 
-  /// Tiền đầu mối thực nhận, có sau khi xác nhận.
+  /// Tiền thương lái thực nhận, có sau khi xác nhận.
   final int? receivedAmount;
 
-  /// Ghi chú của đầu mối lúc xác nhận.
+  /// Ghi chú của thương lái lúc xác nhận.
   final String? confirmNote;
 
   bool get isConfirmed => confirmStatus == 'confirmed';
@@ -156,16 +187,16 @@ class ShiftInfo {
     return d < 0 ? 'thiếu ${money(-d)}' : 'thừa ${money(d)}';
   }
 
-  /// Dòng tiền nộp của ca đã chốt: "Đầu mối đã nhận 4.750.000đ, thiếu 50.000đ"
-  /// hoặc "Tiền nộp về đầu mối 4.800.000đ". Rỗng khi máy chủ cũ chưa trả.
+  /// Dòng tiền nộp của ca đã chốt: "Thương lái đã nhận 4.750.000đ, thiếu 50.000đ"
+  /// hoặc "Tiền nộp về thương lái 4.800.000đ". Rỗng khi máy chủ cũ chưa trả.
   String get handInLabel {
     if (isConfirmed) {
       final diff = confirmDiffLabel;
-      return 'Đầu mối đã nhận ${money(receivedAmount ?? 0)}'
+      return 'Thương lái đã nhận ${money(receivedAmount ?? 0)}'
           '${diff.isEmpty ? '' : ', $diff'}';
     }
     if (isPendingConfirm) {
-      return 'Tiền nộp về đầu mối ${money(dueAmount ?? collected)}';
+      return 'Tiền nộp về thương lái ${money(dueAmount ?? collected)}';
     }
     return '';
   }
@@ -216,7 +247,7 @@ class ShiftStats {
   /// Ghi nợ mới trong ca.
   final int newDebt;
 
-  /// Lợi nhuận của sạp: doanh thu trừ giá báo (chưa tính lô thiếu giá báo).
+  /// Lợi nhuận của vựa: doanh thu trừ giá cho lái (chưa tính lô thiếu giá cho lái).
   final int profit;
   final int lotsMissingBaoPrice;
 }
@@ -290,7 +321,7 @@ class CountSheetLine {
   final int lotId;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
 
   /// Đơn vị gốc của sản phẩm (`kg`, `bó`).
@@ -314,6 +345,7 @@ class CountSheet {
     this.cashRefunded = 0,
     this.cashCollected,
     this.transferCollected,
+    this.expenseDraft,
   });
 
   factory CountSheet.fromJson(Json j) {
@@ -329,6 +361,10 @@ class CountSheet {
       cashCollected: stats.integerOrNull('cash_collected'),
       transferCollected: stats.integerOrNull('transfer_collected'),
       lines: j.listOf('lines', CountSheetLine.fromJson),
+      expenseDraft: switch (j.objOrNull('expense_draft')) {
+        final Json d => ExpenseDraft.fromJson(d),
+        null => null,
+      },
     );
   }
 
@@ -336,7 +372,7 @@ class CountSheet {
   final int ordersCount;
   final int revenue;
 
-  /// Tiền đã thu của ca tới lúc này: số sạp nộp về đầu mối sau khi chốt.
+  /// Tiền đã thu của ca tới lúc này: số vựa nộp về thương lái sau khi chốt.
   final int collected;
 
   /// Phần tiền nộp đến từ đơn bán trong ca. `null` khi máy chủ cũ chưa tách.
@@ -356,6 +392,10 @@ class CountSheet {
   /// Có đủ hai phần tiền mặt và chuyển khoản.
   bool get byMethod => cashCollected != null && transferCollected != null;
   final List<CountSheetLine> lines;
+
+  /// Khoản chi đã lưu nháp trên máy chủ. `null` khi chưa ai lưu, máy chủ cũ hoặc bảng dựng
+  /// trên máy lúc mất mạng.
+  final ExpenseDraft? expenseDraft;
 }
 
 /// Kết quả chốt ca: ca vừa chốt và ca mới tự mở.
@@ -443,7 +483,19 @@ Future<CountSheet> fetchCountSheet() async {
   return CountSheet.fromJson(res);
 }
 
-/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm và các khoản sạp chi trong ca.
+/// `PUT /shifts/current/expense-draft`: lưu nháp các khoản chi đang nhập (cùng dạng `expenses` của
+/// lệnh chốt, khoản khác còn thiếu tên hay số tiền vẫn gửi), thay cả bản nháp trước.
+Future<ExpenseDraft> saveExpenseDraft(List<ExpenseLine> expenses) async {
+  final res = await ApiClient.instance.put(
+    ApiPaths.expenseDraft,
+    body: {
+      'expenses': [for (final e in expenses) e.toJson()],
+    },
+  );
+  return ExpenseDraft.fromJson(res.obj('data'));
+}
+
+/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm và các khoản vựa chi trong ca.
 ///
 /// Lỗi cần xử lý riêng: 409 `STOCK_CHANGED` (`meta.lots` là các lô phải đếm lại),
 /// 409 `SHIFT_NOT_DUE`, 422 `COUNT_OUT_OF_RANGE`, 422 `SHRINK_NOTE_REQUIRED`.

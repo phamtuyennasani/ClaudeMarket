@@ -7,7 +7,7 @@ use App\Models\User;
 use App\Support\Push\WebPush;
 
 /**
- * Sổ các máy nhận thông báo đẩy của một tài khoản: app sạp (Android, iOS) và trình duyệt của người dùng CRM.
+ * Sổ các máy nhận thông báo đẩy của một tài khoản: app vựa (Android, iOS) và trình duyệt của người dùng CRM.
  */
 final class PushInstallations
 {

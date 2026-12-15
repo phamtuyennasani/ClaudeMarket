@@ -14,7 +14,7 @@ import '../../widgets/display.dart' show InitialsAvatar;
 // Các hàm ở đây chỉ gọi máy chủ. Màn hình ghi qua `customerActionsProvider`
 // (`customers_data.dart`) để danh sách và sổ nợ đang mở tự tải lại sau lệnh ghi.
 
-/// Khách sỉ của sạp (dòng của `GET /customers`, `data` của `GET /customers/{id}`).
+/// Khách sỉ của vựa (dòng của `GET /customers`, `data` của `GET /customers/{id}`).
 @immutable
 class WholesaleCustomer {
   const WholesaleCustomer({
@@ -24,6 +24,7 @@ class WholesaleCustomer {
     required this.debt,
     this.phone,
     this.note,
+    this.imageUrl,
     this.lastCollectedAt,
     this.lastDebtSale,
     this.lastCollection,
@@ -36,6 +37,7 @@ class WholesaleCustomer {
     initials: j.strOrNull('initials') ?? '',
     phone: _blankToNull(j.strOrNull('phone')),
     note: _blankToNull(j.strOrNull('note')),
+    imageUrl: _blankToNull(j.strOrNull('image_url')),
     debt: j.integer('debt_balance'),
     lastCollectedAt: j.dateOrNull('last_collected_at'),
     lastDebtSale: switch (j.objOrNull('last_debt_sale')) {
@@ -68,6 +70,9 @@ class WholesaleCustomer {
   final String? phone;
   final String? note;
 
+  /// Ảnh vựa chụp cho khách (`image_url`, tải kèm token), `null` khi chưa có ảnh.
+  final String? imageUrl;
+
   /// Nợ hiện tại (`debt_balance`).
   final int debt;
 
@@ -97,6 +102,7 @@ class WholesaleCustomer {
     debt: value,
     phone: phone,
     note: note,
+    imageUrl: imageUrl,
     lastCollectedAt: lastCollectedAt,
     lastDebtSale: lastDebtSale,
     lastCollection: lastCollection,
@@ -116,7 +122,7 @@ class WholesaleCustomer {
   }
 }
 
-/// Một trang của `GET /customers` kèm `summary` (cả sạp, không theo bộ lọc).
+/// Một trang của `GET /customers` kèm `summary` (cả vựa, không theo bộ lọc).
 @immutable
 class CustomerList implements PagedData<CustomerList> {
   const CustomerList({
@@ -251,10 +257,12 @@ class DebtCollection {
     this.canReverse = false,
     this.method = SalePaymentMethod.cash,
     this.offlineAt,
+    this.code,
   });
 
   factory DebtCollection.fromJson(Json j) => DebtCollection(
     id: j.integer('id'),
+    code: j.strOrNull('code'),
     customerId: j.integer('customer_id'),
     shiftId: j.integerOrNull('shift_id'),
     saleId: j.integerOrNull('sale_id'),
@@ -271,6 +279,9 @@ class DebtCollection {
   );
 
   final int id;
+
+  /// Mã lần thu theo ca: "TN-A1-081226-002" (máy chủ cũ không có).
+  final String? code;
   final int customerId;
   final int? shiftId;
 
@@ -359,7 +370,7 @@ class LedgerEntry {
 
   String get tagLabel => kind == LedgerKind.other ? label : kind.label;
 
-  /// Giờ máy lúc sạp ghi dòng này khi mất mạng: đơn ghi nợ hoặc lần thu gửi bù.
+  /// Giờ máy lúc vựa ghi dòng này khi mất mạng: đơn ghi nợ hoặc lần thu gửi bù.
   /// Dòng đảo thu, trả hàng không tính.
   DateTime? get offlineAt => switch (kind) {
     LedgerKind.sale => sale?.offlineAt,
@@ -590,6 +601,30 @@ Future<WholesaleCustomer> updateCustomer(
     ApiPaths.customer(customerId),
     body: _customerBody(name: name, phone: phone, note: note),
   );
+  return WholesaleCustomer.fromJson(res.obj('data'));
+}
+
+/// `POST /customers/{id}/image`: đặt hoặc thay ảnh khách. Máy chủ thu nhỏ rồi trả khách kèm
+/// `image_url` mới. Lỗi nhập liệu ở ô `image` (không phải ảnh, quá 5 MB).
+Future<WholesaleCustomer> uploadCustomerImage(
+  int customerId, {
+  required Stream<List<int>> data,
+  required int length,
+  required String filename,
+}) async {
+  final res = await _api.upload(
+    ApiPaths.customerImage(customerId),
+    data: data,
+    length: length,
+    filename: filename,
+    field: 'image',
+  );
+  return WholesaleCustomer.fromJson(res.obj('data'));
+}
+
+/// `DELETE /customers/{id}/image`: bỏ ảnh khách.
+Future<WholesaleCustomer> deleteCustomerImage(int customerId) async {
+  final res = await _api.delete(ApiPaths.customerImage(customerId));
   return WholesaleCustomer.fromJson(res.obj('data'));
 }
 

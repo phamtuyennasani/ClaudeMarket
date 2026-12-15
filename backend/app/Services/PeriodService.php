@@ -52,7 +52,7 @@ class PeriodService
         return $this->forRange($stall, $data['range'] ?? 'shift');
     }
 
-    /** Một ca của sạp, đang mở hoặc đã chốt. */
+    /** Một ca của vựa, đang mở hoặc đã chốt. */
     public function forShift(Stall $stall, int $shiftId): Period
     {
         $shift = Shift::query()->where('stall_id', $stall->id)->find($shiftId);

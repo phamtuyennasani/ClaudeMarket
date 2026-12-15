@@ -22,7 +22,7 @@ const { resolvedAppearance } = useAppearance();
         >
             <img
                 src="/images/auth-market.webp"
-                alt="Lối đi giữa các sạp rau củ trong chợ"
+                alt="Lối đi giữa các vựa rau củ trong chợ"
                 class="absolute inset-0 size-full object-cover"
             />
             <span
@@ -52,11 +52,11 @@ const { resolvedAppearance } = useAppearance();
                 <h2
                     class="text-[clamp(26px,3.2vw,36px)] leading-[1.2] font-semibold tracking-[-0.02em]"
                 >
-                    Nắm tình hình đầu mối và các sạp ngay khi mở máy
+                    Nắm tình hình thương lái và các vựa ngay khi mở máy
                 </h2>
                 <p class="mt-3.5 text-[15.5px] leading-[1.6] text-[#E9F5EF]">
                     Phiếu nhập hàng, tồn kho theo lô, công nợ và lợi nhuận, cập
-                    nhật theo từng ca bán của sạp.
+                    nhật theo từng ca bán của vựa.
                 </p>
                 <p
                     class="mt-[26px] flex items-center gap-2.5 border-t border-white/30 pt-[18px] text-[13.5px] text-[#E9F5EF]"

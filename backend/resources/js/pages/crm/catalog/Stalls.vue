@@ -2,6 +2,8 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, reactive, ref } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import Combobox from '@/components/crm/Combobox.vue';
+import type { ComboOption } from '@/components/crm/Combobox.vue';
 import DetailList from '@/components/crm/DetailList.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import Field from '@/components/crm/Field.vue';
@@ -23,12 +25,12 @@ import {
 } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
 
-// T19 Danh mục sạp, cùng hộp H01 Thêm và sửa sạp, H15 Ngừng sạp, X17 Mở lại sạp.
+// T19 Danh mục vựa, cùng hộp H01 Thêm và sửa vựa, H15 Ngừng vựa, X17 Mở lại vựa.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Danh mục' },
-            { title: 'Sạp', href: '/catalog/stalls' },
+            { title: 'Vựa', href: '/catalog/stalls' },
         ],
     },
 });
@@ -38,6 +40,10 @@ type Stall = {
     code: string;
     name: string;
     note: string | null;
+    // Tài khoản nhận chuyển khoản: app tạo mã QR khi có đủ ngân hàng và số tài khoản.
+    bank_bin: string | null;
+    bank_account_no: string | null;
+    bank_account_name: string | null;
     created_at: string | null;
     is_active: boolean;
     staff_count: number;
@@ -48,16 +54,38 @@ type Stall = {
         has_transactions: boolean;
     } | null;
     lots_count: number;
-    // null: người xem không có quyền Khách của sạp.
+    // null: người xem không có quyền Khách của vựa.
     owing_customers_count: number | null;
     customer_debt: number | null;
 };
 
+type Bank = { bin: string; short_name: string; name: string };
+
 const props = defineProps<{
     stalls: Stall[];
     can_create: boolean;
+    banks: Bank[];
     filters: { q: string | null };
 }>();
+
+const bankOptions = computed<ComboOption<string>[]>(() =>
+    // Tên đầy đủ dài ("Ngân hàng TMCP Ngoại Thương Việt Nam") nên chỉ để tìm, không hiện.
+    props.banks.map((b) => ({
+        id: b.bin,
+        name: b.short_name,
+        keywords: b.name,
+    })),
+);
+
+function bankLabel(stall: Stall): string | null {
+    if (!stall.bank_bin || !stall.bank_account_no) {
+        return null;
+    }
+
+    const bank = props.banks.find((b) => b.bin === stall.bank_bin);
+
+    return `${bank?.short_name ?? stall.bank_bin} ${stall.bank_account_no}`;
+}
 
 const page = usePage();
 const mayEdit = computed(() => canAct(page.props.auth, 'cat_stalls'));
@@ -68,18 +96,28 @@ const activeCount = computed(
     () => props.stalls.filter((s) => s.is_active).length,
 );
 
-// H01 Thêm và sửa sạp
+// H01 Thêm và sửa vựa
 const editor = ref<{ open: boolean; stall: Stall | null }>({
     open: false,
     stall: null,
 });
-const form = reactive({ code: '', name: '', note: '' });
+const form = reactive({
+    code: '',
+    name: '',
+    note: '',
+    bank_bin: null as string | null,
+    bank_account_no: '',
+    bank_account_name: '',
+});
 
 function openEditor(stall: Stall | null) {
     action.clear();
     form.code = stall?.code ?? '';
     form.name = stall?.name ?? '';
     form.note = stall?.note ?? '';
+    form.bank_bin = stall?.bank_bin ?? null;
+    form.bank_account_no = stall?.bank_account_no ?? '';
+    form.bank_account_name = stall?.bank_account_name ?? '';
     editor.value = { open: true, stall };
 }
 
@@ -95,6 +133,15 @@ async function save() {
         code: form.code.trim(),
         name: form.name.trim(),
         note: form.note.trim() === '' ? null : form.note.trim(),
+        bank_bin: form.bank_bin,
+        bank_account_no:
+            form.bank_account_no.trim() === ''
+                ? null
+                : form.bank_account_no.trim(),
+        bank_account_name:
+            form.bank_account_name.trim() === ''
+                ? null
+                : form.bank_account_name.trim(),
     };
     const done = () => (editor.value.open = false);
 
@@ -106,20 +153,20 @@ async function save() {
 
     const ok = await confirm({
         title: `Lưu thay đổi ${stall.name}?`,
-        body: 'Tên và mã mới hiện ngay trên CRM và trên ứng dụng của sạp. Phiếu và đơn cũ vẫn thuộc sạp này.',
+        body: 'Tên và mã mới hiện ngay trên CRM và trên ứng dụng của vựa. Phiếu và đơn cũ vẫn thuộc vựa này.',
         tone: 'green',
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [
             {
-                label: 'Mã sạp',
+                label: 'Mã vựa',
                 value:
                     data.code === stall.code
                         ? 'Không đổi'
                         : `${stall.code} thành ${data.code}`,
             },
             {
-                label: 'Tên sạp',
+                label: 'Tên vựa',
                 value:
                     data.name === stall.name
                         ? 'Không đổi'
@@ -133,7 +180,7 @@ async function save() {
     }
 }
 
-// H15 Ngừng sạp
+// H15 Ngừng vựa
 const stopping = ref<Stall | null>(null);
 
 function openStop(stall: Stall) {
@@ -152,14 +199,14 @@ function submitStop() {
     }
 }
 
-// X17 Mở lại sạp
+// X17 Mở lại vựa
 async function reopen(stall: Stall) {
     const ok = await confirm({
         title: `Mở lại ${stall.name}?`,
-        body: 'Sạp hoạt động trở lại và ca đầu tiên tự mở. Cần mở khóa hoặc tạo tài khoản nhân viên cho sạp.',
+        body: 'Vựa hoạt động trở lại và ca đầu tiên tự mở. Cần mở khóa hoặc tạo tài khoản nhân viên cho vựa.',
         tone: 'green',
         icon: IconStore,
-        confirmText: 'Mở lại sạp',
+        confirmText: 'Mở lại vựa',
     });
 
     if (ok) {
@@ -177,11 +224,11 @@ function shiftText(stall: Stall): string {
 </script>
 
 <template>
-    <Head title="Danh mục sạp" />
+    <Head title="Danh mục vựa" />
 
     <PageHeader
-        title="Sạp"
-        :description="`${activeCount} sạp đang hoạt động. Mỗi sạp là một đại lý riêng, không chuyển hàng qua lại.`"
+        title="Vựa"
+        :description="`${activeCount} vựa đang hoạt động. Mỗi vựa là một đại lý riêng, không chuyển hàng qua lại.`"
     >
         <button
             v-if="can_create"
@@ -190,7 +237,7 @@ function shiftText(stall: Stall): string {
             @click="openEditor(null)"
         >
             <IconPlus />
-            Thêm sạp
+            Thêm vựa
         </button>
     </PageHeader>
 
@@ -206,8 +253,8 @@ function shiftText(stall: Stall): string {
             v-if="stalls.length === 0"
             :icon="IconStore"
             :filtered="filters.active.value"
-            title="Chưa có sạp nào"
-            description="Thêm sạp đầu tiên để bắt đầu lập phiếu nhập hàng."
+            title="Chưa có vựa nào"
+            description="Thêm vựa đầu tiên để bắt đầu lập phiếu nhập hàng."
             @reset="filters.reset()"
         >
             <button
@@ -217,7 +264,7 @@ function shiftText(stall: Stall): string {
                 @click="openEditor(null)"
             >
                 <IconPlus />
-                Thêm sạp
+                Thêm vựa
             </button>
         </EmptyState>
 
@@ -225,7 +272,7 @@ function shiftText(stall: Stall): string {
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Trạng thái</th>
                         <th class="r">Nhân viên</th>
                         <th>Ca hiện tại</th>
@@ -239,6 +286,15 @@ function shiftText(stall: Stall): string {
                     <tr v-for="stall in stalls" :key="stall.id">
                         <td :title="stall.note ?? undefined">
                             <StallCode :stall="stall" with-name large />
+                            <div
+                                class="mt-0.5 text-[12.5px] text-ink-3"
+                                :data-test="`stall-bank-${stall.id}`"
+                            >
+                                {{
+                                    bankLabel(stall) ??
+                                    'Chưa có tài khoản nhận tiền'
+                                }}
+                            </div>
                         </td>
                         <td>
                             <StatusBadge
@@ -332,15 +388,15 @@ function shiftText(stall: Stall): string {
     <div class="crm-note crm-note-info">
         <IconInfo />
         <span>
-            Sạp còn tồn hoặc còn khách nợ vẫn ngừng được; phần còn lại do sạp tự
+            Vựa còn tồn hoặc còn khách nợ vẫn ngừng được; phần còn lại do vựa tự
             xử lý ngoài hệ thống.
         </span>
     </div>
 
-    <!-- H01 Thêm và sửa sạp -->
+    <!-- H01 Thêm và sửa vựa -->
     <Modal
         :open="editor.open"
-        :title="editor.stall ? `Sửa ${editor.stall.name}` : 'Thêm sạp'"
+        :title="editor.stall ? `Sửa ${editor.stall.name}` : 'Thêm vựa'"
         :width="500"
         :busy="action.busy.value"
         :errors="action.errors.value"
@@ -358,7 +414,7 @@ function shiftText(stall: Stall): string {
             <div class="flex flex-wrap gap-3.5">
                 <Field
                     class="flex-[1_1_120px]"
-                    label="Mã sạp"
+                    label="Mã vựa"
                     required
                     :error="action.errors.value.code"
                     hint="Hiện trên ô mã, tối đa 3 ký tự"
@@ -376,7 +432,7 @@ function shiftText(stall: Stall): string {
                 </Field>
                 <Field
                     class="flex-[1_1_240px]"
-                    label="Tên sạp"
+                    label="Tên vựa"
                     required
                     :error="action.errors.value.name"
                 >
@@ -400,10 +456,67 @@ function shiftText(stall: Stall): string {
                     placeholder="Vị trí trong chợ, người liên hệ"
                 />
             </Field>
+            <div class="flex flex-wrap gap-3.5">
+                <Field
+                    class="flex-[1_1_200px]"
+                    label="Ngân hàng nhận tiền"
+                    :error="action.errors.value.bank_bin"
+                >
+                    <Combobox
+                        v-model="form.bank_bin"
+                        :options="bankOptions"
+                        placeholder="Chưa chọn"
+                        search-label="Tìm ngân hàng"
+                        clearable
+                        :panel-width="360"
+                        :invalid="!!action.errors.value.bank_bin"
+                    />
+                </Field>
+                <Field
+                    class="flex-[1_1_200px]"
+                    label="Số tài khoản"
+                    :error="action.errors.value.bank_account_no"
+                >
+                    <input
+                        v-model="form.bank_account_no"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="40"
+                        class="crm-input"
+                        placeholder="Ví dụ: 0123456789"
+                        :aria-invalid="
+                            action.errors.value.bank_account_no
+                                ? 'true'
+                                : undefined
+                        "
+                    />
+                </Field>
+            </div>
+            <Field
+                label="Tên chủ tài khoản"
+                :error="action.errors.value.bank_account_name"
+                hint="Không bắt buộc. App hiện tên này dưới mã QR để khách kiểm tra trước khi chuyển."
+            >
+                <input
+                    v-model="form.bank_account_name"
+                    type="text"
+                    maxlength="100"
+                    class="crm-input uppercase"
+                    placeholder="Ví dụ: NGUYEN VAN A"
+                />
+            </Field>
+            <div class="crm-note crm-note-info">
+                <IconInfo />
+                <span>
+                    Có ngân hàng và số tài khoản thì lúc khách trả bằng chuyển
+                    khoản (bán hàng, thu nợ), app của vựa hiện mã QR có sẵn số
+                    tiền và nội dung là mã đơn hoặc mã thu nợ.
+                </span>
+            </div>
             <div v-if="!editor.stall" class="crm-note crm-note-info">
                 <IconInfo />
                 <span>
-                    Ca đầu tiên của sạp tự mở ngay khi tạo. Tồn kho và công nợ
+                    Ca đầu tiên của vựa tự mở ngay khi tạo. Tồn kho và công nợ
                     bắt đầu từ 0.
                 </span>
             </div>
@@ -429,15 +542,15 @@ function shiftText(stall: Stall): string {
                 @click="save"
             >
                 <Spinner v-if="action.busy.value" />
-                {{ editor.stall ? 'Lưu thay đổi' : 'Thêm sạp' }}
+                {{ editor.stall ? 'Lưu thay đổi' : 'Thêm vựa' }}
             </button>
         </template>
     </Modal>
 
-    <!-- H15 Ngừng sạp -->
+    <!-- H15 Ngừng vựa -->
     <Modal
         :open="stopping !== null"
-        :title="stopping ? `Ngừng ${stopping.name}?` : 'Ngừng sạp'"
+        :title="stopping ? `Ngừng ${stopping.name}?` : 'Ngừng vựa'"
         :width="500"
         :busy="action.busy.value"
         @close="stopping = null"
@@ -479,9 +592,9 @@ function shiftText(stall: Stall): string {
             <div class="crm-note crm-note-warn">
                 <IconAlert />
                 <span>
-                    Sau khi ngừng, nhân viên của sạp không đăng nhập được và
-                    không lập được phiếu nhập cho sạp. Tồn và công nợ còn lại do
-                    sạp tự xử lý ngoài hệ thống. Số liệu cũ vẫn xem được và sạp
+                    Sau khi ngừng, nhân viên của vựa không đăng nhập được và
+                    không lập được phiếu nhập cho vựa. Tồn và công nợ còn lại do
+                    vựa tự xử lý ngoài hệ thống. Số liệu cũ vẫn xem được và vựa
                     mở lại được sau.
                 </span>
             </div>
@@ -493,7 +606,7 @@ function shiftText(stall: Stall): string {
                 :disabled="action.busy.value"
                 @click="stopping = null"
             >
-                Giữ sạp hoạt động
+                Giữ vựa hoạt động
             </button>
             <button
                 type="button"
@@ -502,7 +615,7 @@ function shiftText(stall: Stall): string {
                 @click="submitStop"
             >
                 <Spinner v-if="action.busy.value" />
-                Ngừng sạp
+                Ngừng vựa
             </button>
         </template>
     </Modal>

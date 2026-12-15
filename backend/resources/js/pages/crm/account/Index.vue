@@ -352,8 +352,8 @@ const errorClass =
                 <span class="text-[13px] text-ink-3">
                     {{
                         account.is_owner
-                            ? 'Tài khoản chủ đầu mối với toàn quyền.'
-                            : 'Quyền và phạm vi sạp do chủ đầu mối cấp, không tự đổi được.'
+                            ? 'Tài khoản thương lái với toàn quyền.'
+                            : 'Quyền và phạm vi vựa do thương lái cấp, không tự đổi được.'
                     }}
                 </span>
             </span>

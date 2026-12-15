@@ -9,7 +9,7 @@ use App\Services\Crm\CrmAccess;
 use Illuminate\Support\Facades\Notification;
 
 /**
- * Gửi thông báo nghiệp vụ vào hộp thư trên máy chủ: sạp đọc trên app, đầu mối đọc trên CRM.
+ * Gửi thông báo nghiệp vụ vào hộp thư trên máy chủ: vựa đọc trên app, thương lái đọc trên CRM.
  */
 final class Notifier
 {
@@ -22,7 +22,7 @@ final class Notifier
     private const FEATURE_OF_KIND = ['receipt' => 'receipts', 'shift' => 'shifts'];
 
     /**
-     * Gửi tới chủ đầu mối và các nhân viên đầu mối có sạp này trong phạm vi và xem được chức năng liên quan.
+     * Gửi tới thương lái và các nhân viên thương lái có vựa này trong phạm vi và xem được chức năng liên quan.
      *
      * @param  array<string, mixed>  $data
      */
@@ -42,7 +42,7 @@ final class Notifier
     }
 
     /**
-     * Gửi tới mọi nhân viên đang hoạt động của một sạp. Trả về số người nhận.
+     * Gửi tới mọi nhân viên đang hoạt động của một vựa. Trả về số người nhận.
      *
      * @param  array<string, mixed>  $data
      */

@@ -14,7 +14,7 @@ import { fold, money, number, qty } from '@/lib/format';
 import { IconLayers } from '@/lib/icons';
 import type { LotRow, SupplierOption } from '@/types';
 
-// T17 Báo cáo lợi nhuận theo lô. Lợi nhuận sạp tính trên phần đã bán, lợi nhuận đầu mối tính trên số thực nhận.
+// T17 Báo cáo lợi nhuận theo lô. Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -91,13 +91,13 @@ function units(lot: LotRow, baseQty: number): string {
 
     <PageHeader
         title="Lợi nhuận theo lô"
-        description="Mỗi lô là một dòng phiếu đã nhận. Lợi nhuận sạp tính trên phần đã bán, lợi nhuận đầu mối tính trên số thực nhận."
+        description="Mỗi lô là một dòng phiếu đã nhận. Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận."
     />
 
     <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">
         Kỳ này có nhiều hơn {{ number(truncated_at) }} lô nên trang chỉ hiện
         {{ number(truncated_at) }} lô nhận gần nhất. Thu hẹp khoảng ngày hoặc
-        lọc theo sạp, sản phẩm, nhà cung cấp để xem đủ.
+        lọc theo vựa, sản phẩm, nhà cung cấp để xem đủ.
     </Banner>
 
     <section class="crm-panel overflow-hidden" style="--px: 12px; --py: 11px">
@@ -144,14 +144,14 @@ function units(lot: LotRow, baseQty: number): string {
                     <tr>
                         <th>Lô</th>
                         <th>Sản phẩm</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Nhà cung cấp</th>
                         <th class="r">Thực nhận</th>
                         <th class="r">Đã bán</th>
                         <th class="r">Còn lại</th>
                         <th class="r">Hao hụt</th>
-                        <th class="r">Lợi nhuận sạp</th>
-                        <th v-if="seesCost" class="r">Lợi nhuận đầu mối</th>
+                        <th class="r">Lợi nhuận vựa</th>
+                        <th v-if="seesCost" class="r">Lợi nhuận thương lái</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -195,7 +195,7 @@ function units(lot: LotRow, baseQty: number): string {
                                 v-if="(lot.stall_profit ?? null) === null"
                                 class="text-ink-3"
                             >
-                                Chưa có giá báo
+                                Chưa có giá cho lái
                             </span>
                             <template v-else>
                                 {{ money(lot.stall_profit) }}

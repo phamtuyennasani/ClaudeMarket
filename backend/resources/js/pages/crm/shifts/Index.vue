@@ -17,15 +17,23 @@ import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { useFilters, visitWith } from '@/composables/useFilters';
-import { date, dayMonth, money, number, qty, time } from '@/lib/format';
+import {
+    date,
+    dateTime,
+    dayMonth,
+    money,
+    number,
+    qty,
+    time,
+} from '@/lib/format';
 import { IconAlert, IconClock, IconPlus, IconTrash } from '@/lib/icons';
 import type { Paged, ShiftRow, UnitQty } from '@/types';
 
-// T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay sạp. Ca đã chốt chờ đầu mối nhận tiền và xác nhận ở trang chi tiết ca.
+// T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay vựa. Ca đã chốt chờ thương lái nhận tiền và xác nhận ở trang chi tiết ca.
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Hoạt động của sạp' },
+            { title: 'Hoạt động của vựa' },
             { title: 'Ca và chốt ca', href: '/shifts' },
         ],
     },
@@ -55,12 +63,17 @@ const props = defineProps<{
             shrink_qty: number;
             shrink_units: UnitQty[];
         };
-        /** Ca đã chốt, chờ đầu mối nhận tiền và xác nhận. */
+        /** Ca đã chốt, chờ thương lái nhận tiền và xác nhận. */
         pending: { count: number; due_amount: number; oldest: string | null };
     };
-    /** Giờ CRM bắt đầu báo sạp chưa chốt ca, lấy từ Cài đặt. */
+    /** Giờ CRM bắt đầu báo vựa chưa chốt ca, lấy từ Cài đặt. */
     alert_time: string;
-    closing: { shift: ShiftRow; lines: SheetLine[] } | null;
+    closing: {
+        shift: ShiftRow;
+        lines: SheetLine[];
+        /** Khoản chi vựa đã lưu nháp trên app, null khi vựa chưa lưu. */
+        expense_draft: ExpenseDraft | null;
+    } | null;
     filters: {
         stall_id: string | null;
         status: string | null;
@@ -104,25 +117,25 @@ const stats = computed<Stat[]>(() => {
         },
         {
             label: dueDay ? `Chưa chốt ca ${dayMonth(dueDay)}` : 'Chưa chốt ca',
-            value: `${s.due.length} sạp`,
+            value: `${s.due.length} vựa`,
             sub:
                 s.due.map((d) => d.stall).join(', ') ||
-                'mọi sạp đã chốt ca hôm trước',
+                'mọi vựa đã chốt ca hôm trước',
             tone: s.due.length > 0 ? 'warn' : 'default',
         },
         {
             label: 'Đã chốt sáng nay',
-            value: `${closed.count} sạp`,
+            value: `${closed.count} vựa`,
             sub: closed.first
                 ? `sớm nhất ${time(closed.first)}, muộn nhất ${time(closed.last)}`
-                : 'chưa có sạp nào chốt',
+                : 'chưa có vựa nào chốt',
         },
         {
             label: closed.work_date
                 ? `Hao hụt ca ${dayMonth(closed.work_date)}`
                 : 'Hao hụt lúc chốt',
             value: shrinkText(closed.shrink_units) || '0',
-            sub: `ở ${closed.count} sạp đã chốt`,
+            sub: `ở ${closed.count} vựa đã chốt`,
         },
         {
             label: 'Chờ xác nhận',
@@ -172,12 +185,23 @@ const counted = reactive<Record<number, { qty: number | null; note: string }>>(
     {},
 );
 
-// Các khoản sạp chi trong ca (sạp báo cho đầu mối): ba khoản cố định và các khoản khác.
+// Các khoản vựa chi trong ca (vựa báo cho thương lái): ba khoản cố định và các khoản khác.
 const FIXED = [
     { kind: 'loading', label: 'Bốc xếp' },
     { kind: 'freight', label: 'Cước xe' },
     { kind: 'wage', label: 'Lương' },
 ] as const;
+type ExpenseDraft = {
+    expenses: {
+        kind: string;
+        name: string;
+        amount: number;
+        note: string | null;
+    }[];
+    total: number;
+    saved_at: string | null;
+    saved_by: string | null;
+};
 type OtherExpense = {
     key: number;
     name: string;
@@ -201,6 +225,19 @@ function blank(row: OtherExpense): boolean {
         row.name.trim() === '' && !(row.amount ?? 0) && row.note.trim() === ''
     );
 }
+
+// Câu báo khoản chi đã điền sẵn từ bản nháp vựa lưu trên app: "... lưu nháp hôm nay 10:20, Trần Thị Mai."
+const draftNote = computed(() => {
+    const draft = props.closing?.expense_draft;
+
+    if (!draft?.saved_at) {
+        return null;
+    }
+
+    const by = draft.saved_by ? `, ${draft.saved_by}` : '';
+
+    return `Đã điền sẵn khoản chi vựa lưu nháp ${dateTime(draft.saved_at).toLowerCase()}${by}.`;
+});
 
 const expensesTotal = computed(
     () =>
@@ -240,11 +277,22 @@ watch(
             counted[line.lot_id] = { qty: line.book_qty, note: '' };
         }
 
+        // Vựa đã lưu nháp khoản chi trên app thì điền sẵn, thương lái sửa được trước khi chốt.
+        const draft = closing?.expense_draft?.expenses ?? [];
+
         for (const f of FIXED) {
-            fixed[f.kind] = null;
+            fixed[f.kind] =
+                draft.find((row) => row.kind === f.kind)?.amount ?? null;
         }
 
-        others.value = [];
+        others.value = draft
+            .filter((row) => row.kind === 'other')
+            .map((row) => ({
+                key: ++otherKey,
+                name: row.name,
+                amount: row.amount || null,
+                note: row.note ?? '',
+            }));
     },
     { immediate: true },
 );
@@ -333,14 +381,14 @@ function reloadSheet() {
 
     <PageHeader
         title="Ca và chốt ca"
-        :description="`Ca tự mở sau khi chốt ca trước. Sạp chốt vào buổi sáng; từ ${alert_time} CRM báo sạp chưa chốt. Ca đã chốt chờ đầu mối nhận tiền và xác nhận.`"
+        :description="`Ca tự mở sau khi chốt ca trước. Vựa chốt vào buổi sáng; từ ${alert_time} CRM báo vựa chưa chốt. Ca đã chốt chờ thương lái nhận tiền và xác nhận.`"
     />
 
     <StatStrip :items="stats" />
 
     <section class="crm-panel" style="--px: 9px; --py: 11px">
         <div class="crm-filters">
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -381,7 +429,7 @@ function reloadSheet() {
             :filtered="filters.active.value"
             :icon="IconClock"
             title="Chưa có ca nào"
-            description="Ca đầu tiên tự mở khi sạp được tạo."
+            description="Ca đầu tiên tự mở khi vựa được tạo."
             @reset="filters.reset()"
         />
 
@@ -390,14 +438,14 @@ function reloadSheet() {
                 <thead>
                     <tr>
                         <th>Ca ngày</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Trạng thái</th>
                         <th>Mở lúc</th>
                         <th>Chốt lúc</th>
                         <th>Người chốt</th>
                         <th class="r">Số đơn</th>
                         <th class="r">Doanh thu</th>
-                        <th class="r">Sạp chi</th>
+                        <th class="r">Vựa chi</th>
                         <th class="r">Tiền nộp</th>
                         <th class="r">Hao hụt</th>
                         <th />
@@ -528,7 +576,7 @@ function reloadSheet() {
         :open="closing !== null"
         :title="
             closing
-                ? `Chốt ca thay ${closing.shift.stall?.name ?? 'sạp'}`
+                ? `Chốt ca thay ${closing.shift.stall?.name ?? 'vựa'}`
                 : 'Chốt ca thay'
         "
         :description="
@@ -675,7 +723,7 @@ function reloadSheet() {
                         </tr>
                         <tr v-if="closing.lines.length === 0">
                             <td colspan="6" class="text-center text-ink-3">
-                                Sạp không còn lô nào có hàng.
+                                Vựa không còn lô nào có hàng.
                             </td>
                         </tr>
                     </tbody>
@@ -694,9 +742,16 @@ function reloadSheet() {
                 <div class="flex flex-wrap items-baseline gap-2">
                     <h3 class="text-[14px] font-semibold">Chi trong ca</h3>
                     <span class="text-xs text-ink-3">
-                        các khoản sạp báo đã chi từ tiền thu được; khoản nào
+                        các khoản vựa báo đã chi từ tiền thu được; khoản nào
                         không chi thì để trống
                     </span>
+                </div>
+                <div
+                    v-if="draftNote"
+                    class="crm-note"
+                    data-test="expense-draft"
+                >
+                    {{ draftNote }}
                 </div>
                 <div class="grid gap-3 sm:grid-cols-3">
                     <label
@@ -784,7 +839,7 @@ function reloadSheet() {
                 <IconAlert />
                 <span>
                     Hao hụt không vượt quá tồn trên sổ và lô có hao hụt phải có
-                    ghi chú. Sau khi chốt, sạp không sửa được đơn, lần thu nợ và
+                    ghi chú. Sau khi chốt, vựa không sửa được đơn, lần thu nợ và
                     các khoản chi của ca này; ca kế tiếp tự mở.
                 </span>
             </div>

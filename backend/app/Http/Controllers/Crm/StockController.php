@@ -28,7 +28,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T06 Tồn kho: tồn theo sạp và sản phẩm, mở ra từng lô kèm ba giá; N01 chi tiết lô; thẻ Tồn đã chốt.
+ * T06 Tồn kho: tồn theo vựa và sản phẩm, mở ra từng lô kèm ba giá; N01 chi tiết lô; thẻ Tồn đã chốt.
  * Giá vốn chỉ có trong dữ liệu khi người xem có quyền giá vốn.
  */
 class StockController extends CrmController
@@ -81,7 +81,7 @@ class StockController extends CrmController
                 ];
             })->values();
 
-        // Sạp có nhiều lô tồn lâu nhất, để ô chỉ số nói rõ cần xem sạp nào trước.
+        // Vựa có nhiều lô tồn lâu nhất, để ô chỉ số nói rõ cần xem vựa nào trước.
         $agingByStall = $groups->where('aging_lots_count', '>', 0)
             ->groupBy(fn (array $group): string => (string) ($group['stall']['name'] ?? ''))
             ->map(fn (Collection $items): int => (int) $items->sum('aging_lots_count'))
@@ -147,7 +147,7 @@ class StockController extends CrmController
         ]);
     }
 
-    /** Đổi giá bán mặc định của một lô thay sạp. Sạp nhận thông báo, giá mới áp dụng cho các đơn tạo sau. */
+    /** Đổi giá bán mặc định của một lô thay vựa. Vựa nhận thông báo, giá mới áp dụng cho các đơn tạo sau. */
     public function updateDefaultPrice(Request $request, Lot $lot): RedirectResponse
     {
         $user = $this->user($request);
@@ -175,7 +175,7 @@ class StockController extends CrmController
             $name = $model->product->name;
             Activity::log($model->stall_id, $user, 'lot.default_price_changed', $model, ['before' => $before, 'after' => $price],
                 ($model->code ?? 'Lô '.$model->id).', '.$name, self::money($before), self::money($price));
-            Notifier::stall($model->stall_id, 'lot.default_price_changed', 'Đầu mối đổi giá bán mặc định',
+            Notifier::stall($model->stall_id, 'lot.default_price_changed', 'Thương lái đổi giá bán mặc định',
                 sprintf('%s%s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $name,
                     $model->receipt === null ? '' : ', '.$model->receipt->code, self::money($before), self::money($price)),
                 ['lot_id' => $model->id, 'receipt_id' => $model->receipt_id]);
@@ -183,7 +183,7 @@ class StockController extends CrmController
             return true;
         });
 
-        return back()->with('success', $changed ? 'Đã đổi giá bán mặc định và báo cho sạp.' : 'Giá bán mặc định không đổi.');
+        return back()->with('success', $changed ? 'Đã đổi giá bán mặc định và báo cho vựa.' : 'Giá bán mặc định không đổi.');
     }
 
     /**

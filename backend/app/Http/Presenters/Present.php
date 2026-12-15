@@ -17,7 +17,10 @@ use App\Models\Shift;
 use App\Models\ShiftExpense;
 use App\Models\Stall;
 use App\Models\User;
+use App\Services\BankTransferService;
+use App\Services\CustomerImage;
 use App\Services\ProductImage;
+use App\Support\Banks;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
@@ -49,6 +52,22 @@ final class Present
     }
 
     /**
+     * Tài khoản nhận chuyển khoản của vựa (thương lái nhập ở CRM), để app tạo mã QR.
+     * Chưa nhập đủ ngân hàng và số tài khoản thì null.
+     *
+     * @return array{bin: string, code: string, short_name: string, name: string, account_no: string, account_name: string|null}|null
+     */
+    public static function stallBank(Stall $stall): ?array
+    {
+        $bank = Banks::find($stall->bank_bin);
+        if ($bank === null || $stall->bank_account_no === null || $stall->bank_account_no === '') {
+            return null;
+        }
+
+        return [...$bank, 'account_no' => $stall->bank_account_no, 'account_name' => $stall->bank_account_name];
+    }
+
+    /**
      * Ca làm việc. Ca đang mở chưa có số chốt: truyền [$stats] (MetricsService::forShift)
      * để có số đơn, doanh thu, tiền đã thu tính tới lúc này thay vì null.
      * Nạp sẵn `counts.lot.product` thì có thêm hao hụt theo từng đơn vị gốc.
@@ -72,7 +91,7 @@ final class Present
             'next_order_no' => $open ? (int) $shift->order_seq + 1 : null,
             'revenue' => $stats['revenue'] ?? $shift->revenue,
             'collected' => $stats['collected'] ?? $shift->collected,
-            // Các khoản sạp chi trong ca, ghi lúc chốt; ca đang mở chưa có.
+            // Các khoản vựa chi trong ca, ghi lúc chốt; ca đang mở chưa có.
             'expenses_total' => (int) $shift->expenses_total,
             'expenses' => $shift->relationLoaded('expenses') ? self::shiftExpenses($shift) : null,
             // Tổng hao hụt cộng mọi đơn vị gốc (kg lẫn bó): chỉ dùng để biết có hao hụt hay không.
@@ -83,9 +102,9 @@ final class Present
     }
 
     /**
-     * Phần đầu mối xác nhận ca. confirm_status: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận,
-     * "confirmed" khi đầu mối đã nhận tiền và xác nhận. Tiền phải nộp (due_amount, tiền báo cáo) là tiền đã thu
-     * của ca trừ tổng chi của sạp.
+     * Phần thương lái xác nhận ca. confirm_status: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận,
+     * "confirmed" khi thương lái đã nhận tiền và xác nhận. Tiền phải nộp (due_amount, tiền báo cáo) là tiền đã thu
+     * của ca trừ tổng chi của vựa.
      *
      * @return array<string, mixed>
      */
@@ -107,8 +126,8 @@ final class Present
     }
 
     /**
-     * Các khoản chi của ca theo thứ tự sạp nhập: kind là loading (bốc xếp), freight (cước xe), wage (lương)
-     * hoặc other (khoản khác, name do sạp đặt).
+     * Các khoản chi của ca theo thứ tự vựa nhập: kind là loading (bốc xếp), freight (cước xe), wage (lương)
+     * hoặc other (khoản khác, name do vựa đặt).
      *
      * @return list<array{id: int, kind: string, name: string, amount: int, note: string|null}>
      */
@@ -121,6 +140,37 @@ final class Present
             'amount' => $e->amount,
             'note' => $e->note,
         ])->all());
+    }
+
+    /**
+     * Khoản chi vựa lưu nháp cho ca đang mở (nút "Lưu nháp" ở màn chốt ca); `null` khi chưa lưu lần nào.
+     * Khoản khác có thể còn thiếu tên hoặc số tiền: lúc chốt app gửi lại đủ trong `expenses` của lệnh chốt.
+     * saved_by là tên người lưu gần nhất (nạp sẵn `draftSaver` để khỏi truy vấn thêm).
+     *
+     * @return array{expenses: list<array{kind: string, name: string, amount: int, note: string|null}>, total: int, saved_at: string|null, saved_by: string|null}|null
+     */
+    public static function expenseDraft(Shift $shift): ?array
+    {
+        if ($shift->expense_draft_at === null) {
+            return null;
+        }
+
+        $expenses = [];
+        foreach ((array) $shift->expense_draft as $row) {
+            $expenses[] = [
+                'kind' => (string) $row['kind'],
+                'name' => (string) ($row['name'] ?? ''),
+                'amount' => (int) $row['amount'],
+                'note' => isset($row['note']) ? (string) $row['note'] : null,
+            ];
+        }
+
+        return [
+            'expenses' => $expenses,
+            'total' => array_sum(array_column($expenses, 'amount')),
+            'saved_at' => MarketTime::iso($shift->expense_draft_at),
+            'saved_by' => $shift->draftSaver?->name,
+        ];
     }
 
     /**
@@ -171,6 +221,7 @@ final class Present
             'initials' => VietText::initials($customer->name),
             'phone' => $customer->phone,
             'note' => $customer->note,
+            'image_url' => CustomerImage::urlFor($customer),
             'debt_balance' => $customer->debt_balance,
             'last_collected_at' => MarketTime::iso($customer->last_collected_at),
             'is_active' => $customer->is_active,
@@ -222,6 +273,9 @@ final class Present
             'base_unit' => $lot->product->base_unit,
             'receipt_id' => $lot->receipt_id,
             'receipt_code' => $lot->relationLoaded('receipt') ? $lot->receipt?->code : null,
+            // Nhà cung cấp hàng của lô, chỉ khi đã nạp sẵn `supplier` (hộp Chọn lô lúc bán). Lô không
+            // có nhà cung cấp (tồn đầu kỳ, dòng phiếu chưa ghi) thì null.
+            'supplier_name' => $lot->relationLoaded('supplier') ? $lot->supplier?->name : null,
             'received_at' => MarketTime::iso($lot->received_at),
             'age_days' => $age,
             'is_aging' => $age > (int) config('market.aging_days', 2),
@@ -233,7 +287,7 @@ final class Present
             ],
             'received_qty' => Qty::num($lot->received_qty),
             'received_units' => Qty::num(Qty::toUnits($lot->received_qty, $lot->unit_base_qty)),
-            // Tổng các lần đầu mối điều chỉnh tồn, âm là giảm. Chi tiết lô có từng lần.
+            // Tổng các lần thương lái điều chỉnh tồn, âm là giảm. Chi tiết lô có từng lần.
             'adjusted_qty' => Qty::num($lot->adjusted_qty),
             'remaining_qty' => Qty::num($lot->remaining_qty),
             'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
@@ -305,6 +359,8 @@ final class Present
             $data['debt_payment_amount'] = (int) $sale->debtCollections()->whereNull('reversed_at')->sum('amount');
             $data['lines'] = $sale->lines->map(fn (SaleLine $l): array => self::saleLine($l))->all();
             $data['returns'] = $sale->returns->map(fn (SaleReturn $r): array => self::saleReturn($r))->all();
+            // Tiền chuyển khoản ngân hàng báo về (đơn trả bằng chuyển khoản), null với đơn tiền mặt.
+            $data['transfer'] = BankTransferService::forSale($sale);
         }
 
         return $data;
@@ -339,6 +395,8 @@ final class Present
     {
         return [
             'id' => $collection->id,
+            // Mã lần thu theo ca (TN-A1-111226-001), nội dung chuyển khoản khi khách trả bằng mã QR.
+            'code' => $collection->code,
             'customer_id' => $collection->customer_id,
             'shift_id' => $collection->shift_id,
             'sale_id' => $collection->sale_id,
@@ -401,7 +459,7 @@ final class Present
             'id' => $receipt->id,
             'code' => $receipt->code,
             'status' => $receipt->status->value,
-            'status_label' => $state === 'needs_bao_price' ? 'Cần nhập giá báo' : $receipt->status->label(),
+            'status_label' => $state === 'needs_bao_price' ? 'Cần về giá cho lái' : $receipt->status->label(),
             'app_state' => $state,
             'note' => $receipt->note,
             'revision' => $receipt->revision,
@@ -444,6 +502,8 @@ final class Present
                 ? null
                 : Qty::num(Qty::toBase(max($line->expected_qty - $line->received_qty, 0), $line->unit_base_qty)),
             'default_sale_price' => $lot === null ? $line->default_sale_price : $lot->default_sale_price,
+            // Ghi chú vựa gửi kèm lúc nhận, thường là lý do nhận thiếu.
+            'stall_note' => $line->stall_note,
             'lot_id' => $lot?->id,
             'bao_price' => $lot?->bao_price,
             'bao_price_locked' => $lot?->isBaoPriceLocked() ?? false,

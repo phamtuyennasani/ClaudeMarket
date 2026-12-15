@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 /**
  * App đăng ký mã nhận thông báo đẩy của máy (`fid`: Firebase Installation ID). Thông báo vào hộp thư của
- * nhân viên sạp thì được đẩy tới các máy này, xem App\Notifications\Channels\PushChannel.
+ * nhân viên vựa thì được đẩy tới các máy này, xem App\Notifications\Channels\PushChannel.
  */
 class PushInstallationController extends ApiController
 {

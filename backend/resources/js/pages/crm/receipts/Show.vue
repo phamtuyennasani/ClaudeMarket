@@ -153,7 +153,7 @@ const props = defineProps<{
 const page = usePage();
 const seesCost = computed(() => page.props.auth.sees_cost);
 const status = computed(() => props.receipt.status);
-const stallName = computed(() => props.receipt.stall?.name ?? 'sạp');
+const stallName = computed(() => props.receipt.stall?.name ?? 'vựa');
 const action = useAction();
 
 useCrumbs(() => [
@@ -214,11 +214,11 @@ const headline = computed(() => {
 
     switch (r.status) {
         case 'draft':
-            return `${stallName.value}, tạo ${full(r.created_at)}, sạp chưa thấy phiếu này`;
+            return `${stallName.value}, tạo ${full(r.created_at)}, vựa chưa thấy phiếu này`;
         case 'waiting':
             return `${stallName.value}, gửi ${full(r.sent_at)}, ${r.lines_count} dòng hàng của ${r.suppliers.join(', ') || 'chưa rõ nhà cung cấp'}`;
         case 'short':
-            return `${stallName.value}, gửi ${full(r.sent_at)}, ${r.received_on_behalf ? 'nhận thay' : 'sạp nhận'} ${full(r.received_at)}${r.received_by ? ` bởi ${r.received_by}` : ''}`;
+            return `${stallName.value}, gửi ${full(r.sent_at)}, ${r.received_on_behalf ? 'nhận thay' : 'vựa nhận'} ${full(r.received_at)}${r.received_by ? ` bởi ${r.received_by}` : ''}`;
         case 'completed':
             return `${stallName.value}, nhận hàng ${full(r.received_at)}, hoàn tất ${full(r.completed_at)}`;
         case 'cancelled':
@@ -253,7 +253,7 @@ const stats = computed<Stat[]>(() => {
 
             return [
                 {
-                    label: 'Sạp nhận',
+                    label: 'Vựa nhận',
                     value: stallName.value,
                     sub: r.sent_at
                         ? `gửi ${full(r.sent_at)}`
@@ -270,12 +270,14 @@ const stats = computed<Stat[]>(() => {
                         priced === all
                             ? `Đủ ${all} dòng`
                             : `${priced} trên ${all} dòng`,
-                    sub: 'sạp đổi được sau khi nhận',
+                    sub: 'vựa đổi được sau khi nhận',
                 },
                 {
-                    label: seesCost.value ? 'Giá báo và giá vốn' : 'Giá báo',
+                    label: seesCost.value
+                        ? 'Giá cho lái và giá vốn'
+                        : 'Giá cho lái',
                     value: 'Chưa nhập',
-                    sub: 'nhập sau khi sạp nhận hàng',
+                    sub: 'nhập sau khi vựa nhận hàng',
                 },
             ];
         }
@@ -285,8 +287,8 @@ const stats = computed<Stat[]>(() => {
                     label: 'Dòng đủ hàng',
                     value: `${all - shortLines.value.length} trên ${all} dòng`,
                     sub: r.received_on_behalf
-                        ? 'đầu mối nhận thay sạp'
-                        : 'sạp đã tích Đủ',
+                        ? 'thương lái nhận thay vựa'
+                        : 'vựa đã tích Đủ',
                 },
                 {
                     label: 'Dòng thiếu',
@@ -294,11 +296,11 @@ const stats = computed<Stat[]>(() => {
                     sub: shortText.value,
                 },
                 {
-                    label: 'Giá báo',
+                    label: 'Giá cho lái',
                     value: `${baoDone.value} trên ${n} dòng`,
                     sub: r.bao_price_due_at
                         ? `${r.bao_price_overdue ? 'quá hạn từ' : 'hạn nhập'} ${date(r.bao_price_due_at)}`
-                        : 'sạp nhập sau khi bán',
+                        : 'vựa nhập sau khi bán',
                     tone: r.bao_price_overdue ? 'danger' : 'default',
                 },
                 ...(seesCost.value
@@ -314,25 +316,25 @@ const stats = computed<Stat[]>(() => {
         case 'received':
             return [
                 {
-                    label: 'Sạp nhận',
+                    label: 'Vựa nhận',
                     value: stallName.value,
                     sub: `Gửi ${full(r.sent_at)}`,
                 },
                 {
                     label: 'Nhận hàng',
                     value: full(r.received_at),
-                    sub: `${r.received_on_behalf ? `${r.received_by ?? 'Đầu mối'} nhận thay sạp` : `${r.received_by ?? 'Sạp'} nhận`}${shortLines.value.length > 0 ? `, thiếu ${shortLines.value.length} dòng đã xác nhận` : ', đủ hàng'}`,
+                    sub: `${r.received_on_behalf ? `${r.received_by ?? 'Thương lái'} nhận thay vựa` : `${r.received_by ?? 'Vựa'} nhận`}${shortLines.value.length > 0 ? `, thiếu ${shortLines.value.length} dòng đã xác nhận` : ', đủ hàng'}`,
                 },
                 {
-                    label: 'Giá báo',
+                    label: 'Giá cho lái',
                     value: `${baoDone.value}/${n} dòng`,
                     sub: r.bao_price_overdue
                         ? `Quá hạn từ ${full(r.bao_price_due_at)}`
                         : baoDone.value === n
-                          ? 'Sạp đã nhập. Đầu mối sửa được, sạp sẽ nhận thông báo'
+                          ? 'Vựa đã nhập. Thương lái sửa được, vựa sẽ nhận thông báo'
                           : r.bao_price_due_at
                             ? `Hạn nhập ${full(r.bao_price_due_at)}`
-                            : 'Sạp nhập sau khi bán',
+                            : 'Vựa nhập sau khi bán',
                     tone: r.bao_price_overdue
                         ? 'danger'
                         : baoDone.value < n
@@ -346,7 +348,7 @@ const stats = computed<Stat[]>(() => {
                               value: `${costDone.value}/${n} dòng`,
                               sub: props.can.set_cost
                                   ? `Tab sang ô kế, ${keys.enter} xuống dòng dưới`
-                                  : 'Đầu mối nhập',
+                                  : 'Thương lái nhập',
                               tone:
                                   costDone.value < n
                                       ? ('warn' as const)
@@ -358,7 +360,7 @@ const stats = computed<Stat[]>(() => {
         case 'completed':
             return [
                 {
-                    label: 'Sạp nhận',
+                    label: 'Vựa nhận',
                     value: stallName.value,
                     sub:
                         shortLines.value.length > 0
@@ -366,21 +368,21 @@ const stats = computed<Stat[]>(() => {
                             : `nhận đủ ${n} dòng`,
                 },
                 {
-                    label: 'Giá báo',
+                    label: 'Giá cho lái',
                     value: `Đủ ${baoDone.value} dòng`,
-                    sub: 'sạp nhập sau khi bán',
+                    sub: 'vựa nhập sau khi bán',
                 },
                 ...(seesCost.value
                     ? [
                           {
                               label: 'Giá vốn',
                               value: `Đủ ${costDone.value} dòng`,
-                              sub: 'đầu mối nhập',
+                              sub: 'thương lái nhập',
                           },
                           {
-                              label: 'Lợi nhuận đầu mối',
+                              label: 'Lợi nhuận thương lái',
                               value: money(profit?.profit),
-                              sub: 'giá báo trừ giá vốn, theo số thực nhận',
+                              sub: 'giá cho lái trừ giá vốn, theo số thực nhận',
                               tone: 'ok' as const,
                           },
                       ]
@@ -391,7 +393,7 @@ const stats = computed<Stat[]>(() => {
 
             return [
                 {
-                    label: 'Sạp nhận',
+                    label: 'Vựa nhận',
                     value: stallName.value,
                     sub: 'chưa nhận dòng nào',
                 },
@@ -440,7 +442,7 @@ const show = computed(() => {
 
 /** Chú thích của cột "Bán bình quân" (rê chuột hoặc Tab vào tiêu đề cột). */
 const AVG_HINT =
-    'Giá sạp thực bán cho một đơn vị quy cách nhập (một thùng, một bao...), bình quân qua các đơn bán từ lô này, đã trừ hàng khách trả. "Chưa bán" là lô chưa có đơn nào.';
+    'Giá vựa thực bán cho một đơn vị quy cách nhập (một thùng, một bao...), bình quân qua các đơn bán từ lô này, đã trừ hàng khách trả. "Chưa bán" là lô chưa có đơn nào.';
 
 const priceCols = computed(() => {
     const s = status.value;
@@ -458,7 +460,7 @@ const priceCols = computed(() => {
     }
 
     if (s !== 'cancelled') {
-        out.push({ key: 'bao_price', label: 'Giá báo' });
+        out.push({ key: 'bao_price', label: 'Giá cho lái' });
 
         if (seesCost.value) {
             out.push({ key: 'cost_price', label: 'Giá vốn' });
@@ -592,19 +594,19 @@ async function commit(line: Line, field: PriceField) {
         return;
     }
 
-    // X05 và X18: sửa giá sạp đã thấy thì hỏi lại, kèm giá trước và sau.
+    // X05 và X18: sửa giá vựa đã thấy thì hỏi lại, kèm giá trước và sau.
     if (before !== null && field !== 'cost_price') {
         const isBao = field === 'bao_price';
         const ok = await confirm({
             title: isBao
-                ? 'Sửa giá báo sạp đã nhập?'
-                : 'Đổi giá bán mặc định thay sạp?',
+                ? 'Sửa giá cho lái vựa đã nhập?'
+                : 'Đổi giá bán mặc định thay vựa?',
             body: isBao
-                ? 'Sạp sẽ nhận thông báo về giá mới. Lần sửa được lưu vào lịch sử thay đổi của phiếu.'
-                : 'Sạp sẽ nhận thông báo. Giá mới chỉ áp dụng cho các đơn tạo sau, đơn đã bán không đổi.',
+                ? 'Vựa sẽ nhận thông báo về giá mới. Lần sửa được lưu vào lịch sử thay đổi của phiếu.'
+                : 'Vựa sẽ nhận thông báo. Giá mới chỉ áp dụng cho các đơn tạo sau, đơn đã bán không đổi.',
             tone: 'yellow',
             icon: IconEdit,
-            confirmText: isBao ? 'Sửa giá báo' : 'Đổi giá',
+            confirmText: isBao ? 'Sửa giá cho lái' : 'Đổi giá',
             details: [
                 isBao
                     ? {
@@ -618,7 +620,7 @@ async function commit(line: Line, field: PriceField) {
             ],
             before: money(before),
             after: money(after),
-            beforeLabel: isBao ? 'Giá sạp đã nhập' : 'Giá đang dùng',
+            beforeLabel: isBao ? 'Giá vựa đã nhập' : 'Giá đang dùng',
             afterLabel: 'Giá mới',
         });
 
@@ -712,7 +714,7 @@ function cancelReceipt() {
     );
 }
 
-// H14 Nhận hàng thay sạp
+// H14 Nhận hàng thay vựa
 const receiveOpen = ref(false);
 const receiveNote = ref('');
 const receiveRows = reactive<
@@ -748,7 +750,7 @@ async function submitReceive() {
     // X06
     const ok = await confirm({
         title: `Xác nhận nhận hàng thay ${stallName.value}?`,
-        body: 'Tồn kho của sạp tăng ngay theo số thực nhận. Sau bước này số thực nhận không sửa trên phiếu được, chỉ sửa bằng điều chỉnh tồn.',
+        body: 'Tồn kho của vựa tăng ngay theo số thực nhận. Sau bước này số thực nhận không sửa trên phiếu được, chỉ sửa bằng điều chỉnh tồn.',
         tone: 'yellow',
         confirmText: 'Xác nhận đã nhận',
         details: [
@@ -830,7 +832,7 @@ const completeHint = computed(() => {
 
     return baoReady.value
         ? `Cần đủ giá vốn cho ${lots.value.length - costDone.value} dòng còn lại`
-        : `Cần đủ giá báo cho ${lots.value.length - baoDone.value} dòng còn lại`;
+        : `Cần đủ giá cho lái ở ${lots.value.length - baoDone.value} dòng còn lại`;
 });
 
 const payableText = computed(() => {
@@ -908,7 +910,7 @@ const historyOpen = ref(false);
 const historyKind = ref<string | null>(null);
 const historyKinds = computed(() => [
     { value: null, label: 'Tất cả' },
-    { value: 'bao', label: 'Giá báo' },
+    { value: 'bao', label: 'Giá cho lái' },
     ...(seesCost.value ? [{ value: 'cost', label: 'Giá vốn' }] : []),
     { value: 'qty', label: 'Số lượng' },
     { value: 'status', label: 'Trạng thái' },
@@ -1008,9 +1010,9 @@ function historyLine(row: ActivityRow): string {
         </button>
     </PageHeader>
 
-    <Banner v-if="status === 'waiting'" tone="blue" title="Sạp chưa nhận hàng.">
-        Ở trạng thái này đầu mối còn sửa được toàn bộ phiếu, hủy phiếu, hoặc
-        nhận hàng thay khi sạp không tự nhận được.
+    <Banner v-if="status === 'waiting'" tone="blue" title="Vựa chưa nhận hàng.">
+        Ở trạng thái này thương lái còn sửa được toàn bộ phiếu, hủy phiếu, hoặc
+        nhận hàng thay khi vựa không tự nhận được.
         <template v-if="can.receive" #action>
             <button
                 type="button"
@@ -1025,10 +1027,10 @@ function historyLine(row: ActivityRow): string {
     <Banner
         v-else-if="status === 'short'"
         tone="warn"
-        :title="`Sạp báo nhận thiếu ${shortLines.length} trên ${receipt.lines_count} dòng, đang chờ đầu mối xác nhận.`"
+        :title="`Vựa báo nhận thiếu ${shortLines.length} trên ${receipt.lines_count} dòng, đang chờ thương lái xác nhận.`"
     >
         Kiểm tra số thực nhận bên dưới rồi bấm xác nhận để phiếu chuyển sang Đã
-        nhận hàng. Tồn kho của sạp đã tăng theo số thực nhận từ lúc sạp nhận.
+        nhận hàng. Tồn kho của vựa đã tăng theo số thực nhận từ lúc vựa nhận.
         <template v-if="can.confirm_short" #action>
             <button
                 type="button"
@@ -1045,18 +1047,19 @@ function historyLine(row: ActivityRow): string {
         tone="locked"
         title="Phiếu đã hoàn tất, chỉ xem."
     >
-        Không sửa giá báo, giá vốn và không điều chỉnh tồn các lô của phiếu này.
+        Không sửa giá cho lái, giá vốn và không điều chỉnh tồn các lô của phiếu
+        này.
     </Banner>
     <Banner
         v-else-if="status === 'cancelled'"
         tone="locked"
         title="Phiếu đã hủy, chỉ xem."
     >
-        Sạp không còn thấy phiếu này. Phiếu vẫn nằm trong danh sách ở thẻ Hủy và
+        Vựa không còn thấy phiếu này. Phiếu vẫn nằm trong danh sách ở thẻ Hủy và
         không khôi phục được; cần giao hàng thì tạo phiếu mới.
     </Banner>
     <Banner v-else-if="status === 'draft'" tone="locked" title="Phiếu nháp.">
-        Sạp chưa thấy phiếu này. Tài khoản của bạn chỉ được xem.
+        Vựa chưa thấy phiếu này. Tài khoản của bạn chỉ được xem.
     </Banner>
 
     <ol
@@ -1136,7 +1139,7 @@ function historyLine(row: ActivityRow): string {
                 class="text-xs text-ink-3"
             >
                 <template v-if="receipt.note">
-                    Ghi chú cho sạp: {{ receipt.note }}
+                    Ghi chú cho vựa: {{ receipt.note }}
                 </template>
                 <template v-if="receipt.note && receipt.receive_note">
                     ·
@@ -1188,14 +1191,14 @@ function historyLine(row: ActivityRow): string {
                         <th v-if="show.profit" class="r">
                             {{
                                 status === 'completed'
-                                    ? 'Lợi nhuận đầu mối'
+                                    ? 'Lợi nhuận thương lái'
                                     : 'Lợi nhuận'
                             }}
                         </th>
                         <th v-if="show.note">
                             {{
                                 status === 'short'
-                                    ? 'Ghi chú của sạp'
+                                    ? 'Ghi chú của vựa'
                                     : 'Ghi chú'
                             }}
                         </th>
@@ -1389,8 +1392,8 @@ function historyLine(row: ActivityRow): string {
                         >
                             {{
                                 receipt.hub_profit?.missing_prices
-                                    ? `Lợi nhuận đầu mối tạm tính, ${lots.length - receipt.hub_profit.missing_prices}/${lots.length} dòng`
-                                    : 'Lợi nhuận đầu mối'
+                                    ? `Lợi nhuận thương lái tạm tính, ${lots.length - receipt.hub_profit.missing_prices}/${lots.length} dòng`
+                                    : 'Lợi nhuận thương lái'
                             }}
                         </td>
                         <td
@@ -1413,7 +1416,7 @@ function historyLine(row: ActivityRow): string {
     <div v-if="status === 'short'" class="crm-note crm-note-info">
         <IconInfo />
         <span>
-            Hàng giao bù sau phải tạo phiếu mới. Nếu sạp đếm sai, sửa bằng Điều
+            Hàng giao bù sau phải tạo phiếu mới. Nếu vựa đếm sai, sửa bằng Điều
             chỉnh tồn trước khi hoàn tất phiếu. Dòng không về hàng có thể xóa
             khỏi phiếu.
         </span>
@@ -1554,7 +1557,7 @@ function historyLine(row: ActivityRow): string {
     >
         <DetailList
             :rows="[
-                { label: 'Sạp nhận', value: stallName },
+                { label: 'Vựa nhận', value: stallName },
                 { label: 'Trạng thái', value: receipt.status_label },
                 { label: 'Số dòng hàng', value: `${receipt.lines_count} dòng` },
             ]"
@@ -1571,7 +1574,7 @@ function historyLine(row: ActivityRow): string {
                 class="crm-input"
                 :placeholder="
                     status === 'waiting'
-                        ? 'Sạp đang thấy phiếu nên cần ghi lý do'
+                        ? 'Vựa đang thấy phiếu nên cần ghi lý do'
                         : 'Không bắt buộc'
                 "
             />
@@ -1579,7 +1582,7 @@ function historyLine(row: ActivityRow): string {
         <div class="crm-note crm-note-danger">
             <IconAlert />
             <span>
-                Chỉ hủy được phiếu Lưu nháp hoặc Chờ sạp nhận hàng. Phiếu đã hủy
+                Chỉ hủy được phiếu Lưu nháp hoặc Chờ vựa nhận hàng. Phiếu đã hủy
                 vẫn nằm trong danh sách và không khôi phục được.
             </span>
         </div>
@@ -1603,11 +1606,11 @@ function historyLine(row: ActivityRow): string {
         </template>
     </Modal>
 
-    <!-- H14 Nhận hàng thay sạp -->
+    <!-- H14 Nhận hàng thay vựa -->
     <Drawer
         :open="receiveOpen"
-        title="Nhận hàng thay sạp"
-        :description="`${receipt.code}, ${stallName}. Ghi nhận như sạp tự nhận: tồn kho tăng ngay theo số thực nhận.`"
+        title="Nhận hàng thay vựa"
+        :description="`${receipt.code}, ${stallName}. Ghi nhận như vựa tự nhận: tồn kho tăng ngay theo số thực nhận.`"
         :width="640"
         :busy="action.busy.value"
         @close="receiveOpen = false"
@@ -1707,7 +1710,7 @@ function historyLine(row: ActivityRow): string {
             <IconAlert />
             <span>
                 Có {{ receiveShort.length }} dòng thiếu nên phiếu sẽ sang Nhận
-                thiếu hàng và chờ đầu mối xác nhận.
+                thiếu hàng và chờ thương lái xác nhận.
             </span>
         </div>
         <template #footer>
@@ -1792,8 +1795,8 @@ function historyLine(row: ActivityRow): string {
         <div class="crm-note crm-note-warn">
             <IconAlert />
             <span>
-                Tồn kho và lợi nhuận đầu mối tính theo số thực nhận. Hàng giao
-                bù sau phải tạo phiếu mới.
+                Tồn kho và lợi nhuận thương lái tính theo số thực nhận. Hàng
+                giao bù sau phải tạo phiếu mới.
             </span>
         </div>
         <template #footer>
@@ -1839,7 +1842,7 @@ function historyLine(row: ActivityRow): string {
             <div
                 v-for="item in [
                     {
-                        label: 'Giá báo',
+                        label: 'Giá cho lái',
                         ok: baoReady,
                         done: baoDone,
                     },
@@ -1873,7 +1876,7 @@ function historyLine(row: ActivityRow): string {
         </div>
         <div v-if="seesCost" class="crm-details">
             <div>
-                <span>Lợi nhuận đầu mối của phiếu</span>
+                <span>Lợi nhuận thương lái của phiếu</span>
                 <span class="text-base !font-semibold">
                     {{ money(receipt.hub_profit?.profit) }}
                 </span>
@@ -1886,7 +1889,7 @@ function historyLine(row: ActivityRow): string {
         <div class="crm-note crm-note-warn">
             <IconAlert />
             <span>
-                Hoàn tất là bước cuối. Sau đó không sửa giá báo, giá vốn và
+                Hoàn tất là bước cuối. Sau đó không sửa giá cho lái, giá vốn và
                 không điều chỉnh tồn các lô của phiếu này.
             </span>
         </div>
@@ -1914,7 +1917,7 @@ function historyLine(row: ActivityRow): string {
     <!-- H09 Đánh dấu đã trả -->
     <PayDialog :open="paying.length > 0" :items="paying" @close="paying = []" />
 
-    <!-- H13 Xem ảnh và video sạp chụp lúc nhận hàng: phủ kín màn hình, nền tối -->
+    <!-- H13 Xem ảnh và video vựa chụp lúc nhận hàng: phủ kín màn hình, nền tối -->
     <DialogRoot
         :open="viewer !== null"
         @update:open="(value) => !value && (viewer = null)"

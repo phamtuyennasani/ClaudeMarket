@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * Thông báo đẩy qua Firebase: gửi kèm mọi thông báo vào hộp thư của người có máy đã đăng ký (nhân viên sạp
+ * Thông báo đẩy qua Firebase: gửi kèm mọi thông báo vào hộp thư của người có máy đã đăng ký (nhân viên vựa
  * trên app, người dùng CRM trên trình duyệt; phần của CRM xem thêm Crm\BrowserPushTest).
  * Google được giả bằng Http::fake; khóa service account là cặp khóa RSA tạo riêng cho bài thử.
  */
@@ -120,7 +120,7 @@ class PushNotificationTest extends MarketTestCase
             'fid' => null, 'permission_status' => 'authorized',
         ]);
 
-        Notifier::stall($this->stall->id, 'receipt.new', 'Có phiếu nhập hàng mới', 'PN-081226-01, 3 dòng hàng chờ sạp nhận.', ['receipt_id' => 5]);
+        Notifier::stall($this->stall->id, 'receipt.new', 'Có phiếu nhập hàng mới', 'PN-081226-01, 3 dòng hàng chờ vựa nhận.', ['receipt_id' => 5]);
         Http::assertNothingSent();
         $this->finishRequest();
 
@@ -129,7 +129,7 @@ class PushNotificationTest extends MarketTestCase
         $inbox = $this->staff->notifications()->firstOrFail();
         $this->assertSame('token-may-ban', $messages[0]['fid']);
         $this->assertArrayNotHasKey('token', $messages[0]);
-        $this->assertSame(['title' => 'Có phiếu nhập hàng mới', 'body' => 'PN-081226-01, 3 dòng hàng chờ sạp nhận.'], $messages[0]['notification']);
+        $this->assertSame(['title' => 'Có phiếu nhập hàng mới', 'body' => 'PN-081226-01, 3 dòng hàng chờ vựa nhận.'], $messages[0]['notification']);
         $this->assertSame(['notification_id' => $inbox->id, 'kind' => 'receipt.new'], $messages[0]['data']);
         $this->assertSame('high', $messages[0]['android']['priority']);
         $this->assertSame(FcmClient::ANDROID_CHANNEL, $messages[0]['android']['notification']['channel_id']);
@@ -245,14 +245,14 @@ class PushNotificationTest extends MarketTestCase
             'fid' => 'fid-trinh-duyet-dau-moi', 'permission_status' => 'authorized',
         ]);
 
-        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.');
+        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Vựa đã chốt ca', 'Sạp A1 chốt ca.');
         $this->finishRequest();
 
         $inbox = $admin->notifications()->firstOrFail();
         $messages = $this->sentMessages();
         $this->assertCount(1, $messages);
         $this->assertSame('fid-trinh-duyet-dau-moi', $messages[0]['fid']);
-        // Người dùng CRM có thêm đường dẫn để service worker mở khi bấm; app sạp không có (bài thử đầu).
+        // Người dùng CRM có thêm đường dẫn để service worker mở khi bấm; app vựa không có (bài thử đầu).
         $this->assertSame("/notifications/{$inbox->id}/open", $messages[0]['data']['url']);
     }
 
@@ -263,7 +263,7 @@ class PushNotificationTest extends MarketTestCase
         $admin = User::factory()->create(['phone' => '0901555001']);
         $admin->forceFill(['role' => UserRole::Admin])->save();
 
-        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Sạp đã chốt ca', 'Sạp A1 chốt ca.');
+        Notifier::wholesaler($this->stall->id, 'shift.closed', 'Vựa đã chốt ca', 'Sạp A1 chốt ca.');
         $this->finishRequest();
 
         $this->assertSame(1, $admin->notifications()->count());

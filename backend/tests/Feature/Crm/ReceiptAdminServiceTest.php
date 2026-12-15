@@ -71,10 +71,10 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->assertNotNull($sent->sent_at);
         $this->assertSame(3, $sent->lines()->count());
         $this->assertSame(1, $this->notified($this->staff, 'receipt.new'));
-        // Sạp khác không nhận thông báo của sạp này.
+        // Vựa khác không nhận thông báo của vựa này.
         $this->assertSame(0, $this->notified($this->staffB, 'receipt.new'));
 
-        // Phiếu kế tiếp cùng ngày nhận số thứ tự tiếp theo, tính chung mọi sạp.
+        // Phiếu kế tiếp cùng ngày nhận số thứ tự tiếp theo, tính chung mọi vựa.
         $this->assertSame('PN-081226-02', $this->sendReceipt($this->stallB, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt']])->code);
     }
 
@@ -135,7 +135,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
         // Sửa phiếu đang chờ không gửi lại thông báo phiếu mới.
         $this->assertSame(1, $this->notified($this->staff, 'receipt.new'));
 
-        // Phiếu sạp đang thấy thì không được để số lượng 0 hay hết dòng, kể cả khi bấm lưu thay vì gửi.
+        // Phiếu vựa đang thấy thì không được để số lượng 0 hay hết dòng, kể cả khi bấm lưu thay vì gửi.
         $data['lines'][0]['expected_qty'] = 0;
         $this->assertInvalid('lines.0.expected_qty', fn () => $this->service->save($this->admin, $edited, $data, false));
         $this->assertInvalid('lines', fn () => $this->service->save($this->admin, $edited, ['lines' => []] + $data, false));
@@ -194,7 +194,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->assertSame(1, $cancelled->revision);
 
         $this->assertDomainError('RECEIPT_NOT_CANCELLABLE', fn () => $this->service->cancel($this->admin, $cancelled, null));
-        // Sạp bấm nhận phiếu đã hủy thì bị chặn, tồn không đổi.
+        // Vựa bấm nhận phiếu đã hủy thì bị chặn, tồn không đổi.
         $this->assertDomainError('RECEIPT_CANCELLED', fn () => $this->receive($cancelled));
         $this->assertSame(0, Lot::query()->where('receipt_id', $cancelled->id)->count());
     }
@@ -219,8 +219,8 @@ class ReceiptAdminServiceTest extends CrmTestCase
 
         $attempts = [
             'tạo phiếu' => fn () => $this->service->save($scoped, null, $this->receiptData($this->stall, $this->threeLines()), true),
-            // Đổi sạp của phiếu ngoài phạm vi về sạp của mình cũng không được.
-            'kéo phiếu về sạp mình' => fn () => $this->service->save($scoped, $waiting, $this->receiptData($this->stallB, $this->threeLines()), true),
+            // Đổi vựa của phiếu ngoài phạm vi về vựa của mình cũng không được.
+            'kéo phiếu về vựa mình' => fn () => $this->service->save($scoped, $waiting, $this->receiptData($this->stallB, $this->threeLines()), true),
             'hủy' => fn () => $this->service->cancel($scoped, $waiting, null),
             'nhận thay' => fn () => $this->service->receiveOnBehalf($scoped, $waiting, [], null),
             'xác nhận thiếu' => fn () => $this->service->confirmShort($scoped, $received),
@@ -258,12 +258,12 @@ class ReceiptAdminServiceTest extends CrmTestCase
             ['line_id' => $this->line($receipt, 'Su su')->id, 'received_qty' => 20],
         ];
 
-        $received = $this->service->receiveOnBehalf($this->admin, $receipt, $lines, 'Sạp gọi điện nhờ nhận');
+        $received = $this->service->receiveOnBehalf($this->admin, $receipt, $lines, 'Vựa gọi điện nhờ nhận');
 
         $this->assertSame(ReceiptStatus::Received, $received->status);
         $this->assertTrue($received->received_on_behalf);
         $this->assertSame($this->admin->id, $received->received_by);
-        $this->assertSame('Sạp gọi điện nhờ nhận', $received->receive_note);
+        $this->assertSame('Vựa gọi điện nhờ nhận', $received->receive_note);
         $this->assertSame('2026-12-10T23:59:59+07:00', $received->bao_price_due_at->setTimezone('Asia/Ho_Chi_Minh')->toIso8601String());
 
         $lot = $this->lotOf($received, 'Cà tím');
@@ -340,7 +340,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $receipt = $this->receivedReceipt($this->stall, $this->threeLines(), ['Su su' => 0]);
         $this->assertDomainError('RECEIPT_LINE_NOT_RECEIVED', fn () => $this->setPrices($receipt, ['Su su' => ['bao' => 80000]]));
 
-        // Đầu mối nhập giá báo lần đầu và giá vốn: không có gì để báo cho sạp.
+        // Thương lái về giá cho lái lần đầu và giá vốn: không có gì để báo cho vựa.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000, 'cost' => 250000]]);
 
         $lot = $this->lotOf($receipt, 'Cà tím');
@@ -352,11 +352,11 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->assertSame([300000, 250000], [$line->bao_price, $line->cost_price]);
         $this->assertSame(0, $this->notified($this->staff, 'receipt.bao_price_changed'));
 
-        // Đầu mối tự sửa giá báo của chính mình: sạp không nhận thông báo.
+        // Thương lái tự sửa giá cho lái của chính mình: vựa không nhận thông báo.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 305000]]);
         $this->assertSame(0, $this->notified($this->staff, 'receipt.bao_price_changed'));
 
-        // Sạp nhập giá báo, đầu mối sửa lại: sạp được báo một lần.
+        // Vựa về giá cho lái, thương lái sửa lại: vựa được báo một lần.
         app(ReceiptService::class)->saveBaoPrices($this->stall, $this->staff, $receipt->id, [
             ['line_id' => $this->line($receipt, 'Bắp cải')->id, 'bao_price' => 9000],
         ]);
@@ -368,14 +368,14 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->setPrices($receipt, ['Bắp cải' => ['bao' => 9500]]);
         $this->assertSame(1, $this->notified($this->staff, 'receipt.bao_price_changed'));
 
-        // Đầu mối sửa lần hai giá báo mà sạp đã từng nhập: sạp vẫn được báo, dù người đặt giá gần nhất là đầu mối.
+        // Thương lái sửa lần hai giá cho lái mà vựa đã từng nhập: vựa vẫn được báo, dù người đặt giá gần nhất là thương lái.
         $this->setPrices($receipt, ['Bắp cải' => ['bao' => 9800]]);
         $this->assertSame(2, $this->notified($this->staff, 'receipt.bao_price_changed'));
-        // Dòng chỉ có đầu mối nhập giá báo thì sửa bao nhiêu lần cũng không báo.
+        // Dòng chỉ có thương lái về giá cho lái thì sửa bao nhiêu lần cũng không báo.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 310000]]);
         $this->assertSame(2, $this->notified($this->staff, 'receipt.bao_price_changed'));
 
-        // Đổi giá bán mặc định thay sạp thì luôn báo cho sạp.
+        // Đổi giá bán mặc định thay vựa thì luôn báo cho vựa.
         $this->setPrices($receipt, ['Bắp cải' => ['sale' => 13000]]);
         $this->assertSame(13000, $this->lotOf($receipt, 'Bắp cải')->default_sale_price);
         $this->assertSame(13000, $this->line($receipt, 'Bắp cải')->default_sale_price);
@@ -389,7 +389,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $warehouse = $this->makeWholesale('warehouse');
 
         $this->assertDomainError('COST_PRICE_FORBIDDEN', fn () => $this->setPrices($receipt, ['Cà tím' => ['cost' => 250000]], $warehouse));
-        // Giá báo thì nhân viên kho vẫn nhập được.
+        // Giá cho lái thì nhân viên kho vẫn nhập được.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000]], $warehouse);
         $this->assertSame(300000, $this->lotOf($receipt, 'Cà tím')->bao_price);
         $this->assertNull($this->lotOf($receipt, 'Cà tím')->cost_price);
@@ -401,7 +401,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
 
         $this->assertDomainError('COST_PRICE_LOCKED', fn () => $this->setPrices($receipt, ['Cà tím' => ['cost' => 260000]]));
         $this->assertSame(250000, $this->lotOf($receipt, 'Cà tím')->cost_price);
-        // Dòng của nhà cung cấp chưa trả vẫn sửa được, giá báo của dòng đã trả cũng vậy.
+        // Dòng của nhà cung cấp chưa trả vẫn sửa được, giá cho lái của dòng đã trả cũng vậy.
         $this->setPrices($receipt, ['Su su' => ['cost' => 72000], 'Cà tím' => ['bao' => 310000]]);
         $this->assertSame(72000, $this->lotOf($receipt, 'Su su')->cost_price);
         $this->assertSame(310000, $this->lotOf($receipt, 'Cà tím')->bao_price);
@@ -417,7 +417,7 @@ class ReceiptAdminServiceTest extends CrmTestCase
         $this->lotOf($receipt, 'Cà tím')->forceFill(['remaining_qty' => 0])->save();
 
         $this->assertDomainError('LOT_EMPTY', fn () => $this->setPrices($receipt, ['Cà tím' => ['sale' => 350000]]));
-        // Giá báo và giá vốn của lô đã bán hết vẫn nhập được.
+        // Giá cho lái và giá vốn của lô đã bán hết vẫn nhập được.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000, 'cost' => 250000]]);
         $this->assertSame(300000, $this->lotOf($receipt, 'Cà tím')->bao_price);
     }

@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** T25 Cài đặt. Cả trang chỉ dành cho chủ đầu mối. H17 Đổi mật khẩu nằm ở AccountController, ai dùng CRM cũng đổi được của mình. */
+/** T25 Cài đặt. Cả trang chỉ dành cho thương lái. H17 Đổi mật khẩu nằm ở AccountController, ai dùng CRM cũng đổi được của mình. */
 class SettingsController extends CrmController
 {
     private const TIME = ['required', 'date_format:H:i'];
@@ -36,7 +36,7 @@ class SettingsController extends CrmController
             'media_retention_months' => ['required', 'integer', 'min:1', 'max:24'],
             'video_max_mb' => ['required', 'integer', 'min:10', 'max:1000'],
         ], [
-            'close_alert_time.after_or_equal' => 'Giờ báo sạp chưa chốt ca phải bằng hoặc sau giờ nhắc chốt ca.',
+            'close_alert_time.after_or_equal' => 'Giờ báo vựa chưa chốt ca phải bằng hoặc sau giờ nhắc chốt ca.',
         ]);
 
         $before = MarketSettings::all();

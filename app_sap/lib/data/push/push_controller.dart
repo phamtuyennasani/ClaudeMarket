@@ -89,7 +89,7 @@ enum PushToggleResult {
   notSaved,
 }
 
-/// Thông báo đẩy của app sạp.
+/// Thông báo đẩy của app vựa.
 ///
 /// - Đăng nhập xong (và mỗi lần mở app khi đang đăng nhập): xin quyền hiện thông báo, gửi mã nhận
 ///   thông báo của máy (FID) cho máy chủ (`PUT /me/push-installations/{mã cài đặt}`). Firebase cấp mã

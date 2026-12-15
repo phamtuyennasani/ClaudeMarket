@@ -1,25 +1,58 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
 import '../../core/riverpod.dart';
+import '../../core/theme.dart';
+import '../../data/offline/network.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
+import '../../widgets/customer_avatar.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import 'customers_api.dart';
 import 'customers_data.dart';
+import 'widgets/customer_widgets.dart';
+
+/// Ảnh khách chọn trên máy tối đa 5 MB, như máy chủ nhận (`POST /customers/{id}/image`).
+const kCustomerPhotoMaxBytes = 5 * 1024 * 1024;
+
+typedef PickPhoto = Future<XFile?> Function(ImageSource source);
+
+/// Chụp hoặc chọn một ảnh khách, thu nhỏ còn cạnh dài 1600 điểm ảnh ngay trên máy.
+/// Bài thử thay bằng ảnh giả ([CustomerPhotoPicker.debugSet]).
+final customerPhotoPickerProvider =
+    NotifierProvider<CustomerPhotoPicker, PickPhoto>(CustomerPhotoPicker.new);
+
+class CustomerPhotoPicker extends Notifier<PickPhoto> {
+  @override
+  PickPhoto build() =>
+      (source) => ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+
+  @visibleForTesting
+  void debugSet(PickPhoto pick) => state = pick;
+}
 
 /// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
 /// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
 /// Hộp sửa còn có nút ngừng khách, hoặc mở lại khách đã ngừng (`is_active`).
+///
+/// Ô "Ảnh khách" (không bắt buộc): chụp hoặc chọn một ảnh, lưu khách xong thì app gửi ảnh
+/// (`POST /customers/{id}/image`), bấm "Bỏ ảnh" thì gửi `DELETE`. Ảnh cần mạng nên mất mạng
+/// thì chưa chọn được; khách đã lưu mà ảnh chưa gửi được thì hộp vẫn mở để thử lại hoặc bỏ ảnh.
 ///
 /// Mất mạng thì khách mới được ghi trên máy với mã tạm ([WholesaleCustomer.isLocal]), có mạng
 /// app tự gửi. [pending] là giao dịch thêm khách còn trên máy mà chưa tới máy chủ: hộp mở sẵn
@@ -113,6 +146,104 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
   /// Máy chủ từ chối ngừng hoặc mở lại (khách còn nợ, mất mạng).
   String? _activeError;
 
+  /// Ảnh vừa chụp hoặc chọn trên máy, chưa gửi.
+  XFile? _photo;
+  Uint8List? _photoBytes;
+
+  /// Bấm "Bỏ ảnh" khi khách đang có ảnh trên máy chủ.
+  bool _dropPhoto = false;
+
+  /// Lỗi chọn ảnh, hoặc khách đã lưu mà ảnh chưa gửi được.
+  String? _photoError;
+
+  /// Khách đã thêm ở lần bấm trước mà ảnh chưa gửi được: bấm lại thì sửa khách này và gửi lại ảnh,
+  /// không thêm khách thứ hai.
+  WholesaleCustomer? _created;
+
+  /// Hộp có ô ảnh: thêm khách mới hoặc sửa khách đã lên máy chủ (khách chờ gửi chưa có mã thật).
+  bool get _photoAllowed =>
+      widget.pending == null && !(widget.edit?.isLocal ?? false);
+
+  /// Ảnh đang có trên máy chủ và vẫn giữ.
+  String? get _serverPhoto =>
+      _dropPhoto ? null : (_created?.imageUrl ?? widget.edit?.imageUrl);
+
+  bool get _hasPhoto => _photoBytes != null || _serverPhoto != null;
+
+  bool get _photoChanged => _photoBytes != null || _dropPhoto;
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    if (widget.saving.value) return;
+    final XFile? file;
+    try {
+      file = await ref.read(customerPhotoPickerProvider)(source);
+    } on Exception {
+      if (mounted) {
+        setState(
+          () => _photoError =
+              'Không mở được máy ảnh hoặc thư viện ảnh. Kiểm tra quyền của app trong Cài đặt.',
+        );
+      }
+      return;
+    }
+    if (file == null) return;
+    final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } on Exception {
+      if (mounted) setState(() => _photoError = 'Không đọc được ảnh đã chọn.');
+      return;
+    }
+    if (!mounted) return;
+    if (bytes.length > kCustomerPhotoMaxBytes) {
+      setState(() => _photoError = 'Ảnh khách tối đa 5 MB. Chọn ảnh khác.');
+      return;
+    }
+    setState(() {
+      _photo = file;
+      _photoBytes = bytes;
+      _dropPhoto = false;
+      _photoError = null;
+    });
+  }
+
+  void _removePhoto() {
+    if (widget.saving.value) return;
+    setState(() {
+      _photo = null;
+      _photoBytes = null;
+      _dropPhoto = (_created?.imageUrl ?? widget.edit?.imageUrl) != null;
+      _photoError = null;
+    });
+  }
+
+  /// Gửi ảnh mới hoặc lệnh bỏ ảnh cho khách [saved] vừa lưu. Trả khách kèm ảnh mới,
+  /// hoặc `null` khi gửi lỗi (lỗi ghi vào [_photoError]).
+  Future<WholesaleCustomer?> _sendPhoto(
+    CustomerActions actions,
+    WholesaleCustomer saved,
+  ) async {
+    final bytes = _photoBytes;
+    try {
+      final name = _photo?.name ?? '';
+      return await actions.setCustomerImage(
+        saved.id,
+        data: bytes == null ? null : Stream.value(bytes),
+        length: bytes?.length ?? 0,
+        filename: name.isEmpty ? 'anh-khach.jpg' : name,
+      );
+    } on ApiException catch (e) {
+      _photoError =
+          'Đã lưu khách, chưa gửi được ảnh: ${e.fieldError('image') ?? e.message} '
+          'Bấm lưu lần nữa để gửi lại, hoặc bỏ ảnh.';
+    } catch (e) {
+      _photoError =
+          'Đã lưu khách, chưa gửi được ảnh: ${errorText(e)} '
+          'Bấm lưu lần nữa để gửi lại, hoặc bỏ ảnh.';
+    }
+    return null;
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -189,15 +320,23 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
       });
       return;
     }
+    final photoChanged = _photoAllowed && _photoChanged;
+    if (photoChanged && !ref.read(networkProvider)) {
+      setState(
+        () => _photoError =
+            'Mất mạng nên chưa gửi được ảnh. Bỏ ảnh để lưu khách trước, có mạng thì thêm ảnh sau.',
+      );
+      return;
+    }
     widget.saving.value = true;
     setState(() {
-      _nameError = _phoneError = _noteError = _formError = null;
+      _nameError = _phoneError = _noteError = _formError = _photoError = null;
     });
     final actions = ref.read(customerActionsProvider);
     try {
-      final edit = widget.edit;
+      final edit = widget.edit ?? _created;
       final pending = widget.pending;
-      final saved = pending != null
+      var saved = pending != null
           ? await actions.updatePendingCustomer(
               pending,
               name: name,
@@ -217,6 +356,19 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
               phone: _phone.text,
               note: _note.text,
             );
+      // Mất phản hồi lúc thêm nên khách nằm trong hàng chờ (mã tạm): ảnh không gửi được, bỏ ảnh.
+      if (photoChanged && !saved.isLocal) {
+        final withPhoto = await _sendPhoto(actions, saved);
+        if (!mounted) return;
+        if (withPhoto == null) {
+          widget.saving.value = false;
+          setState(() {
+            if (widget.edit == null) _created = saved;
+          });
+          return;
+        }
+        saved = withPhoto;
+      }
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ApiException catch (e) {
@@ -241,6 +393,99 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
       widget.saving.value = false;
       setState(() => _formError = errorText(e));
     }
+  }
+
+  /// Ô "Ảnh khách": ảnh tròn (hoặc ô máy ảnh khi chưa có) cạnh các nút chụp, chọn, bỏ ảnh.
+  Widget _photoBlock({required bool tablet}) {
+    final online = ref.watch(networkProvider);
+    final has = _hasPhoto;
+    final size = tablet ? 72.0 : 64.0;
+    final canPick = online;
+    final hint =
+        _photoError ??
+        (!online
+            ? 'Mất mạng: có mạng lại mới thêm hoặc đổi ảnh được.'
+            : _photoBytes != null
+            ? 'Ảnh mới, lưu khách thì app gửi ảnh lên.'
+            : _dropPhoto
+            ? 'Lưu thay đổi thì bỏ ảnh của khách.'
+            : has
+            ? 'Ảnh đang dùng của khách.'
+            : 'Không bắt buộc. Có ảnh thì dễ nhận mặt khách lúc bán.');
+    final initials = _initial?.initials ?? '';
+    final avatar = has
+        ? CustomerAvatar(
+            initials: initials,
+            url: _photoBytes == null ? _serverPhoto : null,
+            bytes: _photoBytes,
+            size: size,
+          )
+        : Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: AppColors.primaryTint,
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.primaryRing),
+            ),
+            alignment: Alignment.center,
+            child: AppIcon(
+              AppIcons.camera,
+              size: size * 0.4,
+              color: AppColors.primaryText,
+            ),
+          );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          label: has ? 'Ảnh khách' : 'Chưa có ảnh khách',
+          image: has,
+          child: avatar,
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const FieldLabel('Ảnh khách'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  CompactButton(
+                    key: const ValueKey('customer-photo-camera'),
+                    label: 'Chụp ảnh',
+                    icon: AppIcons.camera,
+                    height: 38,
+                    onPressed: canPick
+                        ? () => _pickPhoto(ImageSource.camera)
+                        : null,
+                  ),
+                  CompactButton(
+                    key: const ValueKey('customer-photo-gallery'),
+                    label: has ? 'Chọn ảnh khác' : 'Chọn ảnh',
+                    height: 38,
+                    onPressed: canPick
+                        ? () => _pickPhoto(ImageSource.gallery)
+                        : null,
+                  ),
+                  if (has)
+                    CompactButton(
+                      key: const ValueKey('customer-photo-remove'),
+                      label: 'Bỏ ảnh',
+                      tone: CompactTone.dangerOutline,
+                      height: 38,
+                      onPressed: _removePhoto,
+                    ),
+                ],
+              ),
+              FieldHint(hint, error: _photoError != null),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -319,12 +564,19 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     final activeBlock = [
       if (edit != null) ...[const SizedBox(height: 14), _activeBlock(edit)],
     ];
+    final photo = [
+      if (_photoAllowed) ...[
+        _photoBlock(tablet: tablet),
+        SizedBox(height: tablet ? 14 : 12),
+      ],
+    ];
 
     if (tablet) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 1.5),
+          ...photo,
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -344,6 +596,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ...photo,
         nameField,
         const SizedBox(height: 11.5),
         phoneField,

@@ -213,7 +213,7 @@ tải trang đầu khi mở, cuộn còn cách cuối khoảng 400 điểm thì 
 
 ## Icon và tên app
 
-Tên hiện dưới icon là **Sạp Rau Củ**: `CFBundleDisplayName` trong `ios/Runner/Info.plist`,
+Tên hiện dưới icon là **Nông Sản Số**: `CFBundleDisplayName` trong `ios/Runner/Info.plist`,
 `android:label` trong `android/app/src/main/AndroidManifest.xml`, `title` trong `lib/main.dart`
 và `web/manifest.json`. Mã gói (`app_sap`) giữ nguyên.
 

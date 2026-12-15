@@ -7,11 +7,13 @@ import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/riverpod.dart';
 import '../../core/theme.dart';
+import '../../data/transfer_qr.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/transfer_qr.dart';
 import 'orders_api.dart';
 import 'orders_data.dart';
 import 'return_offline.dart';
@@ -292,6 +294,16 @@ class OrderDetailBody extends StatelessWidget {
               SummaryLine('Khách đã trả hàng', money(sale.returnedAmount)),
           ],
         ),
+        if (sale.transfer case final transfer?) ...[
+          gap,
+          TransferStatusNote(
+            status: transfer,
+            target: TransferTarget.sale(sale.id),
+            code: sale.code,
+            subtitle: sale.customerLabel,
+            canShowQr: at == null,
+          ),
+        ],
         if (sale.returns.isNotEmpty) ...[gap, _ReturnsList(sale: sale)],
         if (readOnly) ...[
           if (tablet) ...[gap, Callout(readOnlyNote(sale, short: true))],

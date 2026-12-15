@@ -74,12 +74,12 @@ class ShiftController extends ApiController
             'stats' => [
                 'orders_count' => $stats['orders_count'],
                 'revenue' => $stats['revenue'],
-                // Tiền đã thu là số sạp nộp về đầu mối: tiền bán hàng cộng thu nợ cũ, trừ tiền trả lại khách.
+                // Tiền đã thu là số vựa nộp về thương lái: tiền bán hàng cộng thu nợ cũ, trừ tiền trả lại khách.
                 'collected' => $stats['collected'],
                 'sales_paid' => $stats['sales_paid'],
                 'debt_collected' => $stats['debt_collected'],
                 'cash_refunded' => $stats['cash_refunded'],
-                // Hai phần của tiền đã thu: tiền mặt sạp cầm và tiền khách chuyển khoản.
+                // Hai phần của tiền đã thu: tiền mặt vựa cầm và tiền khách chuyển khoản.
                 'cash_collected' => $stats['cash_collected'],
                 'transfer_collected' => $stats['transfer_collected'],
             ],
@@ -93,11 +93,34 @@ class ShiftController extends ApiController
                 'packaging_label' => $lot->packaging_label,
                 'book_qty' => Qty::num($lot->remaining_qty),
             ])->all(),
+            // Khoản chi đã lưu nháp trong ca (máy nào lưu cũng được), để app điền sẵn.
+            'expense_draft' => Present::expenseDraft($shift->loadMissing('draftSaver')),
         ]);
     }
 
     /**
-     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được, cùng các khoản sạp chi trong ca.
+     * Lưu nháp các khoản chi của ca đang mở, chưa chốt. App gửi đủ các khoản đang nhập (cùng dạng `expenses`
+     * của lệnh chốt), lần lưu sau thay cả bản nháp; gửi rỗng là bỏ hết.
+     */
+    public function saveExpenseDraft(Request $request): JsonResponse
+    {
+        /** @var array{expenses: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>} $data */
+        $data = $request->validate([
+            'expenses' => ['present', 'array', 'max:50'],
+            'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
+            // Nháp chưa bắt tên khoản khác: lúc chốt mới bắt.
+            'expenses.*.name' => ['nullable', 'string', 'max:100'],
+            'expenses.*.amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'expenses.*.note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $shift = $this->shifts->saveExpenseDraft($this->stall($request), $this->user($request), $data['expenses']);
+
+        return response()->json(['data' => Present::expenseDraft($shift)]);
+    }
+
+    /**
+     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được, cùng các khoản vựa chi trong ca.
      * Nếu sổ đã đổi vì có đơn mới, máy chủ trả 409 STOCK_CHANGED kèm các lô cần đếm lại.
      */
     public function close(Request $request): JsonResponse
@@ -109,7 +132,7 @@ class ShiftController extends ApiController
             'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.counted_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.note' => ['nullable', 'string', 'max:500'],
-            // Các khoản sạp chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
+            // Các khoản vựa chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
             'expenses' => ['nullable', 'array', 'max:50'],
             'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
             'expenses.*.name' => ['nullable', 'required_if:expenses.*.kind,other', 'string', 'max:100'],

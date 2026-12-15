@@ -35,7 +35,7 @@ class OfflineController extends ApiController
             ->where('stall_id', $stall->id)
             ->where('remaining_qty', '>', 0)
             ->whereHas('product', fn ($query) => $query->where('is_active', true))
-            ->with(['product.packagings', 'receipt'])
+            ->with(['product.packagings', 'receipt', 'supplier'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -79,12 +79,12 @@ class OfflineController extends ApiController
     }
 
     /**
-     * Phiếu chờ nhận của sạp như `GET /receipts/{id}` (kèm giá gợi ý). Mỗi dòng thêm:
+     * Phiếu chờ nhận của vựa như `GET /receipts/{id}`. Mỗi dòng thêm:
      * - `product`: sản phẩm kèm các quy cách đang dùng, để app thêm sản phẩm chưa còn hàng
      *   vào danh mục bán;
-     * - `lot_preview`: lô sẽ sinh ra khi nhận đủ số trên phiếu, cùng dạng một lô của
-     *   `products.*.lots` (mã lô là số âm của mã dòng). App đổi số còn và giá theo số sạp
-     *   nhận thật trên máy.
+     * - `lot_preview`: lô sẽ sinh ra khi nhận đủ số trên phiếu với giá bán thương lái nhập sẵn
+     *   (không có thì chưa có giá), cùng dạng một lô của `products.*.lots` (mã lô là số âm
+     *   của mã dòng). App đổi số còn và giá theo số vựa nhận thật trên máy.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -93,12 +93,12 @@ class OfflineController extends ApiController
         $receipts = Receipt::query()
             ->where('stall_id', $stall->id)
             ->where('status', ReceiptStatus::Waiting)
-            ->with(['lines.product.packagings', 'lots'])
+            ->with(['lines.product.packagings', 'lines.supplier', 'lots'])
             ->orderBy('id')
             ->get();
 
         return $receipts->map(function (Receipt $receipt): array {
-            $data = ReceiptController::withSuggestedPrices($receipt, Present::receipt($receipt, detail: true));
+            $data = Present::receipt($receipt, detail: true);
             $lines = $receipt->lines->keyBy('id');
 
             foreach ($data['lines'] as $i => $line) {
@@ -118,12 +118,7 @@ class OfflineController extends ApiController
                         'base_qty' => Qty::num($p->base_qty),
                     ])->all(),
                 ];
-                $data['lines'][$i]['lot_preview'] = $this->lotPreview(
-                    $receipt,
-                    $model,
-                    $line['suggested_default_sale_price'] ?? null,
-                    $packagings,
-                );
+                $data['lines'][$i]['lot_preview'] = $this->lotPreview($receipt, $model, $model->default_sale_price, $packagings);
             }
 
             return $data;
@@ -161,6 +156,7 @@ class OfflineController extends ApiController
         ]);
         $lot->setRelation('product', $line->product);
         $lot->setRelation('receipt', $receipt);
+        $lot->setRelation('supplier', $line->supplier);
 
         return SellController::lotEntries(collect([$lot]), $packagings)[0];
     }

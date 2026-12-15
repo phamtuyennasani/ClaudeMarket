@@ -21,7 +21,7 @@ class StockPagesTest extends CrmWebTestCase
                 'lots_count' => 3, 'stalls_count' => 1, 'products_count' => 3,
                 'aging_lots_count' => 1, 'aging_top' => ['stall' => 'Sạp A1', 'count' => 1],
                 'totals' => [['unit' => 'kg', 'qty' => 222]],
-                // Chủ đầu mối thấy giá vốn; ba lô có sẵn chưa nhập giá vốn nên chưa có giá trị.
+                // Thương lái thấy giá vốn; ba lô có sẵn chưa nhập giá vốn nên chưa có giá trị.
                 'cost_value' => 0, 'missing_cost_count' => 3,
             ])
             ->where('groups.0.stall.code', 'A1')
@@ -34,7 +34,7 @@ class StockPagesTest extends CrmWebTestCase
             ->where('groups.0.lots.0.sold_amount', 680000)
             ->where('groups.0.lots.0.default_sale_price', 340000)
             ->where('groups.0.lots.0.bao_price', 295000)
-            // 2 thùng bán 680.000đ, giá báo 295.000đ một thùng.
+            // 2 thùng bán 680.000đ, giá cho lái 295.000đ một thùng.
             ->where('groups.0.lots.0.stall_profit', 90000)
             ->where('groups.0.lots.0.cost_price', null)
             ->where('lot', null));
@@ -88,7 +88,7 @@ class StockPagesTest extends CrmWebTestCase
         $this->get('/stock?lot='.$this->lots['Cà tím']->id)->assertNotFound();
         $this->get('/stock?stall_id='.$this->stall->id)->assertNotFound();
 
-        // Chủ đầu mối thấy giá vốn và lợi nhuận đầu mối của lô: 5 bịch, giá báo 80.000đ, giá vốn 60.000đ.
+        // Thương lái thấy giá vốn và lợi nhuận thương lái của lô: 5 bịch, giá cho lái 80.000đ, giá vốn 60.000đ.
         $this->signIn($this->admin)->get('/stock?stall_id='.$this->stallB->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('groups.0.lots.0.cost_price', 60000)
             ->where('groups.0.lots.0.hub_profit', 100000));
@@ -100,13 +100,13 @@ class StockPagesTest extends CrmWebTestCase
 
         $this->signIn($this->admin)->act('put', '/stock/lots/'.$lot->id.'/default-price', ['default_sale_price' => 99000])
             ->assertRedirect('/')
-            ->assertSessionHas('success', 'Đã đổi giá bán mặc định và báo cho sạp.');
+            ->assertSessionHas('success', 'Đã đổi giá bán mặc định và báo cho vựa.');
 
         $this->assertSame(99000, $lot->refresh()->default_sale_price);
         $this->assertSame(1, $this->notified($this->staff, 'lot.default_price_changed'));
         $this->assertDatabaseHas('activity_logs', ['action' => 'lot.default_price_changed', 'user_id' => $this->admin->id, 'before_text' => '95.000đ', 'after_text' => '99.000đ']);
 
-        // Gửi lại đúng giá đang có: không ghi nhật ký, không báo sạp lần nữa.
+        // Gửi lại đúng giá đang có: không ghi nhật ký, không báo vựa lần nữa.
         $this->act('put', '/stock/lots/'.$lot->id.'/default-price', ['default_sale_price' => 99000])->assertSessionHas('success', 'Giá bán mặc định không đổi.');
         $this->assertSame(1, $this->notified($this->staff, 'lot.default_price_changed'));
 
@@ -170,7 +170,7 @@ class StockPagesTest extends CrmWebTestCase
             ->where('adjustments.data.0.delta_qty', -20)
             ->where('adjustments.data.0.after_qty', 60)
             ->where('adjustments.data.0.note', 'Dập hỏng một thùng')
-            ->where('adjustments.data.0.user', 'Chủ đầu mối')
+            ->where('adjustments.data.0.user', 'Thương lái')
             ->where('can_create', true)
             ->missing('lots'));
 

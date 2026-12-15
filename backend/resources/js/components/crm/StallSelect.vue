@@ -4,26 +4,26 @@ import { computed } from 'vue';
 import Combobox from '@/components/crm/Combobox.vue';
 import type { ComboOption } from '@/components/crm/Combobox.vue';
 
-// Ô chọn sạp, lấy danh sách sạp trong phạm vi từ dữ liệu khung. Dùng cho ô lọc và cho biểu mẫu.
+// Ô chọn vựa, lấy danh sách vựa trong phạm vi từ dữ liệu khung. Dùng cho ô lọc và cho biểu mẫu.
 // Dựng trên Combobox để có ô tìm và bảng chọn giống mọi ô chọn khác của CRM.
 
 const props = withDefaults(
     defineProps<{
         modelValue: number | string | null | undefined;
-        /** Dòng "Tất cả sạp"; bỏ trống khi bắt buộc chọn một sạp. */
+        /** Dòng "Tất cả vựa"; bỏ trống khi bắt buộc chọn một vựa. */
         allLabel?: string | null;
-        /** Chữ hiện khi chưa chọn sạp, dùng ở biểu mẫu bắt buộc chọn. */
+        /** Chữ hiện khi chưa chọn vựa, dùng ở biểu mẫu bắt buộc chọn. */
         placeholder?: string;
-        /** Chỉ cho chọn sạp đang hoạt động. */
+        /** Chỉ cho chọn vựa đang hoạt động. */
         activeOnly?: boolean;
-        /** Hiện ô mã sạp màu xanh ở đầu ô chọn, như bộ mẫu. */
+        /** Hiện ô mã vựa màu xanh ở đầu ô chọn, như bộ mẫu. */
         chip?: boolean;
         invalid?: boolean;
         disabled?: boolean;
     }>(),
     {
-        allLabel: 'Tất cả sạp',
-        placeholder: 'Chọn sạp',
+        allLabel: 'Tất cả vựa',
+        placeholder: 'Chọn vựa',
         activeOnly: false,
         chip: false,
         invalid: false,
@@ -68,7 +68,7 @@ const picked = computed(
         :model-value="value"
         :options="options"
         :placeholder="allLabel ?? placeholder"
-        search-label="Tìm sạp"
+        search-label="Tìm vựa"
         :clearable="allLabel !== null"
         :invalid="invalid"
         :disabled="disabled"

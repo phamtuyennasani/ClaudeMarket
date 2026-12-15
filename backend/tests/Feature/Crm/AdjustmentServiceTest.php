@@ -35,13 +35,13 @@ class AdjustmentServiceTest extends CrmTestCase
     {
         $lot = $this->lotOf($this->receipt(), 'Cà tím');
 
-        $adjustment = $this->service->create($this->admin, $lot->id, -2, 'Sạp tích nhầm 2 thùng');
+        $adjustment = $this->service->create($this->admin, $lot->id, -2, 'Vựa tích nhầm 2 thùng');
 
         // 2 thùng 20 kg là 40 kg trên sổ.
         $this->assertSame(200000, $adjustment->before_qty);
         $this->assertSame(-40000, $adjustment->delta_qty);
         $this->assertSame(160000, $adjustment->after_qty);
-        $this->assertSame('Sạp tích nhầm 2 thùng', $adjustment->note);
+        $this->assertSame('Vựa tích nhầm 2 thùng', $adjustment->note);
         $this->assertSame($this->admin->id, $adjustment->user_id);
         $this->assertSame($this->stall->id, $adjustment->stall_id);
 
@@ -81,7 +81,7 @@ class AdjustmentServiceTest extends CrmTestCase
         $this->assertSame(404, $notFound->status);
 
         // Giảm đúng hết tồn thì được.
-        $this->service->create($this->admin, $lot->id, -10, 'Trả cả lô về đầu mối');
+        $this->service->create($this->admin, $lot->id, -10, 'Trả cả lô về thương lái');
         $this->assertSame(0, $lot->refresh()->remaining_qty);
         $this->assertSame(0, $lot->netReceivedQty());
         $this->assertSame(1, StockAdjustment::query()->count());
@@ -123,7 +123,7 @@ class AdjustmentServiceTest extends CrmTestCase
 
         try {
             $this->service->create($scoped, $lot->id, -1, 'Thử');
-            $this->fail('Nhân viên ngoài phạm vi sạp lẽ ra không điều chỉnh được.');
+            $this->fail('Nhân viên ngoài phạm vi vựa lẽ ra không điều chỉnh được.');
         } catch (NotFoundHttpException) {
             $this->assertSame(0, StockAdjustment::query()->count());
             $this->assertSame(200000, $lot->refresh()->remaining_qty);

@@ -16,12 +16,12 @@ import { IconEdit, IconPlus, IconUsers } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
 import type { CustomerRow, Paged } from '@/types';
 
-// T12 Khách sỉ và công nợ của sạp. Đầu mối tạo và sửa khách thay sạp được; công nợ và thu nợ chỉ xem.
+// T12 Khách sỉ và công nợ của vựa. Thương lái tạo và sửa khách thay vựa được; công nợ và thu nợ chỉ xem.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Công nợ' },
-            { title: 'Khách của sạp', href: '/customers' },
+            { title: 'Khách của vựa', href: '/customers' },
         ],
     },
 });
@@ -69,11 +69,11 @@ onMounted(() => {
 </script>
 
 <template>
-    <Head title="Công nợ khách của sạp" />
+    <Head title="Công nợ khách của vựa" />
 
     <PageHeader
-        title="Khách sỉ và công nợ của sạp"
-        :description="`Tổng ${moneyShort(totalDebt)}, ${totalOwing} khách sỉ đang nợ. Đầu mối tạo và sửa khách sỉ thay sạp được; công nợ và thu nợ chỉ xem.`"
+        title="Khách sỉ và công nợ của vựa"
+        :description="`Tổng ${moneyShort(totalDebt)}, ${totalOwing} khách sỉ đang nợ. Thương lái tạo và sửa khách sỉ thay vựa được; công nợ và thu nợ chỉ xem.`"
     >
         <button
             v-if="mayEdit"
@@ -127,7 +127,7 @@ onMounted(() => {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -168,7 +168,7 @@ onMounted(() => {
             :filtered="filters.active.value"
             :icon="IconUsers"
             title="Chưa có khách sỉ nào"
-            description="Khách sỉ do sạp tạo trên ứng dụng, hoặc đầu mối tạo thay tại đây."
+            description="Khách sỉ do vựa tạo trên ứng dụng, hoặc thương lái tạo thay tại đây."
             @reset="filters.reset()"
         >
             <button
@@ -187,7 +187,7 @@ onMounted(() => {
                 <thead>
                     <tr>
                         <th>Khách</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Điện thoại</th>
                         <th class="r">Nợ hiện tại</th>
                         <th>Lần thu gần nhất</th>

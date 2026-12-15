@@ -128,7 +128,7 @@ class ShiftScreen extends ConsumerWidget {
       tab: NavTab.shift,
       title: 'Ca làm việc',
       subtitle: tablet
-          ? 'Ca tự mở sau khi chốt ca trước. Sạp chốt ca vào buổi sáng.'
+          ? 'Ca tự mở sau khi chốt ca trước. Vựa chốt ca vào buổi sáng.'
           : 'Ca tự mở sau khi chốt ca trước',
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
@@ -162,7 +162,7 @@ class _ShiftData {
 
 void _startClosing(BuildContext context) => context.go('/ca/chot');
 
-/// Sạp chốt ca vào sáng hôm sau: ca mang ngày hôm nay thì sáng mai mới chốt được.
+/// Vựa chốt ca vào sáng hôm sau: ca mang ngày hôm nay thì sáng mai mới chốt được.
 String _closeNote(DateTime workDate) {
   final today = DateUtils.dateOnly(DateTime.now());
   return DateUtils.dateOnly(workDate).isBefore(today)
@@ -212,14 +212,14 @@ List<ShiftStat> _stats(ShiftStats s, {required bool tablet}) => [
     money(s.collected),
     '${tablet ? 'cộng' : 'gồm'} ${money(s.debtCollected)} thu nợ',
   ),
-  ShiftStat('Lợi nhuận của sạp', money(s.profit), 'doanh thu trừ giá báo'),
+  ShiftStat('Lợi nhuận của vựa', money(s.profit), 'doanh thu trừ giá cho lái'),
 ];
 
-/// Lô chưa có giá báo chưa được tính vào lợi nhuận.
+/// Lô chưa có giá cho lái chưa được tính vào lợi nhuận.
 Widget? _missingBaoNote(ShiftStats s) => s.lotsMissingBaoPrice > 0
     ? Callout(
-        'Lợi nhuận chưa tính ${s.lotsMissingBaoPrice} lô chưa có giá báo. '
-        'Đầu mối nhập giá báo xong thì số này tự cập nhật.',
+        'Lợi nhuận chưa tính ${s.lotsMissingBaoPrice} lô chưa có giá cho lái. '
+        'Thương lái về giá cho lái xong thì số này tự cập nhật.',
         tone: CalloutTone.warn,
       )
     : null;
@@ -238,7 +238,7 @@ const _confirmedTag = StatusTag(
   dot: true,
 );
 
-/// Nhãn của ca đã chốt: chờ đầu mối xác nhận hay đã xác nhận.
+/// Nhãn của ca đã chốt: chờ thương lái xác nhận hay đã xác nhận.
 /// Máy chủ cũ chưa trả `confirm_status` thì vẫn ghi "Đã chốt".
 StatusTag _closedTagOf(ShiftInfo s) => s.isConfirmed
     ? _confirmedTag
@@ -408,7 +408,7 @@ class _PhoneHistoryRow extends StatelessWidget {
           if (shift.isConfirmed && shift.confirmNote != null) ...[
             const SizedBox(height: 2),
             Text(
-              'Ghi chú của đầu mối: ${shift.confirmNote}',
+              'Ghi chú của thương lái: ${shift.confirmNote}',
               style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
             ),
           ],
@@ -567,7 +567,7 @@ class _TabletBody extends StatelessWidget {
 }
 
 /// Ô "Tiền nộp" của bảng ca trước: chờ xác nhận thì ghi tiền phải nộp, đã xác nhận
-/// thì ghi tiền đầu mối thực nhận, kèm dòng "thiếu ..." khi hai số khác nhau.
+/// thì ghi tiền thương lái thực nhận, kèm dòng "thiếu ..." khi hai số khác nhau.
 class _HandInCell extends StatelessWidget {
   const _HandInCell({required this.shift});
   final ShiftInfo shift;

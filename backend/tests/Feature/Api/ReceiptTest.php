@@ -56,10 +56,37 @@ class ReceiptTest extends MarketTestCase
 
         $this->getJson('/api/v1/me/badges')->assertOk()->assertJsonPath('receipts_todo', 1);
 
-        // Gợi ý giá bán mặc định lấy từ lô gần nhất cùng sản phẩm, cùng quy cách.
+        // Thương lái không nhập giá bán thì phiếu không có giá, kể cả khi vựa đã có lô su su giá 95.000.
         $this->getJson('/api/v1/receipts/'.$this->receipt->id)
             ->assertOk()
-            ->assertJsonPath('data.lines.0.suggested_default_sale_price', 95000);
+            ->assertJsonPath('data.lines.0.default_sale_price', null)
+            ->assertJsonMissingPath('data.lines.0.suggested_default_sale_price');
+    }
+
+    public function test_default_sale_price_is_optional_when_receiving(): void
+    {
+        // Thương lái nhập sẵn giá cho bắp cải, hai dòng còn lại để trống.
+        $this->receipt->lines()->where('product_id', $this->products['Bắp cải']->id)->update(['default_sale_price' => 12000]);
+
+        $lines = $this->lines(['Su su' => [50, 98000], 'Cà tím' => [30, 0], 'Bắp cải' => [400, 0]]);
+        unset($lines[1]['default_sale_price']);
+        $lines[2]['default_sale_price'] = null;
+
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', ['lines' => $lines])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'received');
+
+        $lots = Lot::query()->where('receipt_id', $this->receipt->id)->get()->keyBy('product_id');
+        // Vựa gõ giá thì lấy giá vựa; không gõ thì giữ giá thương lái, không có thì lô chưa có giá.
+        $this->assertSame(98000, $lots[$this->products['Su su']->id]->default_sale_price);
+        $this->assertNull($lots[$this->products['Cà tím']->id]->default_sale_price);
+        $this->assertSame(12000, $lots[$this->products['Bắp cải']->id]->default_sale_price);
+
+        // Lô chưa có giá vẫn bán được, giá gợi ý trống để vựa nhập tay.
+        $lot = collect($this->getJson('/api/v1/sell/products/'.$this->products['Cà tím']->id)->json('lots'))
+            ->firstWhere('id', $lots[$this->products['Cà tím']->id]->id);
+        $this->assertNull($lot['default_sale_price']);
+        $this->assertNull($lot['sale_options'][0]['suggested_price']);
     }
 
     public function test_receiving_short_creates_lots_caps_over_delivery_and_waits_for_the_wholesaler(): void
@@ -71,13 +98,13 @@ class ReceiptTest extends MarketTestCase
             'lines' => $this->lines(['Su su' => [55, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [380, 12000]]),
         ])->assertOk()
             ->assertJsonPath('data.status', 'short')
-            ->assertJsonPath('data.status_label', 'Cần nhập giá báo')
+            ->assertJsonPath('data.status_label', 'Cần về giá cho lái')
             ->assertJsonPath('data.app_state', 'needs_bao_price')
             ->assertJsonPath('data.short_lines_count', 1)
             ->assertJsonPath('data.bao_missing_count', 3)
             ->assertJsonPath('data.lines.0.received_qty', 50)
             ->assertJsonPath('data.lines.2.short_qty', 20)
-            // Nhận 13:42 ngày 08/12 thì hạn giá báo là hết ngày 10/12.
+            // Nhận 13:42 ngày 08/12 thì hạn giá cho lái là hết ngày 10/12.
             ->assertJsonPath('data.bao_price_due_at', '2026-12-10T23:59:59+07:00');
 
         $lots = Lot::query()->where('receipt_id', $this->receipt->id)->get()->keyBy('product_id');
@@ -85,14 +112,38 @@ class ReceiptTest extends MarketTestCase
         $this->assertSame(600000, $lots[$this->products['Cà tím']->id]->remaining_qty);
         $this->assertSame(380000, $lots[$this->products['Bắp cải']->id]->remaining_qty);
 
-        // Tồn bán được tăng ngay, đầu mối nhận thông báo thiếu hàng.
+        // Tồn bán được tăng ngay, thương lái nhận thông báo thiếu hàng.
         $this->getJson('/api/v1/sell/products')->assertOk()->assertJsonPath('data.0.lots_count', 2);
         $this->assertSame('receipt.short', $admin->notifications()->firstOrFail()->data['kind']);
 
-        // Sạp không nhận lại lần hai.
+        // Vựa không nhận lại lần hai.
         $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', [
             'lines' => $this->lines(['Su su' => [50, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [400, 12000]]),
         ])->assertStatus(409)->assertJsonPath('code', 'RECEIPT_NOT_WAITING');
+    }
+
+    public function test_short_line_keeps_the_stall_note_and_the_wholesaler_sees_it(): void
+    {
+        $admin = User::factory()->create();
+        $admin->forceFill(['role' => UserRole::Admin])->save();
+
+        $lines = $this->lines(['Su su' => [50, 95000], 'Cà tím' => [28, 340000], 'Bắp cải' => [400, 12000]]);
+        $lines[1]['note'] = 'Xe giao thiếu 2 thùng, tài xế đã ký';
+
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', ['lines' => $lines])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'short')
+            ->assertJsonPath('data.lines.0.stall_note', null)
+            ->assertJsonPath('data.lines.1.stall_note', 'Xe giao thiếu 2 thùng, tài xế đã ký');
+
+        $this->getJson('/api/v1/receipts/'.$this->receipt->id)
+            ->assertOk()
+            ->assertJsonPath('data.lines.1.stall_note', 'Xe giao thiếu 2 thùng, tài xế đã ký');
+
+        $this->assertSame(
+            'PN-081226-03, Sạp A1: thiếu 1 trên 3 dòng, chờ xác nhận. Ghi chú của vựa: Cà tím: Xe giao thiếu 2 thùng, tài xế đã ký.',
+            $admin->notifications()->firstOrFail()->data['body'],
+        );
     }
 
     public function test_every_line_must_be_checked_and_goods_that_did_not_arrive_make_no_lot(): void
@@ -128,7 +179,7 @@ class ReceiptTest extends MarketTestCase
             ->assertJsonPath('data.bao_missing_count', 1)
             ->assertJsonPath('data.app_state', 'needs_bao_price');
 
-        // Đầu mối chốt dòng Su su: sạp không sửa được nữa, các dòng khác vẫn nhập được.
+        // Thương lái chốt dòng Su su: vựa không sửa được nữa, các dòng khác vẫn nhập được.
         Lot::query()->whereKey($byName['Su su']['lot_id'])->update(['cost_price' => 60000]);
 
         $this->putJson('/api/v1/receipts/'.$this->receipt->id.'/bao-prices', [
@@ -210,7 +261,7 @@ class ReceiptTest extends MarketTestCase
             ->assertJsonPath('message', 'Video tối đa 200 MB.')
             ->assertJsonPath('meta.max_mb', 200);
 
-        // Chủ đầu mối hạ xuống 50 MB ở trang Cài đặt: video 60 MB bị từ chối, 40 MB thì nhận.
+        // Thương lái hạ xuống 50 MB ở trang Cài đặt: video 60 MB bị từ chối, 40 MB thì nhận.
         MarketSettings::put(['video_max_mb' => 50]);
 
         $this->post($url, $video(60), ['Accept' => 'application/json'])
@@ -312,7 +363,7 @@ class ReceiptTest extends MarketTestCase
 
         $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('badges.receipts_todo', 1);
 
-        // Phiếu nháp coi như chưa tồn tại với sạp.
+        // Phiếu nháp coi như chưa tồn tại với vựa.
         $this->getJson('/api/v1/receipts/'.$draft->id)
             ->assertNotFound()->assertJsonPath('code', 'RECEIPT_NOT_FOUND');
         $this->postJson('/api/v1/receipts/'.$draft->id.'/receive', [
@@ -322,7 +373,7 @@ class ReceiptTest extends MarketTestCase
             'lines' => [['line_id' => $draft->lines()->firstOrFail()->id, 'bao_price' => 80000]],
         ])->assertNotFound()->assertJsonPath('code', 'RECEIPT_NOT_FOUND');
 
-        // Phiếu đã hủy: sạp mở lại từ thông báo cũ thì được báo rõ là đã hủy.
+        // Phiếu đã hủy: vựa mở lại từ thông báo cũ thì được báo rõ là đã hủy.
         $this->getJson('/api/v1/receipts/'.$cancelled->id)
             ->assertStatus(410)->assertJsonPath('code', 'RECEIPT_CANCELLED');
         $this->getJson('/api/v1/receipts/'.$cancelled->id.'/bao-prices')
@@ -339,7 +390,7 @@ class ReceiptTest extends MarketTestCase
         $revision = $this->getJson('/api/v1/receipts/'.$this->receipt->id)->assertOk()->json('data.revision');
         $this->assertSame(0, $revision);
 
-        // Đầu mối sửa phiếu trong lúc sạp đang kiểm hàng.
+        // Thương lái sửa phiếu trong lúc vựa đang kiểm hàng.
         $this->receipt->forceFill(['revision' => 1])->save();
 
         $payload = ['lines' => $this->lines(['Su su' => [50, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [400, 12000]])];
@@ -352,7 +403,7 @@ class ReceiptTest extends MarketTestCase
         $this->assertSame(0, Lot::query()->where('receipt_id', $this->receipt->id)->count());
         $this->assertSame('waiting', $this->receipt->refresh()->status->value);
 
-        // Sạp tải lại phiếu, gửi đúng phiên bản mới thì nhận được.
+        // Vựa tải lại phiếu, gửi đúng phiên bản mới thì nhận được.
         $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', $payload + ['revision' => 1])
             ->assertOk()
             ->assertJsonPath('data.status', 'received');

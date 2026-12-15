@@ -125,7 +125,7 @@ class DashboardController extends CrmController
     }
 
     /**
-     * Hiện trạng từng sạp: khách nợ, tồn kho, ca đang mở. Mỗi cột chỉ có khi người xem có quyền ở mục đó.
+     * Hiện trạng từng vựa: khách nợ, tồn kho, ca đang mở. Mỗi cột chỉ có khi người xem có quyền ở mục đó.
      *
      * @return array<int, array<string, mixed>>
      */

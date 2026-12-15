@@ -11,11 +11,11 @@ use App\Support\Qty;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Số liệu theo ca: số đơn, doanh thu, tiền đã thu và lợi nhuận của sạp.
+ * Số liệu theo ca: số đơn, doanh thu, tiền đã thu và lợi nhuận của vựa.
  *
  * Doanh thu gồm cả phần ghi nợ, đã trừ hàng trả ghi trong ca.
  * Tiền đã thu = tiền bán + thu nợ − đảo thu nợ − tiền trả lại khi khách trả hàng.
- * Lợi nhuận = doanh thu − giá báo của phần hàng đã bán, chỉ tính lô đã có giá báo.
+ * Lợi nhuận = doanh thu − giá cho lái của phần hàng đã bán, chỉ tính lô đã có giá cho lái.
  */
 class MetricsService
 {
@@ -119,7 +119,7 @@ class MetricsService
     }
 
     /**
-     * Lượng bán ròng theo từng ca và từng lô, kèm lợi nhuận nếu lô đã có giá báo.
+     * Lượng bán ròng theo từng ca và từng lô, kèm lợi nhuận nếu lô đã có giá cho lái.
      *
      * @param  array<int, int>  $shiftIds
      * @return array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, profit: int|null}>

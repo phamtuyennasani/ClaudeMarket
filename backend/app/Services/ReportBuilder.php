@@ -11,11 +11,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Báo cáo của sạp có lọc theo sản phẩm và khách: tổng, theo ca, theo lô, theo sản phẩm, theo khách.
+ * Báo cáo của vựa có lọc theo sản phẩm và khách: tổng, theo ca, theo lô, theo sản phẩm, theo khách.
  *
  * Đọc dòng bán và dòng trả một lần, gom theo (ca, lô, sản phẩm, khách), rồi cộng ra các bảng trong PHP.
  * Cách tính giống MetricsService: doanh thu đã trừ hàng trả ghi trong khoảng (trả hàng tính theo ca ghi trả,
- * lọc theo khách và sản phẩm của đơn gốc), lợi nhuận theo (ca, lô) bằng giá báo, lô chưa có giá báo
+ * lọc theo khách và sản phẩm của đơn gốc), lợi nhuận theo (ca, lô) bằng giá cho lái, lô chưa có giá cho lái
  * thì phần đó không có lợi nhuận.
  */
 class ReportBuilder
@@ -27,12 +27,12 @@ class ReportBuilder
      * @param  array<int, int>  $shiftIds
      * @param  array<int, int>|null  $productIds  null là không lọc sản phẩm
      * @return array{
-     *     summary: array{orders_count: int, revenue: int, profit: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int|null, sold: array{units: array<int, array{unit: string, qty: int|float}>, base: array<int, array{unit: string, qty: int|float}>}|null},
+     *     summary: array{orders_count: int, revenue: int, profit: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int|null, cash_collected: int|null, transfer_collected: int|null, sold: array{units: array<int, array{unit: string, qty: int|float}>, base: array<int, array{unit: string, qty: int|float}>}|null},
      *     by_shift: array<int, array{revenue: int, profit: int}>,
      *     lot_rows: array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, profit: int|null}>,
      *     by_product: array<int, array<string, mixed>>,
      *     by_customer: array<int, array<string, mixed>>,
-     *     by_customer_total: array{orders_count: int, revenue: int, paid_at_sale: int, new_debt: int, debt_collected: int},
+     *     by_customer_total: array{orders_count: int, revenue: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int, cash_collected: int, transfer_collected: int},
      *     product_options: array<int, array<string, mixed>>,
      * }
      */
@@ -71,9 +71,9 @@ class ReportBuilder
         ]);
         $customerKeys = array_values(array_filter($customerKeys, $matchesCustomer));
 
-        $byCustomer = $this->byCustomer($customerKeys, $filtered, $orders, $productOrders, $collected, $productIds !== null, $lots);
+        $byCustomer = $this->byCustomer($customerKeys, $filtered, $orders, $productOrders, $collected, $refunds, $productIds !== null, $lots);
 
-        $total = ['orders_count' => 0, 'revenue' => 0, 'paid_at_sale' => 0, 'new_debt' => 0, 'debt_collected' => 0];
+        $total = ['orders_count' => 0, 'revenue' => 0, 'paid_at_sale' => 0, 'new_debt' => 0, 'debt_collected' => 0, 'collected' => 0, 'cash_collected' => 0, 'transfer_collected' => 0];
         foreach ($byCustomer as $row) {
             foreach (array_keys($total) as $key) {
                 $total[$key] += $row[$key];
@@ -85,12 +85,22 @@ class ReportBuilder
             $refunded += $matchesCustomer($key) ? $amount : 0;
         }
 
+        $summaryCollected = $total['paid_at_sale'] + $total['debt_collected'] - $refunded;
+        $byProduct = $productIds !== null;
+
         return [
             'summary' => [
-                ...$total,
+                'orders_count' => $total['orders_count'],
+                'revenue' => $total['revenue'],
+                'paid_at_sale' => $total['paid_at_sale'],
+                'new_debt' => $total['new_debt'],
+                'debt_collected' => $total['debt_collected'],
                 'profit' => array_sum(array_map(fn (array $r): int => $r['profit'] ?? 0, $lotRows)),
                 // Tiền thu không chia được theo sản phẩm: có lọc sản phẩm thì để trống.
-                'collected' => $productIds === null ? $total['paid_at_sale'] + $total['debt_collected'] - $refunded : null,
+                'collected' => $byProduct ? null : $summaryCollected,
+                // Tiền đã thu tách theo hình thức; tiền trả lại khách luôn là tiền mặt.
+                'cash_collected' => $byProduct ? null : $summaryCollected - $total['transfer_collected'],
+                'transfer_collected' => $byProduct ? null : $total['transfer_collected'],
                 'sold' => $productIds === null ? null : $this->sold($filtered, $lots, $products),
             ],
             'by_shift' => $byShift,
@@ -164,10 +174,10 @@ class ReportBuilder
     }
 
     /**
-     * Số đơn, tiền khách trả lúc mua và ghi nợ mới theo khách.
+     * Số đơn, tiền khách trả lúc mua (kèm phần trả bằng chuyển khoản) và ghi nợ mới theo khách.
      *
      * @param  array<int, int>  $shiftIds
-     * @return array<int, array{count: int, paid: int, debt: int}>
+     * @return array<int, array{count: int, paid: int, paid_transfer: int, debt: int}>
      */
     private function orders(array $shiftIds): array
     {
@@ -180,12 +190,14 @@ class ReportBuilder
             ->whereIn('shift_id', $shiftIds)
             ->groupBy('customer_id')
             ->selectRaw('customer_id, COUNT(*) as c, SUM(paid_amount) as p, SUM(debt_amount) as d')
+            ->selectRaw("SUM(CASE WHEN payment_method = 'transfer' THEN paid_amount ELSE 0 END) as pt")
             ->get();
 
         foreach ($rows as $row) {
             $out[$row->customer_id === null ? self::RETAIL : (int) $row->customer_id] = [
                 'count' => (int) $row->c,
                 'paid' => (int) $row->p,
+                'paid_transfer' => (int) $row->pt,
                 'debt' => (int) $row->d,
             ];
         }
@@ -224,10 +236,11 @@ class ReportBuilder
     }
 
     /**
-     * Thu nợ trừ đảo thu nợ trong khoảng, theo khách (kể cả nợ của đơn cũ hơn khoảng).
+     * Thu nợ trừ đảo thu nợ trong khoảng, theo khách (kể cả nợ của đơn cũ hơn khoảng), kèm phần thu bằng
+     * chuyển khoản. Đảo thu nợ trừ theo hình thức của lần thu bị đảo.
      *
      * @param  array<int, int>  $shiftIds
-     * @return array<int, int>
+     * @return array<int, array{amount: int, transfer: int}>
      */
     private function collections(array $shiftIds): array
     {
@@ -241,11 +254,14 @@ class ReportBuilder
             $rows = DB::table('debt_collections')
                 ->whereIn($column, $shiftIds)
                 ->groupBy('customer_id')
-                ->selectRaw('customer_id, SUM(amount) as a')
+                ->selectRaw("customer_id, SUM(amount) as a, SUM(CASE WHEN payment_method = 'transfer' THEN amount ELSE 0 END) as t")
                 ->get();
 
             foreach ($rows as $row) {
-                $out[(int) $row->customer_id] = ($out[(int) $row->customer_id] ?? 0) + $sign * (int) $row->a;
+                $key = (int) $row->customer_id;
+                $out[$key] ??= ['amount' => 0, 'transfer' => 0];
+                $out[$key]['amount'] += $sign * (int) $row->a;
+                $out[$key]['transfer'] += $sign * (int) $row->t;
             }
         }
 
@@ -347,7 +363,7 @@ class ReportBuilder
                 'sold_base_qty' => Qty::num(array_sum(array_column($items, 'base_qty'))),
                 'revenue' => $revenue,
                 'revenue_share' => null,
-                // Chỉ cộng phần đã có giá báo; mọi lô của sản phẩm đều thiếu giá báo thì để trống.
+                // Chỉ cộng phần đã có giá cho lái; mọi lô của sản phẩm đều thiếu giá cho lái thì để trống.
                 'profit' => $profit,
                 'margin' => $profit !== null && $revenue > 0 ? round($profit / $revenue, 4) : null,
                 'lots_missing_bao_price' => count($missing),
@@ -375,11 +391,12 @@ class ReportBuilder
      * @param  array<int, array{shift_id: int, lot_id: int, product_id: int, customer: int, amount: int, base_qty: int}>  $rows
      * @param  array<int, array{count: int, paid: int, debt: int}>  $orders
      * @param  array<int, int>  $productOrders
-     * @param  array<int, int>  $collected
+     * @param  array<int, array{amount: int, transfer: int}>  $collected
+     * @param  array<int, int>  $refunds
      * @param  Collection<int, Lot>  $lots
-     * @return array<int, array{key: string, customer_id: int|null, name: string, kind: string, phone: string|null, orders_count: int, revenue: int, paid_at_sale: int, new_debt: int, debt_collected: int, sold_units: array<int, array{unit: string, qty: int|float}>|null}>
+     * @return array<int, array{key: string, customer_id: int|null, name: string, kind: string, phone: string|null, orders_count: int, revenue: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int, cash_collected: int, transfer_collected: int, sold_units: array<int, array{unit: string, qty: int|float}>|null}>
      */
-    private function byCustomer(array $keys, array $rows, array $orders, array $productOrders, array $collected, bool $byProduct, Collection $lots): array
+    private function byCustomer(array $keys, array $rows, array $orders, array $productOrders, array $collected, array $refunds, bool $byProduct, Collection $lots): array
     {
         $grouped = [];
         foreach ($rows as $row) {
@@ -393,6 +410,11 @@ class ReportBuilder
             $retail = $key === self::RETAIL;
             $customer = $retail ? null : $models->get($key);
             $items = $grouped[$key] ?? [];
+            $paid = $orders[$key]['paid'] ?? 0;
+            $debtCollected = $collected[$key]['amount'] ?? 0;
+            // Tiền đã thu của khách: trả lúc mua cộng thu nợ, trừ tiền trả lại khi khách trả hàng (luôn là tiền mặt).
+            $money = $paid + $debtCollected - ($refunds[$key] ?? 0);
+            $transfer = ($orders[$key]['paid_transfer'] ?? 0) + ($collected[$key]['transfer'] ?? 0);
 
             $out[] = [
                 'key' => $retail ? 'retail' : (string) $key,
@@ -402,9 +424,12 @@ class ReportBuilder
                 'phone' => $customer?->phone,
                 'orders_count' => $byProduct ? ($productOrders[$key] ?? 0) : ($orders[$key]['count'] ?? 0),
                 'revenue' => array_sum(array_column($items, 'amount')),
-                'paid_at_sale' => $orders[$key]['paid'] ?? 0,
+                'paid_at_sale' => $paid,
                 'new_debt' => $orders[$key]['debt'] ?? 0,
-                'debt_collected' => $collected[$key] ?? 0,
+                'debt_collected' => $debtCollected,
+                'collected' => $money,
+                'cash_collected' => $money - $transfer,
+                'transfer_collected' => $transfer,
                 'sold_units' => $byProduct ? $this->units($items, $lots) : null,
             ];
         }

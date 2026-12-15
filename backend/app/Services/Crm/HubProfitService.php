@@ -11,8 +11,8 @@ use App\Support\Qty;
 use Carbon\CarbonImmutable;
 
 /**
- * Lợi nhuận đầu mối theo lô: (giá báo − giá vốn) × số thực nhận sau điều chỉnh.
- * Lô thiếu giá báo hoặc giá vốn là "thiếu giá" (profit = null), không bao giờ tính là 0.
+ * Lợi nhuận thương lái theo lô: (giá cho lái − giá vốn) × số thực nhận sau điều chỉnh.
+ * Lô thiếu giá cho lái hoặc giá vốn là "thiếu giá" (profit = null), không bao giờ tính là 0.
  */
 class HubProfitService
 {
@@ -26,7 +26,7 @@ class HubProfitService
     public function report(User $user, array $filters = []): array
     {
         if (! CrmAccess::canView($user, 'reports_hub') || ! CrmAccess::seesCost($user)) {
-            throw DomainException::forbidden('Tài khoản của bạn không có quyền xem lợi nhuận đầu mối.', 'HUB_PROFIT_FORBIDDEN');
+            throw DomainException::forbidden('Tài khoản của bạn không có quyền xem lợi nhuận thương lái.', 'HUB_PROFIT_FORBIDDEN');
         }
 
         $query = CrmAccess::scope(Lot::query(), $user)

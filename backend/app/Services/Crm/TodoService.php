@@ -14,22 +14,22 @@ use App\Support\MarketTime;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Các việc đang chờ của đầu mối, dùng chung cho Tổng quan, số đếm ở thanh bên và các lệnh nhắc theo lịch.
+ * Các việc đang chờ của thương lái, dùng chung cho Tổng quan, số đếm ở thanh bên và các lệnh nhắc theo lịch.
  *
  * Bốn nhóm phiếu:
- * - waiting: đã gửi, chờ sạp nhận.
- * - short: sạp nhận thiếu, chờ đầu mối xác nhận.
- * - bao_overdue: đã quá hạn mà còn lô chưa có giá báo.
- * - missing_cost: còn lô đã có giá báo nhưng chưa có giá vốn. Chỉ người được xem giá vốn mới thấy.
+ * - waiting: đã gửi, chờ vựa nhận.
+ * - short: vựa nhận thiếu, chờ thương lái xác nhận.
+ * - bao_overdue: đã quá hạn mà còn lô chưa có giá cho lái.
+ * - missing_cost: còn lô đã có giá cho lái nhưng chưa có giá vốn. Chỉ người được xem giá vốn mới thấy.
  *
- * Giá tính theo lô, giống app sạp: dòng không nhận được hàng thì không có lô và không cần giá.
+ * Giá tính theo lô, giống app vựa: dòng không nhận được hàng thì không có lô và không cần giá.
  */
 class TodoService
 {
     public const GROUPS = ['waiting', 'short', 'bao_overdue', 'missing_cost'];
 
     /**
-     * Phiếu thuộc một nhóm việc. Không truyền $user thì lấy mọi sạp và bỏ qua quyền, dành cho lệnh chạy theo lịch.
+     * Phiếu thuộc một nhóm việc. Không truyền $user thì lấy mọi vựa và bỏ qua quyền, dành cho lệnh chạy theo lịch.
      *
      * @return Builder<Receipt>
      */
@@ -60,7 +60,7 @@ class TodoService
     }
 
     /**
-     * Phiếu còn lô thiếu giá báo và hôm nay là ngày đến hạn, để nhắc sạp.
+     * Phiếu còn lô thiếu giá cho lái và hôm nay là ngày đến hạn, để nhắc vựa.
      *
      * @return Builder<Receipt>
      */
@@ -77,7 +77,7 @@ class TodoService
      * Ca còn mở đã tới hạn chốt và có giao dịch. Ca của hôm qua tới hạn từ giờ ghi trong cài đặt $setting
      * của hôm nay, ca cũ hơn thì đã tới hạn từ những hôm trước. Ca rỗng không tính.
      *
-     * @param  string  $setting  "close_remind_time" khi nhắc sạp, "close_alert_time" khi báo đầu mối và hiện ở Tổng quan.
+     * @param  string  $setting  "close_remind_time" khi nhắc vựa, "close_alert_time" khi báo thương lái và hiện ở Tổng quan.
      * @return Builder<Shift>
      */
     public function dueShifts(string $setting, ?User $user = null): Builder
@@ -96,7 +96,7 @@ class TodoService
     }
 
     /**
-     * Ca đã chốt, chờ đầu mối nhận tiền và xác nhận. Không truyền $user thì lấy mọi sạp.
+     * Ca đã chốt, chờ thương lái nhận tiền và xác nhận. Không truyền $user thì lấy mọi vựa.
      *
      * @return Builder<Shift>
      */

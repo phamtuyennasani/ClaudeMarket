@@ -11,7 +11,7 @@ use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Việc chung khi quản lý tài khoản trên CRM, cho cả nhân viên sạp và nhân viên đầu mối:
+ * Việc chung khi quản lý tài khoản trên CRM, cho cả nhân viên vựa và nhân viên thương lái:
  * số điện thoại đăng nhập, mật khẩu, và thu hồi phiên khi khóa hoặc đặt lại mật khẩu.
  */
 class AccountService

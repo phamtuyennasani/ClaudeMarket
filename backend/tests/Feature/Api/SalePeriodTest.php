@@ -69,6 +69,8 @@ class SalePeriodTest extends MarketTestCase
                 'debt_orders_count' => 1,
                 'revenue' => 1515000 + 120000 + 95000,
                 'collected' => 1000000 + 120000 + 95000 + 100000,
+                'cash_collected' => 1000000 + 120000 + 95000 + 100000,
+                'transfer_collected' => 0,
                 'debt_collected' => 100000,
                 'new_debt' => 515000,
                 'debt_customers_count' => 1,
@@ -78,10 +80,34 @@ class SalePeriodTest extends MarketTestCase
             ->assertJsonPath('data.0.code', 'DB-A1-081226-003')
             ->assertJsonPath('data.0.shift', ['id' => $shift->id, 'work_date' => '2026-12-08', 'label' => 'Ca 08/12', 'is_open' => true]);
 
-        foreach (['orders_count', 'debt_orders_count', 'revenue', 'collected', 'debt_collected', 'new_debt', 'debt_customers_count'] as $key) {
+        foreach (['orders_count', 'debt_orders_count', 'revenue', 'collected', 'cash_collected', 'transfer_collected', 'debt_collected', 'new_debt', 'debt_customers_count'] as $key) {
             $this->assertSame($stats[$key], $response->json('summary.'.$key), $key);
         }
         $this->assertSame($stats['sales_paid'], $response->json('summary.paid_amount'));
+    }
+
+    /** Tiền đã thu của màn Đơn hàng chia thành tiền mặt và chuyển khoản, khớp màn Báo cáo. */
+    public function test_summary_splits_collected_money_into_cash_and_transfer(): void
+    {
+        // Út Mười trả 1.000.000đ chuyển khoản (ghi nợ 515.000đ), khách lẻ trả tiền mặt 120.000đ.
+        $this->postJson('/api/v1/sales', $this->designOrder(1000000) + ['payment_method' => 'transfer'])->assertCreated();
+        $this->retail('Bắp cải', 10, 12000);
+        // Út Mười trả nợ 300.000đ chuyển khoản và 200.000đ tiền mặt.
+        $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 300000, 'payment_method' => 'transfer'])->assertCreated();
+        $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 200000])->assertCreated();
+
+        $this->getJson('/api/v1/sales')->assertOk()
+            ->assertJsonPath('summary.collected', 1620000)
+            ->assertJsonPath('summary.transfer_collected', 1300000)
+            ->assertJsonPath('summary.cash_collected', 320000);
+        $this->getJson('/api/v1/reports/summary?range=shift')->assertOk()
+            ->assertJsonPath('summary.transfer_collected', 1300000)
+            ->assertJsonPath('summary.cash_collected', 320000);
+
+        // Có lọc: tiền thu không chia được theo đơn.
+        $this->getJson('/api/v1/sales?method=transfer')->assertOk()
+            ->assertJsonPath('summary.cash_collected', null)
+            ->assertJsonPath('summary.transfer_collected', null);
     }
 
     public function test_period_parameters_pick_a_shift_a_date_range_or_a_preset_in_that_order(): void
@@ -193,7 +219,7 @@ class SalePeriodTest extends MarketTestCase
     {
         $this->retail('Bắp cải', 10, 12000);
 
-        // Sạp nghỉ hai tuần, ca ngày 08/12 vẫn đang mở.
+        // Vựa nghỉ hai tuần, ca ngày 08/12 vẫn đang mở.
         Date::setTestNow(CarbonImmutable::parse('2026-12-22 09:00:00', 'Asia/Ho_Chi_Minh'));
 
         foreach (['/api/v1/sales?range=7d', '/api/v1/reports/summary?range=7d'] as $url) {
@@ -229,6 +255,8 @@ class SalePeriodTest extends MarketTestCase
                 'debt_orders_count' => 0,
                 'revenue' => 120000,
                 'collected' => null,
+                'cash_collected' => null,
+                'transfer_collected' => null,
                 'debt_collected' => null,
                 'new_debt' => 0,
                 'debt_customers_count' => 0,
@@ -257,7 +285,7 @@ class SalePeriodTest extends MarketTestCase
             ->assertJsonPath('summary.new_debt', 515000 + 190000)
             ->assertJsonPath('summary.debt_customers_count', 2);
 
-        $foreign = $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách sạp khác');
+        $foreign = $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách vựa khác');
         $this->getJson('/api/v1/sales?customer='.$foreign->id)->assertNotFound()->assertJsonPath('code', 'CUSTOMER_NOT_FOUND');
         $this->getJson('/api/v1/sales?customer=abc')->assertStatus(422)->assertJsonValidationErrors('customer');
         $this->getJson('/api/v1/sales?payment=no')->assertStatus(422)->assertJsonValidationErrors('payment');

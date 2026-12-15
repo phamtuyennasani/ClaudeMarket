@@ -56,7 +56,7 @@ class PageFiltersTest extends CrmWebTestCase
             $this->get($url)->assertOk();
         }
 
-        // Phiếu đã nhận hôm 08/12, hạn giá báo chưa tới nên chưa quá hạn.
+        // Phiếu đã nhận hôm 08/12, hạn giá cho lái chưa tới nên chưa quá hạn.
         $this->get('/receipts?overdue=1')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('receipts.data', 0)
             ->where('filters.overdue', true));

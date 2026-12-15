@@ -144,7 +144,7 @@ const form = reactive(initial());
 const errors = ref<Record<string, string>>({});
 const sentKeys = ref<number[]>([]);
 const busy = ref(false);
-/** Lần bấm gần nhất là gửi cho sạp hay chỉ lưu nháp, để câu báo lỗi nói đúng việc chưa làm được. */
+/** Lần bấm gần nhất là gửi cho vựa hay chỉ lưu nháp, để câu báo lỗi nói đúng việc chưa làm được. */
 const lastSend = ref(false);
 const dirty = ref(false);
 const table = ref<HTMLElement | null>(null);
@@ -428,7 +428,7 @@ const subline = computed(() => {
     const receipt = props.receipt;
 
     if (!receipt) {
-        return 'Phiếu mới, chưa lưu. Sạp chỉ thấy phiếu sau khi bấm Gửi cho sạp.';
+        return 'Phiếu mới, chưa lưu. Vựa chỉ thấy phiếu sau khi bấm Gửi cho vựa.';
     }
 
     if (isWaiting.value) {
@@ -436,7 +436,7 @@ const subline = computed(() => {
             ? ` lúc ${isoDay(receipt.sent_at) === today() ? time(receipt.sent_at) : dateTime(receipt.sent_at)}`
             : '';
 
-        return `${receipt.code}, đã gửi cho ${stallName.value}${at}, sạp chưa nhận hàng`;
+        return `${receipt.code}, đã gửi cho ${stallName.value}${at}, vựa chưa nhận hàng`;
     }
 
     return receipt.updated_at
@@ -447,7 +447,7 @@ const subline = computed(() => {
 const stallName = computed(
     () =>
         (page.props.auth.stalls ?? []).find((s) => s.id === form.stall_id)
-            ?.name ?? 'sạp',
+            ?.name ?? 'vựa',
 );
 
 function payload(send: boolean) {
@@ -593,7 +593,11 @@ function receiptChanges(): { label: string; value: string }[] {
             price(old.default_sale_price),
             price(line.default_sale_price),
         );
-        push(`${name}, giá báo`, price(old.bao_price), price(line.bao_price));
+        push(
+            `${name}, giá cho lái`,
+            price(old.bao_price),
+            price(line.bao_price),
+        );
 
         if (seesCost.value) {
             push(
@@ -631,17 +635,17 @@ async function send() {
     if (isWaiting.value) {
         const changes = receiptChanges();
 
-        // X02: phiếu đang chờ sạp nhận, sạp có thể đang mở phiếu trên ứng dụng.
+        // X02: phiếu đang chờ vựa nhận, vựa có thể đang mở phiếu trên ứng dụng.
         const ok = await confirm({
             title: `Lưu thay đổi phiếu ${props.receipt?.code}?`,
-            body: 'Phiếu đang chờ sạp nhận. Nếu sạp đang kiểm hàng, ứng dụng sẽ tải lại phiếu và đánh dấu các dòng đã đổi.',
+            body: 'Phiếu đang chờ vựa nhận. Nếu vựa đang kiểm hàng, ứng dụng sẽ tải lại phiếu và đánh dấu các dòng đã đổi.',
             tone: 'yellow',
             icon: IconAlert,
             confirmText: 'Lưu thay đổi',
             details:
                 changes.length === 0
                     ? [
-                          { label: 'Sạp nhận', value: stallName.value },
+                          { label: 'Vựa nhận', value: stallName.value },
                           {
                               label: 'Số dòng hàng',
                               value: `${totals.value.lines} dòng`,
@@ -668,7 +672,7 @@ async function send() {
     // X01
     const ok = await confirm({
         title: `Gửi phiếu ${props.receipt?.code ?? 'mới'} cho ${stallName.value}?`,
-        body: 'Sau khi gửi, sạp thấy phiếu và bắt đầu nhận hàng. Phiếu vẫn sửa hoặc hủy được cho tới khi sạp nhận.',
+        body: 'Sau khi gửi, vựa thấy phiếu và bắt đầu nhận hàng. Phiếu vẫn sửa hoặc hủy được cho tới khi vựa nhận.',
         icon: IconSend,
         confirmText: 'Gửi phiếu',
         details: [
@@ -836,7 +840,7 @@ onBeforeUnmount(() => {
             @click="send"
         >
             <Spinner v-if="busy" />
-            {{ isWaiting ? 'Lưu thay đổi' : 'Gửi cho sạp' }}
+            {{ isWaiting ? 'Lưu thay đổi' : 'Gửi cho vựa' }}
         </button>
     </PageHeader>
 
@@ -847,10 +851,10 @@ onBeforeUnmount(() => {
     >
         {{ problems.join(' ') }}
     </Banner>
-    <Banner v-else-if="isWaiting" tone="blue" title="Phiếu đã gửi cho sạp.">
-        Ở trạng thái chờ sạp nhận, đầu mối còn sửa được toàn bộ phiếu. Nếu sạp
-        đang kiểm hàng, ứng dụng của sạp sẽ tải lại phiếu và đánh dấu các dòng
-        đã đổi.
+    <Banner v-else-if="isWaiting" tone="blue" title="Phiếu đã gửi cho vựa.">
+        Ở trạng thái chờ vựa nhận, thương lái còn sửa được toàn bộ phiếu. Nếu
+        vựa đang kiểm hàng, ứng dụng của vựa sẽ tải lại phiếu và đánh dấu các
+        dòng đã đổi.
     </Banner>
 
     <section
@@ -859,14 +863,14 @@ onBeforeUnmount(() => {
     >
         <Field
             class="max-w-[300px] flex-[1_1_220px] gap-[5px]"
-            label="Sạp nhận"
+            label="Vựa nhận"
             required
             :error="errors.stall_id"
         >
             <StallSelect
                 v-model="form.stall_id"
                 :all-label="null"
-                placeholder="Chọn sạp"
+                placeholder="Chọn vựa"
                 active-only
                 chip
                 :invalid="!!errors.stall_id"
@@ -887,7 +891,7 @@ onBeforeUnmount(() => {
         </Field>
         <Field
             class="flex-[2_1_320px] gap-[5px]"
-            label="Ghi chú cho sạp"
+            label="Ghi chú cho vựa"
             :error="errors.note"
         >
             <input
@@ -933,7 +937,7 @@ onBeforeUnmount(() => {
                     </span>
                     <span class="text-right">SL nhập</span>
                     <span class="text-right">Giá mặc định, đ</span>
-                    <span class="text-right">Giá báo, đ</span>
+                    <span class="text-right">Giá cho lái, đ</span>
                     <span v-if="seesCost" class="text-right">Giá vốn, đ</span>
                     <span>Ghi chú</span>
                     <span />
@@ -1032,7 +1036,7 @@ onBeforeUnmount(() => {
                         <MoneyInput
                             v-model="line.bao_price"
                             suffix=""
-                            placeholder="Sạp nhập"
+                            placeholder="Vựa nhập"
                             :disabled="line.product_id === null"
                         />
                         <MoneyInput
@@ -1097,9 +1101,9 @@ onBeforeUnmount(() => {
             >
                 <IconInfo class="flex-none" />
                 <span>
-                    Mỗi cặp sản phẩm và nhà cung cấp chỉ nhập một dòng. Giá báo
-                    thường do sạp nhập sau khi bán, đầu mối nhập thay được ngay
-                    tại đây<template v-if="seesCost"
+                    Mỗi cặp sản phẩm và nhà cung cấp chỉ nhập một dòng. Giá cho
+                    lái thường do vựa nhập sau khi bán, thương lái nhập thay
+                    được ngay tại đây<template v-if="seesCost"
                         >; giá vốn có thể bổ sung sau</template
                     >.
                 </span>
@@ -1119,7 +1123,7 @@ onBeforeUnmount(() => {
     >
         <DetailList
             :rows="[
-                { label: 'Sạp nhận', value: stallName },
+                { label: 'Vựa nhận', value: stallName },
                 { label: 'Trạng thái', value: receipt.status_label },
                 {
                     label: 'Số dòng hàng',
@@ -1135,7 +1139,7 @@ onBeforeUnmount(() => {
                 class="crm-input"
                 :placeholder="
                     isWaiting
-                        ? 'Sạp đang thấy phiếu nên cần ghi lý do'
+                        ? 'Vựa đang thấy phiếu nên cần ghi lý do'
                         : 'Không bắt buộc'
                 "
                 :aria-invalid="cancelError ? 'true' : undefined"
@@ -1144,7 +1148,7 @@ onBeforeUnmount(() => {
         <div class="crm-note crm-note-danger">
             <IconAlert />
             <span>
-                Chỉ hủy được phiếu Lưu nháp hoặc Chờ sạp nhận hàng. Phiếu đã hủy
+                Chỉ hủy được phiếu Lưu nháp hoặc Chờ vựa nhận hàng. Phiếu đã hủy
                 vẫn nằm trong danh sách và không khôi phục được.
             </span>
         </div>

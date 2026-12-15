@@ -13,11 +13,11 @@ import { dayMonth, money, qty, time } from '@/lib/format';
 import { IconUndo } from '@/lib/icons';
 import type { Paged, StallRef } from '@/types';
 
-// T09 Khách trả hàng: đầu mối chỉ xem.
+// T09 Khách trả hàng: thương lái chỉ xem.
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Hoạt động của sạp' },
+            { title: 'Hoạt động của vựa' },
             { title: 'Khách trả hàng', href: '/returns' },
         ],
     },
@@ -94,7 +94,7 @@ function goods(row: Row): string {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -131,7 +131,7 @@ function goods(row: Row): string {
             :filtered="filters.active.value"
             :icon="IconUndo"
             title="Chưa có lần trả hàng nào"
-            description="Khi sạp ghi khách trả hàng trên ứng dụng, lần trả sẽ hiện ở đây."
+            description="Khi vựa ghi khách trả hàng trên ứng dụng, lần trả sẽ hiện ở đây."
             @reset="filters.reset()"
         />
 
@@ -140,7 +140,7 @@ function goods(row: Row): string {
                 <thead>
                     <tr>
                         <th>Thời gian</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Đơn gốc</th>
                         <th>Khách</th>
                         <th>Hàng trả</th>

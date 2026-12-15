@@ -6,7 +6,7 @@ use App\Support\LoginThrottle;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * Chủ đầu mối quên mật khẩu: đặt lại bằng lệnh `market:reset-owner-password` trên máy chủ.
+ * Thương lái quên mật khẩu: đặt lại bằng lệnh `market:reset-owner-password` trên máy chủ.
  */
 class ResetOwnerPasswordTest extends CrmTestCase
 {
@@ -21,7 +21,7 @@ class ResetOwnerPasswordTest extends CrmTestCase
         $this->artisan('market:reset-owner-password')
             ->expectsQuestion('Mật khẩu mới (ít nhất 8 ký tự, có cả chữ và số)', 'matkhau-moi-2026')
             ->expectsQuestion('Nhập lại mật khẩu mới', 'matkhau-moi-2026')
-            ->expectsOutputToContain('Đã đặt lại mật khẩu cho Chủ đầu mối')
+            ->expectsOutputToContain('Đã đặt lại mật khẩu cho Thương lái')
             ->assertSuccessful();
 
         $owner = $this->admin->refresh();
@@ -54,10 +54,10 @@ class ResetOwnerPasswordTest extends CrmTestCase
         $member->forceFill(['phone' => '0901555020'])->save();
         $before = $member->password;
 
-        // Số của nhân viên đầu mối hay nhân viên sạp đều không dùng được ở lệnh này.
+        // Số của nhân viên thương lái hay nhân viên vựa đều không dùng được ở lệnh này.
         foreach (['0901555020', '0935555447'] as $phone) {
             $this->artisan('market:reset-owner-password', ['phone' => $phone, '--generate' => true])
-                ->expectsOutputToContain('Không có chủ đầu mối nào dùng số')
+                ->expectsOutputToContain('Không có thương lái nào dùng số')
                 ->assertFailed();
         }
         $this->assertSame($before, $member->refresh()->password);

@@ -21,7 +21,7 @@ class OfflineSyncTest extends MarketTestCase
         $other = Stall::create(['code' => 'B2', 'name' => 'Sạp B2']);
         $this->makeLot($other, 'Cà tím', 'Thùng 20 kg', 9, 330000, '2026-12-07 20:00', 290000);
         $this->makeCustomer($this->stall, 'Khách đã ngừng', null, 500000)->forceFill(['is_active' => false])->save();
-        $this->makeCustomer($other, 'Khách sạp khác', null, 700000);
+        $this->makeCustomer($other, 'Khách vựa khác', null, 700000);
 
         $res = $this->getJson('/api/v1/offline/snapshot')->assertOk();
 
@@ -53,6 +53,8 @@ class OfflineSyncTest extends MarketTestCase
             ['Su su', 'Bịch 10 kg', 8],
             ['Bắp cải', 'Ký', 50],
         ])->refresh();
+        // Thương lái nhập sẵn giá bán cho su su, bắp cải để trống.
+        $receipt->lines()->where('product_id', $this->products['Su su']->id)->update(['default_sale_price' => 95000]);
         $this->makeReceipt($this->stall, 'PN-071226-01', [['Cà tím', 'Thùng 20 kg', 3]])
             ->forceFill(['status' => ReceiptStatus::Cancelled])->save();
         $other = Stall::create(['code' => 'B2', 'name' => 'Sạp B2']);
@@ -68,8 +70,8 @@ class OfflineSyncTest extends MarketTestCase
             ->assertJsonCount(2, 'receipts.0.lines')
             ->assertJsonPath('receipts.0.lines.0.id', $lines[0])
             ->assertJsonPath('receipts.0.lines.0.expected_qty', 8)
-            // Giá gợi ý lấy từ lô su su đang bán, cùng quy cách bịch.
-            ->assertJsonPath('receipts.0.lines.0.suggested_default_sale_price', 95000)
+            ->assertJsonPath('receipts.0.lines.0.default_sale_price', 95000)
+            ->assertJsonMissingPath('receipts.0.lines.0.suggested_default_sale_price')
             ->assertJsonPath('receipts.0.lines.0.product.name', 'Su su')
             ->assertJsonCount(2, 'receipts.0.lines.0.product.packagings')
             ->assertJsonPath('receipts.0.lines.0.lot_preview.id', -$lines[0])
@@ -78,13 +80,16 @@ class OfflineSyncTest extends MarketTestCase
             ->assertJsonPath('receipts.0.lines.0.lot_preview.default_sale_price', 95000)
             ->assertJsonPath('receipts.0.lines.0.lot_preview.sale_options.0.max_quantity', 8)
             ->assertJsonPath('receipts.0.lines.0.lot_preview.sale_options.0.suggested_price', 95000)
-            ->assertJsonPath('receipts.0.lines.1.lot_preview.id', -$lines[1]);
+            ->assertJsonPath('receipts.0.lines.1.lot_preview.id', -$lines[1])
+            // Bắp cải không có giá thương lái: lô xem trước chưa có giá, không lấy giá lô cũ.
+            ->assertJsonPath('receipts.0.lines.1.lot_preview.default_sale_price', null)
+            ->assertJsonPath('receipts.0.lines.1.lot_preview.sale_options.0.suggested_price', null);
 
-        // Nhận đủ số trên phiếu với giá gợi ý: lô thật giống lô xem trước, chỉ khác mã lô.
+        // Nhận đủ số trên phiếu, không gõ giá: lô thật giống lô xem trước, chỉ khác mã lô.
         $this->postJson('/api/v1/receipts/'.$receipt->id.'/receive', [
             'lines' => [
-                ['line_id' => $lines[0], 'received_qty' => 8, 'default_sale_price' => 95000],
-                ['line_id' => $lines[1], 'received_qty' => 50, 'default_sale_price' => 12000],
+                ['line_id' => $lines[0], 'received_qty' => 8],
+                ['line_id' => $lines[1], 'received_qty' => 50],
             ],
             'revision' => $receipt->revision,
         ])->assertOk();
@@ -109,7 +114,7 @@ class OfflineSyncTest extends MarketTestCase
         $url = '/api/v1/sales/'.$sale['id'].'/returns';
         $line = $sale['lines'][0]['id'];
 
-        // Lúc mất mạng sạp trả lại khách 95.000 cho 1 bịch, máy chủ tính đúng số đó.
+        // Lúc mất mạng vựa trả lại khách 95.000 cho 1 bịch, máy chủ tính đúng số đó.
         $this->postJson($url, [
             'lines' => [['sale_line_id' => $line, 'quantity' => 1]],
             'expected_refund' => 95000,
@@ -201,7 +206,7 @@ class OfflineSyncTest extends MarketTestCase
         $this->assertSame(0, Sale::query()->count());
         $this->assertSame(80000, $this->remaining('Cà tím'));
 
-        // Sạp mở lại đơn, lưu bằng số đúng.
+        // Vựa mở lại đơn, lưu bằng số đúng.
         $this->postJson('/api/v1/sales', $this->designOrder(2000000) + ['expected_change' => 385000])
             ->assertCreated()
             ->assertJsonPath('data.change_amount', 385000);

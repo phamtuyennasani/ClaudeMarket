@@ -5,6 +5,7 @@ import '../../../core/theme.dart';
 import '../../../data/order_draft.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
+import '../../../widgets/customer_avatar.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/product_photo.dart';
 import '../sell_data.dart';
@@ -34,7 +35,11 @@ class CustomerSelectTile extends StatelessWidget {
         height: large ? 64 : 52,
         child: Row(
           children: [
-            InitialsAvatar(customerInitials(customer), size: large ? 38 : 32),
+            CustomerAvatar(
+              initials: customerInitials(customer),
+              url: customer.imageUrl,
+              size: large ? 38 : 32,
+            ),
             SizedBox(width: large ? 12 : 10),
             Expanded(
               child: Column(

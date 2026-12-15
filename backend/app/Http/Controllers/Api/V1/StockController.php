@@ -19,7 +19,7 @@ class StockController extends ApiController
 {
     public function __construct(private readonly LotStats $lotStats) {}
 
-    /** Tồn kho của sạp: số trên sổ theo sản phẩm và từng lô còn hàng. */
+    /** Tồn kho của vựa: số trên sổ theo sản phẩm và từng lô còn hàng. */
     public function index(Request $request): JsonResponse
     {
         $lots = Lot::query()
@@ -113,7 +113,7 @@ class StockController extends ApiController
         $stat = $this->lotStats->forLots([$lot->id])[$lot->id];
         $summary = $this->lotStats->summarize($lot, $stat);
 
-        // Hao hụt tính trên số thực nhận sau điều chỉnh, để phần đầu mối điều chỉnh không bị coi là hao hụt.
+        // Hao hụt tính trên số thực nhận sau điều chỉnh, để phần thương lái điều chỉnh không bị coi là hao hụt.
         $shrink = $lot->netReceivedQty() - $stat['sold_base_qty'] - $lot->remaining_qty;
 
         $units = fn (int $base): int|float|null => Qty::num(
@@ -134,7 +134,7 @@ class StockController extends ApiController
             'adjusted_units' => $units((int) $lot->adjusted_qty),
             'shrink_qty' => Qty::num(max($shrink, 0)),
             'can_change_default_price' => $lot->remaining_qty > 0,
-            // Lịch sử điều chỉnh tồn của đầu mối trên lô này, mới nhất trước.
+            // Lịch sử điều chỉnh tồn của thương lái trên lô này, mới nhất trước.
             'adjustments' => $adjustments->map(fn (StockAdjustment $a): array => [
                 'id' => $a->id,
                 'created_at' => MarketTime::iso($a->created_at),

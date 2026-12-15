@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
-use App\Models\Lot;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
 use App\Models\ReceiptLineMedia;
@@ -31,7 +30,7 @@ class ReceiptController extends ApiController
     {
         $stall = $this->stall($request);
         $todoIds = AppContext::todoReceipts($stall)->pluck('id');
-        // Sạp không thấy phiếu nháp và phiếu đã hủy.
+        // Vựa không thấy phiếu nháp và phiếu đã hủy.
         $base = Receipt::query()
             ->where('stall_id', $stall->id)
             ->whereNotIn('status', [ReceiptStatus::Draft, ReceiptStatus::Cancelled]);
@@ -54,39 +53,7 @@ class ReceiptController extends ApiController
     {
         $model = $this->find($request, $receipt);
 
-        return response()->json(['data' => self::withSuggestedPrices($model, Present::receipt($model, detail: true))]);
-    }
-
-    /**
-     * Phiếu chờ nhận: gợi ý giá bán mặc định của từng dòng từ lô gần nhất của cùng sản phẩm,
-     * cùng quy cách tại sạp (`suggested_default_sale_price`). Dùng cho chi tiết phiếu và bản
-     * chụp lúc mất mạng.
-     *
-     * @param  array<string, mixed>  $data  Kết quả `Present::receipt($model, detail: true)`.
-     * @return array<string, mixed>
-     */
-    public static function withSuggestedPrices(Receipt $model, array $data): array
-    {
-        if ($model->status !== ReceiptStatus::Waiting) {
-            return $data;
-        }
-
-        $latest = Lot::query()
-            ->where('stall_id', $model->stall_id)
-            ->whereIn('product_id', $model->lines->pluck('product_id'))
-            ->whereNotNull('default_sale_price')
-            ->orderByDesc('received_at')
-            ->get()
-            ->unique('product_id')
-            ->keyBy('product_id');
-
-        foreach ($data['lines'] as $i => $line) {
-            $lot = $latest->get($line['product_id']);
-            $data['lines'][$i]['suggested_default_sale_price'] = $line['default_sale_price']
-                ?? ($lot !== null && $lot->packaging_id === $line['packaging']['id'] ? $lot->default_sale_price : null);
-        }
-
-        return $data;
+        return response()->json(['data' => Present::receipt($model, detail: true)]);
     }
 
     public function receive(Request $request, int $receipt): JsonResponse
@@ -112,7 +79,7 @@ class ReceiptController extends ApiController
         return response()->json(['data' => Present::receipt($this->find($request, $receipt), detail: true)]);
     }
 
-    /** Màn Nhập giá báo: mỗi dòng kèm thực nhận, đã bán và giá bán bình quân để sạp cân nhắc. */
+    /** Màn Về giá cho lái: mỗi dòng kèm thực nhận, đã bán và giá bán bình quân để vựa cân nhắc. */
     public function baoPrices(Request $request, int $receipt): JsonResponse
     {
         $model = $this->find($request, $receipt);
@@ -253,7 +220,7 @@ class ReceiptController extends ApiController
         }
 
         if ($receipt->status === ReceiptStatus::Cancelled) {
-            throw new DomainException('Đầu mối đã hủy phiếu này.', 'RECEIPT_CANCELLED', 410);
+            throw new DomainException('Thương lái đã hủy phiếu này.', 'RECEIPT_CANCELLED', 410);
         }
 
         return $receipt;

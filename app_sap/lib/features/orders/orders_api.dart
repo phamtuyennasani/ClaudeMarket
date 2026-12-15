@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../data/payment_method.dart';
+import '../../data/transfer_qr.dart';
 import '../../data/period.dart';
 
 export '../../data/payment_method.dart';
@@ -103,7 +104,7 @@ class SaleLine {
   final double? lotRemainingQty;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
 
   /// "Bịch 10 kg", "Ký".
@@ -242,6 +243,7 @@ class Sale {
     this.canReturn = false,
     this.lines = const [],
     this.returns = const [],
+    this.transfer,
   });
 
   factory Sale.fromJson(Json j) {
@@ -276,6 +278,10 @@ class Sale {
       canReturn: j.flag('can_return'),
       lines: lines,
       returns: j.listOf('returns', SaleReturn.fromJson),
+      transfer: switch (j.objOrNull('transfer')) {
+        final Json t => TransferStatus.fromJson(t),
+        null => null,
+      },
     );
   }
 
@@ -324,6 +330,10 @@ class Sale {
   final List<SaleLine> lines;
   final List<SaleReturn> returns;
 
+  /// Tiền chuyển khoản về của đơn (`transfer` của `GET /sales/{id}`, máy chủ đối chiếu theo
+  /// webhook SePay); `null` khi đơn không trả bằng chuyển khoản.
+  final TransferStatus? transfer;
+
   bool get isRetail => customer == null;
 
   /// Đơn của ca đã chốt: chỉ xem, không sửa, không ghi trả hàng.
@@ -342,7 +352,8 @@ class Sale {
 /// Số liệu ở đầu màn Đơn hàng (`summary` của `GET /sales`).
 ///
 /// Không lọc khách, cách trả hay mã đơn thì là số liệu của các ca trong khoảng.
-/// Có lọc thì tính trên các đơn khớp: [collected], [debtCollected] là `null`.
+/// Có lọc thì tính trên các đơn khớp: [collected], [cashCollected], [transferCollected],
+/// [debtCollected] là `null`.
 class ShiftSalesSummary {
   const ShiftSalesSummary({
     required this.ordersCount,
@@ -353,6 +364,8 @@ class ShiftSalesSummary {
     required this.newDebt,
     required this.debtCustomersCount,
     this.paidAmount = 0,
+    this.cashCollected,
+    this.transferCollected,
   });
 
   factory ShiftSalesSummary.fromJson(Json j) => ShiftSalesSummary(
@@ -364,6 +377,8 @@ class ShiftSalesSummary {
     newDebt: j.integerOrNull('new_debt') ?? 0,
     debtCustomersCount: j.integerOrNull('debt_customers_count') ?? 0,
     paidAmount: j.integerOrNull('paid_amount') ?? 0,
+    cashCollected: j.integerOrNull('cash_collected'),
+    transferCollected: j.integerOrNull('transfer_collected'),
   );
 
   final int ordersCount;
@@ -378,6 +393,14 @@ class ShiftSalesSummary {
 
   /// Khách trả lúc mua (cộng `paid_amount` của các đơn).
   final int paidAmount;
+
+  /// [collected] chia theo hình thức thu: tiền mặt (đã trừ tiền trả lại khách) và chuyển khoản.
+  /// `null` khi đang lọc, hoặc máy chủ cũ chưa gửi.
+  final int? cashCollected;
+  final int? transferCollected;
+
+  /// Có đủ hai phần tiền mặt, chuyển khoản để hiện hai ô riêng.
+  bool get hasMethodSplit => cashCollected != null && transferCollected != null;
 }
 
 /// Cách trả để lọc đơn (`payment` của `GET /sales`); `null` là tất cả.
@@ -641,7 +664,7 @@ class ReturnResult {
   final Sale sale;
 }
 
-/// Sản phẩm còn hàng tại sạp (`GET /sell/products`), để thêm dòng khi sửa đơn.
+/// Sản phẩm còn hàng tại vựa (`GET /sell/products`), để thêm dòng khi sửa đơn.
 class PickProduct {
   const PickProduct({
     required this.id,
@@ -668,7 +691,7 @@ class PickProduct {
   final int id;
   final String name;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final double remainingUnits;
   final String unitName;
@@ -840,7 +863,7 @@ Future<ReturnResult> createReturn(
   ),
 );
 
-/// `GET /sell/products`: sản phẩm còn hàng tại sạp.
+/// `GET /sell/products`: sản phẩm còn hàng tại vựa.
 Future<List<PickProduct>> fetchPickProducts() async => (await _api.get(
   ApiPaths.sellProducts,
 )).listOf('data', PickProduct.fromJson);

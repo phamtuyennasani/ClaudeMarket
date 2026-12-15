@@ -13,7 +13,7 @@ import { NAV, canOpen } from '@/lib/nav';
 import type { NavEntry } from '@/lib/nav';
 import { logout } from '@/routes';
 
-// Thanh bên rộng 280px (bộ mẫu là 240px, đã nới theo yêu cầu): tên đầu mối, các mục theo nhóm, số việc chờ bên phải mục,
+// Thanh bên rộng 280px (bộ mẫu là 240px, đã nới theo yêu cầu): tên thương lái, các mục theo nhóm, số việc chờ bên phải mục,
 // ô tài khoản và nút đăng xuất ở dưới cùng. Thu gọn thì chỉ còn biểu tượng; rê chuột hay dùng phím Tab tới
 // biểu tượng thì hiện tên mục (kèm số việc chờ) ở bên phải.
 defineProps<{ collapsed: boolean }>();
@@ -99,7 +99,7 @@ async function signOut() {
                         :side-offset="12"
                         class="flex items-center gap-2 text-[12.5px] font-medium"
                     >
-                        {{ page.props.name }} · {{ activeStalls }} sạp đang hoạt
+                        {{ page.props.name }} · {{ activeStalls }} vựa đang hoạt
                         động
                     </TooltipContent>
                 </Tooltip>
@@ -108,7 +108,7 @@ async function signOut() {
                         {{ page.props.name }}
                     </span>
                     <span class="block text-xs">
-                        {{ activeStalls }} sạp đang hoạt động
+                        {{ activeStalls }} vựa đang hoạt động
                     </span>
                 </span>
                 <IconUpDown v-if="!collapsed" width="14" height="14" />

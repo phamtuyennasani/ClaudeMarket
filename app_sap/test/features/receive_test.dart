@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/features/receive/receive_data.dart';
 import 'package:app_sap/features/receive/routes.dart';
+import 'package:app_sap/features/receive/widgets/receive_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -91,14 +92,25 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
 }
 
-/// Điền số thực nhận cho cả 6 dòng của phiếu 6 trên tablet (ô thực nhận và ô giá xen kẽ).
+/// Điền số thực nhận cho cả 6 dòng của phiếu 6 trên tablet (ô thực nhận và ô giá xen kẽ;
+/// ô ghi chú của dòng thiếu không tính).
 Future<void> _fillReceived(WidgetTester tester, List<String> values) async {
-  final fields = find.byType(TextField);
+  final fields = find.descendant(
+    of: find.byType(CompactNumberField),
+    matching: find.byType(TextField),
+  );
   for (var i = 0; i < values.length; i++) {
     await tester.enterText(fields.at(i * 2), values[i]);
+    await tester.pump();
   }
-  await tester.pump();
 }
+
+/// Ô ghi chú phần thiếu (chỉ hiện ở dòng nhận thiếu).
+final _noteFields = find.byWidgetPredicate(
+  (w) =>
+      w is TextField &&
+      w.decoration?.hintText == 'Ví dụ: xe giao thiếu, hàng dập hỏng',
+);
 
 void main() {
   setUpAppTests();
@@ -135,17 +147,17 @@ void main() {
     expect(find.text('PN-081226-01'), findsOneWidget);
     expect(find.text('6 dòng hàng, gửi lúc 13:05 hôm nay'), findsOneWidget);
     expect(
-      find.text('Ghi chú của đầu mối: Hàng về khoảng 21 giờ'),
+      find.text('Ghi chú của thương lái: Hàng về khoảng 21 giờ'),
       findsOneWidget,
     );
     expect(
-      find.text('Đã nhận 07/12 21:40, còn 2 trên 6 dòng chưa có giá báo'),
+      find.text('Đã nhận 07/12 21:40, còn 2 trên 6 dòng chưa có giá cho lái'),
       findsOneWidget,
     );
-    expect(find.text('Hạn nhập giá báo: hết ngày 09/12'), findsOneWidget);
+    expect(find.text('Hạn về giá cho lái: hết ngày 09/12'), findsOneWidget);
     expect(FakeApi.sessionState.pendingReceipts, 2);
 
-    await tester.tap(find.text('Nhập giá báo'));
+    await tester.tap(find.text('Về giá cho lái'));
     await _settle(tester);
     expect(_location(router), '/nhan-hang/5/gia-bao');
     await unmountApp(tester);
@@ -158,7 +170,10 @@ void main() {
     await tester.tap(find.text('Đã xong, 2'));
     await tester.pump();
     expect(find.text('PN-051226-01'), findsOneWidget);
-    expect(find.text('Đủ giá báo, đầu mối đã hoàn tất'), findsNWidgets(2));
+    expect(
+      find.text('Đủ giá cho lái, thương lái đã hoàn tất'),
+      findsNWidgets(2),
+    );
 
     await tester.tap(find.text('PN-061226-01'));
     await _settle(tester);
@@ -312,7 +327,7 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('C02, C03: nhận hàng gửi đủ mọi dòng rồi sang giá báo', (
+  testWidgets('C02, C03: nhận hàng gửi đủ mọi dòng rồi sang giá cho lái', (
     tester,
   ) async {
     setScreenSize(tester, tabletSize);
@@ -345,6 +360,114 @@ void main() {
     // Màn C02 đã đóng nên không tải lại phiếu vừa nhận.
     expect(FakeApi.calls.where((c) => c == 'GET /receipts/6').length, 1);
     await unmountApp(tester);
+  });
+
+  testWidgets(
+    'C02, C03: dòng nhận thiếu có ô ghi chú, chỉ dòng thiếu gửi kèm',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+      expect(_noteFields, findsNothing);
+
+      await _fillReceived(tester, ['50', '30', '380', '40', '20', '300']);
+      // Bắp cải thiếu 20 kg: hiện ô ghi chú.
+      expect(_noteFields, findsOneWidget);
+      expect(find.text('Ghi chú phần thiếu, không bắt buộc'), findsOneWidget);
+      await tester.enterText(_noteFields, '  Xe giao thiếu 20 kg ');
+      await tester.pump();
+
+      // Sửa thành đủ thì ô ẩn; thiếu lại thì ghi chú cũ còn nguyên.
+      await _fillReceived(tester, ['50', '30', '400']);
+      expect(_noteFields, findsNothing);
+      await _fillReceived(tester, ['50', '30', '380']);
+      expect(
+        tester.widget<TextField>(_noteFields).controller!.text,
+        '  Xe giao thiếu 20 kg ',
+      );
+
+      await tester.tap(find.text('Cập nhật đã nhận hàng'));
+      await _settle(tester);
+      expect(
+        find.text(
+          'Bắp cải, nhận 380 trên 400 kg\nGhi chú: Xe giao thiếu 20 kg',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Cập nhật'));
+      await _settle(tester);
+      final lines =
+          (FakeApi.bodies['POST /receipts/6/receive']! as Map)['lines'];
+      expect(lines[1], {
+        'line_id': 16,
+        'received_qty': 30,
+        'default_sale_price': 340000,
+      });
+      expect(lines[2], {
+        'line_id': 17,
+        'received_qty': 380,
+        'default_sale_price': 12000,
+        'note': 'Xe giao thiếu 20 kg',
+      });
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'C02, C03: thương lái không nhập giá bán thì ô giá trống, vựa nhận được không cần giá',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/receipts/6');
+      final lines = (detail['data'] as Map<String, dynamic>)['lines'] as List;
+      for (final i in [2, 5]) {
+        (lines[i] as Map<String, dynamic>)['default_sale_price'] = null;
+      }
+      FakeApi.overrides['GET /receipts/6'] = (_) => _json(detail);
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+
+      // Không lấy giá của lần nhập trước: chỉ dòng thương lái nhập giá mới điền sẵn.
+      expect(find.text('95.000'), findsOneWidget);
+      expect(find.text('12.000'), findsNothing);
+      expect(find.text('6.000'), findsNothing);
+
+      await _fillReceived(tester, ['50', '30', '400', '40', '20', '300']);
+      await tester.tap(find.text('Cập nhật đã nhận hàng'));
+      await _settle(tester);
+      expect(find.text('Chưa có giá bán'), findsOneWidget);
+      expect(
+        find.text('Bắp cải, Hành lá. Lúc bán nhập giá tay.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Cập nhật'));
+      await _settle(tester);
+      final sent =
+          (FakeApi.bodies['POST /receipts/6/receive']! as Map)['lines'] as List;
+      expect(sent[1], {
+        'line_id': 16,
+        'received_qty': 30,
+        'default_sale_price': 340000,
+      });
+      expect(sent[2], {'line_id': 17, 'received_qty': 400});
+      expect(sent[5], {'line_id': 20, 'received_qty': 300});
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('C02 chỉ xem: dòng có ghi chú của vựa thì hiện dưới dòng', (
+    tester,
+  ) async {
+    final detail = FakeApi.fixture('GET/receipts/3');
+    final data = detail['data'] as Map<String, dynamic>;
+    ((data['lines'] as List).first as Map<String, dynamic>)['stall_note'] =
+        'Dập 2 bịch';
+    FakeApi.overrides['GET /receipts/3'] = (_) => _json(detail);
+    for (final size in [phoneSize, tabletSize]) {
+      setScreenSize(tester, size);
+      await pumpApp(tester, '/nhan-hang/3', routes: receiveRoutes);
+      expect(find.text('Ghi chú của vựa: Dập 2 bịch'), findsOneWidget);
+      await unmountApp(tester);
+    }
   });
 
   testWidgets('C03: phiếu đã nhận ở máy khác thì báo lỗi và tải lại', (
@@ -413,7 +536,7 @@ void main() {
     },
   );
 
-  testWidgets('C04: thống kê từng dòng, lưu giá báo gửi đúng dòng', (
+  testWidgets('C04: thống kê từng dòng, lưu giá cho lái gửi đúng dòng', (
     tester,
   ) async {
     setScreenSize(tester, tabletSize);
@@ -423,22 +546,22 @@ void main() {
       routes: receiveRoutes,
     );
 
-    expect(find.text('Giá báo PN-071226-02'), findsOneWidget);
+    expect(find.text('Giá cho lái PN-071226-02'), findsOneWidget);
     expect(
       find.text(
-        'Còn 2 dòng chưa có giá báo. Hạn nhập là hết ngày 09/12/2026, tức 2 ngày từ lúc nhận hàng.',
+        'Còn 2 dòng chưa có giá cho lái. Hạn nhập là hết ngày 09/12/2026, tức 2 ngày từ lúc nhận hàng.',
       ),
       findsOneWidget,
     );
-    // Su su và Cà tím đầu mối đã chốt: không có ô nhập.
-    expect(find.text('Đầu mối đã chốt'), findsNWidgets(2));
+    // Su su và Cà tím thương lái đã chốt: không có ô nhập.
+    expect(find.text('Thương lái đã chốt'), findsNWidgets(2));
     expect(find.byType(TextField), findsNWidgets(4));
     expect(find.text('154.909đ'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).at(2), '240000');
     await tester.enterText(find.byType(TextField).at(3), '4500');
     await tester.pump();
-    await tester.tap(find.text('Lưu giá báo'));
+    await tester.tap(find.text('Lưu giá cho lái'));
     await _settle(tester);
 
     expect(FakeApi.bodies['PUT /receipts/5/bao-prices'], {
@@ -453,11 +576,11 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('C04: dòng đầu mối vừa chốt thì báo lỗi và tải lại', (
+  testWidgets('C04: dòng thương lái vừa chốt thì báo lỗi và tải lại', (
     tester,
   ) async {
     const message =
-        'Bắp cải: đầu mối đã nhập giá vốn nên giá báo bị khóa, chỉ đầu mối sửa.';
+        'Bắp cải: thương lái đã nhập giá vốn nên giá cho lái bị khóa, chỉ thương lái sửa.';
     FakeApi.overrides['PUT /receipts/5/bao-prices'] = (_) =>
         _error(409, 'BAO_PRICE_LOCKED', message);
     setScreenSize(tester, phoneSize);
@@ -467,10 +590,10 @@ void main() {
       routes: receiveRoutes,
     );
 
-    // Điện thoại: dòng chưa có giá báo xếp lên đầu.
+    // Điện thoại: dòng chưa có giá cho lái xếp lên đầu.
     await tester.enterText(find.byType(TextField).first, '240000');
     await tester.pump();
-    await tester.tap(find.text('Lưu giá báo'));
+    await tester.tap(find.text('Lưu giá cho lái'));
     await _settle(tester);
 
     expect(find.text(message), findsOneWidget);

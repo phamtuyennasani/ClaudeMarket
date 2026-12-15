@@ -6,7 +6,7 @@ import 'encrypted_store.dart';
 /// Nơi giữ dữ liệu để app làm việc khi mất mạng: hàng chờ gửi ([outboxProvider]) và bản chụp
 /// sản phẩm, lô, khách ([offlineSnapshotProvider]). Mỗi khóa một chuỗi JSON.
 ///
-/// Không có token hay mật khẩu, nhưng có đơn bán, tên khách và công nợ của sạp, nên app bọc
+/// Không có token hay mật khẩu, nhưng có đơn bán, tên khách và công nợ của vựa, nên app bọc
 /// kho này trong [EncryptedLocalStore]: dữ liệu xuống máy đã mã hóa, khóa nằm ở kho bảo mật.
 /// Bản chụp bị xóa khi phiên kết thúc (đăng xuất, phiên hết hạn); hàng chờ gửi thì giữ.
 abstract class LocalStore {

@@ -8,7 +8,7 @@ use App\Support\MarketTime;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * Đơn bán, lần thu nợ sạp ghi trên máy lúc mất mạng rồi gửi bù mang offline_at:
+ * Đơn bán, lần thu nợ vựa ghi trên máy lúc mất mạng rồi gửi bù mang offline_at:
  * CRM nhận giờ đó ở danh sách đơn, chi tiết đơn và sổ nợ của khách để ghi "bán lúc mất mạng".
  */
 class OfflineMarkTest extends CrmWebTestCase

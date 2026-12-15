@@ -12,7 +12,7 @@ import { date, phone } from '@/lib/format';
 import { IconAlert, IconLock } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
-// T25 Cài đặt chung của đầu mối và hộp H17 Đổi mật khẩu.
+// T25 Cài đặt chung của thương lái và hộp H17 Đổi mật khẩu.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -63,25 +63,25 @@ const SECTIONS: {
             },
             {
                 key: 'close_remind_time',
-                label: 'Giờ nhắc sạp chốt ca',
-                help: 'Gửi thông báo tới ứng dụng của sạp chưa chốt.',
+                label: 'Giờ nhắc vựa chốt ca',
+                help: 'Gửi thông báo tới ứng dụng của vựa chưa chốt.',
                 type: 'time',
             },
             {
                 key: 'close_alert_time',
-                label: 'Giờ báo đầu mối sạp chưa chốt',
-                help: 'Từ giờ này sạp chưa chốt hiện trong Việc cần xử lý.',
+                label: 'Giờ báo thương lái vựa chưa chốt',
+                help: 'Từ giờ này vựa chưa chốt hiện trong Việc cần xử lý.',
                 type: 'time',
             },
         ],
     },
     {
-        title: 'Giá báo',
+        title: 'Giá cho lái',
         rows: [
             {
                 key: 'bao_due_days',
-                label: 'Hạn nhập giá báo',
-                help: 'Tính từ lúc sạp nhận hàng. Quá hạn, CRM cảnh báo trên danh sách phiếu.',
+                label: 'Hạn về giá cho lái',
+                help: 'Tính từ lúc vựa nhận hàng. Quá hạn, CRM cảnh báo trên danh sách phiếu.',
                 type: 'number',
                 unit: 'ngày',
                 min: 1,
@@ -89,8 +89,8 @@ const SECTIONS: {
             },
             {
                 key: 'bao_remind_time',
-                label: 'Giờ nhắc sạp nhập giá báo',
-                help: 'Nhắc vào các ngày sau khi nhận hàng mà phiếu còn thiếu giá báo.',
+                label: 'Giờ nhắc vựa về giá cho lái',
+                help: 'Nhắc vào các ngày sau khi nhận hàng mà phiếu còn thiếu giá cho lái.',
                 type: 'time',
             },
         ],
@@ -170,7 +170,7 @@ async function save() {
     // X15
     const ok = await confirm({
         title: 'Lưu cài đặt?',
-        body: 'Cài đặt áp dụng cho mọi sạp, tính từ ca kế tiếp.',
+        body: 'Cài đặt áp dụng cho mọi vựa, tính từ ca kế tiếp.',
         tone: 'yellow',
         icon: IconAlert,
         confirmText: 'Lưu cài đặt',
@@ -194,7 +194,7 @@ const passwordOpen = ref(false);
 
     <PageHeader
         title="Cài đặt"
-        description="Áp dụng cho toàn bộ đầu mối và các sạp"
+        description="Áp dụng cho toàn bộ thương lái và các vựa"
     >
         <button
             type="button"
@@ -287,7 +287,7 @@ const passwordOpen = ref(false);
     </section>
 
     <section data-tour="settings-owner" class="crm-panel">
-        <h2 class="crm-panel-title px-5 py-3.5">Tài khoản đầu mối</h2>
+        <h2 class="crm-panel-title px-5 py-3.5">Tài khoản thương lái</h2>
         <div
             class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3.5"
         >
@@ -296,7 +296,7 @@ const passwordOpen = ref(false);
                     Số điện thoại đăng nhập
                 </span>
                 <span class="text-[13px] text-ink-3">
-                    {{ account.name }}, tài khoản chủ đầu mối với toàn quyền.
+                    {{ account.name }}, tài khoản thương lái với toàn quyền.
                 </span>
             </span>
             <span class="flex-[0_0_200px]">

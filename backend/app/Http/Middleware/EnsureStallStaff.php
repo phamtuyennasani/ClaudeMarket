@@ -11,8 +11,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * App của sạp chỉ dành cho nhân viên sạp đang hoạt động và đã được gán một sạp.
- * Sạp lấy từ tài khoản trên máy chủ, app không tự chọn sạp khác.
+ * App của vựa chỉ dành cho nhân viên vựa đang hoạt động và đã được gán một vựa.
+ * Vựa lấy từ tài khoản trên máy chủ, app không tự chọn vựa khác.
  */
 class EnsureStallStaff
 {
@@ -22,13 +22,13 @@ class EnsureStallStaff
         $user = $request->user();
 
         if ($user === null || ! $user->is_active) {
-            throw DomainException::forbidden('Tài khoản đã bị khóa. Hãy báo chủ đầu mối.', 'ACCOUNT_LOCKED');
+            throw DomainException::forbidden('Tài khoản đã bị khóa. Hãy báo thương lái.', 'ACCOUNT_LOCKED');
         }
 
         $stall = $user->isStallStaff() ? $user->stall : null;
 
         if ($stall === null || ! $stall->is_active) {
-            throw DomainException::forbidden('Tài khoản chưa được gán vào sạp đang hoạt động.', 'NO_STALL');
+            throw DomainException::forbidden('Tài khoản chưa được gán vào vựa đang hoạt động.', 'NO_STALL');
         }
 
         $request->attributes->set('stall', $stall);

@@ -7,8 +7,8 @@ use App\Models\User;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 
 /**
- * Quyền trên CRM. Chủ đầu mối có mọi quyền. Nhân viên đầu mối có một mức cho từng chức năng:
- * 0 không, 1 chỉ xem, 2 được thao tác; kèm quyền riêng xem giá vốn và phạm vi sạp.
+ * Quyền trên CRM. Thương lái có mọi quyền. Nhân viên thương lái có một mức cho từng chức năng:
+ * 0 không, 1 chỉ xem, 2 được thao tác; kèm quyền riêng xem giá vốn và phạm vi vựa.
  * Mọi kiểm tra đều chạy trên máy chủ, giao diện chỉ ẩn theo.
  */
 final class CrmAccess
@@ -25,20 +25,20 @@ final class CrmAccess
      * @var array<string, array{group: string, label: string, desc: string, max: int, cost?: bool}>
      */
     public const FEATURES = [
-        'receipts' => ['group' => 'Nhập hàng và kho', 'label' => 'Phiếu nhập hàng', 'desc' => 'Tạo, sửa, hủy phiếu; nhận hàng thay; nhập giá báo thay; xác nhận thiếu hàng; hoàn tất', 'max' => 2],
-        'stock' => ['group' => 'Nhập hàng và kho', 'label' => 'Tồn kho', 'desc' => 'Đổi giá bán mặc định thay sạp', 'max' => 2],
+        'receipts' => ['group' => 'Nhập hàng và kho', 'label' => 'Phiếu nhập hàng', 'desc' => 'Tạo, sửa, hủy phiếu; nhận hàng thay; về giá cho lái thay; xác nhận thiếu hàng; hoàn tất', 'max' => 2],
+        'stock' => ['group' => 'Nhập hàng và kho', 'label' => 'Tồn kho', 'desc' => 'Đổi giá bán mặc định thay vựa', 'max' => 2],
         'adjustments' => ['group' => 'Nhập hàng và kho', 'label' => 'Điều chỉnh tồn', 'desc' => 'Tạo điều chỉnh tồn', 'max' => 2],
-        'sales' => ['group' => 'Hoạt động của sạp', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'CRM chỉ xem, không sửa đơn và tiền của sạp', 'max' => 1],
-        'shifts' => ['group' => 'Hoạt động của sạp', 'label' => 'Ca và chốt ca', 'desc' => 'Chốt ca thay sạp, nhập hao hụt', 'max' => 2],
-        'customers' => ['group' => 'Công nợ', 'label' => 'Khách của sạp', 'desc' => 'Tạo và sửa khách sỉ thay sạp', 'max' => 2],
+        'sales' => ['group' => 'Hoạt động của vựa', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'CRM chỉ xem, không sửa đơn và tiền của vựa', 'max' => 1],
+        'shifts' => ['group' => 'Hoạt động của vựa', 'label' => 'Ca và chốt ca', 'desc' => 'Chốt ca thay vựa, nhập hao hụt', 'max' => 2],
+        'customers' => ['group' => 'Công nợ', 'label' => 'Khách của vựa', 'desc' => 'Tạo và sửa khách sỉ thay vựa', 'max' => 2],
         'payables' => ['group' => 'Công nợ', 'label' => 'Nhà cung cấp', 'desc' => 'Đánh dấu và bỏ đánh dấu đã trả', 'max' => 2, 'cost' => true],
-        'reports_stall' => ['group' => 'Báo cáo', 'label' => 'Doanh thu sạp, lợi nhuận theo lô, hao hụt', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1],
-        'reports_hub' => ['group' => 'Báo cáo', 'label' => 'Lợi nhuận đầu mối', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1, 'cost' => true],
-        'cat_stalls' => ['group' => 'Danh mục', 'label' => 'Sạp', 'desc' => 'Thêm, sửa, ngừng sạp', 'max' => 2],
-        'cat_staff' => ['group' => 'Danh mục', 'label' => 'Nhân viên sạp', 'desc' => 'Thêm, sửa, khóa, đặt lại mật khẩu', 'max' => 2],
+        'reports_stall' => ['group' => 'Báo cáo', 'label' => 'Doanh thu vựa, lợi nhuận theo lô, hao hụt', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1],
+        'reports_hub' => ['group' => 'Báo cáo', 'label' => 'Lợi nhuận thương lái', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1, 'cost' => true],
+        'cat_stalls' => ['group' => 'Danh mục', 'label' => 'Vựa', 'desc' => 'Thêm, sửa, ngừng vựa', 'max' => 2],
+        'cat_staff' => ['group' => 'Danh mục', 'label' => 'Nhân viên vựa', 'desc' => 'Thêm, sửa, khóa, đặt lại mật khẩu', 'max' => 2],
         'cat_products' => ['group' => 'Danh mục', 'label' => 'Sản phẩm', 'desc' => 'Thêm, sửa, ngừng sản phẩm và quy cách', 'max' => 2],
         'cat_suppliers' => ['group' => 'Danh mục', 'label' => 'Nhà cung cấp', 'desc' => 'Thêm, sửa, ngừng nhà cung cấp', 'max' => 2],
-        'notifications' => ['group' => 'Hệ thống', 'label' => 'Thông báo', 'desc' => 'Soạn thông báo chung gửi các sạp trong phạm vi', 'max' => 2],
+        'notifications' => ['group' => 'Hệ thống', 'label' => 'Thông báo', 'desc' => 'Soạn thông báo chung gửi các vựa trong phạm vi', 'max' => 2],
         'activity' => ['group' => 'Hệ thống', 'label' => 'Nhật ký', 'desc' => 'Nhật ký chỉ có mức xem', 'max' => 1],
     ];
 
@@ -62,10 +62,10 @@ final class CrmAccess
         ]],
     ];
 
-    /** Câu báo khi nhân viên đầu mối đăng nhập hay đang dùng CRM lúc chức năng này tắt. */
-    public const STAFF_OFF = 'Tài khoản nhân viên đầu mối đang tạm tắt. Hãy báo chủ đầu mối.';
+    /** Câu báo khi nhân viên thương lái đăng nhập hay đang dùng CRM lúc chức năng này tắt. */
+    public const STAFF_OFF = 'Tài khoản nhân viên thương lái đang tạm tắt. Hãy báo thương lái.';
 
-    /** Chức năng Nhân viên đầu mối đang bật (MARKET_WHOLESALE_STAFF). Tắt thì chỉ chủ đầu mối dùng CRM. */
+    /** Chức năng Nhân viên thương lái đang bật (MARKET_WHOLESALE_STAFF). Tắt thì chỉ thương lái dùng CRM. */
     public static function staffEnabled(): bool
     {
         return (bool) config('market.wholesale_staff', false);
@@ -97,7 +97,7 @@ final class CrmAccess
         return self::level($user, $feature) >= self::ACT;
     }
 
-    /** Thấy giá vốn và lợi nhuận đầu mối. */
+    /** Thấy giá vốn và lợi nhuận thương lái. */
     public static function seesCost(User $user): bool
     {
         return $user->isOwner() || ($user->usesCrm() && $user->can_view_cost);
@@ -115,7 +115,7 @@ final class CrmAccess
     }
 
     /**
-     * Các sạp trong phạm vi của người dùng. Null nghĩa là mọi sạp, kể cả sạp tạo sau.
+     * Các vựa trong phạm vi của người dùng. Null nghĩa là mọi vựa, kể cả vựa tạo sau.
      *
      * @return array<int, int>|null
      */
@@ -135,14 +135,14 @@ final class CrmAccess
         return $ids === null || in_array($stallId, $ids, true);
     }
 
-    /** Dừng với 404 khi sạp nằm ngoài phạm vi, để không lộ là có chứng từ đó. */
+    /** Dừng với 404 khi vựa nằm ngoài phạm vi, để không lộ là có chứng từ đó. */
     public static function assertStall(User $user, int $stallId): void
     {
         abort_unless(self::inScope($user, $stallId), 404);
     }
 
     /**
-     * Giới hạn một truy vấn theo phạm vi sạp của người dùng.
+     * Giới hạn một truy vấn theo phạm vi vựa của người dùng.
      *
      * @template TBuilder of Builder|\Illuminate\Database\Query\Builder
      *
@@ -160,7 +160,7 @@ final class CrmAccess
     }
 
     /**
-     * Các sạp người dùng được thấy, dùng cho ô lọc và ô chọn sạp.
+     * Các vựa người dùng được thấy, dùng cho ô lọc và ô chọn vựa.
      *
      * @return array<int, array{id: int, code: string, name: string, is_active: bool}>
      */

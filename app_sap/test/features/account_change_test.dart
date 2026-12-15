@@ -167,7 +167,7 @@ void main() {
       _expectNothingLeft();
     });
 
-    test('cùng người nhưng đã chuyển sang sạp khác: xóa', () async {
+    test('cùng người nhưng đã chuyển sang vựa khác: xóa', () async {
       FakeApi.overrides['POST /auth/login'] = (_) =>
           _loginAs(userId: 2, stallId: 9);
 

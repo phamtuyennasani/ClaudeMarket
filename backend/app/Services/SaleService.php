@@ -42,7 +42,7 @@ class SaleService
             : null;
 
         if (isset($data['customer_id']) && $customer === null) {
-            throw DomainException::invalid('Không tìm thấy khách này ở sạp.', 'CUSTOMER_NOT_FOUND');
+            throw DomainException::invalid('Không tìm thấy khách này ở vựa.', 'CUSTOMER_NOT_FOUND');
         }
 
         $lots = Lot::query()
@@ -504,7 +504,7 @@ class SaleService
     /**
      * Kiểm và quy đổi các dòng của đơn theo lô và cách bán. Mỗi dòng bán theo một trong ba cách:
      * quy cách nhập của lô (hệ số của lô), đơn vị gốc (`by_base_unit`, hệ số 1), hoặc quy cách
-     * khác của sản phẩm (hệ số mặc định, sạp sửa được bằng `unit_base_qty`).
+     * khác của sản phẩm (hệ số mặc định, vựa sửa được bằng `unit_base_qty`).
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @param  Collection<int, Lot>  $lots
@@ -529,7 +529,7 @@ class SaleService
             $lot = $lots->get((int) $line['lot_id']);
 
             if ($lot === null) {
-                throw DomainException::invalid('Có lô không thuộc sạp này hoặc không còn tồn tại.', 'LOT_NOT_FOUND', ['lot_id' => (int) $line['lot_id']]);
+                throw DomainException::invalid('Có lô không thuộc vựa này hoặc không còn tồn tại.', 'LOT_NOT_FOUND', ['lot_id' => (int) $line['lot_id']]);
             }
 
             $label = $lot->packaging_label;
@@ -558,7 +558,7 @@ class SaleService
                 $factorEditable = $unitBase !== Qty::SCALE;
             }
 
-            // Bịch, thùng thực tế khác hệ số mặc định thì sạp sửa hệ số ngay trên dòng bán.
+            // Bịch, thùng thực tế khác hệ số mặc định thì vựa sửa hệ số ngay trên dòng bán.
             if (isset($line['unit_base_qty'])) {
                 $factor = Qty::milli($line['unit_base_qty']);
 
@@ -630,10 +630,10 @@ class SaleService
     }
 
     /**
-     * Tiền trả lại khách là số sạp đã đưa cho khách theo màn Thanh toán (`expected_change`).
+     * Tiền trả lại khách là số vựa đã đưa cho khách theo màn Thanh toán (`expected_change`).
      * Nợ của khách đã đổi ở máy khác (thu nợ, sửa đơn), nhất là khi đơn được gửi bù sau lúc mất
      * mạng, thì tiền dư trừ vào nợ cũ khác đi và tiền trả lại tính lại không còn khớp: không lưu,
-     * để sạp mở lại đơn xem rồi lưu bằng số đúng.
+     * để vựa mở lại đơn xem rồi lưu bằng số đúng.
      *
      * @param  array<string, mixed>  $data
      * @param  array{paid: int, debt: int, debt_payment: int, change: int, status: PaymentStatus}  $pay
@@ -662,7 +662,7 @@ class SaleService
 
     /**
      * Chuyển khoản thì không có tiền thối: số khách chuyển tối đa bằng tiền đơn cộng nợ cũ.
-     * Nếu không, sạp phải đưa lại tiền mặt mà chốt ca không biết, tiền mặt và chuyển khoản lệch.
+     * Nếu không, vựa phải đưa lại tiền mặt mà chốt ca không biết, tiền mặt và chuyển khoản lệch.
      *
      * @param  array{paid: int, debt: int, debt_payment: int, change: int, status: PaymentStatus}  $pay
      */

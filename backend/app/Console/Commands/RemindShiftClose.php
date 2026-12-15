@@ -10,7 +10,7 @@ class RemindShiftClose extends Command
 {
     protected $signature = 'market:remind-shift-close';
 
-    protected $description = 'Nhắc sạp chốt ca đã đến hạn và có giao dịch';
+    protected $description = 'Nhắc vựa chốt ca đã đến hạn và có giao dịch';
 
     public function handle(TodoService $todos, ScheduledNotificationService $notifications): int
     {

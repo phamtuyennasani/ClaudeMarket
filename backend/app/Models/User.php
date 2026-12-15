@@ -73,7 +73,7 @@ class User extends Authenticatable
     }
 
     /**
-     * Các sạp được gán cho nhân viên đầu mối khi phạm vi là "selected".
+     * Các vựa được gán cho nhân viên thương lái khi phạm vi là "selected".
      *
      * @return BelongsToMany<Stall, $this>
      */
@@ -82,19 +82,19 @@ class User extends Authenticatable
         return $this->belongsToMany(Stall::class, 'crm_user_stalls');
     }
 
-    /** Chủ đầu mối: toàn quyền trên CRM. */
+    /** Thương lái: toàn quyền trên CRM. */
     public function isOwner(): bool
     {
         return $this->role === UserRole::Admin;
     }
 
-    /** Được đăng nhập CRM: chủ đầu mối, hoặc nhân viên đầu mối khi chức năng này đang bật (MARKET_WHOLESALE_STAFF). */
+    /** Được đăng nhập CRM: thương lái, hoặc nhân viên thương lái khi chức năng này đang bật (MARKET_WHOLESALE_STAFF). */
     public function usesCrm(): bool
     {
         return $this->isOwner() || ($this->isWholesaleStaff() && CrmAccess::staffEnabled());
     }
 
-    /** Tài khoản nhân viên đầu mối, kể cả khi chức năng đang tắt. */
+    /** Tài khoản nhân viên thương lái, kể cả khi chức năng đang tắt. */
     public function isWholesaleStaff(): bool
     {
         return $this->role === UserRole::WholesaleStaff;

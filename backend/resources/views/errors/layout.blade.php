@@ -11,7 +11,7 @@
     stamp (true thì in thời điểm ở chân trang), brand (tên hiển thị, mặc định APP_NAME).
 --}}
 @php
-    $brand = $brand ?? config('app.name', 'Sạp Rau Củ');
+    $brand = $brand ?? config('app.name', 'Nông Sản Số');
     $tone = $tone ?? 'brand';
     $actions = $actions ?? [];
     $retry = isset($retry) && $retry !== null ? max(5, min(120, (int) $retry)) : null;
@@ -149,7 +149,7 @@
 
     <main>
         <section class="card tone-{{ $tone }}" aria-labelledby="error-title">
-            {{-- Thẻ giá treo như ở sạp, ghi mã lỗi. --}}
+            {{-- Thẻ giá treo như ở vựa, ghi mã lỗi. --}}
             <svg class="tag" viewBox="0 0 240 132" aria-hidden="true">
                 <circle cx="120" cy="12" r="4.5" fill="var(--ink-5)"/>
                 <g class="swing">

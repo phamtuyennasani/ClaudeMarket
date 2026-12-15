@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | number | boolean | null">
-// Nhóm nút chọn một theo bộ mẫu (kỳ, sạp, chỉ số biểu đồ, hướng điều chỉnh): nền xám xanh, nút đang chọn nền trắng.
+// Nhóm nút chọn một theo bộ mẫu (kỳ, vựa, chỉ số biểu đồ, hướng điều chỉnh): nền xám xanh, nút đang chọn nền trắng.
 defineProps<{
     options: { value: T; label: string }[];
     modelValue: T;

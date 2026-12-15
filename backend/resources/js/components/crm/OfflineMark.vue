@@ -4,7 +4,7 @@ import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { dayMonth, time } from '@/lib/format';
 import { IconWifiOff } from '@/lib/icons';
 
-// Nhãn cho đơn bán, lần thu nợ sạp ghi trên máy lúc mất mạng rồi gửi bù khi có mạng (offline_at).
+// Nhãn cho đơn bán, lần thu nợ vựa ghi trên máy lúc mất mạng rồi gửi bù khi có mạng (offline_at).
 // Ghi giờ bấm lưu trên máy; rê chuột xem thêm giờ máy chủ nhận. Đơn, lần thu vẫn thuộc ca đang mở lúc máy chủ nhận.
 const props = withDefaults(
     defineProps<{
@@ -29,7 +29,7 @@ const label = computed(() =>
 
 const title = computed(
     () =>
-        `Sạp ghi trên máy lúc mất mạng, ${stamp(props.at)}` +
+        `Vựa ghi trên máy lúc mất mạng, ${stamp(props.at)}` +
         (props.receivedAt
             ? `; máy chủ nhận lúc ${stamp(props.receivedAt)}, tính vào ca đang mở lúc đó.`
             : '.'),

@@ -19,7 +19,7 @@ class ScheduledCommandsTest extends CrmTestCase
         $this->artisan($command)->assertSuccessful();
     }
 
-    /** Phiếu Sạp A1 nhận 13:42 ngày 08/12 chưa có giá báo: hạn nhập là hết ngày 10/12. */
+    /** Phiếu Sạp A1 nhận 13:42 ngày 08/12 chưa có giá cho lái: hạn nhập là hết ngày 10/12. */
     private function receiptWithoutBao(): Receipt
     {
         return $this->receivedReceipt($this->stall, [
@@ -112,7 +112,7 @@ class ScheduledCommandsTest extends CrmTestCase
         $this->assertSame(1, $this->notified($this->admin, 'shift.close_alert'));
         $this->assertSame(1, $this->notified($inScope, 'shift.close_alert'));
         $this->assertSame(0, $this->notified($outOfScope, 'shift.close_alert'));
-        // Cảnh báo dành cho đầu mối, sạp không nhận.
+        // Cảnh báo dành cho thương lái, vựa không nhận.
         $this->assertSame(0, $this->notified($this->staff, 'shift.close_alert'));
 
         $this->at('2026-12-10 09:00');
@@ -123,7 +123,7 @@ class ScheduledCommandsTest extends CrmTestCase
     public function test_stall_is_reminded_about_bao_prices_on_the_due_day(): void
     {
         $receipt = $this->receiptWithoutBao();
-        // Phiếu đã có đủ giá báo từ lúc lập thì không nhắc.
+        // Phiếu đã có đủ giá cho lái từ lúc lập thì không nhắc.
         $this->receivedReceipt($this->stallB, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000]]);
 
         foreach (['2026-12-09 08:00', '2026-12-10 06:59'] as $tooEarly) {

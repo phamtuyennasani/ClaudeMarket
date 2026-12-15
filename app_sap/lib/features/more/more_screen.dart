@@ -45,8 +45,8 @@ class MoreScreen extends ConsumerWidget {
                 const HDivider(),
                 _MenuRow(
                   icon: AppIcons.chart,
-                  title: 'Báo cáo của sạp',
-                  subtitle: 'Doanh thu và lợi nhuận của sạp',
+                  title: 'Báo cáo của vựa',
+                  subtitle: 'Doanh thu và lợi nhuận của vựa',
                   onTap: () => context.push(NavTab.reports.path),
                 ),
                 const HDivider(),
@@ -56,7 +56,7 @@ class MoreScreen extends ConsumerWidget {
                   subtitle: 'Phiếu mới, nhắc việc',
                   trailing: s.unreadNotifications > 0
                       ? StatusTag(
-                          '${s.unreadNotifications} chưa đọc',
+                          '${s.unreadNotifications} chưa xem',
                           tone: TagTone.orange,
                         )
                       : null,
@@ -84,7 +84,7 @@ class MoreScreen extends ConsumerWidget {
 class _ShiftCard extends StatelessWidget {
   const _ShiftCard({required this.shift});
 
-  /// Ca đang mở trong phiên; null khi sạp chưa có ca mở.
+  /// Ca đang mở trong phiên; null khi vựa chưa có ca mở.
   final SessionShift? shift;
 
   @override

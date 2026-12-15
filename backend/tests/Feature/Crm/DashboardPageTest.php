@@ -7,7 +7,7 @@ use Inertia\Testing\AssertableInertia;
 
 /**
  * T02 Tổng quan: ai dùng CRM cũng mở được, nhưng mỗi khối chỉ có dữ liệu khi người xem
- * có quyền ở chức năng tương ứng và chỉ tính các sạp trong phạm vi.
+ * có quyền ở chức năng tương ứng và chỉ tính các vựa trong phạm vi.
  */
 class DashboardPageTest extends CrmWebTestCase
 {
@@ -36,7 +36,7 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('sales.by_product.0.name', 'Cà tím')
             ->where('sales.by_product.0.revenue', 680000)
             ->where('sales.other_products_revenue', 0)
-            // Chưa có phiếu nào nhận hàng trong kỳ nên chưa có lợi nhuận đầu mối, không phải bằng 0.
+            // Chưa có phiếu nào nhận hàng trong kỳ nên chưa có lợi nhuận thương lái, không phải bằng 0.
             ->where('hub.profit', null)
             ->where('hub.lots_count', 0)
             ->has('stalls', 2)
@@ -90,7 +90,7 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('receipts.by_status.received', 1)
             ->where('debtors.total', 18915000));
 
-        // Kế toán có quyền giá vốn: 5 bịch, giá báo 80.000đ, giá vốn 60.000đ.
+        // Kế toán có quyền giá vốn: 5 bịch, giá cho lái 80.000đ, giá vốn 60.000đ.
         $this->signIn($this->makeWholesale('accountant'))->get('/')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('hub.profit', 100000)
             ->where('hub.missing_prices', 0)
@@ -116,7 +116,7 @@ class DashboardPageTest extends CrmWebTestCase
             ->where('debtors.top', [])
             ->where('todo.waiting', []));
 
-        // Lọc theo sạp ngoài phạm vi: coi như sạp không tồn tại.
+        // Lọc theo vựa ngoài phạm vi: coi như vựa không tồn tại.
         $this->get('/?stall_id='.$this->stall->id)->assertNotFound();
     }
 

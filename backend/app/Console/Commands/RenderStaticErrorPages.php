@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\File;
 class RenderStaticErrorPages extends Command
 {
     /** Tên hiển thị trên trang tĩnh, cố định để bản dựng không đổi theo APP_NAME của từng máy. */
-    public const BRAND = 'Sạp Rau Củ';
+    public const BRAND = 'Nông Sản Số';
 
     /** Đường dẫn của trang trong public_html. */
     public const PATH = 'errors/502.html';

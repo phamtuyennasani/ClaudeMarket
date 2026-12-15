@@ -7,7 +7,7 @@ import StallSelect from '@/components/crm/StallSelect.vue';
 import type { ProductOption, SupplierOption } from '@/types';
 
 // Hàng bộ lọc của các báo cáo, nằm ngay trong khối số liệu: khoảng ngày luôn có,
-// kèm sạp, nhà cung cấp và sản phẩm khi báo cáo cần. Ô riêng của từng báo cáo đặt vào khe "before" hoặc khe mặc định.
+// kèm vựa, nhà cung cấp và sản phẩm khi báo cáo cần. Ô riêng của từng báo cáo đặt vào khe "before" hoặc khe mặc định.
 const props = withDefaults(
     defineProps<{
         filters: {
@@ -49,7 +49,7 @@ const productOptions = computed(() =>
                 @change="(range) => emit('change', range)"
             />
         </FilterField>
-        <FilterField label="Sạp" :basis="160" :max="200">
+        <FilterField label="Vựa" :basis="160" :max="200">
             <StallSelect
                 :model-value="filters.stall_id"
                 @update:model-value="

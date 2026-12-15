@@ -82,7 +82,7 @@ export function notificationTarget(item: NotificationItem): string {
         return `/receipts/${item.data.receipt_id}`;
     }
 
-    // Sạp vừa chốt ca: mở thẳng ca đó để nhận tiền và xác nhận.
+    // Vựa vừa chốt ca: mở thẳng ca đó để nhận tiền và xác nhận.
     if (item.kind === 'shift.closed' && item.data.shift_id) {
         return `/shifts/${item.data.shift_id}`;
     }

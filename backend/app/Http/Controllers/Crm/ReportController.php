@@ -29,7 +29,7 @@ class ReportController extends CrmController
         private readonly LotStats $lotStats,
     ) {}
 
-    /** T15 Lợi nhuận đầu mối theo ngày nhận hàng. Dịch vụ tự chặn người không có quyền giá vốn. */
+    /** T15 Lợi nhuận thương lái theo ngày nhận hàng. Dịch vụ tự chặn người không có quyền giá vốn. */
     public function hubProfit(Request $request): Response
     {
         $user = $this->user($request);
@@ -52,7 +52,7 @@ class ReportController extends CrmController
         ]);
     }
 
-    /** T16 Doanh thu và lợi nhuận sạp: theo ngày, theo ca, theo sạp, theo sản phẩm, theo khách. */
+    /** T16 Doanh thu và lợi nhuận vựa: theo ngày, theo ca, theo vựa, theo sản phẩm, theo khách. */
     public function stallRevenue(Request $request): Response
     {
         $user = $this->user($request);
@@ -62,7 +62,7 @@ class ReportController extends CrmController
         $ids = $shifts->modelKeys();
 
         return Inertia::render('crm/reports/StallRevenue', [
-            // Tiền thực tế và lợi nhuận sạp sau phát sinh (net_collected, net_profit) tính sẵn trong summarize, như Tổng quan.
+            // Tiền thực tế và lợi nhuận vựa sau phát sinh (net_collected, net_profit) tính sẵn trong summarize, như Tổng quan.
             'report' => $this->stallReports->summarize($shifts, $from, $to) + [
                 'by_product' => $this->stallReports->byProduct($ids),
                 'by_customer' => $this->stallReports->byCustomer($ids),
@@ -74,7 +74,7 @@ class ReportController extends CrmController
         ]);
     }
 
-    /** T17 Lợi nhuận theo lô, lọc theo ngày nhận. Lợi nhuận đầu mối chỉ có khi người xem có quyền giá vốn. */
+    /** T17 Lợi nhuận theo lô, lọc theo ngày nhận. Lợi nhuận thương lái chỉ có khi người xem có quyền giá vốn. */
     public function lotProfit(Request $request): Response
     {
         $user = $this->user($request);
@@ -120,7 +120,7 @@ class ReportController extends CrmController
         ]);
     }
 
-    /** T18 Hao hụt ghi lúc chốt ca, theo sạp và ca, kèm ghi chú và người chốt. */
+    /** T18 Hao hụt ghi lúc chốt ca, theo vựa và ca, kèm ghi chú và người chốt. */
     public function shrinkage(Request $request): Response
     {
         $user = $this->user($request);

@@ -4,11 +4,15 @@ namespace Tests\Feature\Crm;
 
 use App\Models\Customer;
 use App\Models\SupplierPayment;
+use App\Services\CustomerImage;
 use App\Services\DebtService;
+use App\Services\ProductImage;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T12, T13 Công nợ khách của sạp và T14 Công nợ nhà cung cấp qua trình duyệt.
+ * T12, T13 Công nợ khách của vựa và T14 Công nợ nhà cung cấp qua trình duyệt.
  */
 class DebtPagesTest extends CrmWebTestCase
 {
@@ -31,12 +35,27 @@ class DebtPagesTest extends CrmWebTestCase
 
         $this->get('/customers?owing=1&stall_id='.$this->stall->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->has('customers.data', 1)
-            // Tổng theo sạp không đổi theo ô lọc.
+            // Tổng theo vựa không đổi theo ô lọc.
             ->has('stall_totals', 2));
         $this->get('/customers?q=chi+lan')->assertInertia(fn (AssertableInertia $page) => $page->has('customers.data', 1));
         $this->get('/customers?q=0908555301')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('customers.data', 1)
             ->where('customers.data.0.name', 'Anh Tâm'));
+    }
+
+    /** Ảnh khách vựa tải lên ở app: CRM nhận đường dẫn web của ảnh, không phải đường dẫn API. */
+    public function test_customer_photo_from_the_app_is_served_on_the_web(): void
+    {
+        Storage::fake((string) config('market.media.disk'));
+        CustomerImage::put($this->customer, ProductImage::prepare(UploadedFile::fake()->image('ut-muoi.jpg', 400, 300)));
+
+        $url = '';
+        $this->signIn($this->admin)->get('/customers/'.$this->customer->id)->assertOk()->assertInertia(function (AssertableInertia $page) use (&$url) {
+            $url = (string) $page->toArray()['props']['customer']['image_url'];
+        });
+        $this->assertStringContainsString('/customer-images/'.$this->customer->id.'?v=', $url);
+        $this->assertStringNotContainsString('/api/', $url);
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp');
     }
 
     public function test_customer_is_created_and_edited_on_behalf_of_the_stall(): void
@@ -58,7 +77,7 @@ class DebtPagesTest extends CrmWebTestCase
             ->assertSessionHas('success', 'Đã ngừng khách Bếp ăn Thiện Tâm 2.');
         $this->assertFalse($customer->refresh()->is_active);
 
-        // Trùng số điện thoại trong cùng sạp, và ngừng khách còn nợ: lỗi nghiệp vụ quay về trang.
+        // Trùng số điện thoại trong cùng vựa, và ngừng khách còn nợ: lỗi nghiệp vụ quay về trang.
         $this->act('post', '/customers', ['stall_id' => $this->stall->id, 'name' => 'Khách trùng số', 'phone' => '0908555214'])
             ->assertSessionHas('error', 'Số điện thoại này đã có ở khách Quán cơm Út Mười.');
         $this->act('put', '/customers/'.$this->customer->id, ['is_active' => false])
@@ -177,7 +196,7 @@ class DebtPagesTest extends CrmWebTestCase
             ->where('payables.0.amount', 300000)
             ->where('payables.0.paid_on', '2026-12-08')
             ->where('payables.0.paid_note', 'Chuyển khoản')
-            ->where('payables.0.paid_by_name', 'Chủ đầu mối')
+            ->where('payables.0.paid_by_name', 'Thương lái')
             ->where('payables.0.payment_id', $payment->id)
             ->where('summary.paid_amount', 300000)
             ->where('summary.unpaid_count', 0));
@@ -210,7 +229,7 @@ class DebtPagesTest extends CrmWebTestCase
 
         // Thủ kho không có quyền giá vốn: trang báo rõ là cần quyền giá vốn.
         $this->signIn($this->makeWholesale('warehouse'))->get('/payables')->assertForbidden()
-            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối.');
+            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận thương lái.');
         $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08'])->assertForbidden();
 
         // Có mức quyền Công nợ nhà cung cấp nhưng bị tắt giá vốn thì vẫn không vào được.
@@ -224,7 +243,7 @@ class DebtPagesTest extends CrmWebTestCase
         $this->act('post', '/payables/pay', ['items' => $items, 'paid_on' => '2026-12-08'])->assertNotFound();
         $this->assertSame(0, SupplierPayment::query()->count());
 
-        // Kế toán thấy mọi sạp nhưng chỉ ở mức xem thì không đánh dấu trả được.
+        // Kế toán thấy mọi vựa nhưng chỉ ở mức xem thì không đánh dấu trả được.
         $viewOnly = $this->makeWholesale('accountant', levels: ['payables' => 1]);
         $this->signIn($viewOnly)->get('/payables')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->has('payables', 1)

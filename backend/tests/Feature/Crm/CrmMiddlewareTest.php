@@ -19,7 +19,7 @@ class CrmMiddlewareTest extends CrmWebTestCase
             Route::post('receipts', fn () => 'sửa phiếu')->middleware('crm.can:receipts,act');
             Route::get('payables', fn () => 'xem công nợ')->middleware('crm.can:payables');
             Route::post('payables', fn () => 'trả nợ')->middleware('crm.can:payables,act');
-            Route::get('staff', fn () => 'nhân viên đầu mối')->middleware('crm.can:owner');
+            Route::get('staff', fn () => 'nhân viên thương lái')->middleware('crm.can:owner');
             Route::get('unknown', fn () => 'mục lạ')->middleware('crm.can:khong_co');
         });
     }
@@ -38,7 +38,7 @@ class CrmMiddlewareTest extends CrmWebTestCase
 
     public function test_stall_staff_session_is_ended(): void
     {
-        // Nhân viên sạp không đăng nhập CRM được; nếu vẫn có phiên thì bị đăng xuất ngay.
+        // Nhân viên vựa không đăng nhập CRM được; nếu vẫn có phiên thì bị đăng xuất ngay.
         $this->signIn($this->staff)->get('/')
             ->assertRedirect(route('login'))
             ->assertSessionHasErrors(['phone' => 'Tài khoản này không dùng được CRM hoặc đã bị khóa.']);
@@ -83,7 +83,7 @@ class CrmMiddlewareTest extends CrmWebTestCase
         $this->get('/_thu/payables')
             ->assertForbidden()
             ->assertSee('Bạn chưa được cấp quyền vào trang này')
-            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối.');
+            ->assertSee('Nhà cung cấp cần quyền xem giá vốn và lợi nhuận thương lái.');
     }
 
     public function test_cost_features_need_the_cost_permission_even_when_the_level_is_set(): void
@@ -104,7 +104,7 @@ class CrmMiddlewareTest extends CrmWebTestCase
 
         $this->get('/_thu/staff')
             ->assertForbidden()
-            ->assertSee('Mục này chỉ chủ đầu mối dùng được.');
+            ->assertSee('Mục này chỉ thương lái dùng được.');
     }
 
     public function test_json_and_write_requests_get_a_plain_403_message(): void
@@ -113,11 +113,11 @@ class CrmMiddlewareTest extends CrmWebTestCase
 
         $this->getJson('/_thu/payables')
             ->assertForbidden()
-            ->assertJsonPath('message', 'Nhà cung cấp cần quyền xem giá vốn và lợi nhuận đầu mối. Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.');
+            ->assertJsonPath('message', 'Nhà cung cấp cần quyền xem giá vốn và lợi nhuận thương lái. Nếu cần dùng, báo thương lái cấp thêm quyền.');
 
         $this->postJson('/_thu/receipts')
             ->assertForbidden()
-            ->assertJsonPath('message', 'Tài khoản của bạn chỉ được xem ở mục Phiếu nhập hàng, chưa được thao tác. Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.');
+            ->assertJsonPath('message', 'Tài khoản của bạn chỉ được xem ở mục Phiếu nhập hàng, chưa được thao tác. Nếu cần dùng, báo thương lái cấp thêm quyền.');
     }
 
     public function test_unknown_feature_is_denied_for_staff(): void

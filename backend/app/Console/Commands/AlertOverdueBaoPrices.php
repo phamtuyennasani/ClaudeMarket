@@ -10,14 +10,14 @@ class AlertOverdueBaoPrices extends Command
 {
     protected $signature = 'market:alert-overdue-bao-prices';
 
-    protected $description = 'Báo đầu mối phiếu quá hạn chưa đủ giá báo';
+    protected $description = 'Báo thương lái phiếu quá hạn chưa đủ giá cho lái';
 
     public function handle(TodoService $todos, ScheduledNotificationService $notifications): int
     {
         if ($todos->reachedTime('bao_remind_time')) {
             foreach ($todos->receiptQuery('bao_overdue')->with('stall')->lazyById(200) as $receipt) {
-                $notifications->sendOnce($receipt, 'receipt.bao_price_overdue', false, 'Phiếu quá hạn giá báo',
-                    $receipt->code.', '.$receipt->stall->name.': đã quá hạn mà còn dòng chưa có giá báo.');
+                $notifications->sendOnce($receipt, 'receipt.bao_price_overdue', false, 'Phiếu quá hạn giá cho lái',
+                    $receipt->code.', '.$receipt->stall->name.': đã quá hạn mà còn dòng chưa có giá cho lái.');
             }
         }
 

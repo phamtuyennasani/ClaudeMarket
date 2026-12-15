@@ -17,8 +17,8 @@ import { IconAlert } from '@/lib/icons';
 import type { CountLine, ShiftRow } from '@/types';
 
 // T11 Chi tiết ca: số liệu của ca, bán theo lô và tồn chốt theo lô.
-// Ca đã chốt thì có thêm khối đối chiếu (đầu mối nhận tiền sạp nộp rồi xác nhận ca)
-// và các khoản sạp chi trong ca. Tiền phải nộp là tiền đã thu trừ tổng chi.
+// Ca đã chốt thì có thêm khối đối chiếu (thương lái nhận tiền vựa nộp rồi xác nhận ca)
+// và các khoản vựa chi trong ca. Tiền phải nộp là tiền đã thu trừ tổng chi.
 
 const props = defineProps<{
     shift: ShiftRow;
@@ -48,10 +48,10 @@ const props = defineProps<{
 }>();
 
 const closed = computed(() => props.shift.status === 'closed');
-const stallName = computed(() => props.shift.stall?.name ?? 'sạp');
+const stallName = computed(() => props.shift.stall?.name ?? 'vựa');
 
 useCrumbs(() => [
-    { title: 'Hoạt động của sạp' },
+    { title: 'Hoạt động của vựa' },
     { title: 'Ca và chốt ca', href: '/shifts' },
     { title: `${stallName.value}, ca ${dayMonth(props.shift.work_date)}` },
 ]);
@@ -78,12 +78,12 @@ const items = computed(() => [
         sub: `tiền bán ${money(props.stats.sales_paid)}, cộng thu nợ ${money(props.stats.debt_collected)}, trừ tiền trả lại ${money(props.stats.cash_refunded)}`,
     },
     {
-        label: 'Lợi nhuận của sạp',
+        label: 'Lợi nhuận của vựa',
         value: money(props.stats.profit),
         sub:
             props.stats.lots_missing_bao_price > 0
-                ? `${props.stats.lots_missing_bao_price} lô chưa có giá báo, chưa tính`
-                : 'doanh thu trừ giá báo của hàng đã bán',
+                ? `${props.stats.lots_missing_bao_price} lô chưa có giá cho lái, chưa tính`
+                : 'doanh thu trừ giá cho lái của hàng đã bán',
         tone:
             props.stats.lots_missing_bao_price > 0
                 ? ('warn' as const)
@@ -142,7 +142,7 @@ function submitConfirm() {
 }
 
 const confirmRows = computed(() => [
-    { label: 'Sạp', value: stallName.value },
+    { label: 'Vựa', value: stallName.value },
     {
         label: 'Ca',
         value: `Ngày ${dayMonth(props.shift.work_date)}, chốt ${full(props.shift.closed_at)}`,
@@ -169,7 +169,7 @@ const confirmRows = computed(() => [
           ]
         : []),
     {
-        label: 'Sạp chi trong ca',
+        label: 'Vựa chi trong ca',
         value:
             props.shift.expenses_total > 0
                 ? `trừ ${money(props.shift.expenses_total)}`
@@ -251,11 +251,11 @@ onMounted(() => {
     </PageHeader>
 
     <Banner v-if="!closed && shift.is_due" tone="warn" title="Ca chưa chốt.">
-        Ca này đã qua ngày nhưng sạp chưa chốt. Số liệu bên dưới tính tới lúc
+        Ca này đã qua ngày nhưng vựa chưa chốt. Số liệu bên dưới tính tới lúc
         này và còn thay đổi cho tới khi chốt.
     </Banner>
     <Banner v-else-if="!closed" tone="blue" title="Ca đang mở.">
-        Số liệu bên dưới tính tới lúc này. Sạp chốt ca vào sáng hôm sau.
+        Số liệu bên dưới tính tới lúc này. Vựa chốt ca vào sáng hôm sau.
     </Banner>
 
     <StatStrip :items="items" />
@@ -269,12 +269,12 @@ onMounted(() => {
             <h2 class="crm-panel-title">Đối chiếu và xác nhận</h2>
             <span class="text-xs text-ink-3">
                 <template v-if="confirmed">
-                    {{ shift.confirmed_by ?? 'Đầu mối' }} xác nhận lúc
+                    {{ shift.confirmed_by ?? 'Thương lái' }} xác nhận lúc
                     {{ full(shift.confirmed_at) }}
                 </template>
                 <template v-else>
-                    sạp nộp tiền đã thu của ca trừ các khoản đã chi về đầu mối;
-                    đầu mối nhận tiền, đối chiếu rồi xác nhận
+                    vựa nộp tiền đã thu của ca trừ các khoản đã chi về thương
+                    lái; thương lái nhận tiền, đối chiếu rồi xác nhận
                 </template>
             </span>
         </div>
@@ -296,7 +296,7 @@ onMounted(() => {
                 </div>
             </div>
             <div class="bg-card px-5 py-3.5">
-                <div class="text-[13px] text-ink-3">Sạp chi trong ca</div>
+                <div class="text-[13px] text-ink-3">Vựa chi trong ca</div>
                 <div class="mt-0.5 text-lg font-semibold">
                     {{ money(shift.expenses_total) }}
                 </div>
@@ -304,7 +304,7 @@ onMounted(() => {
                     {{
                         expenses.length > 0
                             ? `${expenses.length} khoản, xem bảng chi bên dưới`
-                            : 'sạp không ghi khoản chi nào'
+                            : 'vựa không ghi khoản chi nào'
                     }}
                 </div>
             </div>
@@ -314,7 +314,7 @@ onMounted(() => {
                     {{ money(due) }}
                 </div>
                 <div class="mt-0.5 text-xs text-ink-3">
-                    tiền báo cáo của sạp: tiền đã thu trừ tổng chi
+                    tiền báo cáo của vựa: tiền đã thu trừ tổng chi
                 </div>
             </div>
             <div class="bg-card px-5 py-3.5">
@@ -364,9 +364,9 @@ onMounted(() => {
         data-section="expenses"
     >
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
-            <h2 class="crm-panel-title">Chi của sạp trong ca</h2>
+            <h2 class="crm-panel-title">Chi của vựa trong ca</h2>
             <span class="text-xs text-ink-3">
-                sạp ghi lúc chốt ca, chi từ tiền đã thu; đã trừ vào tiền phải
+                vựa ghi lúc chốt ca, chi từ tiền đã thu; đã trừ vào tiền phải
                 nộp
             </span>
         </div>
@@ -401,7 +401,7 @@ onMounted(() => {
                     </tr>
                     <tr v-if="expenses.length === 0">
                         <td colspan="3" class="text-center text-ink-3">
-                            Sạp không ghi khoản chi nào trong ca này.
+                            Vựa không ghi khoản chi nào trong ca này.
                         </td>
                     </tr>
                     <tr v-else class="bg-subtle font-semibold">
@@ -487,7 +487,7 @@ onMounted(() => {
                     </tr>
                     <tr v-if="counts.length === 0">
                         <td colspan="6" class="text-center text-ink-3">
-                            Lúc chốt sạp không còn lô nào có hàng.
+                            Lúc chốt vựa không còn lô nào có hàng.
                         </td>
                     </tr>
                 </tbody>
@@ -499,7 +499,7 @@ onMounted(() => {
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
             <h2 class="crm-panel-title">Bán theo lô trong ca</h2>
             <span class="text-xs text-ink-3">
-                lượng bán đã trừ hàng khách trả; lô chưa có giá báo thì chưa
+                lượng bán đã trừ hàng khách trả; lô chưa có giá cho lái thì chưa
                 tính được lợi nhuận
             </span>
         </div>
@@ -511,7 +511,7 @@ onMounted(() => {
                         <th>Sản phẩm</th>
                         <th class="r">Bán ròng</th>
                         <th class="r">Tiền bán</th>
-                        <th class="r">Lợi nhuận sạp</th>
+                        <th class="r">Lợi nhuận vựa</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -534,7 +534,7 @@ onMounted(() => {
                                 v-if="row.profit === null"
                                 tone="amber"
                             >
-                                Chưa có giá báo
+                                Chưa có giá cho lái
                             </StatusBadge>
                             <template v-else>{{ money(row.profit) }}</template>
                         </td>
@@ -548,11 +548,11 @@ onMounted(() => {
             </table>
         </div>
     </section>
-    <!-- Đầu mối xác nhận ca -->
+    <!-- Thương lái xác nhận ca -->
     <Modal
         :open="confirmOpen"
         title="Xác nhận ca"
-        description="Đã nhận tiền sạp nộp và đã đối chiếu số liệu của ca."
+        description="Đã nhận tiền vựa nộp và đã đối chiếu số liệu của ca."
         :width="520"
         :busy="action.busy.value"
         :errors="action.errors.value"
@@ -593,7 +593,7 @@ onMounted(() => {
             label="Ghi chú"
             :required="diff !== null && diff !== 0"
             :error="action.errors.value.note"
-            hint="Bắt buộc khi tiền thực nhận khác tiền phải nộp. Tồn hoặc hao hụt chưa khớp thì ghi lại kết quả làm việc với sạp ở đây."
+            hint="Bắt buộc khi tiền thực nhận khác tiền phải nộp. Tồn hoặc hao hụt chưa khớp thì ghi lại kết quả làm việc với vựa ở đây."
         >
             <textarea
                 v-model="note"

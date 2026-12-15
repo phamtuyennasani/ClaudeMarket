@@ -15,6 +15,8 @@ export type ComboOption<V extends string | number = number> = {
     id: V;
     name: string;
     hint?: string;
+    /** Chữ để tìm thêm, không hiện (ví dụ tên đầy đủ của ngân hàng). */
+    keywords?: string;
     disabled?: boolean;
 };
 
@@ -74,7 +76,9 @@ const rows = computed<Row[]>(() => {
         needle === ''
             ? props.options
             : props.options.filter((o) =>
-                  fold(`${o.name} ${o.hint ?? ''}`).includes(needle),
+                  fold(
+                      `${o.name} ${o.hint ?? ''} ${o.keywords ?? ''}`,
+                  ).includes(needle),
               );
 
     return props.clearable && needle === ''

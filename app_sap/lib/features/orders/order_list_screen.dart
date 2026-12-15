@@ -288,7 +288,11 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         ? const ShiftStatsGrid(items: ShiftStatsGrid.emptyItems)
         : query.narrowsOrders
         ? ShiftStatsGrid(items: _filteredStats(page, query, tablet))
-        : ShiftStatsGrid.of(page.summary, emptyCaption: query.period.phrase);
+        : ShiftStatsGrid.of(
+            page.summary,
+            emptyCaption: query.period.phrase,
+            tablet: tablet,
+          );
 
     final highlight =
         store.highlightId ??

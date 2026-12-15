@@ -55,9 +55,9 @@ class NotificationController extends CrmController
             'sent_count' => $canViewSent ? $this->visibleAnnouncements($user)->count() : 0,
             'can_view_sent' => $canViewSent,
             'can_send' => $canSend,
-            // Số nhân viên sẽ nhận ở từng sạp, hiện trong hộp X14 trước khi gửi.
+            // Số nhân viên sẽ nhận ở từng vựa, hiện trong hộp X14 trước khi gửi.
             'staff_counts' => $canSend ? $this->staffCounts($user) : null,
-            // Máy chủ đã cài Firebase chưa, và số máy sẽ hiện thông báo đẩy ở từng sạp.
+            // Máy chủ đã cài Firebase chưa, và số máy sẽ hiện thông báo đẩy ở từng vựa.
             'push_enabled' => $canSend && $fcm->configured(),
             'push_devices' => $canSend && $fcm->configured() ? $this->pushDevices($user) : null,
             'filters' => ['unread' => $request->boolean('unread')],
@@ -65,7 +65,7 @@ class NotificationController extends CrmController
     }
 
     /**
-     * Số nhân viên đang hoạt động của từng sạp đang hoạt động trong phạm vi, đúng nhóm người mà Notifier::stall gửi tới.
+     * Số nhân viên đang hoạt động của từng vựa đang hoạt động trong phạm vi, đúng nhóm người mà Notifier::stall gửi tới.
      *
      * @return array<int, int>
      */
@@ -85,7 +85,7 @@ class NotificationController extends CrmController
     }
 
     /**
-     * Số máy đã cho phép thông báo của nhân viên đang hoạt động ở từng sạp trong phạm vi.
+     * Số máy đã cho phép thông báo của nhân viên đang hoạt động ở từng vựa trong phạm vi.
      *
      * @return array<int, int>
      */
@@ -161,7 +161,7 @@ class NotificationController extends CrmController
         return back()->with('success', 'Đã đánh dấu đã đọc hết.');
     }
 
-    /** H12 Soạn thông báo chung gửi tới nhân viên của mọi sạp trong phạm vi hoặc các sạp được chọn. */
+    /** H12 Soạn thông báo chung gửi tới nhân viên của mọi vựa trong phạm vi hoặc các vựa được chọn. */
     public function announce(Request $request): RedirectResponse
     {
         $user = $this->user($request);
@@ -182,13 +182,13 @@ class NotificationController extends CrmController
             ->orderBy('code')
             ->get();
 
-        // Sạp ngoài phạm vi hoặc đã ngừng bị loại ở truy vấn trên; thiếu sạp nào thì báo lại thay vì lặng lẽ bỏ qua.
+        // Vựa ngoài phạm vi hoặc đã ngừng bị loại ở truy vấn trên; thiếu vựa nào thì báo lại thay vì lặng lẽ bỏ qua.
         if ($stalls->isEmpty() || (! $all && $stalls->count() !== count($data['stall_ids'] ?? []))) {
-            throw ValidationException::withMessages(['stall_ids' => 'Chọn sạp đang hoạt động trong phạm vi của bạn.']);
+            throw ValidationException::withMessages(['stall_ids' => 'Chọn vựa đang hoạt động trong phạm vi của bạn.']);
         }
 
         $announcement = DB::transaction(function () use ($data, $stalls, $all, $user): Announcement {
-            // "Tất cả" của người bị giới hạn sạp là mọi sạp trong phạm vi, nên vẫn ghi rõ từng sạp.
+            // "Tất cả" của người bị giới hạn vựa là mọi vựa trong phạm vi, nên vẫn ghi rõ từng vựa.
             $everyStall = $all && CrmAccess::stallIds($user) === null;
 
             $announcement = Announcement::create([
@@ -207,18 +207,18 @@ class NotificationController extends CrmController
 
             Activity::log($stalls->count() === 1 ? $stalls->first()->id : null, $user, 'announcement.sent', $announcement, [
                 'stall_ids' => $stalls->modelKeys(), 'recipients' => $recipients,
-            ], $announcement->title, null, $everyStall ? 'Tất cả sạp' : $stalls->pluck('name')->implode(', '));
+            ], $announcement->title, null, $everyStall ? 'Tất cả vựa' : $stalls->pluck('name')->implode(', '));
 
             return $announcement;
         });
 
         return redirect()->route('crm.notifications.index', ['tab' => 'sent'])
-            ->with('success', sprintf('Đã gửi thông báo tới %d nhân viên của %d sạp.', $announcement->recipients_count, $stalls->count()));
+            ->with('success', sprintf('Đã gửi thông báo tới %d nhân viên của %d vựa.', $announcement->recipients_count, $stalls->count()));
     }
 
     /**
-     * Thông báo chung người này được xem: mọi thông báo khi phạm vi là tất cả sạp,
-     * còn không thì thông báo do chính họ gửi hoặc chỉ gửi tới các sạp trong phạm vi.
+     * Thông báo chung người này được xem: mọi thông báo khi phạm vi là tất cả vựa,
+     * còn không thì thông báo do chính họ gửi hoặc chỉ gửi tới các vựa trong phạm vi.
      *
      * @return Collection<int, Announcement>
      */
@@ -234,8 +234,8 @@ class NotificationController extends CrmController
     }
 
     /**
-     * Thông báo chung đã gửi kèm số người đã xem. Người bị giới hạn sạp chỉ thấy thông báo do mình gửi
-     * hoặc gửi riêng cho các sạp nằm trọn trong phạm vi của mình.
+     * Thông báo chung đã gửi kèm số người đã xem. Người bị giới hạn vựa chỉ thấy thông báo do mình gửi
+     * hoặc gửi riêng cho các vựa nằm trọn trong phạm vi của mình.
      *
      * @return array<int, array<string, mixed>>
      */

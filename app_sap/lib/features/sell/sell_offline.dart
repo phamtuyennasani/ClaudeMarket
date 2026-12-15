@@ -46,7 +46,7 @@ SaleQuote localQuote({required int total, required int given, int? debt}) {
 
 /// Đơn bán thành một giao dịch của hàng chờ gửi.
 ///
-/// [quote] là cách chia tiền sạp đã thấy trên màn Thanh toán: tiền trả lại khách gửi kèm ở
+/// [quote] là cách chia tiền vựa đã thấy trên màn Thanh toán: tiền trả lại khách gửi kèm ở
 /// `expected_change`, nợ khách đổi đi để tính nợ trên máy. [offline]: app đang mất mạng, gửi
 /// kèm giờ máy (`offline_at`).
 OutboxOp saleOp({

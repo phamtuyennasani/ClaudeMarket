@@ -12,12 +12,12 @@ import { money } from '@/lib/format';
 import { IconAlert, IconEdit, IconInfo } from '@/lib/icons';
 import type { CustomerRow } from '@/types';
 
-// H18 Thêm và sửa khách sỉ thay sạp. Thêm mới không hỏi lại; sửa, ngừng thì hỏi lại (X19, X20).
+// H18 Thêm và sửa khách sỉ thay vựa. Thêm mới không hỏi lại; sửa, ngừng thì hỏi lại (X19, X20).
 const props = defineProps<{
     open: boolean;
     /** Bỏ trống là thêm khách mới. */
     customer: CustomerRow | null;
-    /** Sạp chọn sẵn khi thêm mới. */
+    /** Vựa chọn sẵn khi thêm mới. */
     stallId?: number | null;
 }>();
 
@@ -70,7 +70,7 @@ async function save() {
 
     const ok = await confirm({
         title: 'Lưu thay đổi khách sỉ?',
-        body: `Thông tin mới hiện ngay trên ứng dụng của ${customer.stall?.name ?? 'sạp'}.`,
+        body: `Thông tin mới hiện ngay trên ứng dụng của ${customer.stall?.name ?? 'vựa'}.`,
         icon: IconEdit,
         confirmText: 'Lưu thay đổi',
         details: [
@@ -102,17 +102,17 @@ async function setActive(active: boolean) {
         active
             ? {
                   title: `Mở lại khách sỉ ${customer.name}?`,
-                  body: 'Khách chọn lại được khi sạp tạo đơn mới.',
+                  body: 'Khách chọn lại được khi vựa tạo đơn mới.',
                   confirmText: 'Mở lại khách',
               }
             : {
                   title: `Ngừng khách sỉ ${customer.name}?`,
-                  body: 'Khách không còn chọn được khi tạo đơn mới. Số nợ hiện tại vẫn giữ nguyên trên sổ của sạp.',
+                  body: 'Khách không còn chọn được khi tạo đơn mới. Số nợ hiện tại vẫn giữ nguyên trên sổ của vựa.',
                   tone: 'yellow',
                   icon: IconAlert,
                   confirmText: 'Ngừng khách',
                   details: [
-                      { label: 'Sạp', value: customer.stall?.name ?? '' },
+                      { label: 'Vựa', value: customer.stall?.name ?? '' },
                       {
                           label: 'Nợ hiện tại',
                           value: money(customer.debt_balance),
@@ -135,11 +135,11 @@ async function setActive(active: boolean) {
 <template>
     <Modal
         :open="open"
-        :title="customer ? 'Sửa khách sỉ' : 'Thêm khách sỉ thay sạp'"
+        :title="customer ? 'Sửa khách sỉ' : 'Thêm khách sỉ thay vựa'"
         :description="
             customer
-                ? `Khách của ${customer.stall?.name ?? 'sạp'}`
-                : 'Khách hiện ngay trên ứng dụng của sạp và bắt đầu với nợ bằng 0'
+                ? `Khách của ${customer.stall?.name ?? 'vựa'}`
+                : 'Khách hiện ngay trên ứng dụng của vựa và bắt đầu với nợ bằng 0'
         "
         :width="520"
         :busy="action.busy.value"
@@ -158,23 +158,23 @@ async function setActive(active: boolean) {
 
             <div class="flex flex-wrap gap-3.5">
                 <div v-if="customer" class="crm-field flex-[1_1_160px]">
-                    <span>Sạp</span>
+                    <span>Vựa</span>
                     <div
                         class="flex h-[34px] items-center font-normal text-ink"
                     >
                         <StallCode :stall="customer.stall" with-name />
                     </div>
                     <span class="text-xs font-normal text-ink-3">
-                        Không đổi được sạp của khách
+                        Không đổi được vựa của khách
                     </span>
                 </div>
                 <Field
                     v-else
                     class="flex-[1_1_160px]"
-                    label="Sạp"
+                    label="Vựa"
                     required
                     :error="action.errors.value.stall_id"
-                    hint="Khách chỉ thuộc một sạp"
+                    hint="Khách chỉ thuộc một vựa"
                 >
                     <StallSelect
                         v-model="form.stall_id"
@@ -255,7 +255,7 @@ async function setActive(active: boolean) {
                     ngừng không còn chọn được khi tạo đơn mới.
                 </span>
                 <span v-else>
-                    Bán hàng, ghi nợ và thu nợ vẫn do sạp làm trên ứng dụng.
+                    Bán hàng, ghi nợ và thu nợ vẫn do vựa làm trên ứng dụng.
                 </span>
             </div>
             <button type="submit" class="hidden" />

@@ -250,7 +250,7 @@ void main() {
       await c.read(pushControllerProvider).start(_router());
       FakeApi.calls.clear();
       const message = PushMessage(
-        title: 'Đầu mối đã xác nhận ca',
+        title: 'Thương lái đã xác nhận ca',
         body: 'Ca ngày 07/12 đã nhận đủ tiền.',
         data: {'notification_id': 'abc', 'kind': 'shift.confirmed'},
       );

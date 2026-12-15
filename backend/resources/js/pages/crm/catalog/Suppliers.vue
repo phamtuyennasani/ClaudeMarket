@@ -152,7 +152,7 @@ async function setActive(supplier: Supplier, active: boolean) {
 
     <PageHeader
         title="Nhà cung cấp"
-        :description="`${suppliers.length} nhà cung cấp. Hàng của nhà cung cấp giao thẳng về sạp theo phiếu nhập.`"
+        :description="`${suppliers.length} nhà cung cấp. Hàng của nhà cung cấp giao thẳng về vựa theo phiếu nhập.`"
     >
         <button
             v-if="mayEdit"

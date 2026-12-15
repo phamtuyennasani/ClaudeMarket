@@ -11,7 +11,7 @@ import { phone } from '@/lib/format';
 import { IconAlert, IconInfo, IconLock } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
-// H03 và H20 Đặt lại mật khẩu cho nhân viên sạp hoặc nhân viên đầu mối, hỏi lại bằng X13 và X23.
+// H03 và H20 Đặt lại mật khẩu cho nhân viên vựa hoặc nhân viên thương lái, hỏi lại bằng X13 và X23.
 const props = defineProps<{
     open: boolean;
     account: AccountRow | null;
@@ -98,7 +98,10 @@ async function submit() {
                                   ? `${account.name}, ${account.stall.name}`
                                   : account.name,
                           }
-                        : { label: 'Nhân viên đầu mối', value: account.name },
+                        : {
+                              label: 'Nhân viên thương lái',
+                              value: account.name,
+                          },
                     { label: 'Số điện thoại', value: phone(account.phone) },
                 ]"
             />

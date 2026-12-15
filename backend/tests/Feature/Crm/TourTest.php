@@ -91,7 +91,7 @@ class TourTest extends CrmWebTestCase
     {
         $this->postJson('/tours/seen', ['key' => 'main'])->assertUnauthorized();
 
-        // Nhân viên sạp dùng app, không dùng CRM: middleware crm đăng xuất và đưa về trang đăng nhập.
+        // Nhân viên vựa dùng app, không dùng CRM: middleware crm đăng xuất và đưa về trang đăng nhập.
         $this->signIn($this->staff)->postJson('/tours/seen', ['key' => 'main'])->assertRedirect(route('login'));
         $this->assertNull($this->staff->refresh()->tours_seen);
     }

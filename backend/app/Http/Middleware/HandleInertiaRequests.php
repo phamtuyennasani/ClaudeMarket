@@ -55,7 +55,7 @@ class HandleInertiaRequests extends Middleware
                 // Mức quyền từng chức năng: 0 không, 1 xem, 2 thao tác.
                 'can' => fn (): ?array => $user === null ? null : CrmAccess::levels($user),
                 'sees_cost' => $user !== null && CrmAccess::seesCost($user),
-                // Các sạp trong phạm vi, dùng cho ô lọc và ô chọn sạp.
+                // Các vựa trong phạm vi, dùng cho ô lọc và ô chọn vựa.
                 'stalls' => fn (): ?array => $user === null ? null : CrmAccess::stalls($user),
                 // Chức năng bật, tắt theo .env: tắt thì thanh bên, ô tìm và phím tắt ẩn mục tương ứng.
                 'features' => ['wholesale_staff' => CrmAccess::staffEnabled()],
@@ -91,9 +91,9 @@ class HandleInertiaRequests extends Middleware
     private function roleLabel(User $user): string
     {
         if ($user->isOwner()) {
-            return 'Chủ đầu mối';
+            return 'Thương lái';
         }
 
-        return CrmAccess::TEMPLATES[$user->permission_template ?? '']['label'] ?? 'Nhân viên đầu mối';
+        return CrmAccess::TEMPLATES[$user->permission_template ?? '']['label'] ?? 'Nhân viên thương lái';
     }
 }

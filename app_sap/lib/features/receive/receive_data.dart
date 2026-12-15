@@ -13,7 +13,7 @@ import '../../data/offline/sync.dart';
 import '../../data/session.dart';
 import 'receive_api.dart';
 
-/// Tăng mỗi khi một phiếu đổi trên máy chủ (nhận hàng, lưu giá báo, tải ảnh lỗi 409):
+/// Tăng mỗi khi một phiếu đổi trên máy chủ (nhận hàng, lưu giá cho lái, tải ảnh lỗi 409):
 /// `ref.read(receiptsRevisionProvider.notifier).bump()`. Danh sách phiếu ([receiptsProvider])
 /// và màn kiểm hàng đang mở nghe số này để tải lại.
 final receiptsRevisionProvider = NotifierProvider<Revision, int>(Revision.new);
@@ -21,14 +21,14 @@ final receiptsRevisionProvider = NotifierProvider<Revision, int>(Revision.new);
 /// Ảnh tối đa 15 MB (theo `config/market.php` của backend).
 const kImageMaxMb = 15;
 
-/// Video tối đa bao nhiêu MB. Mặc định 200; chủ đầu mối đổi ở CRM. Gặp `MEDIA_TOO_LARGE`
+/// Video tối đa bao nhiêu MB. Mặc định 200; thương lái đổi ở CRM. Gặp `MEDIA_TOO_LARGE`
 /// thì cập nhật theo `meta.max_mb` máy chủ trả về.
 final videoMaxMbProvider = NotifierProvider<VideoMaxMb, int>(VideoMaxMb.new);
 
 class VideoMaxMb extends Notifier<int> {
   @override
   int build() {
-    // Tài khoản khác có thể thuộc đầu mối khác: về lại mặc định.
+    // Tài khoản khác có thể thuộc thương lái khác: về lại mặc định.
     ref.watch(accountProvider);
     return 200;
   }
@@ -81,7 +81,7 @@ String receiptSummaryLine(Receipt r, {required DateTime? shiftDate}) {
           '${sameDay ? ' hôm nay' : ' ${dayMonth(r.sentAt)}'}';
     case ReceiptState.needsBaoPrice:
       return '${rec == null ? 'Đã nhận' : 'Đã nhận ${dayMonth(rec)} ${time(rec)}'}, '
-          'còn ${r.baoMissingCount} trên ${r.linesCount} dòng chưa có giá báo';
+          'còn ${r.baoMissingCount} trên ${r.linesCount} dòng chưa có giá cho lái';
     case ReceiptState.done:
     case ReceiptState.cancelled:
       return rec == null
@@ -96,21 +96,21 @@ String receiptDetailLine(Receipt r) {
     case ReceiptState.needsReceive:
       final note = r.note?.trim();
       return note == null || note.isEmpty
-          ? 'Đầu mối chưa ghi chú'
-          : 'Ghi chú của đầu mối: $note';
+          ? 'Thương lái chưa ghi chú'
+          : 'Ghi chú của thương lái: $note';
     case ReceiptState.needsBaoPrice:
       final due = r.baoPriceDueAt;
-      if (due == null) return 'Chưa có hạn nhập giá báo';
+      if (due == null) return 'Chưa có hạn về giá cho lái';
       return r.baoPriceOverdue
-          ? 'Đã quá hạn nhập giá báo, hạn là hết ngày ${dayMonth(due)}'
-          : 'Hạn nhập giá báo: hết ngày ${dayMonth(due)}';
+          ? 'Đã quá hạn về giá cho lái, hạn là hết ngày ${dayMonth(due)}'
+          : 'Hạn về giá cho lái: hết ngày ${dayMonth(due)}';
     case ReceiptState.done:
-      if (r.isCompleted) return 'Đủ giá báo, đầu mối đã hoàn tất';
+      if (r.isCompleted) return 'Đủ giá cho lái, thương lái đã hoàn tất';
       return r.isShort
-          ? 'Đủ giá báo, chờ đầu mối xác nhận phần thiếu'
-          : 'Đủ giá báo, chờ đầu mối hoàn tất';
+          ? 'Đủ giá cho lái, chờ thương lái xác nhận phần thiếu'
+          : 'Đủ giá cho lái, chờ thương lái hoàn tất';
     case ReceiptState.cancelled:
-      return 'Đầu mối đã hủy phiếu này';
+      return 'Thương lái đã hủy phiếu này';
   }
 }
 
@@ -125,14 +125,16 @@ class LineCheck {
     required this.received,
     required this.price,
     required this.media,
+    this.note = '',
     this.uploading = 0,
   });
 
-  /// Dòng chưa kiểm: giá bán mặc định điền sẵn theo giá trên phiếu, không có thì giá gợi ý.
+  /// Dòng chưa kiểm: giá bán mặc định điền sẵn khi thương lái đã nhập trên phiếu, không thì để
+  /// trống (không lấy giá lần nhập trước).
   factory LineCheck.of(ReceiptLine line) => LineCheck._(
     line: line,
     received: null,
-    price: line.defaultSalePrice ?? line.suggestedSalePrice,
+    price: line.defaultSalePrice,
     media: line.media,
   );
 
@@ -141,8 +143,19 @@ class LineCheck {
   /// Số thực nhận; `null` là chưa kiểm.
   final double? received;
 
-  /// Giá bán mặc định của lô sẽ tạo.
+  /// Giá bán mặc định của lô sẽ tạo. Không bắt buộc: trống thì lô chưa có giá, lúc bán nhập
+  /// giá tay.
   final int? price;
+
+  /// Ghi chú của vựa cho phần thiếu, gõ ở ô hiện khi số thực nhận ít hơn số trên phiếu.
+  /// Giữ cả khi dòng thôi thiếu, nhưng chỉ gửi khi dòng còn thiếu ([sentNote]).
+  final String note;
+
+  /// Ghi chú gửi máy chủ: chỉ dòng thiếu, bỏ khoảng trắng hai đầu; trống là `null`.
+  String? get sentNote {
+    final t = note.trim();
+    return isShort && t.isNotEmpty ? t : null;
+  }
 
   /// Ảnh, video đã tải lên máy chủ.
   final List<ReceiptMedia> media;
@@ -155,8 +168,8 @@ class LineCheck {
   bool get isShort => received != null && received! < line.expectedQty;
   double get shortage => isShort ? line.expectedQty - received! : 0;
 
-  /// Có hàng về mà chưa có giá bán mặc định.
-  bool get missingPrice =>
+  /// Có hàng về mà chưa có giá bán mặc định (vẫn nhận được, lô chưa có giá).
+  bool get noPrice =>
       received != null && received! > 0 && (price == null || price! <= 0);
 
   int get photos => media.where((m) => !m.isVideo).length;
@@ -178,12 +191,14 @@ class LineCheck {
     Object? received = _keep,
     Object? price = _keep,
     List<ReceiptMedia>? media,
+    String? note,
     int? uploading,
   }) => LineCheck._(
     line: line ?? this.line,
     received: identical(received, _keep) ? this.received : received as double?,
     price: identical(price, _keep) ? this.price : price as int?,
     media: media ?? this.media,
+    note: note ?? this.note,
     uploading: uploading ?? this.uploading,
   );
 }
@@ -193,11 +208,7 @@ class LineCheck {
 /// bỏ khi nhận hàng xong.
 @immutable
 class ReceiptCheck {
-  const ReceiptCheck._({
-    required this.receipt,
-    required this.lines,
-    this.priceErrorLineId,
-  });
+  const ReceiptCheck._({required this.receipt, required this.lines});
 
   /// Bản kiểm mới của [receipt]: chưa dòng nào kiểm.
   factory ReceiptCheck.of(Receipt receipt) => ReceiptCheck._(
@@ -207,9 +218,6 @@ class ReceiptCheck {
 
   final Receipt receipt;
   final List<LineCheck> lines;
-
-  /// Dòng máy chủ báo thiếu giá bán mặc định (`DEFAULT_PRICE_REQUIRED`).
-  final int? priceErrorLineId;
 
   List<LineCheck> get pending => lines.where((l) => l.isPending).toList();
   List<LineCheck> get full => lines.where((l) => l.isFull).toList();
@@ -232,17 +240,17 @@ class ReceiptCheck {
         for (final l in fresh.lines)
           old[l.id]?._copy(line: l, media: l.media) ?? LineCheck.of(l),
       ],
-      priceErrorLineId: priceErrorLineId,
     );
   }
 
-  /// Nội dung gửi `POST /receipts/{id}/receive`: đủ mọi dòng.
+  /// Nội dung gửi `POST /receipts/{id}/receive`: đủ mọi dòng, dòng thiếu kèm ghi chú nếu có.
   List<ReceiveLineInput> payload() => [
     for (final l in lines)
       ReceiveLineInput(
         lineId: l.line.id,
         receivedQty: l.received ?? 0,
         defaultSalePrice: l.price != null && l.price! > 0 ? l.price : null,
+        note: l.sentNote,
       ),
   ];
 
@@ -250,11 +258,7 @@ class ReceiptCheck {
       ReceiptCheck._(
         receipt: receipt,
         lines: [for (final l in lines) l.line.id == lineId ? change(l) : l],
-        priceErrorLineId: priceErrorLineId,
       );
-
-  ReceiptCheck _withPriceError(int? lineId) =>
-      ReceiptCheck._(receipt: receipt, lines: lines, priceErrorLineId: lineId);
 }
 
 /// Các bản kiểm đang làm dở, theo id phiếu: `ref.watch(receiptChecksProvider)[id]`.
@@ -291,16 +295,13 @@ class ReceiptChecksNotifier extends Notifier<Map<int, ReceiptCheck>> {
   void setReceived(int receiptId, int lineId, double? value) =>
       _changeLine(receiptId, lineId, (l) => l._copy(received: value));
 
-  /// Giá bán mặc định của một dòng. Dòng đang bị máy chủ báo thiếu giá thì hết báo.
+  /// Giá bán mặc định của một dòng; `null` là để trống.
   void setPrice(int receiptId, int lineId, int? value) =>
-      _change(receiptId, (c) {
-        final next = c._withLine(lineId, (l) => l._copy(price: value));
-        return c.priceErrorLineId == lineId ? next._withPriceError(null) : next;
-      });
+      _changeLine(receiptId, lineId, (l) => l._copy(price: value));
 
-  /// Tô đỏ ô giá của dòng thiếu giá bán mặc định.
-  void setPriceError(int receiptId, int? lineId) =>
-      _change(receiptId, (c) => c._withPriceError(lineId));
+  /// Ghi chú phần thiếu của một dòng.
+  void setNote(int receiptId, int lineId, String value) =>
+      _changeLine(receiptId, lineId, (l) => l._copy(note: value));
 
   /// Thêm bớt số tệp đang tải lên của một dòng.
   void addUploading(int receiptId, int lineId, int delta) => _changeLine(
@@ -376,7 +377,7 @@ class ReceiptsNotifier extends Notifier<Paged<ReceiptList>>
   }
 
   /// Mất mạng: phiếu chờ nhận theo bản chụp trên máy ([OfflineView.receipts]). Phiếu cần nhập
-  /// giá báo và thẻ Đã xong cần máy chủ nên để trống.
+  /// giá cho lái và thẻ Đã xong cần máy chủ nên để trống.
   ReceiptList? _offline() {
     final view = ref.read(offlineViewProvider);
     if (view == null) return null;

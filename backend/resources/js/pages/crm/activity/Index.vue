@@ -49,7 +49,7 @@ const peopleOptions = computed(() =>
     props.people.map((p) => ({
         id: p.id,
         name: p.name,
-        hint: p.is_stall_staff ? 'Nhân viên sạp' : 'Đầu mối',
+        hint: p.is_stall_staff ? 'Nhân viên vựa' : 'Thương lái',
     })),
 );
 
@@ -93,7 +93,7 @@ function link(row: ActivityRow): string | null {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -149,7 +149,7 @@ function link(row: ActivityRow): string | null {
             :icon="IconHistory"
             :filtered="filters.active.value"
             title="Chưa có thao tác nào được ghi"
-            description="Mọi thao tác trên CRM và trên ứng dụng của sạp sẽ được ghi tại đây."
+            description="Mọi thao tác trên CRM và trên ứng dụng của vựa sẽ được ghi tại đây."
             @reset="filters.reset()"
         />
 
@@ -159,7 +159,7 @@ function link(row: ActivityRow): string | null {
                     <tr>
                         <th>Thời gian</th>
                         <th>Người làm</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Thao tác</th>
                         <th>Đối tượng</th>
                         <th>Trước</th>
@@ -176,7 +176,7 @@ function link(row: ActivityRow): string | null {
                             <span
                                 :title="
                                     row.user?.is_stall_staff
-                                        ? 'Nhân viên sạp'
+                                        ? 'Nhân viên vựa'
                                         : undefined
                                 "
                             >

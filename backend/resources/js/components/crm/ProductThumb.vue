@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 
 // Ảnh nhỏ của sản phẩm (T21). Chưa có ảnh, hoặc ảnh không tải được, thì là ô màu có chữ cái đầu
-// của tên như ghi chú ở N03. Màu chọn theo tên, cùng cách với app sạp (ProductPhoto), nên một sản phẩm
+// của tên như ghi chú ở N03. Màu chọn theo tên, cùng cách với app vựa (ProductPhoto), nên một sản phẩm
 // mang cùng màu ở cả hai nơi. Cỡ, bo góc và cỡ chữ do nơi dùng đặt qua class.
 const props = defineProps<{ name: string; url: string | null }>();
 

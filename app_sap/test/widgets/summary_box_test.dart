@@ -35,7 +35,7 @@ void main() {
 
   testWidgets('giá trị dài xuống dòng, không tràn', (tester) async {
     const name =
-        'Cô Ba Hạnh, vựa rau Chợ đầu mối Bình Điền, sạp số 12 dãy B, quận 8';
+        'Cô Ba Hạnh, vựa rau Chợ thương lái Bình Điền, vựa số 12 dãy B, quận 8';
     await pumpBox(tester, const [SummaryLine('Khách', name)]);
     expect(tester.takeException(), isNull);
     expect(tester.getSize(find.text('Khách')).height, 22);

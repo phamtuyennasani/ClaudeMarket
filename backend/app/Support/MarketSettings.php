@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\Setting;
 
 /**
- * Cài đặt chung của đầu mối, chủ đầu mối sửa trên CRM. Chưa sửa thì dùng giá trị mặc định.
+ * Cài đặt chung của thương lái, thương lái sửa trên CRM. Chưa sửa thì dùng giá trị mặc định.
  */
 final class MarketSettings
 {

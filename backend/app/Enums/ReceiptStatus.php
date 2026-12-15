@@ -4,15 +4,15 @@ namespace App\Enums;
 
 enum ReceiptStatus: string
 {
-    // Đầu mối đang soạn, sạp chưa thấy.
+    // Thương lái đang soạn, vựa chưa thấy.
     case Draft = 'draft';
-    // Đầu mối đã gửi, chờ sạp nhận hàng.
+    // Thương lái đã gửi, chờ vựa nhận hàng.
     case Waiting = 'waiting';
-    // Sạp đã nhận nhưng có dòng thiếu, chờ đầu mối xác nhận phần thiếu.
+    // Vựa đã nhận nhưng có dòng thiếu, chờ thương lái xác nhận phần thiếu.
     case Short = 'short';
-    // Sạp đã nhận đủ.
+    // Vựa đã nhận đủ.
     case Received = 'received';
-    // Đầu mối đã hoàn tất phiếu.
+    // Thương lái đã hoàn tất phiếu.
     case Completed = 'completed';
     case Cancelled = 'cancelled';
 
@@ -21,7 +21,7 @@ enum ReceiptStatus: string
         return match ($this) {
             self::Draft => 'Lưu nháp',
             self::Waiting => 'Chờ nhận hàng',
-            self::Short => 'Chờ đầu mối xác nhận phần thiếu',
+            self::Short => 'Chờ thương lái xác nhận phần thiếu',
             self::Received => 'Đã nhận hàng',
             self::Completed => 'Hoàn tất',
             self::Cancelled => 'Đã hủy',
@@ -33,7 +33,7 @@ enum ReceiptStatus: string
     {
         return match ($this) {
             self::Draft => 'Lưu nháp',
-            self::Waiting => 'Chờ sạp nhận hàng',
+            self::Waiting => 'Chờ vựa nhận hàng',
             self::Short => 'Nhận thiếu hàng',
             self::Received => 'Đã nhận hàng',
             self::Completed => 'Hoàn tất',
@@ -41,7 +41,7 @@ enum ReceiptStatus: string
         };
     }
 
-    /** Đầu mối còn sửa được toàn bộ phiếu. */
+    /** Thương lái còn sửa được toàn bộ phiếu. */
     public function isEditable(): bool
     {
         return in_array($this, [self::Draft, self::Waiting], true);

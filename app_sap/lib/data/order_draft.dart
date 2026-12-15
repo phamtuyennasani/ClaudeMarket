@@ -14,6 +14,7 @@ class DraftCustomer {
     this.initials,
     this.phone,
     this.debt = 0,
+    this.imageUrl,
   });
 
   /// Một khách trong `GET /customers` (màn Chọn khách).
@@ -23,6 +24,7 @@ class DraftCustomer {
     initials: j.strOrNull('initials'),
     phone: j.strOrNull('phone'),
     debt: j.integerOrNull('debt_balance') ?? 0,
+    imageUrl: j.strOrNull('image_url'),
   );
 
   final int? id;
@@ -34,6 +36,9 @@ class DraftCustomer {
 
   /// Nợ của khách sỉ lúc chọn, để hiện "đang nợ ...". Màn Thanh toán lấy nợ thật từ `POST /sales/quote`.
   final int debt;
+
+  /// Ảnh vựa chụp cho khách (`image_url`), `null` khi chưa có ảnh hoặc là khách lẻ.
+  final String? imageUrl;
 
   bool get isRetail => id == null;
 
@@ -50,6 +55,7 @@ class DraftCustomer {
     'initials': initials,
     'phone': phone,
     'debt_balance': debt,
+    'image_url': imageUrl,
   };
 
   factory DraftCustomer.fromStorage(Json j) =>
@@ -86,7 +92,7 @@ class DraftLine {
   final int productId;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final int lotId;
   final DateTime lotReceivedAt;
@@ -280,6 +286,7 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
         initials: c.initials,
         phone: c.phone,
         debt: c.debt,
+        imageUrl: c.imageUrl,
       ),
     );
   }

@@ -117,14 +117,14 @@ export function mainTour(auth: Auth): TourStep[] {
             element: '[data-tour="create"]',
             title: 'Tạo mới',
             side: 'bottom',
-            body: `Lập phiếu nhập hàng, thêm sản phẩm, khách sỉ, sạp… từ bất kỳ trang nào. Mỗi loại có phím tắt riêng, ví dụ ${kbd(shortcutCaps('create', 'i'))} để lập phiếu nhập hàng.`,
+            body: `Lập phiếu nhập hàng, thêm sản phẩm, khách sỉ, vựa… từ bất kỳ trang nào. Mỗi loại có phím tắt riêng, ví dụ ${kbd(shortcutCaps('create', 'i'))} để lập phiếu nhập hàng.`,
         },
         {
             element: '[data-tour="bell"]',
             title: 'Thông báo',
             side: 'bottom',
             body:
-                'Báo khi sạp nhận hàng, nhận thiếu, chốt ca, quá hạn giá báo… Số đỏ là thông báo chưa đọc. ' +
+                'Báo khi vựa nhận hàng, nhận thiếu, chốt ca, quá hạn giá cho lái… Số đỏ là thông báo chưa đọc. ' +
                 'Bật thông báo đẩy để nhận cả khi không mở CRM.',
         },
         {
@@ -164,8 +164,8 @@ export function mainTour(auth: Auth): TourStep[] {
 }
 
 const RECEIPT_FLOW =
-    '<b>Lưu nháp</b> → <b>Chờ sạp nhận hàng</b> → sạp nhận trên ứng dụng (thiếu hàng thì sang <b>Nhận thiếu hàng</b>, ' +
-    'chờ đầu mối xác nhận) → <b>Đã nhận hàng</b> → <b>Hoàn tất</b> khi đủ giá báo và giá vốn.';
+    '<b>Lưu nháp</b> → <b>Chờ vựa nhận hàng</b> → vựa nhận trên ứng dụng (thiếu hàng thì sang <b>Nhận thiếu hàng</b>, ' +
+    'chờ thương lái xác nhận) → <b>Đã nhận hàng</b> → <b>Hoàn tất</b> khi đủ giá cho lái và giá vốn.';
 
 export const PAGE_TOURS: Record<string, PageTour> = {
     'crm/Dashboard': {
@@ -173,11 +173,11 @@ export const PAGE_TOURS: Record<string, PageTour> = {
         steps: [
             {
                 element: '[data-tour="dash-filters"]',
-                title: 'Chọn kỳ và sạp',
+                title: 'Chọn kỳ và vựa',
                 side: 'bottom',
                 align: 'start',
                 body:
-                    'Chọn nhanh Hôm nay, 7 ngày, 30 ngày… hoặc một khoảng ngày, rồi chọn một sạp hay tất cả sạp. ' +
+                    'Chọn nhanh Hôm nay, 7 ngày, 30 ngày… hoặc một khoảng ngày, rồi chọn một vựa hay tất cả vựa. ' +
                     'Mọi số trên trang tính theo lựa chọn này và so với kỳ trước dài bằng kỳ này.',
             },
             {
@@ -185,7 +185,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Chỉ số chính',
                 side: 'bottom',
                 body:
-                    'Doanh thu, lợi nhuận đầu mối, lợi nhuận và tiền thực tế của các sạp, chi phí phát sinh, khách nợ. ' +
+                    'Doanh thu, lợi nhuận thương lái, lợi nhuận và tiền thực tế của các vựa, chi phí phát sinh, khách nợ. ' +
                     'Ô màu dưới số cho biết tăng hay giảm so với kỳ trước.',
             },
             {
@@ -199,15 +199,15 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Việc cần xử lý',
                 side: 'left',
                 body:
-                    'Phiếu chờ sạp nhận, nhận thiếu chờ xác nhận, quá hạn giá báo, thiếu giá vốn, sạp chưa chốt ca, ca chờ xác nhận. ' +
+                    'Phiếu chờ vựa nhận, nhận thiếu chờ xác nhận, quá hạn giá cho lái, thiếu giá vốn, vựa chưa chốt ca, ca chờ xác nhận. ' +
                     'Bấm vào một dòng để mở đúng danh sách cần làm.',
             },
             {
                 element: '[data-tour="dash-stalls"]',
-                title: 'Hiệu quả theo sạp',
+                title: 'Hiệu quả theo vựa',
                 side: 'top',
                 body:
-                    'So doanh thu và lợi nhuận giữa các sạp trong kỳ. Kéo xuống còn doanh thu theo sản phẩm, chi phí phát sinh, ' +
+                    'So doanh thu và lợi nhuận giữa các vựa trong kỳ. Kéo xuống còn doanh thu theo sản phẩm, chi phí phát sinh, ' +
                     'phiếu nhập, khách nợ nhiều nhất và hoạt động gần đây.',
             },
             {
@@ -236,7 +236,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'bottom',
                 align: 'start',
                 body:
-                    'Tìm theo mã phiếu, lọc theo nhà cung cấp, sạp và khoảng ngày. ' +
+                    'Tìm theo mã phiếu, lọc theo nhà cung cấp, vựa và khoảng ngày. ' +
                     'Bộ lọc ghi lên thanh địa chỉ nên gửi đường dẫn cho người khác vẫn giữ nguyên.',
             },
             {
@@ -263,7 +263,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Thông tin phiếu',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn sạp nhận hàng, ngày nhập và ghi chú cho sạp. Phiếu đã gửi cho sạp thì không đổi được sạp nhận.',
+                body: 'Chọn vựa nhận hàng, ngày nhập và ghi chú cho vựa. Phiếu đã gửi cho vựa thì không đổi được vựa nhận.',
             },
             {
                 element: '[data-tour="receipt-lines"]',
@@ -271,7 +271,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Mỗi dòng là một sản phẩm của một nhà cung cấp: chọn sản phẩm, nhà cung cấp, quy cách và số lượng. ' +
-                    `Bấm ${kbd([keys.enter])} để xuống ô kế tiếp. Giá báo và giá vốn nhập ngay hoặc nhập sau khi sạp nhận hàng.`,
+                    `Bấm ${kbd([keys.enter])} để xuống ô kế tiếp. Giá cho lái và giá vốn nhập ngay hoặc nhập sau khi vựa nhận hàng.`,
             },
             {
                 element: STATS,
@@ -285,8 +285,8 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'bottom',
                 align: 'end',
                 body:
-                    '<b>Lưu nháp</b> để làm tiếp sau, sạp chưa thấy phiếu. <b>Gửi cho sạp</b> để sạp thấy phiếu trên ứng dụng ' +
-                    'và nhận hàng; sạp nhận xong thì tồn kho mới tăng.',
+                    '<b>Lưu nháp</b> để làm tiếp sau, vựa chưa thấy phiếu. <b>Gửi cho vựa</b> để vựa thấy phiếu trên ứng dụng ' +
+                    'và nhận hàng; vựa nhận xong thì tồn kho mới tăng.',
             },
         ],
     },
@@ -300,21 +300,21 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'bottom',
                 align: 'end',
                 body:
-                    'Nút hiện theo trạng thái phiếu và quyền: sửa phiếu, hủy phiếu, nhận hàng thay khi sạp không tự nhận được, ' +
+                    'Nút hiện theo trạng thái phiếu và quyền: sửa phiếu, hủy phiếu, nhận hàng thay khi vựa không tự nhận được, ' +
                     'xác nhận phiếu thiếu hàng, hoàn tất phiếu.',
             },
             {
                 element: STATS,
                 title: 'Tóm tắt phiếu',
                 side: 'bottom',
-                body: `Sạp nhận, số dòng, dòng đủ và dòng thiếu, tình trạng giá báo và giá vốn. Thứ tự các bước: ${RECEIPT_FLOW}`,
+                body: `Vựa nhận, số dòng, dòng đủ và dòng thiếu, tình trạng giá cho lái và giá vốn. Thứ tự các bước: ${RECEIPT_FLOW}`,
             },
             {
                 element: '[data-tour="receipt-lines"]',
                 title: 'Hàng trong phiếu',
                 side: 'top',
                 body:
-                    'Số gửi và số sạp thực nhận của từng dòng, ảnh và video lúc nhận, giá báo và giá vốn. ' +
+                    'Số gửi và số vựa thực nhận của từng dòng, ảnh và video lúc nhận, giá cho lái và giá vốn. ' +
                     'Phiếu đã nhận hàng thì nhập giá ngay trên bảng này.',
             },
             {
@@ -334,7 +334,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Hai cách xem tồn',
                 side: 'bottom',
                 align: 'start',
-                body: '<b>Tồn hiện tại</b> là số trên sổ lúc này. <b>Tồn đã chốt theo ngày</b> là số sạp đếm lúc chốt ca của một ngày đã qua.',
+                body: '<b>Tồn hiện tại</b> là số trên sổ lúc này. <b>Tồn đã chốt theo ngày</b> là số vựa đếm lúc chốt ca của một ngày đã qua.',
             },
             {
                 element: STATS,
@@ -347,14 +347,14 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm sản phẩm, lọc theo sạp và nhà cung cấp.',
+                body: 'Tìm sản phẩm, lọc theo vựa và nhà cung cấp.',
             },
             {
                 element: TABLE,
                 title: 'Tồn theo sản phẩm và lô',
                 side: 'top',
                 body:
-                    'Bấm một sản phẩm để mở các lô. Bấm mã lô để xem chi tiết lô, phiếu nhập gốc và đổi giá bán mặc định thay sạp. ' +
+                    'Bấm một sản phẩm để mở các lô. Bấm mã lô để xem chi tiết lô, phiếu nhập gốc và đổi giá bán mặc định thay vựa. ' +
                     'Lô tồn lâu được ghi chú riêng.',
             },
             {
@@ -372,10 +372,10 @@ export const PAGE_TOURS: Record<string, PageTour> = {
         steps: [
             {
                 element: FILTERS,
-                title: 'Chọn ngày và sạp',
+                title: 'Chọn ngày và vựa',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn ca ngày nào, sạp nào để xem số tồn sạp đếm lúc chốt ca.',
+                body: 'Chọn ca ngày nào, vựa nào để xem số tồn vựa đếm lúc chốt ca.',
             },
             {
                 element: STATS,
@@ -409,13 +409,13 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo mã lô hoặc sản phẩm, lọc theo sạp, khoảng ngày, hướng tăng hay giảm.',
+                body: 'Tìm theo mã lô hoặc sản phẩm, lọc theo vựa, khoảng ngày, hướng tăng hay giảm.',
             },
             {
                 element: TABLE,
                 title: 'Các lần điều chỉnh',
                 side: 'top',
-                body: 'Ai làm, lúc nào, tồn trước và sau, lý do. Điều chỉnh tồn làm thay đổi lợi nhuận đầu mối.',
+                body: 'Ai làm, lúc nào, tồn trước và sau, lý do. Điều chỉnh tồn làm thay đổi lợi nhuận thương lái.',
             },
         ],
     },
@@ -441,7 +441,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Tìm và lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo mã đơn hoặc tên khách, lọc theo sạp, khoảng ngày, tiền mặt hay chuyển khoản.',
+                body: 'Tìm theo mã đơn hoặc tên khách, lọc theo vựa, khoảng ngày, tiền mặt hay chuyển khoản.',
             },
             {
                 element: TABLE,
@@ -449,7 +449,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Bấm một đơn để xem chi tiết ở ngăn bên phải: hàng theo lô, tiền, lịch sử sửa đơn; từ đó mở ca của đơn ' +
-                    'hoặc sổ nợ của khách. Đơn không hủy được, sai sót do sạp sửa trong ca hoặc ghi trả hàng.',
+                    'hoặc sổ nợ của khách. Đơn không hủy được, sai sót do vựa sửa trong ca hoặc ghi trả hàng.',
             },
         ],
     },
@@ -462,7 +462,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Tìm và lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo mã đơn hoặc tên khách, lọc theo sạp và khoảng ngày.',
+                body: 'Tìm theo mã đơn hoặc tên khách, lọc theo vựa và khoảng ngày.',
             },
             {
                 element: TABLE,
@@ -482,21 +482,21 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: STATS,
                 title: 'Tóm tắt ca',
                 side: 'bottom',
-                body: 'Số ca đang mở, ca đã chốt sáng nay và ca đã chốt đang chờ đầu mối xác nhận.',
+                body: 'Số ca đang mở, ca đã chốt sáng nay và ca đã chốt đang chờ thương lái xác nhận.',
             },
             {
                 element: FILTERS,
                 title: 'Lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Lọc theo sạp, trạng thái và khoảng ngày.',
+                body: 'Lọc theo vựa, trạng thái và khoảng ngày.',
             },
             {
                 element: TABLE,
                 title: 'Danh sách ca',
                 side: 'top',
                 body:
-                    'Sạp chốt ca vào buổi sáng. Sạp chưa chốt thì bấm <b>Chốt thay</b>; ca đã chốt thì nhận tiền rồi bấm ' +
+                    'Vựa chốt ca vào buổi sáng. Vựa chưa chốt thì bấm <b>Chốt thay</b>; ca đã chốt thì nhận tiền rồi bấm ' +
                     '<b>Xác nhận</b>. Bấm vào ca để xem đối chiếu tiền, chi phí và tồn theo lô.',
             },
         ],
@@ -510,57 +510,57 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Việc làm được với ca',
                 side: 'bottom',
                 align: 'end',
-                body: 'Xem các đơn bán trong ca, hoặc chốt ca thay khi sạp chưa chốt.',
+                body: 'Xem các đơn bán trong ca, hoặc chốt ca thay khi vựa chưa chốt.',
             },
             {
                 element: STATS,
                 title: 'Số liệu của ca',
                 side: 'bottom',
-                body: 'Số đơn, doanh thu, tiền đã thu và lợi nhuận của sạp trong ca.',
+                body: 'Số đơn, doanh thu, tiền đã thu và lợi nhuận của vựa trong ca.',
             },
             {
                 element: '[data-tour="shift-confirm"]',
                 title: 'Đối chiếu và xác nhận',
                 side: 'top',
-                body: 'Tiền bán hàng, tiền thu nợ cũ, tiền trả lại khách và khoản sạp chi trong ca. Nhận đủ tiền thì bấm xác nhận ca.',
+                body: 'Tiền bán hàng, tiền thu nợ cũ, tiền trả lại khách và khoản vựa chi trong ca. Nhận đủ tiền thì bấm xác nhận ca.',
             },
             {
                 element: TABLE,
                 title: 'Chi tiết theo lô',
                 side: 'top',
-                body: 'Chi của sạp trong ca, tồn chốt và hàng bán của từng lô.',
+                body: 'Chi của vựa trong ca, tồn chốt và hàng bán của từng lô.',
             },
         ],
     },
 
     'crm/customers/Index': {
-        title: 'Khách của sạp',
+        title: 'Khách của vựa',
         steps: [
             {
                 element: ACTIONS,
                 title: 'Thêm khách sỉ',
                 side: 'bottom',
                 align: 'end',
-                body: 'Tạo khách thay sạp; khách hiện ngay trên ứng dụng của sạp.',
+                body: 'Tạo khách thay vựa; khách hiện ngay trên ứng dụng của vựa.',
             },
             {
                 element: STATS,
-                title: 'Nợ theo sạp',
+                title: 'Nợ theo vựa',
                 side: 'bottom',
-                body: 'Tổng nợ và số khách đang nợ của từng sạp. Bấm một sạp để lọc.',
+                body: 'Tổng nợ và số khách đang nợ của từng vựa. Bấm một vựa để lọc.',
             },
             {
                 element: FILTERS,
                 title: 'Tìm khách',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo tên hoặc số điện thoại, lọc theo sạp.',
+                body: 'Tìm theo tên hoặc số điện thoại, lọc theo vựa.',
             },
             {
                 element: TABLE,
                 title: 'Danh sách khách',
                 side: 'top',
-                body: 'Bấm <b>Sổ nợ</b> để xem các lần mua nợ và trả nợ. Công nợ và thu nợ do sạp ghi trên ứng dụng, ở đây chỉ xem.',
+                body: 'Bấm <b>Sổ nợ</b> để xem các lần mua nợ và trả nợ. Công nợ và thu nợ do vựa ghi trên ứng dụng, ở đây chỉ xem.',
             },
         ],
     },
@@ -611,7 +611,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Tìm và lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo mã phiếu, lọc theo nhà cung cấp và sạp.',
+                body: 'Tìm theo mã phiếu, lọc theo nhà cung cấp và vựa.',
             },
             {
                 element: TABLE,
@@ -625,46 +625,46 @@ export const PAGE_TOURS: Record<string, PageTour> = {
     },
 
     'crm/reports/HubProfit': {
-        title: 'Lợi nhuận đầu mối',
+        title: 'Lợi nhuận thương lái',
         steps: [
             {
                 element: FILTERS,
                 title: 'Chọn kỳ báo cáo',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn khoảng ngày nhận hàng, sạp, nhà cung cấp và sản phẩm.',
+                body: 'Chọn khoảng ngày nhận hàng, vựa, nhà cung cấp và sản phẩm.',
             },
             {
                 element: STATS,
                 title: 'Tổng lợi nhuận',
                 side: 'bottom',
-                body: 'Lợi nhuận đầu mối bằng giá báo trừ giá vốn, nhân số lượng sạp thực nhận sau điều chỉnh.',
+                body: 'Lợi nhuận thương lái bằng giá cho lái trừ giá vốn, nhân số lượng vựa thực nhận sau điều chỉnh.',
             },
             {
                 element: TABLE,
                 title: 'Chi tiết',
                 side: 'top',
-                body: 'Theo sạp, theo sản phẩm, theo nhà cung cấp. Lô thiếu giá báo hoặc giá vốn ghi “thiếu giá” và chưa cộng vào tổng.',
+                body: 'Theo vựa, theo sản phẩm, theo nhà cung cấp. Lô thiếu giá cho lái hoặc giá vốn ghi “thiếu giá” và chưa cộng vào tổng.',
             },
         ],
     },
 
     'crm/reports/StallRevenue': {
-        title: 'Doanh thu sạp',
+        title: 'Doanh thu vựa',
         steps: [
             {
                 element: FILTERS,
                 title: 'Chọn kỳ báo cáo',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn khoảng ngày và sạp.',
+                body: 'Chọn khoảng ngày và vựa.',
             },
             {
                 element: STATS,
                 title: 'Tổng của kỳ',
                 side: 'bottom',
                 body:
-                    'Doanh thu, chi phí phát sinh, tiền thực tế và lợi nhuận sạp. Lợi nhuận sạp bằng doanh thu trừ giá báo ' +
+                    'Doanh thu, chi phí phát sinh, tiền thực tế và lợi nhuận vựa. Lợi nhuận vựa bằng doanh thu trừ giá cho lái ' +
                     'của hàng đã bán, trừ chi phí phát sinh.',
             },
             {
@@ -684,13 +684,13 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Chọn kỳ báo cáo',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn khoảng ngày, sạp và nhà cung cấp.',
+                body: 'Chọn khoảng ngày, vựa và nhà cung cấp.',
             },
             {
                 element: TABLE,
                 title: 'Từng lô hàng',
                 side: 'top',
-                body: 'Lợi nhuận sạp tính trên phần đã bán, lợi nhuận đầu mối tính trên số thực nhận. Bấm mã lô để xem chi tiết lô.',
+                body: 'Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận. Bấm mã lô để xem chi tiết lô.',
             },
         ],
     },
@@ -703,58 +703,58 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Chọn kỳ báo cáo',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn khoảng ngày, sạp và sản phẩm.',
+                body: 'Chọn khoảng ngày, vựa và sản phẩm.',
             },
             {
                 element: STATS,
                 title: 'Tổng hao hụt',
                 side: 'bottom',
-                body: 'Hao hụt chỉ ghi khi sạp chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế.',
+                body: 'Hao hụt chỉ ghi khi vựa chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế.',
             },
             {
                 element: TABLE,
                 title: 'Từng lần hao hụt',
                 side: 'top',
-                body: 'Ngày, lô, số hao hụt và ghi chú lý do của sạp.',
+                body: 'Ngày, lô, số hao hụt và ghi chú lý do của vựa.',
             },
         ],
     },
 
     'crm/catalog/Stalls': {
-        title: 'Sạp',
+        title: 'Vựa',
         steps: [
             {
                 element: ACTIONS,
-                title: 'Thêm sạp',
+                title: 'Thêm vựa',
                 side: 'bottom',
                 align: 'end',
-                body: 'Mỗi sạp là một đại lý riêng, hàng không chuyển qua lại giữa các sạp.',
+                body: 'Mỗi vựa là một đại lý riêng, hàng không chuyển qua lại giữa các vựa.',
             },
             {
                 element: TABLE,
-                title: 'Danh sách sạp',
+                title: 'Danh sách vựa',
                 side: 'top',
-                body: 'Nhân viên, số lô đang có, nợ của khách và ca gần nhất của từng sạp. Bấm <b>Sửa</b> để đổi thông tin, <b>Ngừng</b> khi sạp thôi hoạt động.',
+                body: 'Nhân viên, số lô đang có, nợ của khách và ca gần nhất của từng vựa. Bấm <b>Sửa</b> để đổi thông tin, <b>Ngừng</b> khi vựa thôi hoạt động.',
             },
         ],
     },
 
     'crm/catalog/Staff': {
-        title: 'Nhân viên sạp',
+        title: 'Nhân viên vựa',
         steps: [
             {
                 element: ACTIONS,
                 title: 'Thêm nhân viên',
                 side: 'bottom',
                 align: 'end',
-                body: 'Chọn sạp, nhập số điện thoại đăng nhập và mật khẩu từ 8 ký tự. Nhân viên dùng số và mật khẩu này để vào ứng dụng bán hàng.',
+                body: 'Chọn vựa, nhập số điện thoại đăng nhập và mật khẩu từ 8 ký tự. Nhân viên dùng số và mật khẩu này để vào ứng dụng bán hàng.',
             },
             {
                 element: FILTERS,
                 title: 'Lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm nhân viên, lọc theo sạp và trạng thái đang dùng hay đã khóa.',
+                body: 'Tìm nhân viên, lọc theo vựa và trạng thái đang dùng hay đã khóa.',
             },
             {
                 element: TABLE,
@@ -818,14 +818,14 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Hộp thư và thông báo đã gửi',
                 side: 'bottom',
                 align: 'start',
-                body: '<b>Gửi tới đầu mối</b> là hộp thư thông báo của đầu mối. <b>Thông báo chung đã gửi</b> là những gì đầu mối đã gửi cho các sạp.',
+                body: '<b>Gửi tới thương lái</b> là hộp thư thông báo của thương lái. <b>Thông báo chung đã gửi</b> là những gì thương lái đã gửi cho các vựa.',
             },
             {
                 element: ACTIONS,
                 title: 'Đọc hết, soạn thông báo',
                 side: 'bottom',
                 align: 'end',
-                body: 'Đánh dấu đã đọc hết, hoặc soạn thông báo chung gửi tới nhân viên các sạp, có thể kèm thông báo đẩy lên điện thoại.',
+                body: 'Đánh dấu đã đọc hết, hoặc soạn thông báo chung gửi tới nhân viên các vựa, có thể kèm thông báo đẩy lên điện thoại.',
             },
             {
                 element: 'main [data-tour="list"], main .crm-table',
@@ -844,7 +844,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Tìm và lọc',
                 side: 'bottom',
                 align: 'start',
-                body: 'Tìm theo nội dung, lọc theo sạp, người làm, loại thao tác và khoảng ngày.',
+                body: 'Tìm theo nội dung, lọc theo vựa, người làm, loại thao tác và khoảng ngày.',
             },
             {
                 element: TABLE,
@@ -856,20 +856,20 @@ export const PAGE_TOURS: Record<string, PageTour> = {
     },
 
     'crm/team/Index': {
-        title: 'Nhân viên đầu mối',
+        title: 'Nhân viên thương lái',
         steps: [
             {
                 element: ACTIONS,
                 title: 'Thêm nhân viên',
                 side: 'bottom',
                 align: 'end',
-                body: 'Tạo tài khoản CRM cho nhân viên đầu mối rồi phân quyền ngay.',
+                body: 'Tạo tài khoản CRM cho nhân viên thương lái rồi phân quyền ngay.',
             },
             {
                 element: TABLE,
                 title: 'Danh sách nhân viên',
                 side: 'top',
-                body: '<b>Phân quyền</b> để chọn chức năng và sạp được thấy. <b>Đặt lại mật khẩu</b> khi quên, <b>Khóa</b> khi nghỉ việc.',
+                body: '<b>Phân quyền</b> để chọn chức năng và vựa được thấy. <b>Đặt lại mật khẩu</b> khi quên, <b>Khóa</b> khi nghỉ việc.',
             },
         ],
     },
@@ -885,9 +885,9 @@ export const PAGE_TOURS: Record<string, PageTour> = {
             },
             {
                 element: '[data-tour="perm-scope"]',
-                title: 'Phạm vi sạp',
+                title: 'Phạm vi vựa',
                 side: 'right',
-                body: 'Chọn tất cả sạp hay chỉ một số sạp. Nhân viên chỉ thấy số liệu của các sạp được chọn.',
+                body: 'Chọn tất cả vựa hay chỉ một số vựa. Nhân viên chỉ thấy số liệu của các vựa được chọn.',
             },
             {
                 element: '[data-tour="perm-features"]',
@@ -895,7 +895,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'left',
                 body:
                     'Mỗi chức năng chọn Không, Chỉ xem hoặc Được thao tác. Chọn mẫu Thủ kho, Kế toán, Chỉ xem để điền nhanh rồi sửa từng dòng. ' +
-                    'Giá vốn và lợi nhuận đầu mối bật riêng.',
+                    'Giá vốn và lợi nhuận thương lái bật riêng.',
             },
             {
                 element: ACTIONS,
@@ -916,14 +916,14 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'right',
                 align: 'start',
                 body:
-                    'Giờ chuyển ngày, giờ nhắc sạp chốt ca, giờ báo sạp chưa chốt, hạn và giờ nhắc nhập giá báo, ' +
-                    'thời hạn lưu ảnh và video nhận hàng. Áp dụng cho toàn bộ đầu mối và các sạp.',
+                    'Giờ chuyển ngày, giờ nhắc vựa chốt ca, giờ báo vựa chưa chốt, hạn và giờ nhắc về giá cho lái, ' +
+                    'thời hạn lưu ảnh và video nhận hàng. Áp dụng cho toàn bộ thương lái và các vựa.',
             },
             {
                 element: '[data-tour="settings-owner"]',
-                title: 'Tài khoản đầu mối',
+                title: 'Tài khoản thương lái',
                 side: 'top',
-                body: 'Đổi mật khẩu của chủ đầu mối.',
+                body: 'Đổi mật khẩu của thương lái.',
             },
             {
                 element: ACTIONS,

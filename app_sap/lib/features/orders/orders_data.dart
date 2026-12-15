@@ -428,5 +428,5 @@ class OrdersNotifier extends Notifier<OrdersState> {
   }
 }
 
-/// Đơn có [id] không tìm thấy (đường dẫn sai, đơn của sạp khác).
+/// Đơn có [id] không tìm thấy (đường dẫn sai, đơn của vựa khác).
 bool isNotFoundError(Object? e) => e is ApiException && e.isNotFound;

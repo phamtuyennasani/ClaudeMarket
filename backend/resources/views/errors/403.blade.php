@@ -2,7 +2,7 @@
 @php
     $message = isset($exception) ? trim((string) $exception->getMessage()) : '';
     if (in_array($message, ['', 'Forbidden', 'This action is unauthorized.'], true)) {
-        $message = 'Tài khoản của bạn chưa được cấp quyền ở mục này. Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.';
+        $message = 'Tài khoản của bạn chưa được cấp quyền ở mục này. Nếu cần dùng, báo thương lái cấp thêm quyền.';
     }
 @endphp
 @include('errors.layout', [
@@ -11,7 +11,7 @@
     'eyebrow' => 'Không có quyền truy cập',
     'title' => 'Bạn chưa được cấp quyền vào trang này',
     'description' => $message,
-    'note' => 'Quyền của từng tài khoản do chủ đầu mối đặt ở trang Đội ngũ.',
+    'note' => 'Quyền của từng tài khoản do thương lái đặt ở trang Đội ngũ.',
     'actions' => [
         ['label' => 'Về Tổng quan', 'href' => '/', 'primary' => true],
         ['label' => 'Quay lại', 'do' => 'back'],

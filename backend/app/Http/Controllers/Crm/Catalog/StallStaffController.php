@@ -18,8 +18,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T20 Nhân viên sạp: H02 thêm và sửa, H03 đặt lại mật khẩu, H16 khóa, mở khóa.
- * Mỗi nhân viên thuộc đúng một sạp và không chuyển sạp; cần đổi thì khóa tài khoản cũ, tạo tài khoản mới.
+ * T20 Nhân viên vựa: H02 thêm và sửa, H03 đặt lại mật khẩu, H16 khóa, mở khóa.
+ * Mỗi nhân viên thuộc đúng một vựa và không chuyển vựa; cần đổi thì khóa tài khoản cũ, tạo tài khoản mới.
  */
 class StallStaffController extends CrmController
 {
@@ -43,7 +43,7 @@ class StallStaffController extends CrmController
             ->orderBy('stall_id')
             ->orderBy('name')
             ->get()
-            // Tên có dấu nên lọc sau khi bỏ dấu; số nhân viên của một đầu mối đủ nhỏ để lọc trong PHP.
+            // Tên có dấu nên lọc sau khi bỏ dấu; số nhân viên của một thương lái đủ nhỏ để lọc trong PHP.
             ->filter(fn (User $u): bool => $q === ''
                 || str_contains(VietText::fold($u->name), $q)
                 || ($digits !== null && str_contains((string) $u->phone, $digits)))
@@ -68,13 +68,13 @@ class StallStaffController extends CrmController
         $stall = Stall::query()->findOrFail((int) $data['stall_id']);
         CrmAccess::assertStall($actor, $stall->id);
         if (! $stall->is_active) {
-            throw ValidationException::withMessages(['stall_id' => 'Sạp này đã ngừng, không thêm nhân viên được.']);
+            throw ValidationException::withMessages(['stall_id' => 'Vựa này đã ngừng, không thêm nhân viên được.']);
         }
 
         $staff = new User;
         $staff->forceFill([
             'name' => self::name($data['name']),
-            // Chỉ chủ đầu mối được biết số đã có là của tài khoản nào.
+            // Chỉ thương lái được biết số đã có là của tài khoản nào.
             'phone' => $this->accounts->phone($data['phone'], null, $actor->isOwner()),
             'password' => $data['password'],
             'role' => UserRole::StallStaff,
@@ -142,7 +142,7 @@ class StallStaffController extends CrmController
         return back()->with('success', ($active ? 'Đã mở khóa ' : 'Đã khóa ').$staff->name.'.');
     }
 
-    /** Chỉ thao tác trên nhân viên sạp thuộc sạp trong phạm vi; trường hợp khác coi như không tồn tại. */
+    /** Chỉ thao tác trên nhân viên vựa thuộc vựa trong phạm vi; trường hợp khác coi như không tồn tại. */
     private function target(Request $request, User $staff): User
     {
         $actor = $this->user($request);

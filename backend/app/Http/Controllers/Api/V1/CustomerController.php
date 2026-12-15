@@ -9,6 +9,8 @@ use App\Http\Presenters\Present;
 use App\Models\Customer;
 use App\Models\DebtCollection;
 use App\Models\DebtEntry;
+use App\Services\BankTransferService;
+use App\Services\CustomerImage;
 use App\Services\CustomerService;
 use App\Services\DebtService;
 use App\Services\ShiftService;
@@ -17,6 +19,7 @@ use App\Support\VietText;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends ApiController
 {
@@ -27,7 +30,7 @@ class CustomerController extends ApiController
     ) {}
 
     /**
-     * Khách sỉ của sạp. filter=owing chỉ lấy khách đang nợ (xếp nợ nhiều trước),
+     * Khách sỉ của vựa. filter=owing chỉ lấy khách đang nợ (xếp nợ nhiều trước),
      * filter=all lấy mọi khách đang hoạt động (dùng cho màn Chọn khách).
      */
     public function index(Request $request): JsonResponse
@@ -68,7 +71,7 @@ class CustomerController extends ApiController
         ]);
     }
 
-    /** Thêm khách sỉ của sạp. Khách mới bắt đầu với nợ bằng 0. */
+    /** Thêm khách sỉ của vựa. Khách mới bắt đầu với nợ bằng 0. */
     public function store(Request $request): JsonResponse
     {
         $customer = $this->customers->create($this->stall($request), $this->user($request), $this->customers->validate($request));
@@ -125,6 +128,29 @@ class CustomerController extends ApiController
         return response()->json(['data' => Present::customer($model)]);
     }
 
+    /** Đặt hoặc thay ảnh của khách (multipart, ô `image`). Ảnh được thu nhỏ trước khi lưu. */
+    public function storeImage(Request $request, int $customer): JsonResponse
+    {
+        $model = $this->find($request, $customer);
+        $prepared = $this->customers->prepareImage($request);
+
+        return response()->json(['data' => Present::customer($this->customers->setImage($model, $this->user($request), $prepared))]);
+    }
+
+    /** Bỏ ảnh của khách. */
+    public function destroyImage(Request $request, int $customer): JsonResponse
+    {
+        $model = $this->find($request, $customer);
+
+        return response()->json(['data' => Present::customer($this->customers->setImage($model, $this->user($request), null))]);
+    }
+
+    /** Tệp ảnh của khách, tải kèm token. */
+    public function image(Request $request, int $customer): StreamedResponse
+    {
+        return CustomerImage::response($this->find($request, $customer));
+    }
+
     public function storeCollection(Request $request, int $customer): JsonResponse
     {
         $data = $request->validate([
@@ -147,6 +173,17 @@ class CustomerController extends ApiController
         );
 
         return $this->collectionResponse($request, $collection, 201);
+    }
+
+    /** Tiền chuyển khoản về của một lần thu nợ, như `GET /sales/{id}/transfer`. */
+    public function collectionTransfer(Request $request, int $collection): JsonResponse
+    {
+        $model = DebtCollection::query()->where('stall_id', $this->stall($request)->id)->find($collection);
+        if ($model === null) {
+            throw new DomainException('Không tìm thấy lần thu nợ này.', 'COLLECTION_NOT_FOUND', 404);
+        }
+
+        return response()->json(['data' => BankTransferService::forCollection($model)]);
     }
 
     public function updateCollection(Request $request, int $collection): JsonResponse
@@ -197,7 +234,7 @@ class CustomerController extends ApiController
         $customer = Customer::query()->where('stall_id', $this->stall($request)->id)->find($id);
 
         if ($customer === null) {
-            throw new DomainException('Không tìm thấy khách này ở sạp.', 'CUSTOMER_NOT_FOUND', 404);
+            throw new DomainException('Không tìm thấy khách này ở vựa.', 'CUSTOMER_NOT_FOUND', 404);
         }
 
         return $customer;

@@ -37,7 +37,7 @@ class PaymentMethodTest extends MarketTestCase
         $retail = $this->designOrder(2000000);
         unset($retail['customer_id']);
 
-        // Khách lẻ chuyển dư thì sạp phải thối tiền mặt: không cho.
+        // Khách lẻ chuyển dư thì vựa phải thối tiền mặt: không cho.
         $this->postJson('/api/v1/sales/quote', $retail + ['payment_method' => 'transfer'])
             ->assertStatus(422)
             ->assertJsonPath('code', 'TRANSFER_OVERPAID')

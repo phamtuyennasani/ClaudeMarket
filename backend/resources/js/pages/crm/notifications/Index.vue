@@ -47,11 +47,11 @@ const props = defineProps<{
         | null;
     can_view_sent: boolean;
     can_send: boolean;
-    /** Số nhân viên sẽ nhận theo mã sạp; null khi không có quyền gửi. */
+    /** Số nhân viên sẽ nhận theo mã vựa; null khi không có quyền gửi. */
     staff_counts: Record<string, number> | null;
-    /** Máy chủ đã cài Firebase: thông báo hiện ngay trên máy của nhân viên sạp. */
+    /** Máy chủ đã cài Firebase: thông báo hiện ngay trên máy của nhân viên vựa. */
     push_enabled: boolean;
-    /** Số máy sẽ nhận thông báo đẩy theo mã sạp; null khi chưa cài Firebase hoặc không có quyền gửi. */
+    /** Số máy sẽ nhận thông báo đẩy theo mã vựa; null khi chưa cài Firebase hoặc không có quyền gửi. */
     push_devices: Record<string, number> | null;
     filters: { unread: boolean };
 }>();
@@ -139,7 +139,7 @@ const pushDevices = computed(() =>
 async function send() {
     // X14
     const ok = await confirm({
-        title: `Gửi thông báo tới ${targets.value.length} sạp?`,
+        title: `Gửi thông báo tới ${targets.value.length} vựa?`,
         body: 'Thông báo đã gửi không thu hồi được.',
         tone: 'green',
         icon: IconSend,
@@ -149,7 +149,7 @@ async function send() {
                 label: 'Gửi tới',
                 value: `${
                     form.all
-                        ? 'Tất cả sạp trong phạm vi của bạn'
+                        ? 'Tất cả vựa trong phạm vi của bạn'
                         : targets.value.map((s) => s.name).join(', ')
                 }, ${recipients.value} nhân viên`,
             },
@@ -186,7 +186,7 @@ async function send() {
         title="Thông báo"
         :description="
             tab === 'sent'
-                ? 'Các thông báo chung đầu mối đã gửi cho sạp.'
+                ? 'Các thông báo chung thương lái đã gửi cho vựa.'
                 : unread_count > 0
                   ? `${unread_count} thông báo chưa đọc`
                   : 'Không có thông báo nào chưa đọc'
@@ -218,7 +218,7 @@ async function send() {
             :tabs="[
                 {
                     value: 'inbox',
-                    label: 'Gửi tới đầu mối',
+                    label: 'Gửi tới thương lái',
                     count: unread_count,
                 },
                 {
@@ -244,7 +244,7 @@ async function send() {
                 :icon="IconBell"
                 :filtered="filters.unread"
                 title="Chưa có thông báo nào"
-                description="Hệ thống báo khi sạp nhận thiếu hàng, quá hạn giá báo hoặc chưa chốt ca."
+                description="Hệ thống báo khi vựa nhận thiếu hàng, quá hạn giá cho lái hoặc chưa chốt ca."
                 @reset="visitWith({ unread: null, page: null })"
             />
 
@@ -309,7 +309,7 @@ async function send() {
                 v-if="!announcements || announcements.length === 0"
                 :icon="IconSend"
                 title="Chưa gửi thông báo chung nào"
-                description="Thông báo chung tới mọi nhân viên của các sạp được chọn, hiện trên ứng dụng của sạp."
+                description="Thông báo chung tới mọi nhân viên của các vựa được chọn, hiện trên ứng dụng của vựa."
             >
                 <button
                     v-if="can_send"
@@ -357,7 +357,7 @@ async function send() {
                             <td class="wrap">
                                 {{
                                     item.all_stalls
-                                        ? 'Tất cả sạp'
+                                        ? 'Tất cả vựa'
                                         : item.stalls
                                               .map((s) => s.name)
                                               .join(', ')
@@ -406,13 +406,13 @@ async function send() {
                         class="flex h-[34px] cursor-pointer items-center gap-2 font-normal text-ink"
                     >
                         <input v-model="form.all" type="radio" :value="true" />
-                        Tất cả sạp
+                        Tất cả vựa
                     </label>
                     <label
                         class="flex h-[34px] cursor-pointer items-center gap-2 font-normal text-ink"
                     >
                         <input v-model="form.all" type="radio" :value="false" />
-                        Chọn sạp
+                        Chọn vựa
                     </label>
                 </div>
                 <div v-if="!form.all" class="flex flex-wrap gap-2">
@@ -443,7 +443,7 @@ async function send() {
                     {{ action.errors.value.stall_ids }}
                 </span>
                 <span v-else class="text-xs font-normal text-ink-3">
-                    Mọi nhân viên của sạp được chọn đều nhận trong ứng dụng{{
+                    Mọi nhân viên của vựa được chọn đều nhận trong ứng dụng{{
                         push_enabled
                             ? ', máy đã cho phép thông báo thì hiện ngay trên màn hình'
                             : ''

@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T19 đến T22 Danh mục qua trình duyệt: sạp, nhân viên sạp, sản phẩm, nhà cung cấp.
+ * T19 đến T22 Danh mục qua trình duyệt: vựa, nhân viên vựa, sản phẩm, nhà cung cấp.
  */
 class CatalogPagesTest extends CrmWebTestCase
 {
@@ -43,7 +43,7 @@ class CatalogPagesTest extends CrmWebTestCase
 
         $this->get('/catalog/stalls?q=a2')->assertInertia(fn (AssertableInertia $page) => $page->has('stalls', 1));
 
-        // Xem được danh mục Sạp nhưng không có quyền Khách của sạp: không nhận số công nợ khách.
+        // Xem được danh mục Vựa nhưng không có quyền Khách của vựa: không nhận số công nợ khách.
         $noDebt = $this->makeWholesale('viewer', levels: ['cat_stalls' => 1, 'customers' => 0]);
         $this->signIn($noDebt)->get('/catalog/stalls')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->where('stalls.0.lots_count', 3)
@@ -59,10 +59,10 @@ class CatalogPagesTest extends CrmWebTestCase
 
         $stall = Stall::query()->where('code', 'B5')->firstOrFail();
         $this->assertSame('Sạp B5', $stall->name);
-        // Sạp mới có ngay ca đầu tiên.
+        // Vựa mới có ngay ca đầu tiên.
         $this->assertSame(1, Shift::query()->where('stall_id', $stall->id)->where('status', ShiftStatus::Open)->count());
 
-        $this->act('post', '/catalog/stalls', ['code' => 'B5', 'name' => 'Sạp trùng mã'])->assertSessionHasErrors(['code' => 'Mã đã được dùng.']);
+        $this->act('post', '/catalog/stalls', ['code' => 'B5', 'name' => 'Vựa trùng mã'])->assertSessionHasErrors(['code' => 'Mã đã được dùng.']);
         $this->act('post', '/catalog/stalls', ['code' => 'B 6', 'name' => 'Sạp B6'])->assertSessionHasErrors('code');
 
         $this->act('put', '/catalog/stalls/'.$stall->id, ['code' => 'B5', 'name' => 'Sạp B5 mới'])->assertSessionHas('success');
@@ -76,9 +76,51 @@ class CatalogPagesTest extends CrmWebTestCase
         $this->assertTrue($stall->refresh()->is_active);
     }
 
+    /** Tài khoản nhận chuyển khoản của vựa: ngân hàng theo mã BIN và số tài khoản đi cùng nhau. */
+    public function test_stall_bank_account_is_saved_for_transfer_qr(): void
+    {
+        $this->signIn($this->admin)->get('/catalog/stalls')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('banks', 54)
+            ->where('banks.1', ['bin' => '970436', 'short_name' => 'Vietcombank', 'name' => 'Ngân hàng TMCP Ngoại Thương Việt Nam'])
+            ->where('stalls.0.bank_bin', null)
+            ->where('stalls.0.bank_account_no', null));
+
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, [
+            'code' => 'A1',
+            'name' => 'Sạp A1',
+            'bank_bin' => '970436',
+            'bank_account_no' => ' 0123 456-789 ',
+            'bank_account_name' => '  nguyen   van a ',
+        ])->assertSessionHas('success');
+        $this->stall->refresh();
+        $this->assertSame(['970436', '0123456789', 'NGUYEN VAN A'], [$this->stall->bank_bin, $this->stall->bank_account_no, $this->stall->bank_account_name]);
+
+        $this->get('/catalog/stalls')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('stalls.0.bank_bin', '970436')
+            ->where('stalls.0.bank_account_no', '0123456789')
+            ->where('stalls.0.bank_account_name', 'NGUYEN VAN A'));
+
+        // Thiếu một trong hai, ngân hàng lạ, số tài khoản có ký tự lạ: không lưu.
+        $base = ['code' => 'A1', 'name' => 'Sạp A1'];
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, $base + ['bank_bin' => '970436'])
+            ->assertSessionHasErrors(['bank_account_no' => 'Nhập số tài khoản nhận tiền.']);
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, $base + ['bank_account_no' => '0123456789'])
+            ->assertSessionHasErrors(['bank_bin' => 'Chọn ngân hàng của số tài khoản này.']);
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, $base + ['bank_bin' => '123456', 'bank_account_no' => '0123456789'])
+            ->assertSessionHasErrors(['bank_bin' => 'Ngân hàng này không có trong danh sách.']);
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, $base + ['bank_bin' => '970436', 'bank_account_no' => '0123/456'])
+            ->assertSessionHasErrors('bank_account_no');
+        $this->assertSame('0123456789', $this->stall->refresh()->bank_account_no);
+
+        // Bỏ trống cả hai: vựa không còn tài khoản nhận tiền.
+        $this->act('put', '/catalog/stalls/'.$this->stall->id, $base)->assertSessionHas('success');
+        $this->assertNull($this->stall->refresh()->bank_bin);
+        $this->assertNull($this->stall->bank_account_no);
+    }
+
     public function test_stalls_follow_permission_and_scope(): void
     {
-        // Mẫu Chỉ xem không có quyền ở mục Sạp.
+        // Mẫu Chỉ xem không có quyền ở mục Vựa.
         $this->signIn($this->makeWholesale('viewer'))->get('/catalog/stalls')->assertForbidden();
 
         $viewOnly = $this->makeWholesale('viewer', levels: ['cat_stalls' => 1]);
@@ -86,7 +128,7 @@ class CatalogPagesTest extends CrmWebTestCase
         $this->act('post', '/catalog/stalls', ['code' => 'B5', 'name' => 'Sạp B5'])->assertForbidden();
         $this->act('post', '/catalog/stalls/'.$this->stall->id.'/stop')->assertForbidden();
 
-        // Người chỉ phụ trách Sạp A2: không thấy, không sửa Sạp A1 và không thêm sạp mới.
+        // Người chỉ phụ trách Sạp A2: không thấy, không sửa Sạp A1 và không thêm vựa mới.
         $scoped = $this->makeWholesale('viewer', [$this->stallB], ['cat_stalls' => 2]);
         $this->signIn($scoped)->get('/catalog/stalls')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('stalls', 1)
@@ -136,9 +178,9 @@ class CatalogPagesTest extends CrmWebTestCase
         $this->assertTrue($staff->is_active);
         $this->assertTrue(Hash::check($password, $staff->password));
 
-        // Mỗi số điện thoại chỉ gắn với một tài khoản trên toàn hệ thống, kể cả tài khoản đầu mối.
+        // Mỗi số điện thoại chỉ gắn với một tài khoản trên toàn hệ thống, kể cả tài khoản thương lái.
         $this->act('post', '/catalog/staff', ['name' => 'Người trùng số', 'phone' => '0901555001', 'stall_id' => $this->stallB->id, 'password' => $password])
-            ->assertSessionHasErrors(['phone' => 'Số điện thoại này đã gắn với tài khoản Chủ đầu mối.']);
+            ->assertSessionHasErrors(['phone' => 'Số điện thoại này đã gắn với tài khoản Thương lái.']);
         $this->act('post', '/catalog/staff', ['name' => 'Mật khẩu ngắn', 'phone' => '0935555451', 'stall_id' => $this->stall->id, 'password' => '123'])
             ->assertSessionHasErrors('password');
         // Mật khẩu không được có khoảng trắng hoặc chữ có dấu, cả lúc tạo lẫn lúc đặt lại.
@@ -150,7 +192,7 @@ class CatalogPagesTest extends CrmWebTestCase
         }
         $this->assertTrue(Hash::check($password, $staff->refresh()->password));
 
-        // Sửa tên và số điện thoại; gửi kèm sạp khác cũng không chuyển sạp.
+        // Sửa tên và số điện thoại; gửi kèm vựa khác cũng không chuyển vựa.
         $this->act('put', '/catalog/staff/'.$staff->id, ['name' => 'Nguyễn Văn Bình', 'phone' => '0935555452', 'stall_id' => $this->stallB->id])
             ->assertSessionHas('success');
         $staff->refresh();
@@ -200,7 +242,7 @@ class CatalogPagesTest extends CrmWebTestCase
         $this->act('post', '/catalog/staff/'.$this->staff->id.'/password', ['password' => $password])->assertNotFound();
         $this->act('post', '/catalog/staff/'.$this->staffB->id.'/lock')->assertSessionHas('success');
 
-        // Trang Nhân viên sạp không được dùng để khóa hay đổi mật khẩu tài khoản đầu mối.
+        // Trang Nhân viên vựa không được dùng để khóa hay đổi mật khẩu tài khoản thương lái.
         $this->signIn($this->admin);
         $this->act('post', '/catalog/staff/'.$viewOnly->id.'/lock')->assertNotFound();
         $this->act('post', '/catalog/staff/'.$this->admin->id.'/password', ['password' => $password])->assertNotFound();

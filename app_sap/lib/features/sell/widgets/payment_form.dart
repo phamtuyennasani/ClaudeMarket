@@ -21,6 +21,7 @@ import '../../../widgets/display.dart';
 import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
+import '../../../widgets/transfer_qr.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
 import '../sell_offline.dart';
@@ -580,6 +581,11 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
           ],
         ),
         const SizedBox(height: 12),
+        // Khách chuyển khoản: mã QR hiện sau khi lưu, nội dung là mã thật của đơn.
+        if (c.transfer && c.given > 0) ...[
+          const TransferQrHint(saveLabel: 'Lưu đơn', document: 'mã đơn'),
+          const SizedBox(height: 12),
+        ],
         if (saveError != null) ...[
           _errorCallout(saveError, saving: true),
           const SizedBox(height: 10),

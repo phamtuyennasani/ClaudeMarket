@@ -12,6 +12,7 @@ use App\Models\Stall;
 use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
 use App\Services\ShiftService;
+use App\Support\Banks;
 use App\Support\MarketTime;
 use App\Support\VietText;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** T19 Sạp: H01 thêm và sửa, H15 ngừng, mở lại. */
+/** T19 Vựa: H01 thêm và sửa, H15 ngừng, mở lại. */
 class StallController extends CrmController
 {
     public function __construct(private readonly ShiftService $shifts) {}
@@ -43,7 +44,7 @@ class StallController extends CrmController
         $busy = ShiftService::withTransactionsQuery()->whereIn('id', $open->pluck('id'))->pluck('id')->flip();
         $lots = Lot::query()->toBase()->whereIn('stall_id', $ids)->where('remaining_qty', '>', 0)
             ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c')->pluck('c', 'stall_id');
-        // Công nợ khách chỉ đưa ra cho người xem được Khách của sạp; người khác nhận null.
+        // Công nợ khách chỉ đưa ra cho người xem được Khách của vựa; người khác nhận null.
         $seesDebt = CrmAccess::canView($user, 'customers');
         $debts = $seesDebt
             ? Customer::query()->toBase()->whereIn('stall_id', $ids)->where('debt_balance', '>', 0)
@@ -61,6 +62,9 @@ class StallController extends CrmController
                     'code' => $stall->code,
                     'name' => $stall->name,
                     'note' => $stall->note,
+                    'bank_bin' => $stall->bank_bin,
+                    'bank_account_no' => $stall->bank_account_no,
+                    'bank_account_name' => $stall->bank_account_name,
                     'created_at' => MarketTime::iso($stall->created_at),
                     'is_active' => $stall->is_active,
                     'staff_count' => (int) $stall->getAttribute('staff_count'),
@@ -70,14 +74,16 @@ class StallController extends CrmController
                         'is_due' => $shift->work_date->format('Y-m-d') < $today,
                         'has_transactions' => $busy->has($shift->id),
                     ],
-                    // Ba số nêu trong hộp Ngừng sạp để người bấm biết sạp còn gì dang dở.
+                    // Ba số nêu trong hộp Ngừng vựa để người bấm biết vựa còn gì dang dở.
                     'lots_count' => (int) ($lots[$stall->id] ?? 0),
                     'owing_customers_count' => $seesDebt ? (int) ($debts->get($stall->id)->c ?? 0) : null,
                     'customer_debt' => $seesDebt ? (int) ($debts->get($stall->id)->d ?? 0) : null,
                 ];
             })->all(),
-            // Người chỉ phụ trách một số sạp không thêm sạp mới: sạp mới sẽ nằm ngoài phạm vi của chính họ.
+            // Người chỉ phụ trách một số vựa không thêm vựa mới: vựa mới sẽ nằm ngoài phạm vi của chính họ.
             'can_create' => CrmAccess::canAct($user, 'cat_stalls') && CrmAccess::stallIds($user) === null,
+            // Ngân hàng nhận chuyển khoản để chọn trong hộp Thêm, Sửa vựa.
+            'banks' => array_map(fn (array $b): array => ['bin' => $b['bin'], 'short_name' => $b['short_name'], 'name' => $b['name']], Banks::all()),
             'filters' => $this->filters($request, ['q']),
         ]);
     }
@@ -86,14 +92,14 @@ class StallController extends CrmController
     {
         $user = $this->user($request);
         if (CrmAccess::stallIds($user) !== null) {
-            throw DomainException::forbidden('Tài khoản của bạn chỉ phụ trách một số sạp nên không thêm sạp mới được.', 'STALL_SCOPE_LIMITED');
+            throw DomainException::forbidden('Tài khoản của bạn chỉ phụ trách một số vựa nên không thêm vựa mới được.', 'STALL_SCOPE_LIMITED');
         }
 
         $data = $this->validated($request);
 
         $stall = DB::transaction(function () use ($data, $user): Stall {
             $stall = Stall::create($data);
-            // Sạp mới có ngay ca đầu tiên để nhận hàng và bán được trong ngày.
+            // Vựa mới có ngay ca đầu tiên để nhận hàng và bán được trong ngày.
             $this->shifts->current($stall);
             Activity::log($stall->id, $user, 'stall.created', $stall, [], $stall->code.', '.$stall->name);
 
@@ -115,7 +121,7 @@ class StallController extends CrmController
         return back()->with('success', 'Đã lưu '.$stall->name.'.');
     }
 
-    /** H15 Ngừng sạp: nhân viên sạp không đăng nhập app được nữa, dữ liệu cũ vẫn xem được trên CRM. */
+    /** H15 Ngừng vựa: nhân viên vựa không đăng nhập app được nữa, dữ liệu cũ vẫn xem được trên CRM. */
     public function stop(Request $request, Stall $stall): RedirectResponse
     {
         return $this->setActive($request, $stall, false);
@@ -140,21 +146,46 @@ class StallController extends CrmController
         return back()->with('success', ($active ? 'Đã mở lại ' : 'Đã ngừng ').$stall->name.'.');
     }
 
-    /** @return array{code: string, name: string, note: string|null} */
+    /**
+     * Tài khoản nhận tiền (ngân hàng, số tài khoản, tên chủ tài khoản) không bắt buộc, nhưng ngân hàng
+     * và số tài khoản phải đi cùng nhau: app chỉ tạo được mã QR khi có đủ hai thứ.
+     *
+     * @return array{code: string, name: string, note: string|null, bank_bin: string|null, bank_account_no: string|null, bank_account_name: string|null}
+     */
     private function validated(Request $request, ?Stall $stall = null): array
     {
+        $blank = fn (string $key): ?string => ($v = trim((string) preg_replace('/\s+/u', ' ', (string) $request->input($key)))) === '' ? null : $v;
         $request->merge([
             'code' => mb_strtoupper(trim((string) $request->input('code'))),
             'name' => trim((string) preg_replace('/\s+/u', ' ', (string) $request->input('name'))),
+            'bank_bin' => $blank('bank_bin'),
+            // Số tài khoản gõ có dấu cách hay gạch ngang cho dễ đọc thì bỏ đi.
+            'bank_account_no' => ($no = preg_replace('/[\s.-]+/', '', (string) $request->input('bank_account_no'))) === '' ? null : mb_strtoupper((string) $no),
+            'bank_account_name' => ($holder = $blank('bank_account_name')) === null ? null : mb_strtoupper($holder),
         ]);
 
-        /** @var array{code: string, name: string, note?: string|null} $data */
+        /** @var array{code: string, name: string, note?: string|null, bank_bin?: string|null, bank_account_no?: string|null, bank_account_name?: string|null} $data */
         $data = $request->validate([
             'code' => ['required', 'string', 'max:20', 'regex:/^[A-Z0-9][A-Z0-9._-]*$/', Rule::unique('stalls', 'code')->ignore($stall?->id)],
             'name' => ['required', 'string', 'min:2', 'max:120'],
             'note' => ['nullable', 'string', 'max:500'],
+            'bank_bin' => ['nullable', 'required_with:bank_account_no', Rule::in(Banks::bins())],
+            'bank_account_no' => ['nullable', 'required_with:bank_bin', 'regex:/^[A-Z0-9]{4,30}$/'],
+            'bank_account_name' => ['nullable', 'string', 'max:100'],
+        ], [
+            'bank_bin.required_with' => 'Chọn ngân hàng của số tài khoản này.',
+            'bank_bin.in' => 'Ngân hàng này không có trong danh sách.',
+            'bank_account_no.required_with' => 'Nhập số tài khoản nhận tiền.',
+            'bank_account_no.regex' => 'Số tài khoản chỉ gồm chữ số (hoặc chữ cái với tài khoản ảo), từ 4 tới 30 ký tự.',
         ]);
 
-        return ['code' => $data['code'], 'name' => $data['name'], 'note' => $data['note'] ?? null];
+        return [
+            'code' => $data['code'],
+            'name' => $data['name'],
+            'note' => $data['note'] ?? null,
+            'bank_bin' => $data['bank_bin'] ?? null,
+            'bank_account_no' => $data['bank_account_no'] ?? null,
+            'bank_account_name' => $data['bank_account_name'] ?? null,
+        ];
     }
 }

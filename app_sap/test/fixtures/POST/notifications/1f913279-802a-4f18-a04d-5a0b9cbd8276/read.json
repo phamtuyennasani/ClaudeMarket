@@ -3,7 +3,7 @@
   "id": "1f913279-802a-4f18-a04d-5a0b9cbd8276",
   "kind": "receipt.new",
   "title": "Có phiếu nhập hàng mới",
-  "body": "PN-081226-01, 6 dòng hàng, chờ sạp nhận.",
+  "body": "PN-081226-01, 6 dòng hàng, chờ vựa nhận.",
   "data": {
    "stall_id": 1,
    "receipt_id": 6

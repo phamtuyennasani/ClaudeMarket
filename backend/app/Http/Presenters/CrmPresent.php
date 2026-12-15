@@ -19,7 +19,7 @@ use App\Support\VietText;
 use Illuminate\Support\Collection;
 
 /**
- * Dựng dữ liệu cho các trang CRM. Giá vốn và lợi nhuận đầu mối chỉ được đưa ra khi nơi gọi
+ * Dựng dữ liệu cho các trang CRM. Giá vốn và lợi nhuận thương lái chỉ được đưa ra khi nơi gọi
  * truyền $cost bật, tức người xem có quyền giá vốn; mặc định là không đưa.
  */
 final class CrmPresent
@@ -34,12 +34,12 @@ final class CrmPresent
         'customer' => 'Khách sỉ',
         'shift' => 'Ca và chốt ca',
         'payable' => 'Công nợ nhà cung cấp',
-        'stall' => 'Sạp',
-        'staff' => 'Nhân viên sạp',
+        'stall' => 'Vựa',
+        'staff' => 'Nhân viên vựa',
         'product' => 'Sản phẩm',
         'supplier' => 'Nhà cung cấp',
         'announcement' => 'Thông báo chung',
-        'team' => 'Nhân viên đầu mối',
+        'team' => 'Nhân viên thương lái',
         'settings' => 'Cài đặt',
         'auth' => 'Đăng nhập và mật khẩu',
     ];
@@ -47,7 +47,7 @@ final class CrmPresent
     private const ACTIVITY_LABELS = [
         'auth.login' => 'Đăng nhập',
         'auth.password_changed' => 'Đổi mật khẩu',
-        'auth.password_reset' => 'Đặt lại mật khẩu chủ đầu mối',
+        'auth.password_reset' => 'Đặt lại mật khẩu thương lái',
         'auth.profile_updated' => 'Sửa thông tin tài khoản',
         'customer.created' => 'Thêm khách sỉ',
         'customer.updated' => 'Sửa khách sỉ',
@@ -59,14 +59,14 @@ final class CrmPresent
         'payable.unpaid' => 'Bỏ đánh dấu đã trả',
         'receipt.created' => 'Tạo phiếu nhập',
         'receipt.updated' => 'Sửa phiếu nhập',
-        'receipt.sent' => 'Gửi phiếu cho sạp',
-        'receipt.received' => 'Sạp nhận hàng',
-        'receipt.received_on_behalf' => 'Nhận hàng thay sạp',
+        'receipt.sent' => 'Gửi phiếu cho vựa',
+        'receipt.received' => 'Vựa nhận hàng',
+        'receipt.received_on_behalf' => 'Nhận hàng thay vựa',
         'receipt.short_confirmed' => 'Xác nhận phiếu thiếu hàng',
         'receipt.line_deleted' => 'Xóa dòng không về hàng',
-        'receipt.bao_prices_saved' => 'Sạp nhập giá báo',
-        'receipt.bao_price_entered' => 'Nhập giá báo',
-        'receipt.bao_price_changed' => 'Sửa giá báo',
+        'receipt.bao_prices_saved' => 'Vựa về giá cho lái',
+        'receipt.bao_price_entered' => 'Về giá cho lái',
+        'receipt.bao_price_changed' => 'Sửa giá cho lái',
         'receipt.cost_price_entered' => 'Nhập giá vốn',
         'receipt.cost_price_changed' => 'Sửa giá vốn',
         'receipt.default_price_changed' => 'Đổi giá bán mặc định',
@@ -76,18 +76,18 @@ final class CrmPresent
         'sale.updated' => 'Sửa đơn bán',
         'sale.returned' => 'Khách trả hàng',
         'shift.closed' => 'Chốt ca',
-        'shift.closed_on_behalf' => 'Chốt ca thay sạp',
+        'shift.closed_on_behalf' => 'Chốt ca thay vựa',
         'shift.confirmed' => 'Xác nhận ca',
         'stock.adjusted' => 'Điều chỉnh tồn',
-        'stall.created' => 'Thêm sạp',
-        'stall.updated' => 'Sửa sạp',
-        'stall.stopped' => 'Ngừng sạp',
-        'stall.reopened' => 'Mở lại sạp',
-        'staff.created' => 'Thêm nhân viên sạp',
-        'staff.updated' => 'Sửa nhân viên sạp',
-        'staff.password_reset' => 'Đặt lại mật khẩu nhân viên sạp',
-        'staff.locked' => 'Khóa nhân viên sạp',
-        'staff.unlocked' => 'Mở khóa nhân viên sạp',
+        'stall.created' => 'Thêm vựa',
+        'stall.updated' => 'Sửa vựa',
+        'stall.stopped' => 'Ngừng vựa',
+        'stall.reopened' => 'Mở lại vựa',
+        'staff.created' => 'Thêm nhân viên vựa',
+        'staff.updated' => 'Sửa nhân viên vựa',
+        'staff.password_reset' => 'Đặt lại mật khẩu nhân viên vựa',
+        'staff.locked' => 'Khóa nhân viên vựa',
+        'staff.unlocked' => 'Mở khóa nhân viên vựa',
         'product.created' => 'Thêm sản phẩm',
         'product.updated' => 'Sửa sản phẩm',
         'product.stopped' => 'Ngừng sản phẩm',
@@ -98,13 +98,14 @@ final class CrmPresent
         'supplier.stopped' => 'Ngừng nhà cung cấp',
         'supplier.reopened' => 'Mở lại nhà cung cấp',
         'announcement.sent' => 'Gửi thông báo chung',
-        'team.created' => 'Thêm nhân viên đầu mối',
-        'team.updated' => 'Sửa nhân viên đầu mối',
-        'team.password_reset' => 'Đặt lại mật khẩu nhân viên đầu mối',
-        'team.locked' => 'Khóa nhân viên đầu mối',
-        'team.unlocked' => 'Mở khóa nhân viên đầu mối',
-        'team.permissions_changed' => 'Đổi quyền nhân viên đầu mối',
+        'team.created' => 'Thêm nhân viên thương lái',
+        'team.updated' => 'Sửa nhân viên thương lái',
+        'team.password_reset' => 'Đặt lại mật khẩu nhân viên thương lái',
+        'team.locked' => 'Khóa nhân viên thương lái',
+        'team.unlocked' => 'Mở khóa nhân viên thương lái',
+        'team.permissions_changed' => 'Đổi quyền nhân viên thương lái',
         'settings.updated' => 'Sửa cài đặt',
+        'settings.sepay_key' => 'Đổi khóa webhook SePay',
     ];
 
     /** @return array{id: int, code: string, name: string}|null */
@@ -115,7 +116,7 @@ final class CrmPresent
 
     /**
      * Một dòng ở danh sách phiếu. Cần nạp sẵn stall, creator, lines.supplier và lots.
-     * Số dòng đã có giá vốn và lợi nhuận đầu mối chỉ trả khi người xem có quyền giá vốn.
+     * Số dòng đã có giá vốn và lợi nhuận thương lái chỉ trả khi người xem có quyền giá vốn.
      *
      * @return array<string, mixed>
      */
@@ -128,7 +129,7 @@ final class CrmPresent
         ];
 
         if ($cost) {
-            // Lợi nhuận đầu mối của phiếu chỉ có khi mọi lô đủ cả giá báo và giá vốn.
+            // Lợi nhuận thương lái của phiếu chỉ có khi mọi lô đủ cả giá cho lái và giá vốn.
             $profit = 0;
             foreach ($receipt->lots as $lot) {
                 $bao = PayableService::lotValue($lot, $lot->bao_price);
@@ -261,7 +262,7 @@ final class CrmPresent
         ];
 
         if ($cost && $receipt->status->isReceived()) {
-            // Lợi nhuận đầu mối chỉ cộng lô đủ giá báo và giá vốn; dòng thiếu giá không coi là 0.
+            // Lợi nhuận thương lái chỉ cộng lô đủ giá cho lái và giá vốn; dòng thiếu giá không coi là 0.
             $data['hub_profit'] = ['profit' => $missingPrices === count($receipt->lots) ? null : $hubProfit, 'missing_prices' => $missingPrices];
         }
 
@@ -333,7 +334,7 @@ final class CrmPresent
 
     /**
      * @param  Collection<int, User>  $users  Người thao tác, khóa theo id.
-     * @param  Collection<int, Stall>  $stalls  Sạp, khóa theo id.
+     * @param  Collection<int, Stall>  $stalls  Vựa, khóa theo id.
      * @return array<string, mixed>
      */
     public static function activity(ActivityLog $log, Collection $users, Collection $stalls): array
@@ -360,7 +361,7 @@ final class CrmPresent
     }
 
     /**
-     * Dựng nhiều dòng nhật ký một lượt, nạp người và sạp bằng hai truy vấn.
+     * Dựng nhiều dòng nhật ký một lượt, nạp người và vựa bằng hai truy vấn.
      *
      * @param  iterable<int, ActivityLog>  $logs
      * @return array<int, array<string, mixed>>
@@ -375,7 +376,7 @@ final class CrmPresent
     }
 
     /**
-     * Tài khoản ở các trang Nhân viên sạp và Nhân viên đầu mối. Không bao giờ kèm mật khẩu hay token.
+     * Tài khoản ở các trang Nhân viên vựa và Nhân viên thương lái. Không bao giờ kèm mật khẩu hay token.
      *
      * @return array<string, mixed>
      */
@@ -403,7 +404,7 @@ final class CrmPresent
             $data += [
                 'is_owner' => $user->isOwner(),
                 'template' => $template,
-                'template_label' => $user->isOwner() ? 'Chủ đầu mối' : (CrmAccess::TEMPLATES[$template]['label'] ?? 'Tùy chỉnh'),
+                'template_label' => $user->isOwner() ? 'Thương lái' : (CrmAccess::TEMPLATES[$template]['label'] ?? 'Tùy chỉnh'),
                 'can_view_cost' => CrmAccess::seesCost($user),
                 'stall_scope' => $user->isOwner() ? 'all' : $user->stall_scope,
                 'stall_ids' => CrmAccess::stallIds($user),

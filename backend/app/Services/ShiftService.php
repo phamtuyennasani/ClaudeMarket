@@ -21,7 +21,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Ca làm việc của sạp. Mỗi sạp luôn có đúng một ca đang mở:
+ * Ca làm việc của vựa. Mỗi vựa luôn có đúng một ca đang mở:
  * chốt ca nào thì ca kế tiếp tự mở ngay.
  */
 class ShiftService
@@ -32,8 +32,8 @@ class ShiftService
     ) {}
 
     /**
-     * Ca đang mở của sạp. Khi $lock bật, phải gọi bên trong transaction:
-     * khóa dòng ca để xếp hàng các lệnh ghi của cùng một sạp.
+     * Ca đang mở của vựa. Khi $lock bật, phải gọi bên trong transaction:
+     * khóa dòng ca để xếp hàng các lệnh ghi của cùng một vựa.
      */
     public function current(Stall $stall, bool $lock = false): Shift
     {
@@ -52,7 +52,7 @@ class ShiftService
     }
 
     /**
-     * Sạp nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày của giao dịch đầu tiên,
+     * Vựa nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày của giao dịch đầu tiên,
      * tính theo giờ chuyển ngày (giao dịch trước giờ đó thuộc ngày hôm trước).
      */
     private function redateIfEmpty(Shift $shift): Shift
@@ -126,8 +126,8 @@ class ShiftService
     }
 
     /**
-     * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, ghi các khoản sạp chi trong ca,
-     * khóa số liệu ca và mở ca kế. Tiền sạp nộp về đầu mối là tiền đã thu trừ tổng chi.
+     * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, ghi các khoản vựa chi trong ca,
+     * khóa số liệu ca và mở ca kế. Tiền vựa nộp về thương lái là tiền đã thu trừ tổng chi.
      *
      * @param  array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>  $lines
      * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
@@ -140,11 +140,11 @@ class ShiftService
         return DB::transaction(function () use ($stall, $user, $lines, $expenseRows) {
             $shift = $this->current($stall, lock: true);
 
-            // Mỗi sạp mỗi ngày chỉ chốt một lần: ca mang ngày hôm nay thì sáng mai mới chốt.
+            // Mỗi vựa mỗi ngày chỉ chốt một lần: ca mang ngày hôm nay thì sáng mai mới chốt.
             if ($shift->work_date->format('Y-m-d') >= MarketTime::today()->toDateString()) {
                 throw DomainException::conflict(
                     sprintf(
-                        'Ca ngày %s chốt được từ ngày %s. Mỗi ngày sạp chỉ chốt ca một lần.',
+                        'Ca ngày %s chốt được từ ngày %s. Mỗi ngày vựa chỉ chốt ca một lần.',
                         $shift->work_date->format('d/m'),
                         $shift->work_date->addDay()->format('d/m'),
                     ),
@@ -169,7 +169,7 @@ class ShiftService
 
             $unknown = $input->keys()->diff($lots->keys());
             if ($unknown->isNotEmpty()) {
-                throw DomainException::invalid('Có lô không thuộc sạp này.', 'LOT_NOT_FOUND', ['lot_ids' => $unknown->values()->all()]);
+                throw DomainException::invalid('Có lô không thuộc vựa này.', 'LOT_NOT_FOUND', ['lot_ids' => $unknown->values()->all()]);
             }
 
             // Số trên sổ lúc gửi phải đúng bằng số app đã đếm theo, nếu không thì đếm lại.
@@ -209,7 +209,7 @@ class ShiftService
 
                 if ($counted < 0 || $counted > $book) {
                     throw DomainException::invalid(
-                        sprintf('%s: số đếm phải từ 0 tới tồn trên sổ. Nếu thừa hàng, báo đầu mối điều chỉnh tồn.', $lot->product->name),
+                        sprintf('%s: số đếm phải từ 0 tới tồn trên sổ. Nếu thừa hàng, báo thương lái điều chỉnh tồn.', $lot->product->name),
                         'COUNT_OUT_OF_RANGE',
                         ['lot_id' => $lot->id, 'book_qty' => Qty::num($book)],
                     );
@@ -257,6 +257,10 @@ class ShiftService
                 'collected' => $stats['collected'],
                 'expenses_total' => $expensesTotal,
                 'shrink_qty' => $shrinkTotal,
+                // Khoản chi đã ghi thật ở trên: bỏ nháp.
+                'expense_draft' => null,
+                'expense_draft_at' => null,
+                'expense_draft_by' => null,
             ])->save();
 
             $next = $this->open($stall);
@@ -273,10 +277,10 @@ class ShiftService
                 ? 'Đã chốt, hao hụt '.rtrim(rtrim(number_format($shrinkTotal / Qty::SCALE, 3, ',', '.'), '0'), ',')
                 : 'Đã chốt');
 
-            // Sạp tự chốt thì báo đầu mối để nhận tiền và xác nhận. Đầu mối chốt thay thì chính họ đã biết.
+            // Vựa tự chốt thì báo thương lái để nhận tiền và xác nhận. Thương lái chốt thay thì chính họ đã biết.
             if ($user->isStallStaff()) {
-                Notifier::wholesaler($stall->id, 'shift.closed', 'Sạp đã chốt ca', sprintf(
-                    '%s: ca ngày %s đã chốt, %stiền nộp về đầu mối %s. Chờ xác nhận.',
+                Notifier::wholesaler($stall->id, 'shift.closed', 'Vựa đã chốt ca', sprintf(
+                    '%s: ca ngày %s đã chốt, %stiền nộp về thương lái %s. Chờ xác nhận.',
                     $stall->name,
                     $shift->work_date->format('d/m'),
                     $expensesTotal > 0 ? 'chi '.self::money($expensesTotal).', ' : '',
@@ -289,7 +293,7 @@ class ShiftService
     }
 
     /**
-     * Đầu mối xác nhận ca đã chốt: đã nhận tiền sạp nộp và đã đối chiếu số liệu của ca.
+     * Thương lái xác nhận ca đã chốt: đã nhận tiền vựa nộp và đã đối chiếu số liệu của ca.
      * Tiền phải nộp là tiền đã thu trừ tổng chi, chụp lúc chốt ca. Thực nhận khác số đó thì phải có ghi chú.
      */
     public function confirm(Shift $shift, User $user, int $received, ?string $note): Shift
@@ -338,8 +342,8 @@ class ShiftService
                 'note' => $note,
             ], 'Ca '.$shift->work_date->format('d/m'), 'Chờ xác nhận', $result);
 
-            Notifier::stall($shift->stall_id, 'shift.confirmed', 'Đầu mối đã xác nhận ca', sprintf(
-                'Ca ngày %s: đầu mối đã nhận %s%s.',
+            Notifier::stall($shift->stall_id, 'shift.confirmed', 'Thương lái đã xác nhận ca', sprintf(
+                'Ca ngày %s: thương lái đã nhận %s%s.',
                 $shift->work_date->format('d/m'),
                 self::money($received),
                 match (true) {
@@ -351,6 +355,66 @@ class ShiftService
 
             return $shift;
         });
+    }
+
+    /**
+     * Lưu nháp các khoản chi của ca đang mở, thay cả bản nháp trước. Vựa ghi chi trong ngày mà chưa
+     * phải chốt: máy nào mở màn chốt ca cũng điền sẵn bản nháp, lúc chốt mới thành khoản chi của ca.
+     *
+     * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
+     */
+    public function saveExpenseDraft(Stall $stall, User $user, array $expenses): Shift
+    {
+        $rows = self::draftRows($expenses);
+
+        return DB::transaction(function () use ($stall, $user, $rows) {
+            $shift = $this->current($stall, lock: true);
+
+            $shift->forceFill([
+                'expense_draft' => $rows,
+                'expense_draft_at' => now(),
+                'expense_draft_by' => $user->id,
+            ])->save();
+
+            return $shift->setRelation('draftSaver', $user);
+        });
+    }
+
+    /**
+     * Khoản chi lưu nháp: như lúc chốt nhưng chưa bắt đủ. Khoản cố định để 0 thì bỏ; khoản khác chỉ bỏ khi
+     * trống cả tên, số tiền và ghi chú, còn thiếu tên hay số tiền thì vẫn giữ để vựa nhập tiếp.
+     *
+     * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
+     * @return list<array{kind: string, name: string, amount: int, note: string|null}>
+     */
+    private static function draftRows(array $expenses): array
+    {
+        $rows = [];
+
+        foreach (array_values($expenses) as $i => $item) {
+            $kind = ShiftExpenseKind::tryFrom((string) $item['kind']);
+            $amount = (int) $item['amount'];
+            $name = trim((string) ($item['name'] ?? ''));
+            $note = trim((string) ($item['note'] ?? ''));
+
+            if ($kind === null || $amount < 0) {
+                throw DomainException::invalid('Khoản chi không hợp lệ.', 'EXPENSE_INVALID', ['index' => $i]);
+            }
+
+            if ($kind->isFixed()) {
+                if ($amount === 0) {
+                    continue;
+                }
+
+                $name = $kind->label();
+            } elseif ($name === '' && $amount === 0 && $note === '') {
+                continue;
+            }
+
+            $rows[] = ['kind' => $kind->value, 'name' => $name, 'amount' => $amount, 'note' => $note === '' ? null : $note];
+        }
+
+        return $rows;
     }
 
     /**

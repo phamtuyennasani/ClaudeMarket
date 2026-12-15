@@ -10,8 +10,8 @@ use Carbon\CarbonImmutable;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * Đầu mối xem các khoản sạp chi trong ca và nhận tiền báo cáo: tiền đã thu trừ tổng chi.
- * Đơn mẫu: khách đưa 1.000.000đ. Sạp chi 250.000đ nên tiền phải nộp là 750.000đ.
+ * Thương lái xem các khoản vựa chi trong ca và nhận tiền báo cáo: tiền đã thu trừ tổng chi.
+ * Đơn mẫu: khách đưa 1.000.000đ. Vựa chi 250.000đ nên tiền phải nộp là 750.000đ.
  */
 class ShiftExpenseTest extends CrmWebTestCase
 {
@@ -35,7 +35,7 @@ class ShiftExpenseTest extends CrmWebTestCase
         $shift = $this->closedShift();
 
         $notice = $this->admin->notifications()->get()->first(fn ($n): bool => $n->data['kind'] === 'shift.closed');
-        $this->assertSame('Sạp A1: ca ngày 08/12 đã chốt, chi 250.000đ, tiền nộp về đầu mối 750.000đ. Chờ xác nhận.', $notice->data['body']);
+        $this->assertSame('Sạp A1: ca ngày 08/12 đã chốt, chi 250.000đ, tiền nộp về thương lái 750.000đ. Chờ xác nhận.', $notice->data['body']);
         $this->assertSame(750000, app(TodoService::class)->lists($this->admin)['unconfirmed_shifts'][0]['due_amount']);
 
         $this->signIn($this->admin)->get('/shifts/'.$shift->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
@@ -57,7 +57,7 @@ class ShiftExpenseTest extends CrmWebTestCase
         $shift->refresh();
         $this->assertSame(750000, $shift->received_amount);
         $notice = $this->staff->notifications()->get()->first(fn ($n): bool => $n->data['kind'] === 'shift.confirmed');
-        $this->assertSame('Ca ngày 08/12: đầu mối đã nhận 750.000đ, khớp với tiền phải nộp.', $notice->data['body']);
+        $this->assertSame('Ca ngày 08/12: thương lái đã nhận 750.000đ, khớp với tiền phải nộp.', $notice->data['body']);
 
         $this->get('/shifts/'.$shift->id)->assertInertia(fn (AssertableInertia $page) => $page->where('shift.confirm_diff', 0));
     }

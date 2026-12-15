@@ -37,7 +37,7 @@ export type NavEntry = {
     /** Dòng mô tả trong ô tìm chức năng. */
     hint: string;
     /**
-     * Khóa quyền cần có mức xem; "owner" là chỉ chủ đầu mối; "team" là trang Nhân viên đầu mối (chỉ chủ đầu mối,
+     * Khóa quyền cần có mức xem; "owner" là chỉ thương lái; "team" là trang Nhân viên thương lái (chỉ thương lái,
      * và chỉ khi máy chủ bật MARKET_WHOLESALE_STAFF); bỏ trống là ai cũng mở được.
      */
     feature?: string;
@@ -83,7 +83,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'p',
                 icon: IconTruck,
                 hint: 'Nhập hàng · Lập phiếu, nhận hàng, nhập giá',
-                guide: 'Lập phiếu giao hàng từ nhà cung cấp về sạp, theo dõi sạp nhận hàng, nhập giá báo và giá vốn tới khi phiếu hoàn tất.',
+                guide: 'Lập phiếu giao hàng từ nhà cung cấp về vựa, theo dõi vựa nhận hàng, về giá cho lái và giá vốn tới khi phiếu hoàn tất.',
                 feature: 'receipts',
                 badge: ['waiting', 'short', 'bao_overdue', 'missing_cost'],
                 keywords: 'nhap hang phieu',
@@ -99,8 +99,8 @@ export const NAV: NavGroup[] = [
                 href: '/stock',
                 shortcut: 'k',
                 icon: IconPackage,
-                hint: 'Kho · Tồn theo sạp và theo lô',
-                guide: 'Số tồn trên sổ của từng sạp, theo sản phẩm và theo lô; xem lại tồn đã chốt của các ngày trước.',
+                hint: 'Kho · Tồn theo vựa và theo lô',
+                guide: 'Số tồn trên sổ của từng vựa, theo sản phẩm và theo lô; xem lại tồn đã chốt của các ngày trước.',
                 feature: 'stock',
             },
             {
@@ -116,15 +116,15 @@ export const NAV: NavGroup[] = [
     },
     {
         key: 'stalls',
-        title: 'Hoạt động của sạp',
+        title: 'Hoạt động của vựa',
         items: [
             {
                 title: 'Đơn bán',
                 href: '/sales',
                 shortcut: 'b',
                 icon: IconReceipt,
-                hint: 'Hoạt động của sạp · Đơn bán của các sạp',
-                guide: 'Đơn sạp bán trên ứng dụng: khách, hàng, tiền mặt, chuyển khoản, ghi nợ. Chỉ xem.',
+                hint: 'Hoạt động của vựa · Đơn bán của các vựa',
+                guide: 'Đơn vựa bán trên ứng dụng: khách, hàng, tiền mặt, chuyển khoản, ghi nợ. Chỉ xem.',
                 feature: 'sales',
             },
             {
@@ -132,7 +132,7 @@ export const NAV: NavGroup[] = [
                 href: '/returns',
                 shortcut: 'r',
                 icon: IconUndo,
-                hint: 'Hoạt động của sạp · Các lần khách trả hàng',
+                hint: 'Hoạt động của vựa · Các lần khách trả hàng',
                 guide: 'Các lần khách trả lại hàng; hàng trả nhập lại đúng lô cũ.',
                 feature: 'sales',
             },
@@ -141,8 +141,8 @@ export const NAV: NavGroup[] = [
                 href: '/shifts',
                 shortcut: 'c',
                 icon: IconClock,
-                hint: 'Hoạt động của sạp · Ca theo ngày, chốt ca thay, xác nhận ca',
-                guide: 'Ca bán theo ngày của từng sạp. Chốt ca thay khi sạp chưa chốt, nhận tiền và xác nhận ca đã chốt.',
+                hint: 'Hoạt động của vựa · Ca theo ngày, chốt ca thay, xác nhận ca',
+                guide: 'Ca bán theo ngày của từng vựa. Chốt ca thay khi vựa chưa chốt, nhận tiền và xác nhận ca đã chốt.',
                 feature: 'shifts',
                 badge: ['unclosed_shifts', 'unconfirmed_shifts'],
             },
@@ -153,12 +153,12 @@ export const NAV: NavGroup[] = [
         title: 'Công nợ',
         items: [
             {
-                title: 'Khách của sạp',
+                title: 'Khách của vựa',
                 href: '/customers',
                 shortcut: 'n',
                 icon: IconUsers,
                 hint: 'Công nợ · Khách sỉ và sổ nợ',
-                guide: 'Khách sỉ của các sạp và sổ nợ từng khách. Thêm hoặc sửa khách thay sạp.',
+                guide: 'Khách sỉ của các vựa và sổ nợ từng khách. Thêm hoặc sửa khách thay vựa.',
                 feature: 'customers',
                 keywords: 'khach si cong no',
             },
@@ -179,21 +179,21 @@ export const NAV: NavGroup[] = [
         title: 'Báo cáo',
         items: [
             {
-                title: 'Lợi nhuận đầu mối',
+                title: 'Lợi nhuận thương lái',
                 href: '/reports/hub-profit',
                 shortcut: 'l',
                 icon: IconTrending,
                 hint: 'Báo cáo · Theo ngày nhận hàng',
-                guide: 'Lãi của đầu mối: giá báo trừ giá vốn, nhân số lượng sạp thực nhận.',
+                guide: 'Lãi của thương lái: giá cho lái trừ giá vốn, nhân số lượng vựa thực nhận.',
                 feature: 'reports_hub',
             },
             {
-                title: 'Doanh thu sạp',
+                title: 'Doanh thu vựa',
                 href: '/reports/stall-revenue',
                 shortcut: 'u',
                 icon: IconChart,
-                hint: 'Báo cáo · Doanh thu và lợi nhuận của sạp',
-                guide: 'Doanh thu, chi phí phát sinh, tiền thực tế và lợi nhuận của từng sạp theo ca.',
+                hint: 'Báo cáo · Doanh thu và lợi nhuận của vựa',
+                guide: 'Doanh thu, chi phí phát sinh, tiền thực tế và lợi nhuận của từng vựa theo ca.',
                 feature: 'reports_stall',
             },
             {
@@ -202,7 +202,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'o',
                 icon: IconLayers,
                 hint: 'Báo cáo · Từng lô hàng',
-                guide: 'Lãi của từng lô hàng: phần sạp đã bán và phần của đầu mối.',
+                guide: 'Lãi của từng lô hàng: phần vựa đã bán và phần của thương lái.',
                 feature: 'reports_stall',
             },
             {
@@ -211,7 +211,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'h',
                 icon: IconAlert,
                 hint: 'Báo cáo · Hao hụt ghi lúc chốt ca',
-                guide: 'Hàng hao hụt sạp ghi lúc chốt ca, kèm ghi chú lý do.',
+                guide: 'Hàng hao hụt vựa ghi lúc chốt ca, kèm ghi chú lý do.',
                 feature: 'reports_stall',
             },
         ],
@@ -221,21 +221,21 @@ export const NAV: NavGroup[] = [
         title: 'Danh mục',
         items: [
             {
-                title: 'Sạp',
+                title: 'Vựa',
                 href: '/catalog/stalls',
                 shortcut: 's',
                 icon: IconStore,
                 hint: 'Danh mục · Đại lý nhận hàng về bán',
-                guide: 'Các sạp (đại lý) nhận hàng về bán. Thêm sạp mới, ngừng hoặc mở lại sạp.',
+                guide: 'Các vựa (đại lý) nhận hàng về bán. Thêm vựa mới, ngừng hoặc mở lại vựa.',
                 feature: 'cat_stalls',
             },
             {
-                title: 'Nhân viên sạp',
+                title: 'Nhân viên vựa',
                 href: '/catalog/staff',
                 shortcut: 'v',
                 icon: IconUser,
                 hint: 'Danh mục · Tài khoản đăng nhập ứng dụng',
-                guide: 'Tài khoản đăng nhập ứng dụng bán hàng của nhân viên sạp: thêm, đặt lại mật khẩu, khóa.',
+                guide: 'Tài khoản đăng nhập ứng dụng bán hàng của nhân viên vựa: thêm, đặt lại mật khẩu, khóa.',
                 feature: 'cat_staff',
             },
             {
@@ -252,8 +252,8 @@ export const NAV: NavGroup[] = [
                 href: '/catalog/suppliers',
                 shortcut: 'a',
                 icon: IconBuilding,
-                hint: 'Danh mục · Nơi giao hàng cho các sạp',
-                guide: 'Danh sách nhà cung cấp giao hàng cho các sạp theo phiếu nhập.',
+                hint: 'Danh mục · Nơi giao hàng cho các vựa',
+                guide: 'Danh sách nhà cung cấp giao hàng cho các vựa theo phiếu nhập.',
                 feature: 'cat_suppliers',
                 keywords: 'ncc danh muc',
             },
@@ -269,7 +269,7 @@ export const NAV: NavGroup[] = [
                 shortcut: 'i',
                 icon: IconBell,
                 hint: 'Hệ thống · Hộp thư và thông báo chung',
-                guide: 'Hộp thư thông báo và nơi soạn thông báo chung gửi tới nhân viên các sạp.',
+                guide: 'Hộp thư thông báo và nơi soạn thông báo chung gửi tới nhân viên các vựa.',
             },
             {
                 title: 'Nhật ký',
@@ -281,22 +281,32 @@ export const NAV: NavGroup[] = [
                 feature: 'activity',
             },
             {
-                title: 'Nhân viên đầu mối',
+                title: 'Nhân viên thương lái',
                 href: '/team',
                 shortcut: 'q',
                 icon: IconShield,
                 hint: 'Hệ thống · Tài khoản và phân quyền',
-                guide: 'Tài khoản CRM của nhân viên đầu mối và quyền của từng người.',
+                guide: 'Tài khoản CRM của nhân viên thương lái và quyền của từng người.',
                 feature: 'team',
                 keywords: 'phan quyen',
+            },
+            {
+                title: 'Chuyển khoản',
+                href: '/transfers',
+                shortcut: 'w',
+                icon: IconWallet,
+                hint: 'Hệ thống · Webhook SePay, tiền khách chuyển về',
+                guide: 'Thiết lập webhook SePay để app vựa biết khách đã chuyển tiền, và xem các giao dịch ngân hàng báo về.',
+                feature: 'owner',
+                keywords: 'sepay webhook ngan hang qr chuyen khoan',
             },
             {
                 title: 'Cài đặt',
                 href: '/settings',
                 shortcut: 'x',
                 icon: IconCog,
-                hint: 'Hệ thống · Giờ chuyển ngày, hạn giá báo, mật khẩu',
-                guide: 'Giờ chuyển ngày, giờ nhắc chốt ca, hạn nhập giá báo, thời hạn lưu ảnh và video.',
+                hint: 'Hệ thống · Giờ chuyển ngày, hạn giá cho lái, mật khẩu',
+                guide: 'Giờ chuyển ngày, giờ nhắc chốt ca, hạn về giá cho lái, thời hạn lưu ảnh và video.',
                 feature: 'owner',
             },
         ],
@@ -322,7 +332,7 @@ export type CreateEntry = {
 export const CREATE: CreateEntry[] = [
     {
         title: 'Phiếu nhập hàng',
-        hint: 'Chọn sạp trong biểu mẫu',
+        hint: 'Chọn vựa trong biểu mẫu',
         href: '/receipts/create',
         shortcut: 'i',
         icon: IconTruck,
@@ -346,7 +356,7 @@ export const CREATE: CreateEntry[] = [
     },
     {
         title: 'Nhà cung cấp',
-        hint: 'Nơi giao hàng cho các sạp',
+        hint: 'Nơi giao hàng cho các vựa',
         href: '/catalog/suppliers?new=1',
         shortcut: 'u',
         icon: IconBuilding,
@@ -354,14 +364,14 @@ export const CREATE: CreateEntry[] = [
     },
     {
         title: 'Khách sỉ',
-        hint: 'Tạo thay sạp, hiện trên ứng dụng',
+        hint: 'Tạo thay vựa, hiện trên ứng dụng',
         href: '/customers?new=1',
         shortcut: 'j',
         icon: IconUsers,
         feature: 'customers',
     },
     {
-        title: 'Sạp',
+        title: 'Vựa',
         hint: 'Đại lý nhận hàng về bán',
         href: '/catalog/stalls?new=1',
         shortcut: 'o',
@@ -369,7 +379,7 @@ export const CREATE: CreateEntry[] = [
         feature: 'cat_stalls',
     },
     {
-        title: 'Nhân viên sạp',
+        title: 'Nhân viên vựa',
         hint: 'Tài khoản đăng nhập ứng dụng',
         href: '/catalog/staff?new=1',
         shortcut: 'e',
@@ -378,7 +388,7 @@ export const CREATE: CreateEntry[] = [
     },
     {
         title: 'Thông báo chung',
-        hint: 'Gửi tới các sạp',
+        hint: 'Gửi tới các vựa',
         href: '/notifications?new=1',
         shortcut: 'b',
         icon: IconSend,

@@ -3,8 +3,8 @@
 namespace App\Enums;
 
 /**
- * Loại khoản chi của sạp trong ca. Ba khoản cố định (bốc xếp, cước xe, lương) sạp chỉ nhập số tiền;
- * khoản khác thì sạp tự đặt tên.
+ * Loại khoản chi của vựa trong ca. Ba khoản cố định (bốc xếp, cước xe, lương) vựa chỉ nhập số tiền;
+ * khoản khác thì vựa tự đặt tên.
  */
 enum ShiftExpenseKind: string
 {

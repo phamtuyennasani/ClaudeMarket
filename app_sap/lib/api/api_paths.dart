@@ -17,7 +17,7 @@ abstract final class ApiPaths {
   /// `PUT`: đổi hạn phiên của máy này (ghi nhớ, bật hoặc tắt vân tay).
   static const remember = '/auth/remember';
 
-  /// `GET`: tài khoản, sạp, ca đang mở, các máy đang đăng nhập.
+  /// `GET`: tài khoản, vựa, ca đang mở, các máy đang đăng nhập.
   static const me = '/me';
 
   /// `GET`: số trên nút Nhận hàng và nút Thêm. Cũng dùng để hỏi thử máy chủ còn chạy không.
@@ -31,7 +31,7 @@ abstract final class ApiPaths {
 
   // --- Bán hàng ------------------------------------------------------------
 
-  /// `GET`: sản phẩm còn hàng tại sạp.
+  /// `GET`: sản phẩm còn hàng tại vựa.
   static const sellProducts = '/sell/products';
 
   /// `GET`: các lô còn hàng và cách bán của một sản phẩm.
@@ -54,13 +54,16 @@ abstract final class ApiPaths {
   /// `POST`: tính thử một lần sửa đơn, không lưu.
   static String saleEditQuote(int id) => '/sales/$id/quote';
 
+  /// Tiền chuyển khoản về của đơn (SePay báo qua webhook).
+  static String saleTransfer(int id) => '/sales/$id/transfer';
+
   /// `POST`: tính thử một lần khách trả hàng.
   static String saleReturnQuote(int id) => '/sales/$id/returns/quote';
 
   /// `POST`: ghi nhận khách trả hàng.
   static String saleReturns(int id) => '/sales/$id/returns';
 
-  // --- Nhận hàng và giá báo ------------------------------------------------
+  // --- Nhận hàng và giá cho lái ------------------------------------------------
 
   /// `GET`: danh sách phiếu nhập.
   static const receipts = '/receipts';
@@ -71,7 +74,7 @@ abstract final class ApiPaths {
   /// `POST`: xác nhận đã nhận hàng.
   static String receiptReceive(int id) => '/receipts/$id/receive';
 
-  /// `GET`: các dòng cần giá báo. `PUT`: lưu giá báo.
+  /// `GET`: các dòng cần giá cho lái. `PUT`: lưu giá cho lái.
   static String receiptBaoPrices(int id) => '/receipts/$id/bao-prices';
 
   /// `POST`: tải ảnh hoặc video kiểm hàng của một dòng phiếu.
@@ -83,7 +86,7 @@ abstract final class ApiPaths {
 
   // --- Tồn kho -------------------------------------------------------------
 
-  /// `GET`: tồn kho của sạp theo lô.
+  /// `GET`: tồn kho của vựa theo lô.
   static const stock = '/stock';
 
   /// `GET`: chi tiết một lô.
@@ -100,6 +103,9 @@ abstract final class ApiPaths {
   /// `GET`: sổ nợ của khách. `PATCH`: sửa khách.
   static String customer(int id) => '/customers/$id';
 
+  /// `POST` (multipart, ô `image`): đặt hoặc thay ảnh khách. `DELETE`: bỏ ảnh. `GET`: tệp ảnh.
+  static String customerImage(int id) => '/customers/$id/image';
+
   /// `POST`: thu nợ (cũng là lệnh của lần thu nằm trong hàng chờ gửi).
   static String customerCollections(int id) => '/customers/$id/collections';
 
@@ -115,6 +121,9 @@ abstract final class ApiPaths {
   /// `POST`: hủy một lần thu nợ.
   static String collectionReverse(int id) => '/collections/$id/reverse';
 
+  /// Tiền chuyển khoản về của lần thu nợ (SePay báo qua webhook).
+  static String collectionTransfer(int id) => '/collections/$id/transfer';
+
   // --- Ca và chốt ca -------------------------------------------------------
 
   /// `GET`: các ca đã chốt.
@@ -126,6 +135,9 @@ abstract final class ApiPaths {
   /// `GET`: bảng đếm tồn để chốt ca.
   static const countSheet = '/shifts/current/count-sheet';
 
+  /// `PUT`: lưu nháp khoản chi của ca đang mở.
+  static const expenseDraft = '/shifts/current/expense-draft';
+
   /// `POST`: chốt ca.
   static const closeShift = '/shifts/current/close';
 
@@ -134,7 +146,7 @@ abstract final class ApiPaths {
   /// `GET`: các kỳ chọn được ở bộ lọc.
   static const periods = '/periods';
 
-  /// `GET`: báo cáo của sạp.
+  /// `GET`: báo cáo của vựa.
   static const reportSummary = '/reports/summary';
 
   /// `GET`: hộp thư thông báo.

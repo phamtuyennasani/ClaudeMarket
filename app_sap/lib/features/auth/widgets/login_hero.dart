@@ -5,7 +5,7 @@ import '../../../widgets/app_icon.dart';
 
 /// Màu riêng của khối ảnh đăng nhập (không có trong AppColors).
 abstract final class _HeroColors {
-  /// Dòng "Ứng dụng của sạp" trên tablet.
+  /// Dòng "Ứng dụng của vựa" trên tablet.
   static const subtitleTablet = Color(0xFFE3F4EB);
 
   /// Đoạn mô tả và dòng ghi chú có khiên trên tablet.
@@ -86,7 +86,7 @@ class _HeroBackground extends StatelessWidget {
   }
 }
 
-/// Ô lá trắng 46 × 46 và tên "Đầu mối rau củ / Ứng dụng của sạp".
+/// Ô lá trắng 46 × 46 và tên "Thương lái rau củ / Ứng dụng của vựa".
 class _Brand extends StatelessWidget {
   const _Brand({required this.tablet});
   final bool tablet;
@@ -112,7 +112,7 @@ class _Brand extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Đầu mối rau củ',
+                'Thương lái rau củ',
                 style: AppText.s(
                   tablet ? 18 : 17,
                   w: AppText.semibold,
@@ -121,7 +121,7 @@ class _Brand extends StatelessWidget {
                 ),
               ),
               Text(
-                'Ứng dụng của sạp',
+                'Ứng dụng của vựa',
                 style: AppText.s(
                   tablet ? 13.5 : 13,
                   c: tablet
@@ -163,7 +163,7 @@ class LoginHeroPhone extends StatelessWidget {
               const _Brand(tablet: false),
               const SizedBox(height: 22),
               Text(
-                'Bán hàng, nhận hàng và chốt ca ngay tại sạp',
+                'Bán hàng, nhận hàng và chốt ca ngay tại vựa',
                 style: AppText.s(
                   19,
                   w: AppText.semibold,
@@ -203,7 +203,7 @@ class LoginHeroTablet extends StatelessWidget {
                 const _Brand(tablet: true),
                 const Spacer(),
                 Text(
-                  'Bán hàng, nhận hàng và chốt ca ngay tại sạp',
+                  'Bán hàng, nhận hàng và chốt ca ngay tại vựa',
                   style: AppText.s(
                     30,
                     w: AppText.semibold,
@@ -214,7 +214,7 @@ class LoginHeroTablet extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Mọi thao tác cần có mạng. Số liệu của sạp được gửi về đầu mối sau mỗi lần lưu.',
+                  'Mọi thao tác cần có mạng. Số liệu của vựa được gửi về thương lái sau mỗi lần lưu.',
                   style: AppText.s(15, c: _HeroColors.body, lh: 24),
                 ),
                 const SizedBox(height: 22.5),

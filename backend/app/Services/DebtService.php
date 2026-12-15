@@ -17,7 +17,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Sổ nợ khách sỉ. Nợ cộng dồn theo khách tại sạp, không theo từng đơn.
+ * Sổ nợ khách sỉ. Nợ cộng dồn theo khách tại vựa, không theo từng đơn.
  * Mọi thay đổi số dư đều đi qua đây và luôn kèm một dòng sổ.
  */
 class DebtService
@@ -33,7 +33,7 @@ class DebtService
             ->first();
 
         if ($customer === null) {
-            throw DomainException::invalid('Không tìm thấy khách này ở sạp.', 'CUSTOMER_NOT_FOUND');
+            throw DomainException::invalid('Không tìm thấy khách này ở vựa.', 'CUSTOMER_NOT_FOUND');
         }
 
         return $customer;
@@ -159,7 +159,11 @@ class DebtService
      */
     public function recordCollection(Customer $customer, int $amount, Shift $shift, User $user, ?Sale $sale = null, ?string $note = null, ?PaymentMethod $method = null, ?CarbonInterface $offlineAt = null): DebtCollection
     {
+        $seq = $this->nextCollectionSeq($shift);
+
         $collection = DebtCollection::create([
+            'code' => self::collectionCode($shift, $seq),
+            'seq' => $seq,
             'stall_id' => $customer->stall_id,
             'customer_id' => $customer->id,
             'shift_id' => $shift->id,
@@ -286,6 +290,28 @@ class DebtService
 
             return $collection;
         });
+    }
+
+    /**
+     * Mã lần thu nợ theo ca, như mã đơn: TN-A1-111226-001 (vựa, ngày của ca, số thứ tự trong ca).
+     * App ghi mã này làm nội dung chuyển khoản trên mã QR.
+     */
+    public static function collectionCode(Shift $shift, int $seq): string
+    {
+        return sprintf('TN-%s-%s-%03d', $shift->stall->code, $shift->work_date->format('dmy'), $seq);
+    }
+
+    /**
+     * Cấp số thứ tự lần thu kế tiếp của ca. Tăng thẳng trong cơ sở dữ liệu (giữ khóa dòng ca tới hết
+     * giao dịch) nên hai lần thu cùng lúc không trùng số, kể cả khi [$shift] là bản đọc từ trước.
+     */
+    private function nextCollectionSeq(Shift $shift): int
+    {
+        Shift::query()->whereKey($shift->id)->increment('collection_seq');
+        $seq = (int) Shift::query()->whereKey($shift->id)->value('collection_seq');
+        $shift->forceFill(['collection_seq' => $seq])->syncOriginalAttribute('collection_seq');
+
+        return $seq;
     }
 
     private function lockCollection(Stall $stall, int $collectionId): DebtCollection

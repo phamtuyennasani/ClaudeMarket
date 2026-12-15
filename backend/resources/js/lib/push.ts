@@ -2,7 +2,7 @@ import { router } from '@inertiajs/vue3';
 import { computed, ref, shallowRef } from 'vue';
 import { needsManualInstall } from '@/lib/pwa';
 
-// Thông báo đẩy của CRM trên trình duyệt (Web Push qua Firebase): sạp nhận hàng, chốt ca... hiện ngay trên máy,
+// Thông báo đẩy của CRM trên trình duyệt (Web Push qua Firebase): vựa nhận hàng, chốt ca... hiện ngay trên máy,
 // kể cả khi chưa mở CRM. Người dùng bật ở chuông trên thanh trên; lựa chọn lưu theo từng tài khoản trên trình duyệt này.
 // - Bật: xin quyền thông báo của trình duyệt, đăng ký với Firebase bằng service worker của CRM (/sw.js), rồi gửi
 //   mã nhận thông báo (Firebase Installation ID) lên máy chủ: PUT /push-installations/{mã cài đặt}.

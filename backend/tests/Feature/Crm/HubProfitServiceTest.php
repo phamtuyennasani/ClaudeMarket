@@ -80,7 +80,7 @@ class HubProfitServiceTest extends CrmTestCase
         $onlyMissing = $this->service->report($this->admin, ['supplier_id' => $this->suppliers['Lâm Đồng']->id]);
         $this->assertSame(['lots_count' => 1, 'missing_prices' => 1, 'profit' => null], $onlyMissing['summary']);
 
-        // Thiếu giá báo cũng là thiếu giá.
+        // Thiếu giá cho lái cũng là thiếu giá.
         $this->lotOf($this->second, 'Bắp cải')->forceFill(['bao_price' => null])->save();
         $bapCai = $this->rowsByProduct($this->service->report($this->admin))['Bắp cải'];
         $this->assertNull($bapCai['profit']);
@@ -154,8 +154,8 @@ class HubProfitServiceTest extends CrmTestCase
             'nhân viên kho' => $this->makeWholesale('warehouse'),
             'người chỉ xem' => $this->makeWholesale('viewer'),
             'kế toán bị tắt giá vốn' => $this->makeWholesale('accountant', cost: false),
-            'kế toán bị tắt báo cáo đầu mối' => $this->makeWholesale('accountant', levels: ['reports_hub' => 0]),
-            'nhân viên sạp' => $this->staff,
+            'kế toán bị tắt báo cáo thương lái' => $this->makeWholesale('accountant', levels: ['reports_hub' => 0]),
+            'nhân viên vựa' => $this->staff,
         ] as $name => $user) {
             $error = $this->assertDomainError('HUB_PROFIT_FORBIDDEN', fn () => $this->service->report($user));
             $this->assertSame(403, $error->status, $name);
@@ -172,7 +172,7 @@ class HubProfitServiceTest extends CrmTestCase
 
         $this->assertSame(['Bắp cải'], array_column($report['rows'], 'product_name'));
         $this->assertSame(150000, $report['summary']['profit']);
-        // Lọc sang sạp ngoài phạm vi thì không ra gì.
+        // Lọc sang vựa ngoài phạm vi thì không ra gì.
         $this->assertSame([], $this->service->report($scoped, ['stall_id' => $this->stall->id])['rows']);
     }
 }

@@ -1,4 +1,4 @@
-/// C01 đến C04 (id phiếu của API). Phiếu 6 chờ nhận hàng, phiếu 5 cần nhập giá báo,
+/// C01 đến C04 (id phiếu của API). Phiếu 6 chờ nhận hàng, phiếu 5 cần về giá cho lái,
 /// phiếu 3 đã hoàn tất.
 const receiveSmokePaths = [
   '/nhan-hang',

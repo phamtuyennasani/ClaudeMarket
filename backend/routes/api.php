@@ -13,14 +13,18 @@ use App\Http\Controllers\Api\V1\SaleController;
 use App\Http\Controllers\Api\V1\SellController;
 use App\Http\Controllers\Api\V1\ShiftController;
 use App\Http\Controllers\Api\V1\StockController;
+use App\Http\Controllers\Webhooks\SepayWebhookController;
 use App\Http\Middleware\EnsureStallStaff;
 use App\Http\Middleware\Idempotency;
 use Illuminate\Support\Facades\Route;
 
 /*
-| API cho app của nhân viên sạp (điện thoại và tablet). Mọi đường dẫn bắt đầu bằng /api/v1.
-| Sạp và ca lấy từ tài khoản trên máy chủ; app không gửi stall_id.
+| API cho app của nhân viên vựa (điện thoại và tablet). Mọi đường dẫn bắt đầu bằng /api/v1.
+| Vựa và ca lấy từ tài khoản trên máy chủ; app không gửi stall_id.
 */
+
+// SePay báo giao dịch ngân hàng (tiền khách chuyển khoản theo mã QR). Xác thực bằng khóa tạo ở CRM.
+Route::post('webhooks/sepay', SepayWebhookController::class)->name('api.webhooks.sepay');
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
@@ -49,12 +53,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         // Đơn và trả hàng
         Route::get('sales', [SaleController::class, 'index'])->name('sales.index');
         Route::get('sales/{sale}', [SaleController::class, 'show'])->whereNumber('sale')->name('sales.show');
+        Route::get('sales/{sale}/transfer', [SaleController::class, 'transfer'])->whereNumber('sale')->name('sales.transfer');
         Route::put('sales/{sale}', [SaleController::class, 'update'])->whereNumber('sale')->name('sales.update');
         Route::post('sales/{sale}/quote', [SaleController::class, 'quoteUpdate'])->whereNumber('sale')->name('sales.update.quote');
         Route::post('sales/{sale}/returns/quote', [SaleController::class, 'quoteReturn'])->whereNumber('sale')->name('sales.returns.quote');
         Route::post('sales/{sale}/returns', [SaleController::class, 'storeReturn'])->whereNumber('sale')->name('sales.returns.store');
 
-        // Nhận hàng và giá báo
+        // Nhận hàng và giá cho lái
         Route::get('receipts', [ReceiptController::class, 'index'])->name('receipts.index');
         Route::get('receipts/{receipt}', [ReceiptController::class, 'show'])->whereNumber('receipt')->name('receipts.show');
         Route::post('receipts/{receipt}/receive', [ReceiptController::class, 'receive'])->whereNumber('receipt')->name('receipts.receive');
@@ -73,8 +78,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
         Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');
         Route::get('customers/{customer}', [CustomerController::class, 'show'])->whereNumber('customer')->name('customers.show');
+        Route::post('customers/{customer}/image', [CustomerController::class, 'storeImage'])->whereNumber('customer')->middleware('throttle:uploads')->name('customers.image.store');
+        Route::delete('customers/{customer}/image', [CustomerController::class, 'destroyImage'])->whereNumber('customer')->name('customers.image.destroy');
+        Route::get('customers/{customer}/image', [CustomerController::class, 'image'])->whereNumber('customer')->name('customers.image');
         Route::patch('customers/{customer}', [CustomerController::class, 'update'])->whereNumber('customer')->name('customers.update');
         Route::post('customers/{customer}/collections', [CustomerController::class, 'storeCollection'])->whereNumber('customer')->name('collections.store');
+        Route::get('collections/{collection}/transfer', [CustomerController::class, 'collectionTransfer'])->whereNumber('collection')->name('collections.transfer');
         Route::put('collections/{collection}', [CustomerController::class, 'updateCollection'])->whereNumber('collection')->name('collections.update');
         Route::post('collections/{collection}/reverse', [CustomerController::class, 'reverseCollection'])->whereNumber('collection')->name('collections.reverse');
 
@@ -82,6 +91,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('shifts', [ShiftController::class, 'index'])->name('shifts.index');
         Route::get('shifts/current', [ShiftController::class, 'current'])->name('shifts.current');
         Route::get('shifts/current/count-sheet', [ShiftController::class, 'countSheet'])->name('shifts.count-sheet');
+        Route::put('shifts/current/expense-draft', [ShiftController::class, 'saveExpenseDraft'])->name('shifts.expense-draft');
         Route::post('shifts/current/close', [ShiftController::class, 'close'])->name('shifts.close');
 
         // Báo cáo và thông báo

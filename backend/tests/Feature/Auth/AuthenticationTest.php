@@ -7,7 +7,7 @@ use Inertia\Testing\AssertableInertia;
 use Tests\Feature\Crm\CrmWebTestCase;
 
 /**
- * Đăng nhập CRM bằng số điện thoại: chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động.
+ * Đăng nhập CRM bằng số điện thoại: chỉ thương lái và nhân viên thương lái đang hoạt động.
  */
 class AuthenticationTest extends CrmWebTestCase
 {
@@ -43,7 +43,7 @@ class AuthenticationTest extends CrmWebTestCase
         $response->assertRedirect(route('crm.dashboard', absolute: false));
         $this->assertAuthenticatedAs($this->admin, 'web');
 
-        // Lần đăng nhập CRM gần nhất được ghi lại để hiện ở trang Nhân viên đầu mối.
+        // Lần đăng nhập CRM gần nhất được ghi lại để hiện ở trang Nhân viên thương lái.
         $this->admin->refresh();
         $this->assertNotNull($this->admin->last_login_at);
         $this->assertSame('web', $this->admin->last_login_device);
@@ -85,9 +85,9 @@ class AuthenticationTest extends CrmWebTestCase
 
     public function test_stall_staff_cannot_log_in_to_the_crm(): void
     {
-        // Nhân viên sạp chỉ dùng app; mật khẩu đúng vẫn không vào được CRM.
+        // Nhân viên vựa chỉ dùng app; mật khẩu đúng vẫn không vào được CRM.
         $this->post(route('login.store'), ['phone' => '0935555447', 'password' => 'matkhau-thu-nghiem'])
-            ->assertSessionHasErrors(['phone' => 'Tài khoản này dùng cho app của sạp, không đăng nhập CRM được.']);
+            ->assertSessionHasErrors(['phone' => 'Tài khoản này dùng cho app của vựa, không đăng nhập CRM được.']);
 
         $this->assertGuest('web');
     }
@@ -98,7 +98,7 @@ class AuthenticationTest extends CrmWebTestCase
         $user->forceFill(['is_active' => false])->save();
 
         $this->post(route('login.store'), ['phone' => '0902555002', 'password' => self::PASSWORD])
-            ->assertSessionHasErrors(['phone' => 'Tài khoản đã bị khóa. Hãy báo chủ đầu mối.']);
+            ->assertSessionHasErrors(['phone' => 'Tài khoản đã bị khóa. Hãy báo thương lái.']);
 
         $this->assertGuest('web');
     }

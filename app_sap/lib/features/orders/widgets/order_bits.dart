@@ -84,7 +84,7 @@ class TwoLineText extends StatelessWidget {
   }
 }
 
-/// Đơn không tồn tại (đường dẫn sai hoặc đơn của sạp khác).
+/// Đơn không tồn tại (đường dẫn sai hoặc đơn của vựa khác).
 class OrderNotFound extends StatelessWidget {
   const OrderNotFound({super.key, required this.onBack, this.message});
 
@@ -98,7 +98,7 @@ class OrderNotFound extends StatelessWidget {
       iconBg: AppColors.avatarBg,
       iconColor: AppColors.textLabel,
       title: 'Không tìm thấy đơn',
-      message: message ?? 'Đơn này không có trong sạp, hoặc đường dẫn bị sai.',
+      message: message ?? 'Đơn này không có trong vựa, hoặc đường dẫn bị sai.',
       action: AppButton(
         label: 'Về đơn trong ca',
         variant: ButtonVariant.secondary,

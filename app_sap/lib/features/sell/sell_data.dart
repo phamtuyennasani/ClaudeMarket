@@ -22,7 +22,7 @@ const kDemoEmptyStock = 'empty-stock';
 const kDemoNoResultQuery = 'dua leo';
 
 /// Dòng phụ đầu trang: "Sạp A1, đơn thứ 7 của ca". [nextOrderNo] là số của đơn sắp lưu
-/// trong ca đang mở (`shift.next_order_no` của `GET /me`); chưa mở ca thì chỉ có tên sạp.
+/// trong ca đang mở (`shift.next_order_no` của `GET /me`); chưa mở ca thì chỉ có tên vựa.
 String sellSubtitle({required String stallName, required int? nextOrderNo}) =>
     nextOrderNo == null ? stallName : '$stallName, đơn thứ $nextOrderNo của ca';
 
@@ -92,7 +92,7 @@ List<int> roundSuggestions(int total, {required bool retail}) {
   return out.toList();
 }
 
-/// Danh mục còn hàng của sạp (`GET /sell/products`), giữ bởi [SellCatalogNotifier].
+/// Danh mục còn hàng của vựa (`GET /sell/products`), giữ bởi [SellCatalogNotifier].
 @immutable
 class SellCatalog {
   const SellCatalog({
@@ -113,7 +113,7 @@ class SellCatalog {
   final bool offline;
 }
 
-/// Danh mục còn hàng của sạp. Giữ lại giữa các lần mở màn Bán hàng để không phải hiện khung
+/// Danh mục còn hàng của vựa. Giữ lại giữa các lần mở màn Bán hàng để không phải hiện khung
 /// xương mỗi lần quay lại; tải cả danh mục một lần (ô tìm lọc tại chỗ). Đổi tài khoản thì bỏ
 /// danh mục của người trước (xem [accountProvider]).
 ///
@@ -207,7 +207,7 @@ class SellCatalogNotifier extends Notifier<SellCatalog> {
   }
 }
 
-/// Khách sỉ của sạp cho màn Chọn khách, tải theo trang: cuộn gần tới cuối thì tải trang sau.
+/// Khách sỉ của vựa cho màn Chọn khách, tải theo trang: cuộn gần tới cuối thì tải trang sau.
 /// Khóa là từ tìm gửi máy chủ (`q`, đã bỏ khoảng trắng hai đầu); rỗng là mọi khách.
 /// Sống theo hộp chọn khách đang mở, nên mỗi lần mở là danh sách mới (nợ của khách luôn mới).
 final sellCustomersProvider = NotifierProvider.autoDispose

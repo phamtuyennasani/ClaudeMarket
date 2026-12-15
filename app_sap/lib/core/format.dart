@@ -22,7 +22,7 @@ String date(DateTime d) => DateFormat('dd/MM/yyyy').format(d);
 /// "13:42"
 String time(DateTime d) => DateFormat('HH:mm').format(d);
 
-/// Giờ sạp ghi trên máy lúc mất mạng (`offline_at`): "15:21", thêm ngày khi khác ngày
+/// Giờ vựa ghi trên máy lúc mất mạng (`offline_at`): "15:21", thêm ngày khi khác ngày
 /// máy chủ nhận [received]: "23:50 10/12".
 String offlineStamp(DateTime at, DateTime received) =>
     at.year == received.year &&

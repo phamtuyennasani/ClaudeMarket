@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 class StockService
 {
     /**
-     * Khóa các lô của sạp theo thứ tự id để hai giao dịch không khóa chéo nhau.
+     * Khóa các lô của vựa theo thứ tự id để hai giao dịch không khóa chéo nhau.
      *
      * @param  array<int, int|string>  $lotIds
      * @return Collection<int, Lot>

@@ -20,7 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * Báo cáo của sạp. Sạp chỉ thấy số liệu của mình.
+ * Báo cáo của vựa. Vựa chỉ thấy số liệu của mình.
  */
 class ReportController extends ApiController
 {
@@ -33,7 +33,7 @@ class ReportController extends ApiController
 
     /**
      * Báo cáo trong khoảng đang xem (xem PeriodService), lọc được theo sản phẩm (products[])
-     * và theo khách (customers[]: retail, wholesale hoặc id khách sỉ). Không lọc thì số tổng là số của cả sạp.
+     * và theo khách (customers[]: retail, wholesale hoặc id khách sỉ). Không lọc thì số tổng là số của cả vựa.
      */
     public function summary(Request $request): JsonResponse
     {
@@ -57,8 +57,19 @@ class ReportController extends ApiController
         $per = $this->metrics->perShift($ids);
         $report = $this->reports->build($ids, $productIds, $customers);
 
-        $total = ['orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'profit' => 0, 'new_debt' => 0, 'debt_collected' => 0];
+        $total = ['orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'profit' => 0, 'new_debt' => 0, 'debt_collected' => 0, 'cash_collected' => 0, 'transfer_collected' => 0];
         $salesPaid = 0;
+
+        // Tiền vựa đã chi: ca đã chốt lấy tổng chi ghi lúc chốt, ca đang mở lấy khoản chi đã lưu nháp.
+        // Khoản chi là của cả ca, không chia theo sản phẩm hay khách nên không đổi theo lọc.
+        $spent = 0;
+        $spentDraft = 0;
+        foreach ($shifts as $shift) {
+            $amount = $shift->spentAmount();
+            $spent += $amount;
+            $spentDraft += $shift->isOpen() ? $amount : 0;
+        }
+
         foreach ($per as $row) {
             foreach (array_keys($total) as $key) {
                 $total[$key] += $row[$key];
@@ -67,7 +78,7 @@ class ReportController extends ApiController
         }
 
         // Lợi nhuận theo lô trong khoảng đang xem: mọi lô có bán, lợi nhuận cao nhất trước.
-        // Lô chưa có giá báo vẫn hiện, lợi nhuận để null ("thiếu giá") và xếp cuối.
+        // Lô chưa có giá cho lái vẫn hiện, lợi nhuận để null ("thiếu giá") và xếp cuối.
         // Không lọc thì các dòng này đúng bằng MetricsService::lotRows.
         /** @var array<int, array{base_qty: int, amount: int, profit: int|null}> $byLot */
         $byLot = [];
@@ -80,7 +91,7 @@ class ReportController extends ApiController
                 : $byLot[$row['lot_id']]['profit'] + $row['profit'];
         }
 
-        // Lô thiếu giá báo đếm theo lô, không theo ca: một lô bán qua hai ca chỉ tính một lần.
+        // Lô thiếu giá cho lái đếm theo lô, không theo ca: một lô bán qua hai ca chỉ tính một lần.
         $lotsMissingBao = count(array_filter($byLot, fn (array $row): bool => $row['profit'] === null));
 
         uasort($byLot, fn (array $a, array $b): int => [$b['profit'] !== null, $b['profit'], $b['amount']] <=> [$a['profit'] !== null, $a['profit'], $a['amount']]);
@@ -123,6 +134,9 @@ class ReportController extends ApiController
                 'orders_count' => $f['orders_count'],
                 'revenue' => $f['revenue'],
                 'collected' => $f['collected'],
+                // Tiền đã thu tách theo hình thức; có lọc sản phẩm thì để trống như collected.
+                'cash_collected' => $f['cash_collected'],
+                'transfer_collected' => $f['transfer_collected'],
                 'profit' => $f['profit'],
                 'new_debt' => $f['new_debt'],
                 'debt_collected' => $f['debt_collected'],
@@ -132,6 +146,8 @@ class ReportController extends ApiController
                 'paid_at_sale' => $f['paid_at_sale'],
                 'revenue_share' => $total['revenue'] > 0 ? round($f['revenue'] / $total['revenue'], 4) : null,
                 'sold' => $f['sold'],
+                'spent' => $spent,
+                'spent_draft' => $spentDraft,
             ]
             : [
                 ...$total,
@@ -141,6 +157,8 @@ class ReportController extends ApiController
                 'paid_at_sale' => $salesPaid,
                 'revenue_share' => null,
                 'sold' => null,
+                'spent' => $spent,
+                'spent_draft' => $spentDraft,
             ];
 
         return response()->json([
@@ -159,6 +177,8 @@ class ReportController extends ApiController
                 ...Present::shift($s),
                 'revenue' => $filtered ? ($report['by_shift'][$s->id]['revenue'] ?? 0) : $per[$s->id]['revenue'],
                 'profit' => $filtered ? ($report['by_shift'][$s->id]['profit'] ?? 0) : $per[$s->id]['profit'],
+                // Tiền vựa đã chi trong ca (ca đang mở: khoản chi đã lưu nháp), không theo lọc.
+                'spent' => $s->spentAmount(),
             ])->values()->all(),
             'profit_by_lot' => $profitByLot,
             // Khác null khi số lô vượt giới hạn tải của báo cáo: danh sách chưa đủ.
@@ -171,7 +191,7 @@ class ReportController extends ApiController
     }
 
     /**
-     * Sản phẩm được chọn để lọc, theo thứ tự gửi lên. Sản phẩm chưa từng có lô ở sạp thì bỏ qua.
+     * Sản phẩm được chọn để lọc, theo thứ tự gửi lên. Sản phẩm chưa từng có lô ở vựa thì bỏ qua.
      *
      * @param  array<int, int|string>  $ids
      * @return Collection<int, Product>

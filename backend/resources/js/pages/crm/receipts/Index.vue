@@ -105,7 +105,7 @@ const summary = computed(() => {
     return to ? `${count} đến ${date(to)}` : count;
 });
 
-/** Phiếu đã có lô (sạp đã nhận hàng) thì mới theo dõi giá. */
+/** Phiếu đã có lô (vựa đã nhận hàng) thì mới theo dõi giá. */
 function isPricing(row: Row): boolean {
     return row.lots_count > 0 && row.status !== 'cancelled';
 }
@@ -161,10 +161,10 @@ function supplierText(names: string[]): string {
                     "
                 />
             </FilterField>
-            <!-- Bộ mẫu không có ô lọc sạp ở danh sách phiếu; ô này chỉ hiện khi trang được mở kèm sạp, để thấy và bỏ lọc được. -->
+            <!-- Bộ mẫu không có ô lọc vựa ở danh sách phiếu; ô này chỉ hiện khi trang được mở kèm vựa, để thấy và bỏ lọc được. -->
             <FilterField
                 v-if="filters.state.stall_id"
-                label="Sạp"
+                label="Vựa"
                 :basis="160"
                 :max="200"
             >
@@ -201,7 +201,7 @@ function supplierText(names: string[]): string {
                         )
                     "
                 />
-                Chỉ phiếu quá hạn giá báo
+                Chỉ phiếu quá hạn giá cho lái
             </label>
         </div>
 
@@ -210,7 +210,7 @@ function supplierText(names: string[]): string {
             :filtered="filters.active.value"
             :icon="IconTruck"
             title="Chưa có phiếu nhập nào"
-            description="Tạo phiếu nhập để gửi hàng cho sạp. Sạp nhận hàng trên ứng dụng thì tồn kho mới tăng."
+            description="Tạo phiếu nhập để gửi hàng cho vựa. Vựa nhận hàng trên ứng dụng thì tồn kho mới tăng."
             @reset="filters.reset()"
         >
             <Link
@@ -229,12 +229,12 @@ function supplierText(names: string[]): string {
                     <tr>
                         <th>Mã phiếu</th>
                         <th>Ngày</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Nhà cung cấp</th>
                         <th>Trạng thái</th>
-                        <th>Giá báo</th>
+                        <th>Giá cho lái</th>
                         <th v-if="seesCost">Giá vốn</th>
-                        <th v-if="seesCost" class="r">Lợi nhuận đầu mối</th>
+                        <th v-if="seesCost" class="r">Lợi nhuận thương lái</th>
                     </tr>
                 </thead>
                 <tbody>

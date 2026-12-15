@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/format.dart';
-import '../../../data/payment_method.dart';
 import '../../../core/theme.dart';
+import '../../../data/payment_method.dart';
+import '../../../data/session.dart';
+import '../../../data/transfer_qr.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/modals.dart';
+import '../../../widgets/transfer_qr.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
 
@@ -16,6 +20,9 @@ enum SavedAction { viewOrder, newOrder }
 /// Số liệu là đơn máy chủ trả về (`POST /sales`, hoặc đơn mới nhất của ca khi mở thẳng).
 /// Đơn lưu lúc mất mạng ([SavedSale.isPending]) thì là số tính trên máy, chưa có mã đơn;
 /// "Xem đơn" mở màn Chờ gửi.
+///
+/// Khách trả bằng chuyển khoản thì hộp hiện mã QR có mã đơn thật làm nội dung và chờ tiền về
+/// (máy chủ nhận webhook SePay), về đủ thì đổi sang "Đã nhận chuyển khoản".
 Future<SavedAction?> showSavedOrder(BuildContext context, SavedSale sale) {
   return showAppModal<SavedAction>(
     context,
@@ -42,12 +49,18 @@ Future<SavedAction?> showSavedOrder(BuildContext context, SavedSale sale) {
   );
 }
 
-class _SavedBody extends StatelessWidget {
+class _SavedBody extends ConsumerWidget {
   const _SavedBody({required this.sale});
   final SavedSale sale;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final transfer = sale.method == SalePaymentMethod.transfer;
+    final waitTransfer =
+        transfer &&
+        !sale.isPending &&
+        sale.cashGiven > 0 &&
+        ref.watch(sessionProvider.select((s) => s.bank != null));
     final lines = paymentResultLines(
       retail: sale.isRetail,
       status: sale.paymentStatus,
@@ -59,6 +72,43 @@ class _SavedBody extends StatelessWidget {
           ? 'Nợ của khách sau đơn'
           : 'Nợ hiện tại của khách',
     );
+    final summary = SummaryBox(
+      lines: [
+        if (waitTransfer) SummaryLine('Tổng tiền đơn', money(sale.totalAmount)),
+        SummaryLine('Khách', sale.customerName),
+        SummaryLine(
+          transfer ? 'Khách chuyển' : 'Khách đưa',
+          money(sale.cashGiven),
+        ),
+        for (final (label, value) in lines) SummaryLine(label, money(value)),
+      ],
+    );
+    if (waitTransfer) {
+      final target = TransferTarget.sale(sale.id);
+      final received = ref.watch(
+        transferWatchProvider(target).select((s) => s?.done ?? false),
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TransferWaitPanel(
+            target: target,
+            code: sale.code,
+            amount: sale.cashGiven,
+          ),
+          const SizedBox(height: 14),
+          summary,
+          const SizedBox(height: 12),
+          received
+              ? const Callout(
+                  'Đơn đã lưu thì không hủy. Bán nhầm thì sửa đơn trong ca, hoặc ghi khách trả hàng.',
+                )
+              : const Callout(
+                  'Đóng hộp này lúc nào cũng được: tiền về sau thì app vẫn báo, xem lại ở chi tiết đơn.',
+                ),
+        ],
+      );
+    }
     return Column(
       children: [
         const SizedBox(height: 8),
@@ -87,23 +137,14 @@ class _SavedBody extends StatelessWidget {
           tone: paymentTone(sale.paymentStatus),
         ),
         const SizedBox(height: 14),
-        SummaryBox(
-          lines: [
-            SummaryLine('Khách', sale.customerName),
-            SummaryLine(
-              sale.method == SalePaymentMethod.transfer
-                  ? 'Khách chuyển'
-                  : 'Khách đưa',
-              money(sale.cashGiven),
-            ),
-            for (final (label, value) in lines)
-              SummaryLine(label, money(value)),
-          ],
-        ),
+        summary,
         const SizedBox(height: 12),
         if (sale.isPending)
-          const Callout(
-            'Mất mạng nên đơn đang lưu trên máy này, chưa có mã đơn. Có mạng app tự gửi lên máy chủ; máy chủ không nhận (lô đã hết, nợ đã đổi) thì đơn nằm ở mục Chờ gửi để sửa.',
+          Callout(
+            transfer && sale.cashGiven > 0
+                ? 'Mất mạng nên đơn đang lưu trên máy này, chưa có mã đơn để làm mã QR. Có mạng app tự gửi lên máy chủ, rồi mở chi tiết đơn, bấm Hiện mã QR cho khách quét.'
+                : 'Mất mạng nên đơn đang lưu trên máy này, chưa có mã đơn. Có mạng app tự gửi lên máy chủ; máy chủ không nhận (lô đã hết, nợ đã đổi) thì đơn nằm ở mục Chờ gửi để sửa.',
+            key: const Key('saved-pending'),
             tone: CalloutTone.warn,
             icon: AppIcons.wifiOff,
           )

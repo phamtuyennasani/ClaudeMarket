@@ -10,7 +10,7 @@ import 'offline/local_store.dart';
 
 export 'biometrics.dart' show BiometricOutcome;
 
-/// Ca đang mở của sạp, theo `shift` trong `GET /me`.
+/// Ca đang mở của vựa, theo `shift` trong `GET /me`.
 class SessionShift {
   const SessionShift({
     required this.id,
@@ -42,8 +42,43 @@ class SessionShift {
   final DateTime? openedAt;
   final int ordersCount;
   final int nextOrderNo;
+
   final int revenue;
   final int collected;
+}
+
+/// Tài khoản nhận tiền chuyển khoản của vựa (`stall.bank` trong `GET /me`), CRM nhập ở màn Sạp.
+/// App dùng để dựng mã QR chuyển khoản lúc bán và thu nợ.
+@immutable
+class StallBank {
+  const StallBank({
+    required this.bin,
+    required this.shortName,
+    required this.accountNo,
+    this.name = '',
+    this.accountName,
+  });
+
+  factory StallBank.fromJson(Json j) => StallBank(
+    bin: j.str('bin'),
+    shortName: j.strOrNull('short_name') ?? j.str('bin'),
+    name: j.strOrNull('name') ?? '',
+    accountNo: j.str('account_no'),
+    accountName: j.strOrNull('account_name'),
+  );
+
+  /// Mã BIN của ngân hàng theo Napas ("970436").
+  final String bin;
+
+  /// Tên ngắn ("Vietcombank").
+  final String shortName;
+
+  /// Tên đầy đủ của ngân hàng.
+  final String name;
+  final String accountNo;
+
+  /// Tên chủ tài khoản (chữ in hoa, không dấu); có thể trống.
+  final String? accountName;
 }
 
 /// Một máy đang đăng nhập tài khoản này (`device`, `other_devices` trong `GET /me`).
@@ -79,7 +114,7 @@ class SessionDevice {
   final bool isCurrent;
 }
 
-/// Phiên đăng nhập: tài khoản, sạp, ca đang mở và các con số trên thanh điều hướng.
+/// Phiên đăng nhập: tài khoản, vựa, ca đang mở và các con số trên thanh điều hướng.
 ///
 /// Là một bản chụp không đổi; [SessionNotifier] thay bản mới mỗi lần phiên đổi.
 /// Màn đọc bằng `ref.watch(sessionProvider)` (hoặc `.select` một trường) để tự vẽ lại.
@@ -99,6 +134,7 @@ class Session {
     this.stallId,
     this.stallCode = '',
     this.stallName = '',
+    this.bank,
     this.shift,
     this.device,
     this.otherDevices = const [],
@@ -140,7 +176,10 @@ class Session {
   final String stallCode;
   final String stallName;
 
-  /// Ca đang mở; `null` nếu sạp chưa có ca mở.
+  /// Tài khoản nhận tiền của vựa; `null` khi CRM chưa nhập (app không hiện mã QR).
+  final StallBank? bank;
+
+  /// Ca đang mở; `null` nếu vựa chưa có ca mở.
   final SessionShift? shift;
   final SessionDevice? device;
   final List<SessionDevice> otherDevices;
@@ -204,6 +243,7 @@ class Session {
     stallId: stallId,
     stallCode: stallCode,
     stallName: stallName,
+    bank: bank,
     shift: shift == null ? this.shift : shift(),
     device: device == null ? this.device : device(),
     otherDevices: otherDevices ?? this.otherDevices,
@@ -218,6 +258,7 @@ class Session {
     final user = me.obj('user');
     final stall = me.objOrNull('stall');
     final stallCode = stall?.strOrNull('code') ?? '';
+    final bank = stall?.objOrNull('bank');
     final s = me.objOrNull('shift');
     final d = me.objOrNull('device');
     final badges = me.objOrNull('badges');
@@ -234,7 +275,8 @@ class Session {
       role: user.strOrNull('role') ?? '',
       stallId: stall?.integer('id'),
       stallCode: stallCode,
-      stallName: stall?.strOrNull('name') ?? 'Sạp $stallCode',
+      stallName: stall?.strOrNull('name') ?? 'Vựa $stallCode',
+      bank: bank == null ? null : StallBank.fromJson(bank),
       shift: s == null ? null : SessionShift.fromJson(s),
       device: d == null ? null : SessionDevice.fromJson(d),
       otherDevices: me.listOf('other_devices', SessionDevice.fromJson),
@@ -263,7 +305,7 @@ final sessionProvider = NotifierProvider<SessionNotifier, Session>(
 );
 
 /// Đổi giá trị mỗi khi máy thôi giữ dữ liệu của tài khoản đang dùng: đăng xuất hẳn, phiên hết
-/// hạn, hoặc tài khoản khác (sạp khác) đăng nhập. "Khóa app" không tính: mở lại bằng vân tay
+/// hạn, hoặc tài khoản khác (vựa khác) đăng nhập. "Khóa app" không tính: mở lại bằng vân tay
 /// là đúng người đó.
 ///
 /// Provider giữ dữ liệu của tài khoản (đơn đang tạo, danh sách đơn, bản kiểm hàng dở...) gọi
@@ -358,7 +400,7 @@ class SessionNotifier extends Notifier<Session> {
   Future<BiometricOutcome> unlockWithBiometric() async {
     if (!state.locked) return BiometricOutcome.sessionEnded;
     final outcome = await _biometrics.authenticate(
-      'Mở Sạp Rau Củ bằng vân tay hoặc khuôn mặt',
+      'Mở Nông Sản Số bằng vân tay hoặc khuôn mặt',
     );
     if (outcome != BiometricOutcome.success) return outcome;
     // Máy đã xác nhận đúng người: giờ mới lấy token ra khỏi kho bảo mật.
@@ -454,7 +496,7 @@ class SessionNotifier extends Notifier<Session> {
   }
 
   /// `POST /auth/login`. Ném [ApiException] khi sai mật khẩu (`INVALID_CREDENTIALS`),
-  /// tài khoản bị khóa (`ACCOUNT_LOCKED`), chưa gán sạp (`NO_STALL`), mất mạng...
+  /// tài khoản bị khóa (`ACCOUNT_LOCKED`), chưa gán vựa (`NO_STALL`), mất mạng...
   ///
   /// Số này đã bật vân tay trên máy thì phiên không hết hạn và được lưu để lần sau mở bằng
   /// vân tay. Tài khoản khác đăng nhập thì vân tay của tài khoản trước tắt theo phiên của nó.

@@ -165,7 +165,7 @@ class _AppSapState extends ConsumerState<AppSap> with WidgetsBindingObserver {
       rebuildAllElements(context);
     }
     return MaterialApp.router(
-      title: 'Sạp Rau Củ',
+      title: 'Nông Sản Số',
       debugShowCheckedModeBanner: false,
       theme: _theme,
       // Đổi cùng lúc với các màu lấy thẳng từ AppColors, không chuyển dần.

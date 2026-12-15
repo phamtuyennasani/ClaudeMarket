@@ -30,7 +30,7 @@ use Illuminate\Support\Str;
 
 /**
  * Dữ liệu mẫu cho môi trường phát triển, bám theo số liệu minh họa trong mẫu giao diện:
- * Sạp A1 có ba ngày nhập hàng và bán hàng, ca hôm nay đang mở; Sạp A2 có một phiếu quá hạn giá báo
+ * Sạp A1 có ba ngày nhập hàng và bán hàng, ca hôm nay đang mở; Sạp A2 có một phiếu quá hạn giá cho lái
  * và một ca chưa chốt. Phiếu nhập có đủ sáu trạng thái, kèm một lần điều chỉnh tồn và một khoản
  * nhà cung cấp đã trả.
  *
@@ -66,7 +66,7 @@ class MarketDemoSeeder extends Seeder
         PayableService $payables,
     ): void {
         if (Stall::query()->exists()) {
-            $this->command?->warn('Đã có sạp trong cơ sở dữ liệu, bỏ qua dữ liệu mẫu.');
+            $this->command?->warn('Đã có vựa trong cơ sở dữ liệu, bỏ qua dữ liệu mẫu.');
 
             return;
         }
@@ -91,7 +91,7 @@ class MarketDemoSeeder extends Seeder
             $a2 = Stall::create(['code' => 'A2', 'name' => 'Sạp A2']);
 
             $this->admin = User::factory()->create([
-                'name' => 'Chủ đầu mối',
+                'name' => 'Thương lái',
                 'email' => 'admin@example.com',
                 'password' => $password,
             ]);
@@ -115,7 +115,7 @@ class MarketDemoSeeder extends Seeder
             $this->call(DemoProductImagesSeeder::class);
             $customers = $this->customers($a1, $mai);
 
-            // Ba ngày trước: phiếu đầu tiên của Sạp A1, sạp nhận đủ.
+            // Ba ngày trước: phiếu đầu tiên của Sạp A1, vựa nhận đủ.
             $this->at(-3, '21:15');
             $r1 = $this->receipt($a1, [
                 ['Cà tím', 'Thùng 20 kg', 25, 340000],
@@ -125,12 +125,12 @@ class MarketDemoSeeder extends Seeder
             ]);
             $this->receiveAll($a1, $mai, $r1);
 
-            // Sạp A2 nhận hàng cùng đêm rồi bỏ đó: phiếu quá hạn giá báo và ca chưa chốt.
+            // Sạp A2 nhận hàng cùng đêm rồi bỏ đó: phiếu quá hạn giá cho lái và ca chưa chốt.
             $this->at(-3, '21:30');
             $r5 = $this->receipt($a2, [['Cà tím', 'Thùng 20 kg', 10, 345000]]);
             $this->receiveAll($a2, $tam, $r5);
 
-            // Hai ngày trước: sạp nhập giá báo, đầu mối nhập giá vốn rồi hoàn tất phiếu đầu tiên.
+            // Hai ngày trước: vựa về giá cho lái, thương lái nhập giá vốn rồi hoàn tất phiếu đầu tiên.
             $this->at(-2, '07:40');
             $this->bao($a1, $mai, $r1, ['Cà tím' => 295000, 'Cà chua' => 365000, 'Bí đỏ' => 11500, 'Khổ qua' => 128000], cost: true);
             $adminReceipts->complete($admin, $r1);
@@ -161,11 +161,11 @@ class MarketDemoSeeder extends Seeder
             $this->bao($a1, $mai, $r2, ['Bắp cải' => 9500, 'Xà lách' => 240000], cost: true);
             $adminReceipts->complete($admin, $r2);
 
-            // Đầu mối nhận đủ tiền ca đầu tiên và xác nhận. Ca chốt sáng nay còn chờ xác nhận.
+            // Thương lái nhận đủ tiền ca đầu tiên và xác nhận. Ca chốt sáng nay còn chờ xác nhận.
             $this->at(-1, '09:40');
             $shifts->confirm($firstShift, $admin, $firstShift->dueAmount(), null);
 
-            // Đầu mối trả tiền một nhà cung cấp của phiếu đầu tiên; nhà cung cấp còn lại chưa trả.
+            // Thương lái trả tiền một nhà cung cấp của phiếu đầu tiên; nhà cung cấp còn lại chưa trả.
             $this->at(-1, '09:00');
             $payables->markPaid($admin, [['receipt_id' => $r1->id, 'supplier_id' => $this->suppliers[0]->id]],
                 MarketTime::today()->toDateString(), 'Chuyển khoản');
@@ -175,7 +175,7 @@ class MarketDemoSeeder extends Seeder
             $this->at(-1, '11:05');
             $wrong = $debts->collect($a1, $mai, $customers['Quán cơm Út Mười']->id, 200000);
 
-            // Một phiếu đã gửi cho sạp rồi bị hủy.
+            // Một phiếu đã gửi cho vựa rồi bị hủy.
             $this->at(-1, '15:00');
             $cancelled = $this->receipt($a1, [['Khổ qua', 'Bịch 10 kg', 12, 150000]], 'Giao kèm chuyến tối');
             $this->at(-1, '16:00');
@@ -190,7 +190,7 @@ class MarketDemoSeeder extends Seeder
                 ['Cà chua', 'Thùng 20 kg', 3, 410000],
             ], 'partial:1000000');
 
-            // Phiếu thứ ba, Bắp cải về thiếu 20 kg: phiếu dừng ở Nhận thiếu hàng, chờ đầu mối xác nhận.
+            // Phiếu thứ ba, Bắp cải về thiếu 20 kg: phiếu dừng ở Nhận thiếu hàng, chờ thương lái xác nhận.
             $this->at(-1, '21:40');
             $r3 = $this->receipt($a1, [
                 ['Su su', 'Bịch 10 kg', 50, 95000],
@@ -211,22 +211,22 @@ class MarketDemoSeeder extends Seeder
                 ['kind' => 'other', 'name' => 'Đá lạnh', 'amount' => 40000, 'note' => '2 bao giữ rau'],
             ]);
 
-            // Hai phiếu cho 20 sản phẩm thêm về sớm vào ca hôm nay: sạp nhận đủ, có giá báo và giá vốn, phiếu hoàn tất.
+            // Hai phiếu cho 20 sản phẩm thêm về sớm vào ca hôm nay: vựa nhận đủ, có giá cho lái và giá vốn, phiếu hoàn tất.
             $this->at(0, '06:30');
             $this->call(DemoMoreReceiptsSeeder::class);
 
-            // Sạp nhập giá báo bốn dòng, đầu mối mới nhập giá vốn hai dòng: còn dòng thiếu giá báo và dòng thiếu giá vốn.
+            // Vựa về giá cho lái bốn dòng, thương lái mới nhập giá vốn hai dòng: còn dòng thiếu giá cho lái và dòng thiếu giá vốn.
             $this->at(0, '07:30');
             $this->bao($a1, $mai, $r3, ['Su su' => 80000, 'Cà tím' => 300000], cost: true);
             $this->bao($a1, $mai, $r3, ['Bắp cải' => 9000, 'Cà rốt' => 138000], cost: false);
 
-            // Đầu mối sửa giá báo sạp đã nhập: sạp nhận thông báo.
+            // Thương lái sửa giá cho lái vựa đã nhập: vựa nhận thông báo.
             $this->at(0, '08:02');
             $adminReceipts->setPrices($admin, $r3, [['line_id' => $this->lot($r3, 'Bắp cải')->receipt_line_id, 'bao_price' => 9500]]);
 
             $this->at(0, '08:20');
             $debts->collect($a1, $hung, $customers['Quán cơm Út Mười']->id, 500000);
-            $adjustments->create($admin, $this->lot($r3, 'Cà tím')->id, 1, 'Kiểm lại: sạp đã nhận thêm một thùng');
+            $adjustments->create($admin, $this->lot($r3, 'Cà tím')->id, 1, 'Kiểm lại: vựa đã nhận thêm một thùng');
 
             $this->at(0, '09:10');
             $this->sell($sales, $a1, $mai, null, [['Su su', 'Bịch 10 kg', 20, 93000], ['Cà rốt', 'Bịch 10 kg', 12, 152000]], 'full');
@@ -246,7 +246,7 @@ class MarketDemoSeeder extends Seeder
             $this->at(0, '12:48');
             $this->sell($sales, $a1, $hung, null, [['Cà rốt', 'Bịch 10 kg', 2, 160000], ['Su su', 'Bịch 10 kg', 1, 95000]], 'full');
 
-            // Phiếu mới đầu mối gửi trưa nay, sạp chưa nhận.
+            // Phiếu mới thương lái gửi trưa nay, vựa chưa nhận.
             $this->at(0, '13:05');
             $this->receipt($a1, [
                 ['Su su', 'Bịch 10 kg', 50, 95000],
@@ -257,7 +257,7 @@ class MarketDemoSeeder extends Seeder
                 ['Hành lá', 'Bó', 300, 6000],
             ], 'Hàng về khoảng 21 giờ');
 
-            // Phiếu đầu mối còn đang soạn, sạp chưa thấy.
+            // Phiếu thương lái còn đang soạn, vựa chưa thấy.
             $this->at(0, '13:20');
             $this->receipt($a2, [['Su su', 'Bịch 10 kg', 10, 95000]], 'Đang soạn', send: false);
 
@@ -282,7 +282,7 @@ class MarketDemoSeeder extends Seeder
         return $user;
     }
 
-    /** Mỗi mẫu quyền một nhân viên đầu mối: kế toán thấy mọi sạp, thủ kho chỉ Sạp A2, người chỉ xem chỉ Sạp A1. */
+    /** Mỗi mẫu quyền một nhân viên thương lái: kế toán thấy mọi vựa, thủ kho chỉ Sạp A2, người chỉ xem chỉ Sạp A1. */
     private function wholesaleStaff(string $password, Stall $a1, Stall $a2): void
     {
         $people = [
@@ -341,7 +341,7 @@ class MarketDemoSeeder extends Seeder
     }
 
     /**
-     * Khách sỉ của sạp, chưa ai có nợ.
+     * Khách sỉ của vựa, chưa ai có nợ.
      *
      * @return array<string, Customer>
      */
@@ -380,7 +380,7 @@ class MarketDemoSeeder extends Seeder
     }
 
     /**
-     * Đầu mối lập phiếu, mặc định gửi luôn cho sạp. Các dòng lần lượt thuộc hai nhà cung cấp
+     * Thương lái lập phiếu, mặc định gửi luôn cho vựa. Các dòng lần lượt thuộc hai nhà cung cấp
      * nên mỗi phiếu nhiều dòng có hai khoản phải trả.
      *
      * @param  array<int, array{0: string, 1: string, 2: int, 3: int}>  $lines  [sản phẩm, quy cách, số lượng, giá bán mặc định]
@@ -422,9 +422,9 @@ class MarketDemoSeeder extends Seeder
     }
 
     /**
-     * Sạp nhập giá báo cho các sản phẩm nêu tên. Khi $cost bật, đầu mối nhập luôn giá vốn bằng 85% giá báo.
+     * Vựa về giá cho lái cho các sản phẩm nêu tên. Khi $cost bật, thương lái nhập luôn giá vốn bằng 85% giá cho lái.
      *
-     * @param  array<string, int>  $prices  Tên sản phẩm => giá báo.
+     * @param  array<string, int>  $prices  Tên sản phẩm => giá cho lái.
      */
     private function bao(Stall $stall, User $user, Receipt $receipt, array $prices, bool $cost): void
     {
@@ -488,7 +488,7 @@ class MarketDemoSeeder extends Seeder
 
     /**
      * @param  array<string, array{0: int, 1: string}>  $shrink  Tên sản phẩm => [kg hao hụt, ghi chú] của lô cũ nhất.
-     * @param  array<int, array{kind: string, name?: string, amount: int, note?: string}>  $expenses  Các khoản sạp chi trong ca.
+     * @param  array<int, array{kind: string, name?: string, amount: int, note?: string}>  $expenses  Các khoản vựa chi trong ca.
      */
     private function closeShift(ShiftService $shifts, Stall $stall, User $user, array $shrink, array $expenses = []): Shift
     {

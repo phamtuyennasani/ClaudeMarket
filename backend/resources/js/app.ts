@@ -6,7 +6,7 @@ import { initializeFlashToast } from '@/lib/flashToast';
 import { initializePushMessages } from '@/lib/push';
 import { initializePwa } from '@/lib/pwa';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Sạp Rau Củ';
+const appName = import.meta.env.VITE_APP_NAME || 'Nông Sản Số';
 
 // Giao diện sáng, tối hoặc theo hệ điều hành, theo lựa chọn đã lưu. Gọi trước khi dựng trang.
 initializeTheme();

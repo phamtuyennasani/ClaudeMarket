@@ -19,8 +19,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T26 Nhân viên đầu mối (H19 thêm, H20 đặt lại mật khẩu, H21 khóa) và T27 Phân quyền.
- * Chỉ chủ đầu mối dùng. Tài khoản chủ đầu mối không sửa, không khóa và không đổi quyền ở đây.
+ * T26 Nhân viên thương lái (H19 thêm, H20 đặt lại mật khẩu, H21 khóa) và T27 Phân quyền.
+ * Chỉ thương lái dùng. Tài khoản thương lái không sửa, không khóa và không đổi quyền ở đây.
  */
 class TeamController extends CrmController
 {
@@ -40,7 +40,7 @@ class TeamController extends CrmController
         ]);
     }
 
-    /** H19 Thêm nhân viên đầu mối theo một mẫu quyền, rồi sang trang Phân quyền để chỉnh chi tiết. */
+    /** H19 Thêm nhân viên thương lái theo một mẫu quyền, rồi sang trang Phân quyền để chỉnh chi tiết. */
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -67,7 +67,7 @@ class TeamController extends CrmController
         Activity::log(null, $this->user($request), 'team.created', $member, [], $member->name.', '.$member->phone, null, $template['label']);
 
         return redirect()->route('crm.team.permissions.edit', $member)
-            ->with('success', 'Đã thêm '.$member->name.' theo mẫu '.$template['label'].'. Kiểm lại quyền và phạm vi sạp.');
+            ->with('success', 'Đã thêm '.$member->name.' theo mẫu '.$template['label'].'. Kiểm lại quyền và phạm vi vựa.');
     }
 
     public function update(Request $request, User $member): RedirectResponse
@@ -101,7 +101,7 @@ class TeamController extends CrmController
         return back()->with('success', 'Đã đặt lại mật khẩu cho '.$member->name.'.');
     }
 
-    /** H21 Khóa nhân viên đầu mối: bị đăng xuất khỏi CRM ở lần bấm kế tiếp. */
+    /** H21 Khóa nhân viên thương lái: bị đăng xuất khỏi CRM ở lần bấm kế tiếp. */
     public function lock(Request $request, User $member): RedirectResponse
     {
         return $this->setActive($request, $member, false);
@@ -112,7 +112,7 @@ class TeamController extends CrmController
         return $this->setActive($request, $member, true);
     }
 
-    /** T27 Phân quyền: ba mức cho từng chức năng, mẫu quyền, phạm vi sạp, công tắc giá vốn. */
+    /** T27 Phân quyền: ba mức cho từng chức năng, mẫu quyền, phạm vi vựa, công tắc giá vốn. */
     public function permissions(Request $request, User $member): Response
     {
         $this->target($member);
@@ -148,7 +148,7 @@ class TeamController extends CrmController
             'stall_ids' => ['exclude_unless:stall_scope,selected', 'required', 'array', 'min:1', 'max:500'],
             'stall_ids.*' => ['integer', 'distinct', Rule::exists('stalls', 'id')],
         ], [
-            'stall_ids.required' => 'Chọn ít nhất một sạp, hoặc đổi phạm vi về Tất cả sạp.',
+            'stall_ids.required' => 'Chọn ít nhất một vựa, hoặc đổi phạm vi về Tất cả vựa.',
         ]);
 
         $cost = (bool) $data['can_view_cost'];
@@ -188,11 +188,11 @@ class TeamController extends CrmController
         return back()->with('success', ($active ? 'Đã mở khóa ' : 'Đã khóa ').$member->name.'.');
     }
 
-    /** Chỉ nhân viên đầu mối mới là đối tượng ở trang này; tài khoản chủ đầu mối được bảo vệ. */
+    /** Chỉ nhân viên thương lái mới là đối tượng ở trang này; tài khoản thương lái được bảo vệ. */
     private function target(User $member): void
     {
         if ($member->isOwner()) {
-            throw DomainException::forbidden('Tài khoản chủ đầu mối không sửa, không khóa và không đổi quyền ở đây.', 'OWNER_PROTECTED');
+            throw DomainException::forbidden('Tài khoản thương lái không sửa, không khóa và không đổi quyền ở đây.', 'OWNER_PROTECTED');
         }
 
         abort_unless($member->role === UserRole::WholesaleStaff, 404);

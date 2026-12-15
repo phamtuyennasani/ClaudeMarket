@@ -38,7 +38,7 @@ import {
 import { canAct } from '@/lib/nav';
 import type { LotRow, StallRef, SupplierOption } from '@/types';
 
-// T06 Tồn kho: tồn theo sạp và sản phẩm, mở ra từng lô; bấm mã lô để xem N01 Chi tiết lô.
+// T06 Tồn kho: tồn theo vựa và sản phẩm, mở ra từng lô; bấm mã lô để xem N01 Chi tiết lô.
 defineOptions({
     layout: {
         breadcrumbs: [{ title: 'Kho' }, { title: 'Tồn kho', href: '/stock' }],
@@ -154,7 +154,7 @@ const stats = computed<Stat[]>(() => {
         {
             label: filters.state.include_empty ? 'Số lô' : 'Lô còn hàng',
             value: `${s.lots_count} lô`,
-            sub: `ở ${s.stalls_count} sạp`,
+            sub: `ở ${s.stalls_count} vựa`,
         },
         {
             label: `Lô tồn quá ${props.aging_days} ngày`,
@@ -195,7 +195,7 @@ function closeLot() {
     visitWith({ lot: null }, ['lot']);
 }
 
-// Đổi giá bán mặc định thay sạp (X18)
+// Đổi giá bán mặc định thay vựa (X18)
 const action = useAction();
 const editingPrice = ref(false);
 const newPrice = ref<number | null>(null);
@@ -221,8 +221,8 @@ async function savePrice() {
     }
 
     const ok = await confirm({
-        title: 'Đổi giá bán mặc định thay sạp?',
-        body: 'Sạp sẽ nhận thông báo. Giá mới chỉ áp dụng cho các đơn tạo sau, đơn đã bán không đổi.',
+        title: 'Đổi giá bán mặc định thay vựa?',
+        body: 'Vựa sẽ nhận thông báo. Giá mới chỉ áp dụng cho các đơn tạo sau, đơn đã bán không đổi.',
         tone: 'yellow',
         icon: IconEdit,
         confirmText: 'Đổi giá',
@@ -272,7 +272,7 @@ const MOVE_LOOK: Record<string, string> = {
 
     <PageHeader
         title="Tồn kho"
-        :description="`Số trên sổ của các sạp, cập nhật lúc ${time(updated_at)}`"
+        :description="`Số trên sổ của các vựa, cập nhật lúc ${time(updated_at)}`"
     >
         <Link
             v-if="mayAdjust"
@@ -306,7 +306,7 @@ const MOVE_LOOK: Record<string, string> = {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -364,7 +364,7 @@ const MOVE_LOOK: Record<string, string> = {
             :filtered="filters.active.value"
             :icon="IconPackage"
             title="Chưa có lô nào còn hàng"
-            description="Lô được tạo khi sạp nhận hàng từ phiếu nhập."
+            description="Lô được tạo khi vựa nhận hàng từ phiếu nhập."
             @reset="filters.reset()"
         />
 
@@ -373,13 +373,13 @@ const MOVE_LOOK: Record<string, string> = {
                 <thead>
                     <tr>
                         <th>Sản phẩm và lô</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Nhà cung cấp</th>
                         <th>Ngày nhận</th>
                         <th class="r">Còn lại</th>
                         <th class="r">Quy đổi</th>
                         <th v-if="seesCost" class="r">Giá vốn</th>
-                        <th class="r">Giá báo</th>
+                        <th class="r">Giá cho lái</th>
                         <th class="r">Giá bán mặc định</th>
                         <th v-if="mayAdjust" />
                     </tr>
@@ -594,7 +594,7 @@ const MOVE_LOOK: Record<string, string> = {
                     <span>{{ perUnit(lot.cost_price, lot) }}</span>
                 </div>
                 <div>
-                    <span>Giá báo</span>
+                    <span>Giá cho lái</span>
                     <span>{{ perUnit(lot.bao_price, lot) }}</span>
                 </div>
                 <div class="items-center">
@@ -640,7 +640,7 @@ const MOVE_LOOK: Record<string, string> = {
                                 class="crm-link"
                                 @click="startPrice"
                             >
-                                đổi giá thay sạp
+                                đổi giá thay vựa
                             </button>
                         </template>
                     </span>
@@ -650,11 +650,11 @@ const MOVE_LOOK: Record<string, string> = {
                     <span>{{ perUnit(lot.avg_sale_price, lot) }}</span>
                 </div>
                 <div v-if="lot.stall_profit !== undefined">
-                    <span>Lợi nhuận của sạp trên lô</span>
+                    <span>Lợi nhuận của vựa trên lô</span>
                     <span>
                         {{
                             lot.stall_profit === null
-                                ? 'Chưa có giá báo'
+                                ? 'Chưa có giá cho lái'
                                 : money(lot.stall_profit)
                         }}
                     </span>

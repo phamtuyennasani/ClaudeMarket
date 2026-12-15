@@ -20,15 +20,15 @@ import {
 } from '@/lib/format';
 import { IconChart } from '@/lib/icons';
 
-// T16 Báo cáo doanh thu và lợi nhuận sạp, tính theo ca, cùng cách tính với Tổng quan:
-// - Lợi nhuận sạp = doanh thu − giá báo của phần hàng đã bán − chi phí phát sinh sạp ghi lúc chốt ca.
-// - Tiền thực tế = tiền đã thu − chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối.
+// T16 Báo cáo doanh thu và lợi nhuận vựa, tính theo ca, cùng cách tính với Tổng quan:
+// - Lợi nhuận vựa = doanh thu − giá cho lái của phần hàng đã bán − chi phí phát sinh vựa ghi lúc chốt ca.
+// - Tiền thực tế = tiền đã thu − chi phí phát sinh, đúng bằng tiền vựa nộp về thương lái.
 // Ca chưa chốt chưa có chi phí phát sinh. Lợi nhuận theo sản phẩm là trước phát sinh vì phát sinh không chia theo sản phẩm.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Báo cáo' },
-            { title: 'Doanh thu sạp', href: '/reports/stall-revenue' },
+            { title: 'Doanh thu vựa', href: '/reports/stall-revenue' },
         ],
     },
 });
@@ -45,15 +45,15 @@ type Sums = {
     /** Tiền mặt trả lại khách khi khách trả hàng. */
     cash_refunded: number;
     new_debt: number;
-    /** Lợi nhuận sạp trước chi phí phát sinh: doanh thu trừ giá báo. */
+    /** Lợi nhuận vựa trước chi phí phát sinh: doanh thu trừ giá cho lái. */
     profit: number;
     lots_missing_bao_price: number;
     shrink_qty: number;
-    /** Chi phí phát sinh sạp ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
+    /** Chi phí phát sinh vựa ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
     expenses_total: number;
     /** Tiền thực tế: tiền đã thu trừ chi phí phát sinh. */
     net_collected: number;
-    /** Lợi nhuận sạp sau chi phí phát sinh. */
+    /** Lợi nhuận vựa sau chi phí phát sinh. */
     net_profit: number;
 };
 
@@ -136,7 +136,7 @@ const stats = computed(() => {
         {
             label: 'Số đơn',
             value: `${number(t.orders_count)} đơn`,
-            sub: `của ${props.report.by_stall.length} sạp`,
+            sub: `của ${props.report.by_stall.length} vựa`,
         },
         {
             label: 'Doanh thu',
@@ -153,20 +153,20 @@ const stats = computed(() => {
             value: moneyShort(t.expenses_total),
             sub:
                 open > 0
-                    ? `sạp ghi lúc chốt ca, chưa gồm ${open} ca chưa chốt`
-                    : 'sạp ghi lúc chốt ca',
+                    ? `vựa ghi lúc chốt ca, chưa gồm ${open} ca chưa chốt`
+                    : 'vựa ghi lúc chốt ca',
         },
         {
             label: 'Tiền thực tế',
             value: moneyShort(t.net_collected),
-            sub: 'tiền đã thu trừ phát sinh, bằng tiền sạp nộp về',
+            sub: 'tiền đã thu trừ phát sinh, bằng tiền vựa nộp về',
         },
         {
-            label: 'Lợi nhuận các sạp',
+            label: 'Lợi nhuận các vựa',
             value: moneyShort(t.net_profit),
             sub:
                 t.lots_missing_bao_price > 0
-                    ? `chưa gồm ${t.lots_missing_bao_price} lô chưa có giá báo`
+                    ? `chưa gồm ${t.lots_missing_bao_price} lô chưa có giá cho lái`
                     : t.expenses_total > 0
                       ? `đã trừ phát sinh, trước đó ${moneyShort(t.profit)}`
                       : netMargin(t)
@@ -188,7 +188,7 @@ function expenseShare(amount: number): number {
 
 const empty = computed(() => props.report.by_shift.length === 0);
 
-/** Ca đã chốt trong kỳ, mới nhất trước: tiền phải nộp về đầu mối và số đầu mối thực nhận. */
+/** Ca đã chốt trong kỳ, mới nhất trước: tiền phải nộp về thương lái và số thương lái thực nhận. */
 const handIns = computed(() =>
     props.report.by_shift
         .filter((row) => row.confirm_status !== null)
@@ -263,7 +263,7 @@ const productRows = computed(() =>
     [...props.report.by_product].sort((a, b) => b.revenue - a.revenue),
 );
 
-/** Khách lẻ của các sạp gộp thành một dòng ở đầu bảng, khách sỉ xếp theo doanh thu. */
+/** Khách lẻ của các vựa gộp thành một dòng ở đầu bảng, khách sỉ xếp theo doanh thu. */
 const customerRows = computed(() => {
     const walkIns = props.report.by_customer.filter(
         (row) => row.customer_id === null,
@@ -286,7 +286,7 @@ const customerRows = computed(() => {
             name:
                 walkIns.length === 1
                     ? 'Khách lẻ'
-                    : `Khách lẻ, cả ${walkIns.length} sạp`,
+                    : `Khách lẻ, cả ${walkIns.length} vựa`,
             stall_id: walkIns.length === 1 ? walkIns[0].stall_id : null,
             revenue: walkIns.reduce((sum, row) => sum + row.revenue, 0),
         });
@@ -307,11 +307,11 @@ const customerRows = computed(() => {
 </script>
 
 <template>
-    <Head title="Doanh thu sạp" />
+    <Head title="Doanh thu vựa" />
 
     <PageHeader
-        title="Doanh thu và lợi nhuận sạp"
-        description="Lợi nhuận sạp bằng doanh thu trừ giá báo của phần hàng đã bán, trừ chi phí phát sinh sạp ghi lúc chốt ca. Tiền thực tế bằng tiền đã thu trừ phát sinh. Tính theo ca."
+        title="Doanh thu và lợi nhuận vựa"
+        description="Lợi nhuận vựa bằng doanh thu trừ giá cho lái của phần hàng đã bán, trừ chi phí phát sinh vựa ghi lúc chốt ca. Tiền thực tế bằng tiền đã thu trừ phát sinh. Tính theo ca."
     />
 
     <StatStrip :items="stats" />
@@ -328,7 +328,7 @@ const customerRows = computed(() => {
             v-if="empty"
             :icon="IconChart"
             title="Chưa có ca nào trong kỳ"
-            description="Đổi khoảng ngày hoặc chọn sạp khác để xem số liệu."
+            description="Đổi khoảng ngày hoặc chọn vựa khác để xem số liệu."
         />
 
         <template v-else>
@@ -359,7 +359,7 @@ const customerRows = computed(() => {
                             <th class="r">Phát sinh</th>
                             <th class="r">Tiền thực tế</th>
                             <th class="r">Chưa thu</th>
-                            <th class="r">Lợi nhuận sạp</th>
+                            <th class="r">Lợi nhuận vựa</th>
                             <th class="r">Biên</th>
                         </tr>
                     </thead>
@@ -436,14 +436,14 @@ const customerRows = computed(() => {
             style="--px: 14px; --py: 11px"
         >
             <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
-                <h2 class="crm-panel-title">Theo sạp</h2>
+                <h2 class="crm-panel-title">Theo vựa</h2>
                 <span class="text-xs text-ink-3">cùng kỳ {{ period }}</span>
             </div>
             <div class="overflow-x-auto">
                 <table class="crm-table">
                     <thead>
                         <tr>
-                            <th>Sạp</th>
+                            <th>Vựa</th>
                             <th class="r">Số đơn</th>
                             <th class="r">Doanh thu</th>
                             <th class="r">Tiền bán hàng</th>
@@ -452,7 +452,7 @@ const customerRows = computed(() => {
                             <th class="r">Phát sinh</th>
                             <th class="r">Tiền thực tế</th>
                             <th class="r">Chưa thu</th>
-                            <th class="r">Lợi nhuận sạp</th>
+                            <th class="r">Lợi nhuận vựa</th>
                             <th class="r">Biên</th>
                         </tr>
                     </thead>
@@ -499,7 +499,7 @@ const customerRows = computed(() => {
                                     class="text-xs text-ink-3"
                                 >
                                     chưa gồm {{ row.lots_missing_bao_price }} lô
-                                    chưa có giá báo
+                                    chưa có giá cho lái
                                 </div>
                             </td>
                             <td class="r">{{ netMargin(row) }}</td>
@@ -515,10 +515,10 @@ const customerRows = computed(() => {
             style="--px: 14px; --py: 11px"
         >
             <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
-                <h2 class="crm-panel-title">Tiền nộp về đầu mối theo ca</h2>
+                <h2 class="crm-panel-title">Tiền nộp về thương lái theo ca</h2>
                 <span class="text-xs text-ink-3">
                     ca đã chốt trong kỳ; tiền phải nộp là tiền bán hàng cộng thu
-                    nợ của ca, trừ các khoản sạp chi trong ca
+                    nợ của ca, trừ các khoản vựa chi trong ca
                     <template v-if="handInTotals.pending > 0">
                         , còn {{ handInTotals.pending }} ca chờ xác nhận
                     </template>
@@ -529,10 +529,10 @@ const customerRows = computed(() => {
                     <thead>
                         <tr>
                             <th>Ca ngày</th>
-                            <th>Sạp</th>
+                            <th>Vựa</th>
                             <th class="r">Từ bán hàng</th>
                             <th class="r">Từ thu nợ</th>
-                            <th class="r">Chi của sạp</th>
+                            <th class="r">Chi của vựa</th>
                             <th class="r">Phải nộp</th>
                             <th class="r">Thực nhận</th>
                             <th class="r">Chênh lệch</th>
@@ -673,7 +673,7 @@ const customerRows = computed(() => {
                                         v-if="row.profit === null"
                                         class="text-ink-3"
                                     >
-                                        Chưa có giá báo
+                                        Chưa có giá cho lái
                                     </span>
                                     <span v-else class="font-semibold">
                                         {{ money(row.profit) }}
@@ -712,7 +712,7 @@ const customerRows = computed(() => {
                         <thead>
                             <tr>
                                 <th>Khách</th>
-                                <th>Sạp</th>
+                                <th>Vựa</th>
                                 <th class="r">Doanh thu</th>
                             </tr>
                         </thead>
@@ -783,7 +783,7 @@ const customerRows = computed(() => {
                         {{ money(report.totals.expenses_total) }}
                     </span>
                     <div class="text-xs text-ink-3">
-                        sạp ghi lúc chốt ca<template
+                        vựa ghi lúc chốt ca<template
                             v-if="report.open_shifts_count > 0"
                             >, chưa gồm {{ report.open_shifts_count }} ca chưa
                             chốt</template

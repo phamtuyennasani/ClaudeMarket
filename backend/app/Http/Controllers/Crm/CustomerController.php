@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\DebtEntry;
 use App\Models\Stall;
 use App\Services\Crm\CrmAccess;
+use App\Services\CustomerImage;
 use App\Services\CustomerService;
 use App\Support\MarketTime;
 use App\Support\VietText;
@@ -16,10 +17,11 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * T12 Công nợ khách của sạp, H18 thêm và sửa khách sỉ thay sạp, T13 Sổ nợ.
- * Thu nợ và đảo phiếu thu chỉ làm trên app của sạp; CRM chỉ xem sổ.
+ * T12 Công nợ khách của vựa, H18 thêm và sửa khách sỉ thay vựa, T13 Sổ nợ.
+ * Thu nợ và đảo phiếu thu chỉ làm trên app của vựa; CRM chỉ xem sổ.
  */
 class CustomerController extends CrmController
 {
@@ -51,7 +53,7 @@ class CustomerController extends CrmController
             ->paginate($this->perPage($request))
             ->withQueryString();
 
-        // Tổng nợ của từng sạp trong phạm vi, không phụ thuộc ô lọc.
+        // Tổng nợ của từng vựa trong phạm vi, không phụ thuộc ô lọc.
         $totals = $scoped()->toBase()->groupBy('stall_id')
             ->selectRaw('stall_id, COUNT(*) as c, SUM(CASE WHEN debt_balance > 0 THEN 1 ELSE 0 END) as o, SUM(debt_balance) as d')
             ->get()->keyBy('stall_id');
@@ -68,7 +70,7 @@ class CustomerController extends CrmController
         ]);
     }
 
-    /** Tạo khách sỉ thay sạp: khách hiện ngay trên app của sạp đó. */
+    /** Tạo khách sỉ thay vựa: khách hiện ngay trên app của vựa đó. */
     public function store(Request $request): RedirectResponse
     {
         $request->validate(['stall_id' => ['required', 'integer']]);
@@ -76,7 +78,7 @@ class CustomerController extends CrmController
         CrmAccess::assertStall($this->user($request), $stall->id);
 
         if (! $stall->is_active) {
-            throw ValidationException::withMessages(['stall_id' => 'Sạp này đã ngừng, không thêm khách được.']);
+            throw ValidationException::withMessages(['stall_id' => 'Vựa này đã ngừng, không thêm khách được.']);
         }
 
         $customer = $this->customers->create($stall, $this->user($request), $this->customers->validate($request));
@@ -92,6 +94,14 @@ class CustomerController extends CrmController
         $customer = $this->customers->update($customer, $this->user($request), $data);
 
         return back()->with('success', (($data['is_active'] ?? null) === false ? 'Đã ngừng khách ' : 'Đã lưu khách ').$customer->name.'.');
+    }
+
+    /** Ảnh khách vựa tải lên ở app, cho trang Công nợ và Sổ nợ. */
+    public function image(Request $request, Customer $customer): StreamedResponse
+    {
+        CrmAccess::assertStall($this->user($request), $customer->stall_id);
+
+        return CustomerImage::response($customer);
     }
 
     /** T13 Sổ nợ của một khách, dòng mới nhất trước. */
@@ -137,7 +147,7 @@ class CustomerController extends CrmController
             'customer' => Present::customer($customer) + ['stall' => CrmPresent::stallRef($customer->stall)],
             'ledger' => $this->paged($page, function (DebtEntry $entry): array {
                 $row = Present::debtEntry($entry);
-                // Sửa và đảo phiếu thu là việc của app sạp, CRM không có hai nút này.
+                // Sửa và đảo phiếu thu là việc của app vựa, CRM không có hai nút này.
                 if ($row['collection'] !== null) {
                     unset($row['collection']['can_edit'], $row['collection']['can_reverse']);
                 }

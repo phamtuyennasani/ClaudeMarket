@@ -90,7 +90,7 @@ class LoginTrackingTest extends CrmTestCase
 
     public function test_only_crm_users_on_the_web_guard_are_recorded_by_the_listener(): void
     {
-        // Nhân viên sạp không dùng CRM: có lọt vào cổng web cũng không ghi.
+        // Nhân viên vựa không dùng CRM: có lọt vào cổng web cũng không ghi.
         Auth::guard('web')->login($this->staffB);
         $this->assertNull($this->staffB->refresh()->last_login_at);
 

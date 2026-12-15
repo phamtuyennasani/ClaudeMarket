@@ -12,12 +12,12 @@ import { date, dayMonth, money, moneyShort, millions } from '@/lib/format';
 import { IconTrending } from '@/lib/icons';
 import type { ProductOption, SupplierOption } from '@/types';
 
-// T15 Báo cáo lợi nhuận đầu mối: giá báo trừ giá vốn, nhân số thực nhận sau điều chỉnh, theo ngày nhận hàng.
+// T15 Báo cáo lợi nhuận thương lái: giá cho lái trừ giá vốn, nhân số thực nhận sau điều chỉnh, theo ngày nhận hàng.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Báo cáo' },
-            { title: 'Lợi nhuận đầu mối', href: '/reports/hub-profit' },
+            { title: 'Lợi nhuận thương lái', href: '/reports/hub-profit' },
         ],
     },
 });
@@ -75,7 +75,7 @@ function change(patch: Record<string, string | null>) {
     filters.apply();
 }
 
-// Giá trị theo giá báo và giá vốn chỉ cộng các lô đủ cả hai giá, để khớp với lợi nhuận.
+// Giá trị theo giá cho lái và giá vốn chỉ cộng các lô đủ cả hai giá, để khớp với lợi nhuận.
 const complete = computed(() =>
     props.report.rows.filter((r) => r.profit !== null),
 );
@@ -116,7 +116,7 @@ const missingNote = computed(() => {
 
     const codes = [...new Set(missing.map((r) => r.receipt_code))];
     const first = missing.find((r) => r.receipt_code === codes[0]);
-    const what = first?.cost_value === null ? 'chờ giá vốn' : 'chờ giá báo';
+    const what = first?.cost_value === null ? 'chờ giá vốn' : 'chờ giá cho lái';
 
     return codes.length === 1
         ? `${codes[0]}, ${what}`
@@ -125,7 +125,7 @@ const missingNote = computed(() => {
 
 const stats = computed(() => [
     {
-        label: 'Lợi nhuận đầu mối',
+        label: 'Lợi nhuận thương lái',
         value: moneyShort(props.report.summary.profit),
         sub:
             props.report.summary.missing_prices > 0
@@ -133,7 +133,7 @@ const stats = computed(() => [
                 : 'mọi dòng đã đủ giá',
     },
     {
-        label: 'Giá trị theo giá báo',
+        label: 'Giá trị theo giá cho lái',
         value: moneyShort(baoTotal.value),
         sub: `${props.report.summary.lots_count} dòng hàng`,
     },
@@ -178,11 +178,11 @@ const productRows = computed(() => byProfit(props.report.by_product));
 </script>
 
 <template>
-    <Head title="Lợi nhuận đầu mối" />
+    <Head title="Lợi nhuận thương lái" />
 
     <PageHeader
-        title="Lợi nhuận đầu mối"
-        description="Giá báo trừ giá vốn, nhân số lượng thực nhận sau điều chỉnh. Tính theo ngày nhận hàng."
+        title="Lợi nhuận thương lái"
+        description="Giá cho lái trừ giá vốn, nhân số lượng thực nhận sau điều chỉnh. Tính theo ngày nhận hàng."
     />
 
     <StatStrip :items="stats" />
@@ -233,9 +233,9 @@ const productRows = computed(() => byProfit(props.report.by_product));
                             <th>Ngày nhận hàng</th>
                             <th class="r">Số phiếu</th>
                             <th class="r">Số dòng</th>
-                            <th class="r">Theo giá báo</th>
+                            <th class="r">Theo giá cho lái</th>
                             <th class="r">Theo giá vốn</th>
-                            <th class="r">Lợi nhuận đầu mối</th>
+                            <th class="r">Lợi nhuận thương lái</th>
                             <th>Giá</th>
                         </tr>
                     </thead>
@@ -289,13 +289,13 @@ const productRows = computed(() => byProfit(props.report.by_product));
             class="crm-panel flex-[1_1_320px] overflow-hidden"
             style="--px: 14px; --py: 11px"
         >
-            <h2 class="crm-panel-title px-5 py-3.5">Theo sạp</h2>
+            <h2 class="crm-panel-title px-5 py-3.5">Theo vựa</h2>
             <div class="overflow-x-auto">
                 <table class="crm-table">
                     <thead>
                         <tr>
-                            <th>Sạp</th>
-                            <th class="r">Lợi nhuận đầu mối</th>
+                            <th>Vựa</th>
+                            <th class="r">Lợi nhuận thương lái</th>
                             <th class="r">Tỷ trọng</th>
                         </tr>
                     </thead>
@@ -340,7 +340,7 @@ const productRows = computed(() => byProfit(props.report.by_product));
                         <tr>
                             <th>Nhà cung cấp</th>
                             <th class="r">Số dòng</th>
-                            <th class="r">Lợi nhuận đầu mối</th>
+                            <th class="r">Lợi nhuận thương lái</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -395,7 +395,7 @@ const productRows = computed(() => byProfit(props.report.by_product));
                     <thead>
                         <tr>
                             <th>Sản phẩm</th>
-                            <th class="r">Lợi nhuận đầu mối</th>
+                            <th class="r">Lợi nhuận thương lái</th>
                         </tr>
                     </thead>
                     <tbody>

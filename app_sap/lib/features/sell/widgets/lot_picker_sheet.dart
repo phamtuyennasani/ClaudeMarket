@@ -447,7 +447,7 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
         padding: const EdgeInsets.symmetric(vertical: 18),
         child: Text(
           c.allLots.isEmpty
-              ? 'Sản phẩm này vừa hết hàng ở sạp. Đóng hộp này để xem lại danh sách.'
+              ? 'Sản phẩm này vừa hết hàng ở vựa. Đóng hộp này để xem lại danh sách.'
               : 'Hàng của sản phẩm này đã nằm hết trong đơn. Bớt hoặc xóa dòng ở đơn thì chọn lại được.',
           style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),
         ),
@@ -493,7 +493,11 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
           inputFormatters: [MoneyInputFormatter()],
           onChanged: (t) => _picker.setPrice(parseMoney(t)),
         ),
-        const FieldHint('Nạp sẵn giá mặc định của lô, sửa được'),
+        FieldHint(
+          c.option.suggestedPrice == null
+              ? 'Lô chưa có giá bán mặc định, nhập giá tay'
+              : 'Nạp sẵn giá mặc định của lô, sửa được',
+        ),
       ],
     );
 
@@ -717,7 +721,8 @@ class _StockSummary extends StatelessWidget {
   }
 }
 
-/// Một lô để chọn: [o] Lô nhận 05/12 / PN-051226-01, đã tồn 4 ngày / [Cũ nhất...]   Còn 4 thùng / 80 kg
+/// Một lô để chọn: [o] Lô nhận 05/12 / PN-051226-01, đã tồn 4 ngày / Nhà cung cấp: Vườn rau Đà Lạt /
+/// [Cũ nhất...]   Còn 4 thùng / 80 kg
 class _LotOption extends StatelessWidget {
   const _LotOption({
     required this.lot,
@@ -788,6 +793,16 @@ class _LotOption extends StatelessWidget {
                     lh: subLh,
                   ),
                 ),
+                if (lot.supplierName case final supplier?)
+                  Text(
+                    'Nhà cung cấp: $supplier',
+                    key: ValueKey('lot-supplier-${lot.id}'),
+                    style: AppText.s(
+                      subSize,
+                      c: AppColors.textSecondary,
+                      lh: subLh,
+                    ),
+                  ),
                 if (!tablet && tag != null) ...[
                   const SizedBox(height: 5.5),
                   tag,

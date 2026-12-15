@@ -16,6 +16,10 @@ abstract final class MoreColors {
   /// Cột doanh thu của ca đang mở (#8FCDB1).
   static Color get barOpen => AppColors.barOpen;
 
+  /// Cột tiền chi (cam); của ca đang mở thì cam nhạt (khoản chi lưu nháp, tạm tính).
+  static Color get barSpent => AppColors.barSpent;
+  static Color get barSpentOpen => AppColors.barSpentOpen;
+
   /// Nền dòng thông báo chưa đọc trên điện thoại (#F7FBF9).
   static Color get unreadPhone => AppColors.unreadPhone;
 
@@ -275,10 +279,51 @@ class MoreSwitch extends StatelessWidget {
   }
 }
 
+/// Chú thích màu của biểu đồ hai cột: ô xanh "Doanh thu", ô cam "Tiền chi".
+class ReportChartLegend extends StatelessWidget {
+  const ReportChartLegend({super.key, required this.tablet});
+
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppText.s(
+      tablet ? 12.5 : 12,
+      c: AppColors.textSecondary,
+      lh: tablet ? 18 : 17,
+    );
+    Widget item(Color color, String label) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2.5),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: style),
+      ],
+    );
+    return Wrap(
+      spacing: 14,
+      runSpacing: 4,
+      children: [
+        item(AppColors.primary, 'Doanh thu'),
+        item(MoreColors.barSpent, 'Tiền chi'),
+      ],
+    );
+  }
+}
+
 /// Biểu đồ cột "Doanh thu theo ca" (triệu đồng), dựng bằng widget.
 ///
 /// Ít cột (≤ 12) thì ghi số trên đầu cột và ngày dưới mọi cột;
 /// nhiều cột (30 ngày) thì bỏ số và chỉ ghi ngày cách 7 cột một lần.
+/// Ca có [ReportBar.spent] thì có hai cột đứng sát nhau: doanh thu (xanh) và tiền chi (cam),
+/// chung một thang; khi đó chỉ ghi số khi ít ca hơn (≤ 7 trên điện thoại, ≤ 10 trên tablet).
 class ReportBarChart extends StatelessWidget {
   const ReportBarChart({
     super.key,
@@ -310,14 +355,18 @@ class ReportBarChart extends StatelessWidget {
       c: AppColors.textSecondary,
       lh: tablet ? 18 : 16.5,
     );
+    final spentStyle = valueStyle.copyWith(color: AppColors.orangeText);
     final labelHeight = tablet ? 18.0 : 16.5;
     final maxBarWidth = tablet ? 40.5 : 27.5;
-    final showValues = bars.length <= 12;
+    final paired = bars.any((b) => b.spent != null);
+    final showValues = bars.length <= (paired ? (tablet ? 10 : 7) : 12);
     // Cột cao nhất chiếm khoảng 78% vùng cột (Figma), chừa chỗ ghi số trên đầu.
     final topRoom = showValues
         ? math.max(labelHeight + 4.5 + 10, plotHeight * 0.22)
         : 8.0;
-    final top = bars.isEmpty ? 0 : bars.map((b) => b.revenue).reduce(math.max);
+    final top = bars.isEmpty
+        ? 0
+        : bars.map((b) => math.max(b.revenue, b.spent ?? 0)).reduce(math.max);
     // Thang tối thiểu 1 để không chia cho 0 khi mọi ca chưa có doanh thu.
     final scaleMax = math.max(math.max(maxValue ?? top, top), 1);
 
@@ -325,11 +374,45 @@ class ReportBarChart extends StatelessWidget {
       builder: (context, box) {
         final n = math.max(bars.length, 1);
         final colWidth = box.maxWidth / n;
-        final barWidth = math.min(
-          colWidth * (showValues ? 0.58 : 0.66),
-          maxBarWidth,
-        );
+        // Hai cột một ca đứng sát nhau giữa cột ngày: mỗi cột một ô vừa đủ cho số trên đầu,
+        // hai ô cách nhau [gap]. Ít ca thì ô không giãn theo bề ngang để hai cột không xa nhau.
+        final gap = paired ? (tablet ? 4.0 : 3.0) : 0.0;
+        final half = (colWidth * 0.92 - gap) / 2;
+        final barWidth = paired
+            ? math.min(half * (showValues ? 0.9 : 0.8), maxBarWidth * 0.8)
+            : math.min(colWidth * (showValues ? 0.58 : 0.66), maxBarWidth);
+        final slot = paired ? math.min(half, barWidth + 6) : colWidth;
         final barMaxHeight = plotHeight - topRoom;
+
+        Widget bar(String? value, TextStyle style, int amount, Color color) =>
+            SizedBox(
+              width: slot,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (showValues && value != null) ...[
+                    SizedBox(
+                      width: slot,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(value, maxLines: 1, style: style),
+                      ),
+                    ),
+                    const SizedBox(height: 4.5),
+                  ],
+                  Container(
+                    width: barWidth,
+                    height: math.max(2, amount / scaleMax * barMaxHeight),
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(math.min(5, barWidth / 2)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
 
         bool showAxis(int i) => showValues || (bars.length - 1 - i) % 7 == 0;
 
@@ -349,28 +432,28 @@ class ReportBarChart extends StatelessWidget {
                   for (final b in bars)
                     SizedBox(
                       width: colWidth,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          if (showValues) ...[
-                            Text(b.value, maxLines: 1, style: valueStyle),
-                            const SizedBox(height: 4.5),
-                          ],
-                          Container(
-                            width: barWidth,
-                            height: math.max(
-                              2,
-                              b.revenue / scaleMax * barMaxHeight,
-                            ),
-                            decoration: BoxDecoration(
-                              color: b.open
-                                  ? MoreColors.barOpen
-                                  : AppColors.primary,
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(math.min(5, barWidth / 2)),
-                              ),
-                            ),
+                          bar(
+                            b.value,
+                            valueStyle,
+                            b.revenue,
+                            b.open ? MoreColors.barOpen : AppColors.primary,
                           ),
+                          if (b.spent case final spent?) ...[
+                            SizedBox(width: gap),
+                            bar(
+                              // Ca không chi gì thì chỉ còn vạch cam sát trục, không ghi số.
+                              spent > 0 ? b.spentValue : null,
+                              spentStyle,
+                              spent,
+                              b.open
+                                  ? MoreColors.barSpentOpen
+                                  : MoreColors.barSpent,
+                            ),
+                          ],
                         ],
                       ),
                     ),

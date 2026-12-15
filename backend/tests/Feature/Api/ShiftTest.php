@@ -30,7 +30,7 @@ class ShiftTest extends MarketTestCase
     {
         $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated();
 
-        // Giá báo: Cà tím 295.000đ/thùng, Su su 80.000đ/bịch, Bắp cải 9.500đ/kg.
+        // Giá cho lái: Cà tím 295.000đ/thùng, Su su 80.000đ/bịch, Bắp cải 9.500đ/kg.
         $cost = 2 * 295000 + 5 * 80000 + 30 * 9500;
 
         $this->getJson('/api/v1/shifts/current')
@@ -99,7 +99,7 @@ class ShiftTest extends MarketTestCase
         $this->getJson('/api/v1/shifts/current/count-sheet')->assertOk()
             ->assertJsonPath('shift.revenue', 1515000)
             ->assertJsonPath('shift.collected', 1000000)
-            // Tiền sẽ nộp về đầu mối, tách theo nguồn: bán hàng trong ca và thu nợ cũ.
+            // Tiền sẽ nộp về thương lái, tách theo nguồn: bán hàng trong ca và thu nợ cũ.
             ->assertJsonPath('stats.collected', 1000000)
             ->assertJsonPath('stats.sales_paid', 1000000)
             ->assertJsonPath('stats.debt_collected', 0)
@@ -183,7 +183,7 @@ class ShiftTest extends MarketTestCase
 
     public function test_an_empty_shift_moves_to_the_new_business_day_at_the_rollover_hour(): void
     {
-        // Sạp A1 có giao dịch ngay từ đầu nên dùng hai sạp mới chưa bán gì, ca mở từ 08/12 rồi nghỉ bán.
+        // Sạp A1 có giao dịch ngay từ đầu nên dùng hai vựa mới chưa bán gì, ca mở từ 08/12 rồi nghỉ bán.
         $cases = [
             // Bán lúc 05:59 ngày 10/12: chưa tới giờ chuyển ngày nên thuộc ngày bán 09/12.
             ['A3', '0935555450', '2026-12-10 05:59:00', '2026-12-09'],
@@ -194,7 +194,7 @@ class ShiftTest extends MarketTestCase
         foreach ($cases as [$code, $phone, $firstSaleAt, $workDate]) {
             Date::setTestNow(CarbonImmutable::parse('2026-12-08 13:42:00', 'Asia/Ho_Chi_Minh'));
 
-            $stall = Stall::create(['code' => $code, 'name' => 'Sạp '.$code]);
+            $stall = Stall::create(['code' => $code, 'name' => 'Vựa '.$code]);
             Sanctum::actingAs($this->makeStaff($stall, $phone, 'Nhân viên '.$code), ['stall-app']);
             $lot = $this->makeLot($stall, 'Su su', 'Bịch 10 kg', 10, 95000, '2026-12-08 05:00');
             $sale = [
@@ -214,7 +214,7 @@ class ShiftTest extends MarketTestCase
                 ->assertJsonPath('data.id', $id)
                 ->assertJsonPath('data.work_date', $workDate);
 
-            // Đã có giao dịch thì ca giữ nguyên ngày cho tới khi sạp chốt, bán tiếp hôm sau cũng vậy.
+            // Đã có giao dịch thì ca giữ nguyên ngày cho tới khi vựa chốt, bán tiếp hôm sau cũng vậy.
             Date::setTestNow(CarbonImmutable::parse('2026-12-11 06:30:00', 'Asia/Ho_Chi_Minh'));
             $this->postJson('/api/v1/sales', $sale)->assertCreated();
             $this->getJson('/api/v1/shifts/current')->assertOk()

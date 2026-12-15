@@ -29,7 +29,7 @@ class NewSaleLine {
 
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final int lotId;
   final DateTime? lotReceivedAt;
@@ -312,7 +312,7 @@ class _AddLineBodyState extends ConsumerState<_AddLineBody> {
         padding: const EdgeInsets.symmetric(vertical: 20),
         child: Text(
           c.products!.isEmpty
-              ? 'Sạp chưa có sản phẩm nào còn hàng.'
+              ? 'Vựa chưa có sản phẩm nào còn hàng.'
               : 'Không có sản phẩm khớp "${c.query.trim()}".',
           textAlign: TextAlign.center,
           style: AppText.s(14, c: AppColors.textSecondary, lh: 20.5),

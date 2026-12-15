@@ -4,7 +4,7 @@ enum SalePaymentMethod {
   cash,
   transfer;
 
-  /// Bản API cũ chưa gửi thì coi là tiền mặt (trước đây sạp chỉ nhận tiền mặt).
+  /// Bản API cũ chưa gửi thì coi là tiền mặt (trước đây vựa chỉ nhận tiền mặt).
   static SalePaymentMethod parse(String? v) =>
       v == 'transfer' ? SalePaymentMethod.transfer : SalePaymentMethod.cash;
 

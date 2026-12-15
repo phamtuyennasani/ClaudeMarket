@@ -6,7 +6,7 @@ namespace App\Support\Push;
  * Thông báo đẩy tới trình duyệt của người dùng CRM (Web Push qua Firebase).
  *
  * Trình duyệt đăng ký với Firebase bằng cấu hình "Web app" của dự án (các biến FCM_WEB_* trong .env),
- * nhận về Firebase Installation ID rồi gửi lên máy chủ như app sạp. Thiếu cấu hình thì CRM không hiện
+ * nhận về Firebase Installation ID rồi gửi lên máy chủ như app vựa. Thiếu cấu hình thì CRM không hiện
  * nút bật thông báo, mọi thứ khác chạy như cũ.
  */
 final class WebPush
@@ -78,7 +78,7 @@ final class WebPush
             return '/receipts/'.$id('receipt_id');
         }
 
-        // Sạp vừa chốt ca: mở thẳng ca đó để nhận tiền và xác nhận.
+        // Vựa vừa chốt ca: mở thẳng ca đó để nhận tiền và xác nhận.
         if ($kind === 'shift.closed' && $id('shift_id') !== null) {
             return '/shifts/'.$id('shift_id');
         }

@@ -11,11 +11,11 @@ import '../../data/offline/snapshot.dart';
 import 'receive_data.dart';
 
 /// Lần nhận hàng [check] thành một giao dịch của hàng chờ gửi (`POST /receipts/{id}/receive`
-/// kèm `revision` của phiếu lúc kiểm: đầu mối sửa phiếu sau đó thì máy chủ không nhận).
+/// kèm `revision` của phiếu lúc kiểm: thương lái sửa phiếu sau đó thì máy chủ không nhận).
 ///
 /// [snapshot] là phiếu này trong bản chụp ([OfflineSnapshot.receipt]). Có nó thì mỗi dòng có
 /// hàng về mang theo lô sẽ sinh ra (`lot`, mã tạm là số âm của mã dòng, số còn và giá theo số
-/// sạp nhận thật) và sản phẩm (`product`), để màn Bán hàng lúc mất mạng bán được lô đó ngay.
+/// vựa nhận thật) và sản phẩm (`product`), để màn Bán hàng lúc mất mạng bán được lô đó ngay.
 /// Không có (phiếu đến sau lần chụp cuối) thì vẫn ghi được, nhưng lô chỉ bán được sau khi gửi.
 ///
 /// Nhập nhiều hơn số trên phiếu thì máy chủ tính bằng số trên phiếu (`ReceiptService::receive`),
@@ -72,7 +72,7 @@ OutboxOp receiptOp({
   );
 }
 
-/// Lô sinh ra khi sạp nhận [received] (theo quy cách của dòng) với giá bán mặc định [price],
+/// Lô sinh ra khi vựa nhận [received] (theo quy cách của dòng) với giá bán mặc định [price],
 /// từ `lot_preview` của dòng [line] trong bản chụp. `null` khi hàng không về hoặc bản chụp
 /// không có lô xem trước. Cùng cách tính với máy chủ (`SellController::saleOptions`).
 Json? receivedLot(

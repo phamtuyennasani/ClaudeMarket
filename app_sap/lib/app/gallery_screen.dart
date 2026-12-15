@@ -55,18 +55,18 @@ const _groups = <(String, List<_Frame>)>[
     ],
   ),
   (
-    'Nhận hàng và giá báo',
+    'Nhận hàng và giá cho lái',
     [
-      _Frame('C01', 'Phiếu nhập hàng của sạp', '/nhan-hang'),
+      _Frame('C01', 'Phiếu nhập hàng của vựa', '/nhan-hang'),
       _Frame('C02', 'Kiểm và nhận hàng', '/nhan-hang/6'),
       _Frame('C03', 'Xác nhận đã nhận hàng', '/nhan-hang/6/xac-nhan'),
-      _Frame('C04', 'Nhập giá báo', '/nhan-hang/5/gia-bao'),
+      _Frame('C04', 'Về giá cho lái', '/nhan-hang/5/gia-bao'),
     ],
   ),
   (
     'Tồn kho',
     [
-      _Frame('D01', 'Tồn kho của sạp', '/ton-kho'),
+      _Frame('D01', 'Tồn kho của vựa', '/ton-kho'),
       _Frame('D02', 'Chi tiết lô và đổi giá bán mặc định', '/ton-kho/1'),
     ],
   ),
@@ -92,7 +92,7 @@ const _groups = <(String, List<_Frame>)>[
     'Thêm, báo cáo, thông báo, tài khoản',
     [
       _Frame('G00', 'Thêm', '/them', phoneOnly: true),
-      _Frame('G01', 'Báo cáo của sạp', '/bao-cao'),
+      _Frame('G01', 'Báo cáo của vựa', '/bao-cao'),
       _Frame('G01', 'Báo cáo theo sản phẩm', '/bao-cao?xem=san-pham'),
       _Frame('G01', 'Báo cáo theo khách', '/bao-cao?xem=khach'),
       _Frame('G01', 'Lọc báo cáo', '/bao-cao/loc'),

@@ -239,7 +239,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     body: EmptyState(
       icon: AppIcons.users,
       title: 'Không tìm thấy khách',
-      message: 'Khách này không còn trong danh sách khách sỉ của sạp.',
+      message: 'Khách này không còn trong danh sách khách sỉ của vựa.',
       action: AppButton(
         label: 'Về danh sách khách',
         variant: ButtonVariant.secondary,

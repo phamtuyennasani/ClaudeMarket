@@ -31,12 +31,12 @@ import {
 import { canAct } from '@/lib/nav';
 import type { AccountRow } from '@/types';
 
-// T20 Nhân viên sạp, cùng hộp H02 Thêm và sửa, H03 Đặt lại mật khẩu, H16 Khóa, X12 Mở khóa.
+// T20 Nhân viên vựa, cùng hộp H02 Thêm và sửa, H03 Đặt lại mật khẩu, H16 Khóa, X12 Mở khóa.
 defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Danh mục' },
-            { title: 'Nhân viên sạp', href: '/catalog/staff' },
+            { title: 'Nhân viên vựa', href: '/catalog/staff' },
         ],
     },
 });
@@ -153,7 +153,7 @@ const locking = ref<AccountRow | null>(null);
 async function unlock(account: AccountRow) {
     const ok = await confirm({
         title: `Mở khóa tài khoản ${account.name}?`,
-        body: `Nhân viên đăng nhập lại được bằng số điện thoại và mật khẩu cũ. Tài khoản vẫn thuộc ${account.stall?.name ?? 'sạp cũ'}.`,
+        body: `Nhân viên đăng nhập lại được bằng số điện thoại và mật khẩu cũ. Tài khoản vẫn thuộc ${account.stall?.name ?? 'vựa cũ'}.`,
         tone: 'green',
         icon: IconLock,
         confirmText: 'Mở khóa',
@@ -166,11 +166,11 @@ async function unlock(account: AccountRow) {
 </script>
 
 <template>
-    <Head title="Nhân viên sạp" />
+    <Head title="Nhân viên vựa" />
 
     <PageHeader
-        title="Nhân viên sạp"
-        :description="`${staff.length} nhân viên ở ${stallsCount} sạp, dùng ứng dụng. Nhân viên cùng sạp có cùng chức năng và đăng nhập bằng số điện thoại.`"
+        title="Nhân viên vựa"
+        :description="`${staff.length} nhân viên ở ${stallsCount} vựa, dùng ứng dụng. Nhân viên cùng vựa có cùng chức năng và đăng nhập bằng số điện thoại.`"
     >
         <button
             v-if="mayEdit"
@@ -196,7 +196,7 @@ async function unlock(account: AccountRow) {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -222,8 +222,8 @@ async function unlock(account: AccountRow) {
             v-if="staff.length === 0"
             :icon="IconUser"
             :filtered="filters.active.value"
-            title="Chưa có nhân viên sạp nào"
-            description="Tạo tài khoản để nhân viên đăng nhập ứng dụng của sạp."
+            title="Chưa có nhân viên vựa nào"
+            description="Tạo tài khoản để nhân viên đăng nhập ứng dụng của vựa."
             @reset="filters.reset()"
         >
             <button
@@ -243,7 +243,7 @@ async function unlock(account: AccountRow) {
                     <tr>
                         <th>Họ tên</th>
                         <th>Số điện thoại đăng nhập</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Trạng thái</th>
                         <th>Đăng nhập gần nhất</th>
                         <th />
@@ -386,12 +386,12 @@ async function unlock(account: AccountRow) {
             <div class="flex flex-wrap gap-3.5">
                 <Field
                     class="flex-[1_1_180px]"
-                    label="Sạp"
+                    label="Vựa"
                     required
                     :error="action.errors.value.stall_id"
                     :hint="
                         editor.account
-                            ? 'Nhân viên không chuyển sạp'
+                            ? 'Nhân viên không chuyển vựa'
                             : undefined
                     "
                 >
@@ -421,8 +421,8 @@ async function unlock(account: AccountRow) {
             <div class="crm-note crm-note-info">
                 <IconInfo />
                 <span>
-                    Mỗi nhân viên thuộc một sạp và không chuyển sạp. Khi đổi
-                    sạp, khóa tài khoản này rồi tạo tài khoản mới.
+                    Mỗi nhân viên thuộc một vựa và không chuyển vựa. Khi đổi
+                    vựa, khóa tài khoản này rồi tạo tài khoản mới.
                 </span>
             </div>
             <button type="submit" class="hidden" />

@@ -30,11 +30,11 @@ import { IconInfo, IconReceipt } from '@/lib/icons';
 import { PAYMENT_STATUS } from '@/lib/status';
 import type { Paged, StallRef } from '@/types';
 
-// T08 Đơn bán: đầu mối chỉ xem. Bấm một đơn để mở N02 Chi tiết đơn.
+// T08 Đơn bán: thương lái chỉ xem. Bấm một đơn để mở N02 Chi tiết đơn.
 defineOptions({
     layout: {
         breadcrumbs: [
-            { title: 'Hoạt động của sạp' },
+            { title: 'Hoạt động của vựa' },
             { title: 'Đơn bán', href: '/sales' },
         ],
     },
@@ -46,7 +46,7 @@ type SaleRow = {
     shift_id: number;
     created_at: string;
     edited_at: string | null;
-    /** Giờ máy lúc sạp bán khi mất mạng (đơn gửi bù); null là gửi ngay lúc bán. */
+    /** Giờ máy lúc vựa bán khi mất mạng (đơn gửi bù); null là gửi ngay lúc bán. */
     offline_at: string | null;
     seller: { id: number; name: string } | null;
     customer_id: number | null;
@@ -113,7 +113,7 @@ type SaleAmounts = {
     debt_amount: number;
 };
 
-/** Một lần sạp sửa đơn: ai sửa, lúc nào, số tiền của đơn trước và sau. */
+/** Một lần vựa sửa đơn: ai sửa, lúc nào, số tiền của đơn trước và sau. */
 type SaleEdit = {
     id: number;
     at: string;
@@ -264,7 +264,7 @@ const timeline = computed(() => {
     if (sale.edited_at && sale.edits.length === 0) {
         events.push({
             when: sale.edited_at,
-            text: 'Sạp sửa đơn trong ca',
+            text: 'Vựa sửa đơn trong ca',
             at: stamp(sale.edited_at),
         });
     }
@@ -301,7 +301,7 @@ function openSale(id: number) {
 
     <PageHeader
         title="Đơn bán"
-        description="Đầu mối chỉ xem. Đơn không hủy; sai sót xử lý bằng sửa trong ca hoặc trả hàng."
+        description="Thương lái chỉ xem. Đơn không hủy; sai sót xử lý bằng sửa trong ca hoặc trả hàng."
     />
 
     <StatStrip :items="stats" />
@@ -323,7 +323,7 @@ function openSale(id: number) {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -391,7 +391,7 @@ function openSale(id: number) {
             :filtered="filters.active.value"
             :icon="IconReceipt"
             title="Chưa có đơn bán nào"
-            description="Đơn do nhân viên sạp tạo trên ứng dụng sẽ hiện ở đây."
+            description="Đơn do nhân viên vựa tạo trên ứng dụng sẽ hiện ở đây."
             @reset="filters.reset()"
         />
 
@@ -401,7 +401,7 @@ function openSale(id: number) {
                     <tr>
                         <th>Mã đơn</th>
                         <th>Thời gian</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Khách</th>
                         <th class="r">Số dòng</th>
                         <th class="r">Tổng tiền</th>
@@ -652,12 +652,12 @@ function openSale(id: number) {
             <div class="crm-note crm-note-info">
                 <IconInfo />
                 <span>
-                    Đầu mối chỉ xem.
+                    Thương lái chỉ xem.
                     <template v-if="sale.returns.length === 0">
                         Đơn này chưa có lần trả hàng nào.
                     </template>
                     <template v-if="sale.shift_status === 'open'">
-                        Ca còn mở nên sạp vẫn sửa được đơn.
+                        Ca còn mở nên vựa vẫn sửa được đơn.
                     </template>
                 </span>
             </div>

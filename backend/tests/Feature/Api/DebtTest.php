@@ -12,7 +12,7 @@ class DebtTest extends MarketTestCase
     {
         $this->makeCustomer($this->stall, 'Chị Hạnh', '0939555472');
         $this->makeCustomer($this->stall, 'Quán phở Hồng', '0902555761', 9750000);
-        $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách sạp khác', '0900555000', 500000);
+        $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách vựa khác', '0900555000', 500000);
 
         $this->getJson('/api/v1/customers?filter=owing')
             ->assertOk()
@@ -227,7 +227,7 @@ class DebtTest extends MarketTestCase
         ])->assertCreated();
 
         // Giảm đơn 1 đi 120.000đ sẽ cấn vào nợ của đơn 2, nhưng dòng nợ của đơn 1 nằm trước lần thu nợ
-        // nên sổ nợ bị âm ở giữa. Sạp ghi khách trả hàng cho phần này.
+        // nên sổ nợ bị âm ở giữa. Vựa ghi khách trả hàng cho phần này.
         $this->putJson('/api/v1/sales/'.$first['id'], [
             'lines' => array_map(fn (array $l): array => [
                 'id' => $l['id'],
@@ -251,7 +251,7 @@ class DebtTest extends MarketTestCase
 
     public function test_another_stalls_customer_is_invisible(): void
     {
-        $foreign = $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách sạp khác', null, 500000);
+        $foreign = $this->makeCustomer(Stall::create(['code' => 'A2', 'name' => 'Sạp A2']), 'Khách vựa khác', null, 500000);
 
         $this->getJson('/api/v1/customers/'.$foreign->id)->assertNotFound();
         $this->postJson('/api/v1/customers/'.$foreign->id.'/collections', ['amount' => 100000])

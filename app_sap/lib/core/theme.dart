@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Bảng màu của app. Giá trị sáng lấy từ file Figma "ClaudeMarket - App sạp (tablet và điện thoại)";
+/// Bảng màu của app. Giá trị sáng lấy từ file Figma "ClaudeMarket - App vựa (tablet và điện thoại)";
 /// giá trị tối cùng bộ với giao diện tối của CRM (`backend/resources/css/app.css`, khối `.dark`):
 /// chữ và nền đạt tương phản từ 4,5:1, nền nút chính vẫn là xanh #0D8558.
 class AppPalette {
@@ -38,6 +38,8 @@ class AppPalette {
     required this.statusDot,
     required this.heroDark,
     required this.barOpen,
+    required this.barSpent,
+    required this.barSpentOpen,
     required this.badge,
     required this.danger,
     required this.dangerFill,
@@ -133,6 +135,10 @@ class AppPalette {
 
   /// Cột doanh thu của ca đang mở.
   final Color barOpen;
+
+  /// Cột tiền chi của biểu đồ báo cáo (cam), và của ca đang mở (cam nhạt, số tạm tính).
+  final Color barSpent;
+  final Color barSpentOpen;
   // Huy hiệu số và báo lỗi. danger là chữ và biểu tượng đỏ; dangerFill là nền nút đỏ có chữ trắng.
   final Color badge;
   final Color danger;
@@ -220,6 +226,8 @@ class AppPalette {
     statusDot: Color(0xFF19A06C),
     heroDark: Color(0xFF0B3B29),
     barOpen: Color(0xFF8FCDB1),
+    barSpent: Color(0xFFEA7A2E),
+    barSpentOpen: Color(0xFFF6C49C),
     badge: Color(0xFFC2410C),
     danger: Color(0xFFB42318),
     dangerFill: Color(0xFFB42318),
@@ -286,6 +294,8 @@ class AppPalette {
     statusDot: Color(0xFF3CC78C),
     heroDark: Color(0xFF0B3B29),
     barOpen: Color(0xFF2F7A5A),
+    barSpent: Color(0xFFE0782F),
+    barSpentOpen: Color(0xFF7D4624),
     badge: Color(0xFFC2410C),
     danger: Color(0xFFFF9B91),
     dangerFill: Color(0xFFC0392B),
@@ -373,6 +383,8 @@ abstract final class AppColors {
   static Color get statusDot => _palette.statusDot;
   static Color get heroDark => _palette.heroDark;
   static Color get barOpen => _palette.barOpen;
+  static Color get barSpent => _palette.barSpent;
+  static Color get barSpentOpen => _palette.barSpentOpen;
   // Huy hiệu số và báo lỗi. danger là chữ và biểu tượng đỏ; dangerFill là nền nút đỏ có chữ trắng.
   static Color get badge => _palette.badge;
   static Color get danger => _palette.danger;

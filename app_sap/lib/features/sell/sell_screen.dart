@@ -364,7 +364,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
             padding: EdgeInsets.fromLTRB(tablet ? 0 : 16, 11.5, 16, 0),
             sliver: SliverToBoxAdapter(
               child: Text(
-                'Đang tải sản phẩm còn hàng của sạp.',
+                'Đang tải sản phẩm còn hàng của vựa.',
                 style: hintStyle,
               ),
             ),
@@ -390,9 +390,9 @@ class _SellScreenState extends ConsumerState<SellScreen> {
         padding: emptyPadding,
         child: EmptyCard(
           icon: AppIcons.package,
-          title: 'Sạp chưa có hàng để bán',
+          title: 'Vựa chưa có hàng để bán',
           message:
-              'Màn hình này chỉ hiện sản phẩm còn hàng. Khi đầu mối gửi phiếu và sạp nhận hàng xong, '
+              'Màn hình này chỉ hiện sản phẩm còn hàng. Khi thương lái gửi phiếu và vựa nhận hàng xong, '
               'sản phẩm sẽ hiện ở đây.',
           action: AppButton(
             label: 'Xem phiếu nhập hàng',
@@ -411,7 +411,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
           icon: AppIcons.search,
           title: 'Không thấy sản phẩm nào khớp “${_search.text.trim()}”',
           message:
-              'Sạp không còn lô nào của sản phẩm này, hoặc tên gõ chưa đúng. '
+              'Vựa không còn lô nào của sản phẩm này, hoặc tên gõ chưa đúng. '
               'Thử gõ ngắn hơn, không dấu cũng được.',
           action: AppButton(
             label: 'Xóa tìm kiếm',

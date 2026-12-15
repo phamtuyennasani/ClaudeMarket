@@ -12,7 +12,7 @@ use App\Support\Push\WebPush;
 
 /**
  * Kênh thông báo đẩy của {@see MarketNotification}, tới các máy đã đăng ký của người nhận:
- * nhân viên sạp nhận trên app, người dùng CRM (chủ và nhân viên đầu mối) nhận trên trình duyệt đã bật thông báo.
+ * nhân viên vựa nhận trên app, người dùng CRM (chủ và nhân viên thương lái) nhận trên trình duyệt đã bật thông báo.
  */
 class PushChannel
 {

@@ -243,7 +243,7 @@ void main() {
     );
 
     test(
-      'sản phẩm đang hết hàng: lô nhận trên máy thêm sản phẩm vào danh mục, giá theo giá sạp nhập',
+      'sản phẩm đang hết hàng: lô nhận trên máy thêm sản phẩm vào danh mục, giá theo giá vựa nhập',
       () async {
         _goOffline(withSuSu: false);
         expect(_view.products.any((p) => p['id'] == 2), isFalse);
@@ -264,7 +264,7 @@ void main() {
       },
     );
 
-    test('lô nhận một phần: số còn và số tối đa theo số sạp nhận thật', () {
+    test('lô nhận một phần: số còn và số tối đa theo số vựa nhận thật', () {
       final line = _snapshot().receipt(6)!.objList('lines').first;
       final lot = receivedLot(
         line,
@@ -292,13 +292,13 @@ void main() {
     });
 
     test(
-      'đầu mối sửa phiếu: lần nhận bị từ chối, đơn chờ; kiểm lại thì lần mới thay chỗ, đơn gửi theo',
+      'thương lái sửa phiếu: lần nhận bị từ chối, đơn chờ; kiểm lại thì lần mới thay chỗ, đơn gửi theo',
       () async {
         _goOffline();
         await _sync.submit((_) => _receiptOp());
         await _sync.submit(_suSuSale);
         FakeApi.overrides['POST /receipts/6/receive'] = (_) => _json({
-          'message': 'Đầu mối vừa sửa phiếu này. Kiểm lại rồi cập nhật.',
+          'message': 'Thương lái vừa sửa phiếu này. Kiểm lại rồi cập nhật.',
           'code': 'RECEIPT_CHANGED',
           'meta': {'revision': 1},
         }, 409);
@@ -540,6 +540,109 @@ void main() {
 
   group('đếm hàng trước khi chốt ca', () {
     test(
+      'khoản chi lưu nháp trên máy chủ: máy khác lưu thì lấy của máy chủ, sửa thêm trên máy này thì giữ',
+      () async {
+        final c = FakeApi.container;
+        final sheet = FakeApi.fixture('GET/shifts/current/count-sheet');
+        var draft = <String, Object?>{
+          'expenses': [
+            {
+              'kind': 'loading',
+              'name': 'Bốc xếp',
+              'amount': 100000,
+              'note': null,
+            },
+          ],
+          'total': 100000,
+          'saved_at': '2026-12-08T10:20:00+07:00',
+          'saved_by': 'Trần Thị Mai',
+        };
+        FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) =>
+            _json({...sheet, 'expense_draft': draft}, 200);
+        FakeApi.overrides['PUT /shifts/current/expense-draft'] = (_) => _json({
+          'data': {
+            'expenses': [
+              {'kind': 'wage', 'name': 'Lương', 'amount': 200000, 'note': null},
+            ],
+            'total': 200000,
+            'saved_at': '2026-12-08T15:00:00+07:00',
+            'saved_by': 'Trần Thị Mai',
+          },
+        }, 200);
+
+        Future<CountSheetModel> open(Object owner) async {
+          c.listen(countSheetProvider(owner), (_, _) {});
+          await pumpEventQueue(times: 20);
+          return c.read(countSheetProvider(owner));
+        }
+
+        // Máy này chưa có nháp: lấy bản của máy chủ.
+        final first = Object();
+        var m = await open(first);
+        expect(m.fixedExpenses, {ExpenseKind.loading: 100000});
+        expect(m.savedDraft!.savedBy, 'Trần Thị Mai');
+        expect(m.draftChanged, isFalse);
+        c.read(countSheetProvider(first).notifier)
+          ..setFixedExpense(ExpenseKind.loading, 0)
+          ..setFixedExpense(ExpenseKind.freight, 30000);
+        expect(c.read(countSheetProvider(first)).draftChanged, isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+
+        // Mở lại, máy chủ vẫn bản cũ: giữ số đã sửa trên máy.
+        m = await open(Object());
+        expect(m.fixedExpenses, {ExpenseKind.freight: 30000});
+        expect(m.draftChanged, isTrue);
+
+        // Máy khác vừa lưu bản mới: lấy bản của máy chủ.
+        draft = {
+          ...draft,
+          'expenses': [
+            {
+              'kind': 'other',
+              'name': 'Đá lạnh',
+              'amount': 40000,
+              'note': '2 bao',
+            },
+          ],
+          'total': 40000,
+          'saved_at': '2026-12-08T11:05:00+07:00',
+          'saved_by': 'Nguyễn Văn Hùng',
+        };
+        final third = Object();
+        m = await open(third);
+        expect(m.fixedExpenses, isEmpty);
+        expect(m.otherExpenses.single.name, 'Đá lạnh');
+        expect(m.otherExpenses.single.note, '2 bao');
+        expect(m.draftChanged, isFalse);
+
+        // Lưu nháp: nháp trên máy ghi lại bản máy chủ vừa lưu.
+        final n3 = c.read(countSheetProvider(third).notifier);
+        final saved = await n3.saveDraft();
+        expect(saved.savedAtRaw, '2026-12-08T15:00:00+07:00');
+        expect(c.read(countSheetProvider(third)).savedDraft, same(saved));
+        expect(
+          (FakeApi.bodies['PUT /shifts/current/expense-draft']!
+              as Json)['expenses'],
+          [
+            {
+              'kind': 'other',
+              'name': 'Đá lạnh',
+              'amount': 40000,
+              'note': '2 bao',
+            },
+          ],
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final local =
+            jsonDecode(
+                  (await FakeApi.localStore.read(CountSheetNotifier.draftKey))!,
+                )
+                as Json;
+        expect(local['expense_base'], '2026-12-08T15:00:00+07:00');
+      },
+    );
+
+    test(
       'mất mạng: bảng đếm từ bản chụp, số đếm lưu nháp; có mạng thì giữ số, lô sổ đổi phải đếm lại',
       () async {
         _goOffline();
@@ -615,7 +718,7 @@ void main() {
         ApiException(
           status: 409,
           code: 'RECEIPT_CHANGED',
-          message: 'Đầu mối vừa sửa phiếu này.',
+          message: 'Thương lái vừa sửa phiếu này.',
         ),
       );
       setScreenSize(tester, phoneSize);
@@ -704,7 +807,7 @@ void main() {
       _goOffline();
       _check();
       final c = FakeApi.container;
-      // Phiếu ghi 50 bịch su su, sạp gõ 60.
+      // Phiếu ghi 50 bịch su su, vựa gõ 60.
       c.read(receiptChecksProvider.notifier).setReceived(6, 15, 60);
       final op = _receiptOp(check: c.read(receiptChecksProvider)[6]!);
       await _sync.submit((_) => op);
@@ -922,7 +1025,7 @@ void main() {
         (id: 6, revision: 0),
       ]);
       expect(snapshots(), 1);
-      // Đầu mối sửa phiếu sau lần chụp: tải lại.
+      // Thương lái sửa phiếu sau lần chụp: tải lại.
       c.read(offlineSnapshotProvider.notifier).refreshForReceipts([
         (id: 6, revision: 1),
       ]);

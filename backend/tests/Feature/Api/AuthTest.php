@@ -89,7 +89,7 @@ class AuthTest extends MarketTestCase
         $admin = User::factory()->create(['phone' => '0901555001', 'password' => 'matkhau-thu-nghiem']);
         $admin->forceFill(['role' => UserRole::Admin])->save();
         // Tài khoản CRM nhập đúng mật khẩu cũng nhận câu trả lời y như sai mật khẩu:
-        // app không được thành chỗ thử mật khẩu của chủ đầu mối.
+        // app không được thành chỗ thử mật khẩu của thương lái.
         $this->postJson('/api/v1/auth/login', ['phone' => '0901555001', 'password' => 'matkhau-thu-nghiem'])
             ->assertStatus(422)->assertJsonPath('code', 'INVALID_CREDENTIALS');
     }

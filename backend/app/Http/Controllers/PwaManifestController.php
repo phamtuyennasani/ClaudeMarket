@@ -12,13 +12,13 @@ class PwaManifestController
 {
     public function __invoke(): JsonResponse
     {
-        $name = (string) config('app.name', 'Sạp Rau Củ');
+        $name = (string) config('app.name', 'Nông Sản Số');
 
         return response()->json([
             'id' => '/',
             'name' => $name,
             'short_name' => $name,
-            'description' => 'Quản lý nhập hàng, tồn kho, bán hàng và công nợ của đầu mối và các sạp.',
+            'description' => 'Quản lý nhập hàng, tồn kho, bán hàng và công nợ của thương lái và các vựa.',
             'lang' => 'vi',
             'dir' => 'ltr',
             'start_url' => '/',

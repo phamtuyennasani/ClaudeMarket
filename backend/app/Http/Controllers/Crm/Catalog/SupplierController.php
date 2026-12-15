@@ -16,8 +16,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T22 Nhà cung cấp và H04 thêm, sửa. Danh mục dùng chung cho mọi sạp.
- * Số tiền chưa trả chỉ hiện với người xem được Công nợ nhà cung cấp, và chỉ tính phiếu của sạp trong phạm vi.
+ * T22 Nhà cung cấp và H04 thêm, sửa. Danh mục dùng chung cho mọi vựa.
+ * Số tiền chưa trả chỉ hiện với người xem được Công nợ nhà cung cấp, và chỉ tính phiếu của vựa trong phạm vi.
  */
 class SupplierController extends CrmController
 {

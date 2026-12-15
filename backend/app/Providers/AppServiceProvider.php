@@ -46,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
-        // Luật mật khẩu chung cho CRM và app sạp, giống nhau ở mọi môi trường: ít nhất 8 ký tự,
+        // Luật mật khẩu chung cho CRM và app vựa, giống nhau ở mọi môi trường: ít nhất 8 ký tự,
         // có cả chữ và số. Nhờ vậy mật khẩu toàn số (12345678, chính số điện thoại) không qua.
         // Mọi chỗ đặt mật khẩu mới dùng Password::defaults(), không tự khai luật riêng.
         Password::defaults(fn (): Password => Password::min(8)->letters()->numbers());
@@ -60,7 +60,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting(): void
     {
-        // API của app sạp: theo tài khoản khi đã đăng nhập, theo địa chỉ mạng khi chưa.
+        // API của app vựa: theo tài khoản khi đã đăng nhập, theo địa chỉ mạng khi chưa.
         RateLimiter::for('api', fn (Request $request): Limit => $request->user()
             ? Limit::perMinute(600)->by('api-user:'.$request->user()->getAuthIdentifier())->response(self::tooMany(...))
             : Limit::perMinute(60)->by('api-ip:'.$request->ip())->response(self::tooMany(...)));

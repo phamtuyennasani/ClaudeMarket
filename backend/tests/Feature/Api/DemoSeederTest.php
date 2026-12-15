@@ -88,7 +88,7 @@ class DemoSeederTest extends TestCase
         $leo = Product::query()->where('name', 'Dưa leo')->with('packagings')->firstOrFail();
         $this->assertSame(['Bao 20 kg' => 20 * Qty::SCALE, 'Ký' => Qty::SCALE], $leo->packagings->pluck('base_qty', 'label')->all());
 
-        // Mỗi sản phẩm thêm có đúng một lô ở Sạp A1, nhận đủ, thuộc một trong hai phiếu đã hoàn tất, đủ giá báo và giá vốn.
+        // Mỗi sản phẩm thêm có đúng một lô ở Sạp A1, nhận đủ, thuộc một trong hai phiếu đã hoàn tất, đủ giá cho lái và giá vốn.
         $a1 = Stall::query()->where('code', 'A1')->firstOrFail();
         $planned = array_merge(...array_values(DemoMoreReceiptsSeeder::RECEIPTS));
         $this->assertEqualsCanonicalizing(array_keys(DemoMoreProductsSeeder::PRODUCTS), array_keys($planned));
@@ -109,7 +109,7 @@ class DemoSeederTest extends TestCase
             $this->assertSame([$bao, (int) round($bao * 0.85, -2)], [$line->bao_price, $line->cost_price], $name);
         }
 
-        // Có hàng nên hiện ở màn Bán hàng của app sạp.
+        // Có hàng nên hiện ở màn Bán hàng của app vựa.
         Sanctum::actingAs(User::query()->where('phone', '0935555447')->firstOrFail());
         $sellable = array_column($this->getJson('/api/v1/sell/products')->assertOk()->json('data'), 'name');
         foreach (array_keys($planned) as $name) {
@@ -195,7 +195,7 @@ class DemoSeederTest extends TestCase
         sort($expected);
         $this->assertSame($expected, $statuses);
 
-        // Phiếu nào cũng do đầu mối lập, có mã và dòng nào cũng có nhà cung cấp.
+        // Phiếu nào cũng do thương lái lập, có mã và dòng nào cũng có nhà cung cấp.
         $this->assertSame(0, Receipt::query()->whereNull('code')->count());
         $this->assertSame(0, ReceiptLine::query()->whereNull('supplier_id')->count());
         $this->assertGreaterThanOrEqual(2, Supplier::query()->count());
@@ -220,7 +220,7 @@ class DemoSeederTest extends TestCase
         $this->assertSame($adjustment->before_qty + $adjustment->delta_qty, $adjustment->after_qty);
         $this->assertSame($adjustment->delta_qty, $adjustment->lot->adjusted_qty);
 
-        // Chủ đầu mối và ba nhân viên theo ba mẫu quyền.
+        // Thương lái và ba nhân viên theo ba mẫu quyền.
         $admin = User::query()->where('role', UserRole::Admin)->sole();
         $this->assertSame(CrmAccess::ACT, CrmAccess::level($admin, 'receipts'));
 
@@ -241,7 +241,7 @@ class DemoSeederTest extends TestCase
         $this->assertGreaterThanOrEqual(1, $counts['waiting']);
         $this->assertGreaterThanOrEqual(1, $counts['short']);
 
-        // Lợi nhuận đầu mối tính được trên dữ liệu mẫu, có lô đủ giá.
+        // Lợi nhuận thương lái tính được trên dữ liệu mẫu, có lô đủ giá.
         $report = app(HubProfitService::class)->report($admin);
         $this->assertGreaterThan(0, $report['summary']['lots_count']);
         $this->assertNotNull($report['summary']['profit']);

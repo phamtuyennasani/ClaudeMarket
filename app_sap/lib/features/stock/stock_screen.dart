@@ -19,7 +19,7 @@ import 'stock_api.dart';
 import 'stock_data.dart';
 import 'widgets/stat_strip.dart';
 
-/// D01 Tồn kho của sạp (`GET /stock`). Kèm I05 (`?demo=empty`) và khung đang tải (`?demo=loading`).
+/// D01 Tồn kho của vựa (`GET /stock`). Kèm I05 (`?demo=empty`) và khung đang tải (`?demo=loading`).
 ///
 /// [openLotId]: mở thẳng `/ton-kho/:lotId` trên tablet thì hiện ngăn chi tiết lô (D02).
 class StockScreen extends ConsumerStatefulWidget {
@@ -125,9 +125,9 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                     Expanded(
                       child: EmptyCardState(
                         icon: AppIcons.package,
-                        title: 'Sạp chưa có lô nào còn hàng',
+                        title: 'Vựa chưa có lô nào còn hàng',
                         message:
-                            'Tồn kho tăng khi sạp nhận hàng theo phiếu của đầu mối, và giảm theo từng đơn bán.',
+                            'Tồn kho tăng khi vựa nhận hàng theo phiếu của thương lái, và giảm theo từng đơn bán.',
                         action: AppButton(
                           label: 'Xem phiếu nhập hàng',
                           icon: AppIcons.truck,
@@ -312,8 +312,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                     Text(_priceText(l), style: sub),
                     Text(
                       l.baoPrice == null
-                          ? 'Chưa có giá báo'
-                          : 'Giá báo ${money(l.baoPrice!)}',
+                          ? 'Chưa có giá cho lái'
+                          : 'Giá cho lái ${money(l.baoPrice!)}',
                       style: sub,
                     ),
                   ],
@@ -439,7 +439,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         TableCol('Ngày nhận', flex: 483),
         TableCol('Còn lại', flex: 352),
         TableCol('Giá bán mặc định', flex: 303),
-        TableCol('Giá báo', flex: 226),
+        TableCol('Giá cho lái', flex: 226),
         TableCol('', flex: 256),
       ],
       rows: rows,

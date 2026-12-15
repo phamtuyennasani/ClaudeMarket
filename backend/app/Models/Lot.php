@@ -56,13 +56,13 @@ class Lot extends Model
         return $this->belongsTo(ReceiptLine::class, 'receipt_line_id');
     }
 
-    /** Số thực nhận sau các lần đầu mối điều chỉnh, theo đơn vị gốc (phần nghìn). */
+    /** Số thực nhận sau các lần thương lái điều chỉnh, theo đơn vị gốc (phần nghìn). */
     public function netReceivedQty(): int
     {
         return $this->received_qty + $this->adjusted_qty;
     }
 
-    /** Giá vốn theo giá báo của một lượng đơn vị gốc, null khi lô chưa có giá báo. */
+    /** Giá vốn theo giá cho lái của một lượng đơn vị gốc, null khi lô chưa có giá cho lái. */
     public function baoCostOf(int $baseMilli): ?int
     {
         if ($this->bao_price === null || $this->unit_base_qty <= 0) {
@@ -73,8 +73,8 @@ class Lot extends Model
     }
 
     /**
-     * Sạp nhập và sửa giá báo được cho tới khi dòng có giá vốn.
-     * Lúc đó nếu chưa có giá báo thì sạp vẫn nhập được lần đầu.
+     * Vựa nhập và sửa giá cho lái được cho tới khi dòng có giá vốn.
+     * Lúc đó nếu chưa có giá cho lái thì vựa vẫn nhập được lần đầu.
      */
     public function isBaoPriceLocked(): bool
     {

@@ -19,7 +19,7 @@ import 'stock_data.dart';
 import 'widgets/stat_strip.dart';
 
 const _changeHint =
-    'Đổi được bất cứ lúc nào khi lô còn hàng. Bán thấp hơn giá báo thì sạp lỗ trên phần đó.';
+    'Đổi được bất cứ lúc nào khi lô còn hàng. Bán thấp hơn giá cho lái thì vựa lỗ trên phần đó.';
 
 /// Chi tiết một lô đang mở ở D02 và giá đang nhập. Giữ bởi [LotEditorNotifier],
 /// dùng chung cho màn điện thoại và ngăn phải tablet.
@@ -173,7 +173,7 @@ class LotEditorNotifier extends Notifier<LotEditor> {
       final warn = belowBao && l.baoPrice != null;
       return (
         message: warn
-            ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá báo ${money(l.baoPrice!)}, sạp lỗ trên phần bán theo giá này.'
+            ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá cho lái ${money(l.baoPrice!)}, vựa lỗ trên phần bán theo giá này.'
             : 'Đã đổi giá bán mặc định $what',
         tone: warn ? ToastTone.warn : ToastTone.success,
       );
@@ -247,7 +247,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           lotUnits(l, d.netReceivedUnits),
           caption: d.adjustedUnits == 0
               ? null
-              : 'đầu mối ${d.adjustedUnits > 0 ? 'thêm' : 'bớt'} ${qty(d.adjustedUnits.abs())}',
+              : 'thương lái ${d.adjustedUnits > 0 ? 'thêm' : 'bớt'} ${qty(d.adjustedUnits.abs())}',
         ),
         StatStripItem('Đã bán', lotUnits(l, d.soldUnits)),
         StatStripItem('Còn lại', lotUnits(l, l.remainingUnits)),
@@ -256,8 +256,10 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
     final box = SummaryBox(
       lines: [
         SummaryLine(
-          'Giá báo',
-          l.baoPrice == null ? 'Chưa có giá báo' : '${money(l.baoPrice!)} $per',
+          'Giá cho lái',
+          l.baoPrice == null
+              ? 'Chưa có giá cho lái'
+              : '${money(l.baoPrice!)} $per',
         ),
         SummaryLine(
           'Giá bán bình quân',
@@ -271,7 +273,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           valueColor: d.shrinkQty > 0 ? AppColors.danger : null,
         ),
         SummaryLine(
-          'Lợi nhuận của sạp trên lô',
+          'Lợi nhuận của vựa trên lô',
           profit == null ? 'Chưa tính được' : money(profit),
           valueColor: profit != null && profit < 0 ? AppColors.danger : null,
         ),
@@ -308,7 +310,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           )
         else if (below)
           FieldHint(
-            'Thấp hơn giá báo ${money(bao)}: bán theo giá này thì sạp lỗ.',
+            'Thấp hơn giá cho lái ${money(bao)}: bán theo giá này thì vựa lỗ.',
             error: true,
           )
         else
@@ -351,7 +353,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
   }
 }
 
-/// Lịch sử đầu mối điều chỉnh tồn trên lô, mới nhất trước.
+/// Lịch sử thương lái điều chỉnh tồn trên lô, mới nhất trước.
 class _AdjustmentHistory extends StatelessWidget {
   const _AdjustmentHistory({required this.detail, required this.tablet});
 
@@ -365,7 +367,7 @@ class _AdjustmentHistory extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle('Đầu mối điều chỉnh tồn', size: tablet ? 15.5 : 15),
+        SectionTitle('Thương lái điều chỉnh tồn', size: tablet ? 15.5 : 15),
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
@@ -479,7 +481,7 @@ class LotDetailScreen extends ConsumerWidget {
         body = const EmptyState(
           icon: AppIcons.package,
           title: 'Không tìm thấy lô',
-          message: 'Lô này đã bán hết hoặc không còn trong tồn kho của sạp.',
+          message: 'Lô này đã bán hết hoặc không còn trong tồn kho của vựa.',
         );
       } else if (editor.error != null) {
         body = LoadErrorView(

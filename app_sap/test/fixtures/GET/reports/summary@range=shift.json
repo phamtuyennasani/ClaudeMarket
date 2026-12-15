@@ -20,6 +20,8 @@
   "orders_count": 6,
   "revenue": 13069800,
   "collected": 11273800,
+  "cash_collected": 9537800,
+  "transfer_collected": 1736000,
   "profit": 1368000,
   "new_debt": 2296000,
   "debt_collected": 500000,
@@ -28,7 +30,9 @@
   "lots_missing_bao_price": 2,
   "paid_at_sale": 10773800,
   "revenue_share": null,
-  "sold": null
+  "sold": null,
+  "spent": 120000,
+  "spent_draft": 120000
  },
  "revenue_by_shift": [
   {
@@ -45,7 +49,8 @@
    "collected": null,
    "shrink_qty": null,
    "shrink_by_unit": null,
-   "profit": 1368000
+   "profit": 1368000,
+   "spent": 120000
   }
  ],
  "profit_by_lot": [
@@ -263,6 +268,9 @@
    "paid_at_sale": 9537800,
    "new_debt": 0,
    "debt_collected": 0,
+   "collected": 9537800,
+   "cash_collected": 9037800,
+   "transfer_collected": 500000,
    "sold_units": null
   },
   {
@@ -276,6 +284,9 @@
    "paid_at_sale": 0,
    "new_debt": 2296000,
    "debt_collected": 0,
+   "collected": 0,
+   "cash_collected": 0,
+   "transfer_collected": 0,
    "sold_units": null
   },
   {
@@ -289,6 +300,9 @@
    "paid_at_sale": 1236000,
    "new_debt": 0,
    "debt_collected": 0,
+   "collected": 1236000,
+   "cash_collected": 0,
+   "transfer_collected": 1236000,
    "sold_units": null
   },
   {
@@ -302,6 +316,9 @@
    "paid_at_sale": 0,
    "new_debt": 0,
    "debt_collected": 500000,
+   "collected": 500000,
+   "cash_collected": 500000,
+   "transfer_collected": 0,
    "sold_units": null
   }
  ],
@@ -310,7 +327,10 @@
   "revenue": 13069800,
   "paid_at_sale": 10773800,
   "new_debt": 2296000,
-  "debt_collected": 500000
+  "debt_collected": 500000,
+  "collected": 11273800,
+  "cash_collected": 9537800,
+  "transfer_collected": 1736000
  },
  "product_options": [
   {

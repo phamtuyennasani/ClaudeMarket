@@ -148,11 +148,11 @@ export type ShiftRow = {
     stall: StallRef | null;
     is_due: boolean;
     can_close: boolean;
-    /** Đầu mối xác nhận ca: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận. */
+    /** Thương lái xác nhận ca: null khi ca còn mở, "pending" khi đã chốt và chờ xác nhận. */
     confirm_status: 'pending' | 'confirmed' | null;
-    /** Tiền sạp phải nộp về đầu mối (tiền báo cáo): tiền đã thu trừ tổng chi của sạp, chụp lúc chốt. */
+    /** Tiền vựa phải nộp về thương lái (tiền báo cáo): tiền đã thu trừ tổng chi của vựa, chụp lúc chốt. */
     due_amount: number | null;
-    /** Tổng các khoản sạp chi trong ca, ghi lúc chốt; ca đang mở là 0. */
+    /** Tổng các khoản vựa chi trong ca, ghi lúc chốt; ca đang mở là 0. */
     expenses_total: number;
     /** Các khoản chi của ca; chỉ có ở trang chi tiết ca. */
     expenses: ShiftExpense[] | null;
@@ -167,7 +167,7 @@ export type ShiftRow = {
 
 export type UnitQty = { unit: string; qty: number };
 
-/** Một khoản sạp chi trong ca: bốc xếp, cước xe, lương hoặc khoản khác do sạp đặt tên. */
+/** Một khoản vựa chi trong ca: bốc xếp, cước xe, lương hoặc khoản khác do vựa đặt tên. */
 export type ShiftExpense = {
     id: number;
     kind: 'loading' | 'freight' | 'wage' | 'other';

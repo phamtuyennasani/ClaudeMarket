@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Trang Nhân viên đầu mối chỉ mở khi chức năng này bật (MARKET_WHOLESALE_STAFF). Tắt thì trả 404
+ * Trang Nhân viên thương lái chỉ mở khi chức năng này bật (MARKET_WHOLESALE_STAFF). Tắt thì trả 404
  * như trang không có, thanh bên và ô tìm chức năng cũng ẩn mục này.
  */
 class EnsureWholesaleStaffEnabled

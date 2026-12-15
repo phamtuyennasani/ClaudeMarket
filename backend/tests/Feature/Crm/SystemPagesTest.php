@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T23 đến T27 Hệ thống qua trình duyệt: thông báo, nhật ký, cài đặt, nhân viên đầu mối và phân quyền.
+ * T23 đến T27 Hệ thống qua trình duyệt: thông báo, nhật ký, cài đặt, nhân viên thương lái và phân quyền.
  */
 class SystemPagesTest extends CrmWebTestCase
 {
@@ -26,7 +26,7 @@ class SystemPagesTest extends CrmWebTestCase
         $this->admin->notify(new MarketNotification('receipt.short', 'Sạp A1 nhận thiếu', 'Phiếu PN-001 thiếu 2 thùng.', ['receipt_id' => 7]));
         $this->admin->notify(new MarketNotification('shift.unclosed', 'Sạp A2 chưa chốt ca', 'Ca ngày 07/12.'));
         $other = $this->makeWholesale('viewer');
-        $other->notify(new MarketNotification('receipt.short', 'Của người khác', 'Không phải của chủ đầu mối.'));
+        $other->notify(new MarketNotification('receipt.short', 'Của người khác', 'Không phải của thương lái.'));
         $otherId = (string) $other->notifications()->firstOrFail()->id;
 
         $this->signIn($this->admin)->get('/notifications')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
@@ -38,7 +38,7 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('sent_count', 0)
             ->where('can_view_sent', true)
             ->where('can_send', true)
-            // Số nhân viên sẽ nhận ở từng sạp, hiện trong hộp xác nhận gửi thông báo chung.
+            // Số nhân viên sẽ nhận ở từng vựa, hiện trong hộp xác nhận gửi thông báo chung.
             ->where('staff_counts.'.$this->stall->id, 1));
 
         $this->getJson('/notifications/recent')->assertOk()->assertJsonPath('unread_count', 2)->assertJsonCount(2, 'data');
@@ -99,7 +99,7 @@ class SystemPagesTest extends CrmWebTestCase
 
         $this->signIn($this->admin)->act('post', '/announcements', [
             'title' => 'Nghỉ chợ ngày 10/12', 'body' => 'Chợ nghỉ một ngày để sửa điện.', 'all_stalls' => true,
-        ])->assertRedirect('/notifications?tab=sent')->assertSessionHas('success', 'Đã gửi thông báo tới 2 nhân viên của 2 sạp.');
+        ])->assertRedirect('/notifications?tab=sent')->assertSessionHas('success', 'Đã gửi thông báo tới 2 nhân viên của 2 vựa.');
 
         $announcement = Announcement::query()->firstOrFail();
         $this->assertTrue($announcement->all_stalls);
@@ -115,8 +115,8 @@ class SystemPagesTest extends CrmWebTestCase
         $this->assertSame(1, $this->notified($this->staff, 'announcement'));
         $this->assertSame(2, $this->notified($this->staffB, 'announcement'));
 
-        // Chọn gửi riêng mà không chọn sạp nào.
-        $this->act('post', '/announcements', ['title' => 'Thiếu sạp', 'body' => 'Không có nơi nhận.', 'all_stalls' => false])
+        // Chọn gửi riêng mà không chọn vựa nào.
+        $this->act('post', '/announcements', ['title' => 'Thiếu vựa', 'body' => 'Không có nơi nhận.', 'all_stalls' => false])
             ->assertSessionHasErrors('stall_ids');
 
         // Một nhân viên Sạp A2 đọc thông báo đầu tiên: số người đã xem tăng lên 1.
@@ -134,7 +134,7 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('announcements.1.title', 'Nghỉ chợ ngày 10/12')
             ->where('announcements.1.all_stalls', true)
             ->where('announcements.1.read_count', 1)
-            ->where('announcements.1.sent_by', 'Chủ đầu mối')
+            ->where('announcements.1.sent_by', 'Thương lái')
             ->where('sent_count', 2));
 
         // Số trên thẻ Thông báo chung đã gửi có cả khi đang đứng ở hộp thư.
@@ -157,9 +157,9 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('staff_counts', null));
         $this->act('post', '/announcements', $payload)->assertForbidden();
 
-        // Người chỉ phụ trách Sạp A2: "tất cả" nghĩa là các sạp trong phạm vi, và không gửi được cho Sạp A1.
+        // Người chỉ phụ trách Sạp A2: "tất cả" nghĩa là các vựa trong phạm vi, và không gửi được cho Sạp A1.
         $scoped = $this->makeWholesale('viewer', [$this->stallB], ['notifications' => 2]);
-        $this->signIn($scoped)->act('post', '/announcements', $payload)->assertSessionHas('success', 'Đã gửi thông báo tới 1 nhân viên của 1 sạp.');
+        $this->signIn($scoped)->act('post', '/announcements', $payload)->assertSessionHas('success', 'Đã gửi thông báo tới 1 nhân viên của 1 vựa.');
         $announcement = Announcement::query()->firstOrFail();
         $this->assertFalse($announcement->all_stalls);
         $this->assertSame([$this->stallB->id], $announcement->stall_ids);
@@ -168,7 +168,7 @@ class SystemPagesTest extends CrmWebTestCase
         $this->act('post', '/announcements', ['all_stalls' => false, 'stall_ids' => [$this->stall->id]] + $payload)->assertSessionHasErrors('stall_ids');
         $this->assertSame(1, Announcement::query()->count());
 
-        // Thông báo chủ đầu mối gửi mọi sạp không hiện với người bị giới hạn sạp.
+        // Thông báo thương lái gửi mọi vựa không hiện với người bị giới hạn vựa.
         $this->signIn($this->admin)->act('post', '/announcements', $payload)->assertSessionHas('success');
         $this->signIn($scoped)->get('/notifications?tab=sent')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('announcements', 1)
@@ -186,7 +186,7 @@ class SystemPagesTest extends CrmWebTestCase
             ->component('crm/activity/Index')
             ->where('logs.data.0.action', 'receipt.cost_price_entered')
             ->where('logs.data.0.action_label', 'Nhập giá vốn')
-            ->where('logs.data.0.user.name', 'Chủ đầu mối')
+            ->where('logs.data.0.user.name', 'Thương lái')
             ->where('logs.data.0.stall.code', 'A2')
             ->where('logs.data.0.before', 'chưa có')
             ->where('logs.data.0.after', '60.000đ')
@@ -218,10 +218,10 @@ class SystemPagesTest extends CrmWebTestCase
         $this->assertNotContains('receipt.cost_price_entered', $actions);
         $this->assertStringNotContainsString('60.000', (string) json_encode($response->inertiaProps('logs'), JSON_UNESCAPED_UNICODE));
 
-        // Dòng về tài khoản đầu mối, cài đặt, nhân viên sạp và số điện thoại của người khác: chỉ chủ đầu mối thấy.
+        // Dòng về tài khoản thương lái, cài đặt, nhân viên vựa và số điện thoại của người khác: chỉ thương lái thấy.
         Activity::log(null, $this->admin, 'team.created', $noCost, [], 'Người mới, 0901555099');
         Activity::log(null, $this->admin, 'settings.updated', null, ['key' => 'video_max_mb'], 'Dung lượng video');
-        Activity::log(null, $this->admin, 'auth.profile_updated', $this->admin, [], 'Chủ đầu mối', 'Chủ, 0901555001', 'Chủ, 0901555002');
+        Activity::log(null, $this->admin, 'auth.profile_updated', $this->admin, [], 'Thương lái', 'Chủ, 0901555001', 'Chủ, 0901555002');
         Activity::log($this->stall->id, $this->admin, 'staff.updated', $this->staff, [], 'Trần Thị Mai', 'Mai, 0935555447', 'Mai, 0935555440');
         $response = $this->get('/activity')->assertOk();
         $actions = collect($response->inertiaProps('logs.data'))->pluck('action');
@@ -248,7 +248,7 @@ class SystemPagesTest extends CrmWebTestCase
         $this->signIn($accountant);
 
         foreach (['/settings', '/team', '/team/'.$accountant->id.'/permissions'] as $url) {
-            $this->get($url)->assertForbidden()->assertSee('Mục này chỉ chủ đầu mối dùng được.');
+            $this->get($url)->assertForbidden()->assertSee('Mục này chỉ thương lái dùng được.');
         }
 
         $this->act('put', '/settings', ['bao_due_days' => 9])->assertForbidden();
@@ -277,7 +277,7 @@ class SystemPagesTest extends CrmWebTestCase
         $this->act('put', '/settings', $data)->assertRedirect('/')->assertSessionHas('success', 'Đã lưu cài đặt.');
         $this->assertSame('05:30', MarketSettings::get('rollover_time'));
         $this->assertSame(3, MarketSettings::int('bao_due_days'));
-        $this->assertDatabaseHas('activity_logs', ['action' => 'settings.updated', 'target' => 'hạn giá báo', 'before_text' => '2', 'after_text' => '3']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'settings.updated', 'target' => 'hạn giá cho lái', 'before_text' => '2', 'after_text' => '3']);
         $this->assertDatabaseCount('activity_logs', 2);
 
         $this->act('put', '/settings', $data)->assertSessionHas('success', 'Cài đặt không có gì thay đổi.');
@@ -347,7 +347,7 @@ class SystemPagesTest extends CrmWebTestCase
             ->component('crm/team/Index')
             ->has('members', 2)
             ->where('members.0.is_owner', true)
-            ->where('members.0.template_label', 'Chủ đầu mối')
+            ->where('members.0.template_label', 'Thương lái')
             ->where('members.1.name', 'Phạm Thị Hoa')
             ->where('members.1.template_label', 'Kế toán')
             ->where('members.1.can_view_cost', true)
@@ -391,11 +391,11 @@ class SystemPagesTest extends CrmWebTestCase
         $this->assertSame([$this->stallB->id], CrmAccess::stallIds($member));
         $this->assertDatabaseHas('activity_logs', ['action' => 'team.permissions_changed', 'subject_id' => $member->id]);
 
-        // Chọn phạm vi riêng mà không chọn sạp nào.
+        // Chọn phạm vi riêng mà không chọn vựa nào.
         $this->act('put', '/team/'.$member->id.'/permissions', ['levels' => [], 'can_view_cost' => false, 'stall_scope' => 'selected', 'stall_ids' => []])
             ->assertSessionHasErrors('stall_ids');
 
-        // Gửi đúng bảng quyền của mẫu Chỉ xem và trả phạm vi về tất cả sạp: nhận lại tên mẫu.
+        // Gửi đúng bảng quyền của mẫu Chỉ xem và trả phạm vi về tất cả vựa: nhận lại tên mẫu.
         $this->act('put', '/team/'.$member->id.'/permissions', [
             'levels' => CrmAccess::TEMPLATES['viewer']['levels'], 'can_view_cost' => false, 'stall_scope' => 'all',
         ])->assertSessionHas('success');
@@ -431,14 +431,14 @@ class SystemPagesTest extends CrmWebTestCase
         $this->signIn($this->admin);
         $password = Str::random(10).'a1';
 
-        // Tài khoản chủ đầu mối không khóa, không đổi quyền, không đặt lại mật khẩu ở trang này.
+        // Tài khoản thương lái không khóa, không đổi quyền, không đặt lại mật khẩu ở trang này.
         $this->act('post', '/team/'.$this->admin->id.'/lock')->assertSessionHas('error');
         $this->act('post', '/team/'.$this->admin->id.'/password', ['password' => $password])->assertSessionHas('error');
         $this->act('put', '/team/'.$this->admin->id.'/permissions', ['levels' => [], 'can_view_cost' => false, 'stall_scope' => 'all'])->assertSessionHas('error');
         $this->assertTrue($this->admin->refresh()->is_active);
         $this->assertTrue($this->admin->isOwner());
 
-        // Nhân viên sạp không phải đối tượng của trang Nhân viên đầu mối.
+        // Nhân viên vựa không phải đối tượng của trang Nhân viên thương lái.
         $this->act('post', '/team/'.$this->staff->id.'/lock')->assertNotFound();
         $this->get('/team/'.$this->staff->id.'/permissions')->assertNotFound();
         $this->assertTrue($this->staff->refresh()->is_active);

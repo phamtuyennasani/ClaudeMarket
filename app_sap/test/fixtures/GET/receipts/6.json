@@ -34,8 +34,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 95000
+    "media": []
    },
    {
     "id": 16,
@@ -56,8 +55,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 340000
+    "media": []
    },
    {
     "id": 17,
@@ -78,8 +76,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 12000
+    "media": []
    },
    {
     "id": 18,
@@ -100,8 +97,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 160000
+    "media": []
    },
    {
     "id": 19,
@@ -122,8 +118,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 280000
+    "media": []
    },
    {
     "id": 20,
@@ -144,8 +139,7 @@
     "lot_id": null,
     "bao_price": null,
     "bao_price_locked": false,
-    "media": [],
-    "suggested_default_sale_price": 6000
+    "media": []
    }
   ]
  }

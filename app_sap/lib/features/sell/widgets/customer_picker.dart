@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/format.dart';
 import '../../../core/layout.dart';
@@ -12,11 +11,13 @@ import '../../../data/order_draft.dart';
 import '../../../data/session.dart' show formatPhone;
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
+import '../../../widgets/customer_avatar.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/inputs.dart';
 import '../../../widgets/load_more.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
+import '../../customers/add_customer_sheet.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
 
@@ -49,9 +50,11 @@ Future<void> showCustomerPicker(BuildContext context) {
 
 /// Ô tìm khách, dòng "Khách lẻ", các khách sỉ (`GET /customers?filter=all`, tải theo trang)
 /// và nút "Thêm khách sỉ". Bấm một dòng thì đặt khách cho đơn đang tạo rồi gọi [onPicked].
+/// "Thêm khách sỉ" mở hộp Thêm khách ngay trên màn này; thêm xong thì khách mới được đặt luôn
+/// cho đơn đang tạo, không phải tìm và chọn lại.
 ///
 /// Cuộn gần tới cuối thì tải trang sau ([sellCustomersProvider]). Tìm tại chỗ trên các trang
-/// đã tải (tên không dấu, số điện thoại); sạp còn khách chưa tải về thì tìm thêm trên máy chủ
+/// đã tải (tên không dấu, số điện thoại); vựa còn khách chưa tải về thì tìm thêm trên máy chủ
 /// bằng `q` sau khi ngừng gõ 300 ms, kết quả đó cũng tải theo trang.
 ///
 /// Đặt trong một khung cuộn dọc (thân hộp thoại của `showAppModal`, hoặc màn Chọn khách).
@@ -92,10 +95,28 @@ class _CustomerPickerBodyState extends ConsumerState<CustomerPickerBody> {
     widget.onPicked();
   }
 
-  void _addCustomer() {
-    final router = GoRouter.of(context);
+  Future<void> _addCustomer() async {
+    final added = await showAddCustomer(context);
+    if (added == null || !mounted) return;
+    ref
+        .read(orderDraftProvider.notifier)
+        .setCustomer(
+          DraftCustomer(
+            id: added.id,
+            name: added.name,
+            initials: added.initials,
+            phone: added.phone,
+            debt: added.debt,
+            imageUrl: added.imageUrl,
+          ),
+        );
+    showToast(
+      context,
+      added.isLocal
+          ? 'Mất mạng: đã ghi khách ${added.name} trên máy và chọn cho đơn này. Có mạng app tự gửi.'
+          : 'Đã thêm khách ${added.name} và chọn cho đơn này',
+    );
     widget.onPicked();
-    router.push('/khach/them');
   }
 
   @override
@@ -310,7 +331,7 @@ class _CustomerRow extends StatelessWidget {
         height: tablet ? 62 : 60,
         child: Row(
           children: [
-            InitialsAvatar(customerInitials(c), size: 38),
+            CustomerAvatar(initials: customerInitials(c), url: c.imageUrl),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

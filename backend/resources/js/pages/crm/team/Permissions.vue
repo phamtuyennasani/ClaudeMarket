@@ -16,7 +16,7 @@ import { dateTime, phone } from '@/lib/format';
 import { IconAlert, IconCheck, IconShield } from '@/lib/icons';
 import type { AccountRow } from '@/types';
 
-// T27 Phân quyền một nhân viên đầu mối: phạm vi sạp, quyền giá vốn và mức quyền từng chức năng.
+// T27 Phân quyền một nhân viên thương lái: phạm vi vựa, quyền giá vốn và mức quyền từng chức năng.
 type Feature = {
     key: string;
     group: string;
@@ -44,7 +44,7 @@ const props = defineProps<{
 
 useCrumbs(() => [
     { title: 'Hệ thống' },
-    { title: 'Nhân viên đầu mối', href: '/team' },
+    { title: 'Nhân viên thương lái', href: '/team' },
     { title: props.member.name },
 ]);
 
@@ -178,12 +178,12 @@ async function save() {
             { label: 'Được thao tác', value: `${summary.value.act} mục` },
             { label: 'Chỉ xem', value: `${summary.value.view} mục` },
             {
-                label: 'Phạm vi sạp',
+                label: 'Phạm vi vựa',
                 value:
                     form.scope === 'all'
-                        ? 'Tất cả sạp'
+                        ? 'Tất cả vựa'
                         : chosenStalls.value.map((s) => s.name).join(', ') ||
-                          'Chưa chọn sạp nào',
+                          'Chưa chọn vựa nào',
             },
             {
                 label: 'Giá vốn',
@@ -232,7 +232,7 @@ const LEVELS = [
 
     <PageHeader
         :title="`Phân quyền: ${member.name}`"
-        :description="`Nhân viên đầu mối, đăng nhập bằng số ${phone(member.phone)}. Quyền mới áp dụng ngay sau khi lưu.`"
+        :description="`Nhân viên thương lái, đăng nhập bằng số ${phone(member.phone)}. Quyền mới áp dụng ngay sau khi lưu.`"
     >
         <Link href="/team" class="crm-btn crm-btn-secondary">Hủy</Link>
         <button
@@ -325,9 +325,9 @@ const LEVELS = [
 
             <section data-tour="perm-scope" class="crm-panel">
                 <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
-                    <h2 class="crm-panel-title">Phạm vi sạp</h2>
+                    <h2 class="crm-panel-title">Phạm vi vựa</h2>
                     <span class="text-xs text-ink-3">
-                        chỉ thấy số liệu của sạp được chọn
+                        chỉ thấy số liệu của vựa được chọn
                     </span>
                 </div>
                 <div class="flex flex-col gap-1 px-5 pb-[18px]">
@@ -335,7 +335,7 @@ const LEVELS = [
                         class="flex h-[34px] cursor-pointer items-center gap-2 text-ink"
                     >
                         <input v-model="form.scope" type="radio" value="all" />
-                        Tất cả sạp, kể cả sạp tạo sau này
+                        Tất cả vựa, kể cả vựa tạo sau này
                     </label>
                     <label
                         class="flex h-[34px] cursor-pointer items-center gap-2 text-ink"
@@ -345,7 +345,7 @@ const LEVELS = [
                             type="radio"
                             value="selected"
                         />
-                        Chỉ các sạp được chọn
+                        Chỉ các vựa được chọn
                     </label>
                     <div
                         v-if="form.scope === 'selected'"
@@ -383,8 +383,8 @@ const LEVELS = [
                         gồm
                         {{
                             form.scope === 'selected'
-                                ? `${chosenStalls.length} sạp này`
-                                : 'mọi sạp'
+                                ? `${chosenStalls.length} vựa này`
+                                : 'mọi vựa'
                         }}. Sản phẩm và nhà cung cấp là danh mục chung.
                     </p>
                 </div>
@@ -392,7 +392,7 @@ const LEVELS = [
 
             <section class="crm-panel">
                 <h2 class="crm-panel-title px-5 py-3.5">
-                    Giá vốn và lợi nhuận đầu mối
+                    Giá vốn và lợi nhuận thương lái
                 </h2>
                 <div class="flex flex-col gap-3 px-5 pb-[18px]">
                     <div class="flex items-center gap-3">
@@ -418,7 +418,7 @@ const LEVELS = [
                     </div>
                     <p class="text-[12.5px] text-ink-3">
                         <template v-if="form.cost">
-                            Đang bật: thấy cột giá vốn và lợi nhuận đầu mối ở
+                            Đang bật: thấy cột giá vốn và lợi nhuận thương lái ở
                             các trang được xem, nhập được giá vốn trên phiếu, và
                             cấp được hai mục Công nợ nhà cung cấp, Lợi nhuận đầu
                             mối.
@@ -548,7 +548,8 @@ const LEVELS = [
                     </span>
                     <span class="text-ink-3">
                         Tổng quan luôn hiện, chỉ gồm các khối thuộc mục được
-                        xem. Nhân viên đầu mối và Cài đặt chỉ chủ đầu mối dùng.
+                        xem. Nhân viên thương lái và Cài đặt chỉ thương lái
+                        dùng.
                     </span>
                 </div>
             </section>

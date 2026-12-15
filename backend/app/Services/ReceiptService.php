@@ -14,6 +14,7 @@ use App\Support\MarketSettings;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ReceiptService
 {
@@ -23,11 +24,11 @@ class ReceiptService
     ) {}
 
     /**
-     * Sạp cập nhật đã nhận hàng một lần cho cả phiếu. Tồn tăng ngay theo số thực nhận;
-     * nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Sau đó sạp không sửa lại được.
+     * Vựa cập nhật đã nhận hàng một lần cho cả phiếu. Tồn tăng ngay theo số thực nhận;
+     * nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Sau đó vựa không sửa lại được.
      *
-     * $revision là số phiên bản phiếu lúc sạp mở màn kiểm hàng: đầu mối sửa phiếu sau đó thì không ghi nhận.
-     * $onBehalf bật khi đầu mối nhận hàng thay sạp trên CRM.
+     * $revision là số phiên bản phiếu lúc vựa mở màn kiểm hàng: thương lái sửa phiếu sau đó thì không ghi nhận.
+     * $onBehalf bật khi thương lái nhận hàng thay vựa trên CRM.
      *
      * @param  array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null, note?: string|null}>  $lines
      */
@@ -45,7 +46,7 @@ class ReceiptService
             $receipt = $this->lockReceipt($stall, $receiptId, hideDraft: ! $onBehalf);
 
             if ($receipt->status === ReceiptStatus::Cancelled) {
-                throw DomainException::conflict('Đầu mối đã hủy phiếu này.', 'RECEIPT_CANCELLED');
+                throw DomainException::conflict('Thương lái đã hủy phiếu này.', 'RECEIPT_CANCELLED');
             }
 
             if ($receipt->status !== ReceiptStatus::Waiting) {
@@ -56,7 +57,7 @@ class ReceiptService
 
             if ($revision !== null && $revision !== $receipt->revision) {
                 throw DomainException::conflict(
-                    'Đầu mối vừa sửa phiếu này. Hãy xem lại các dòng đã đổi rồi cập nhật lại.',
+                    'Thương lái vừa sửa phiếu này. Hãy xem lại các dòng đã đổi rồi cập nhật lại.',
                     'RECEIPT_CHANGED',
                     ['revision' => $receipt->revision],
                 );
@@ -82,15 +83,9 @@ class ReceiptService
             foreach ($receiptLines as $line) {
                 $in = $input->get($line->id);
                 $received = min(max(Qty::milli($in['received_qty']), 0), $line->expected_qty);
+                // Giá bán mặc định không bắt buộc: vựa gõ thì lấy giá vựa, không thì giữ giá đầu
+                // mối nhập sẵn trên phiếu. Cả hai trống thì lô chưa có giá, lúc bán vựa nhập giá tay.
                 $price = isset($in['default_sale_price']) ? (int) $in['default_sale_price'] : $line->default_sale_price;
-
-                if ($received > 0 && ($price === null || $price <= 0)) {
-                    throw DomainException::invalid(
-                        sprintf('%s: chưa có giá bán mặc định.', $line->product->name),
-                        'DEFAULT_PRICE_REQUIRED',
-                        ['line_id' => $line->id],
-                    );
-                }
 
                 $line->forceFill([
                     'received_qty' => $received,
@@ -110,7 +105,7 @@ class ReceiptService
                         'stall_id' => $stall->id,
                         'product_id' => $line->product_id,
                         'supplier_id' => $line->supplier_id,
-                        // Đầu mối có thể đã nhập sẵn giá báo và giá vốn lúc lập phiếu.
+                        // Thương lái có thể đã nhập sẵn giá cho lái và giá vốn lúc lập phiếu.
                         'bao_price' => $line->bao_price,
                         'bao_price_set_at' => $line->bao_price === null ? null : $now,
                         'cost_price' => $line->cost_price,
@@ -149,16 +144,24 @@ class ReceiptService
                     'line_id' => $l->id,
                     'expected_qty' => Qty::num($l->expected_qty),
                     'received_qty' => Qty::num($l->received_qty),
+                    'note' => $l->stall_note,
                 ], $short),
-            ], $receipt->code, 'Chờ sạp nhận hàng', $short === [] ? 'Đã nhận hàng' : 'Nhận thiếu hàng, '.count($short).' dòng');
+            ], $receipt->code, 'Chờ vựa nhận hàng', $short === [] ? 'Đã nhận hàng' : 'Nhận thiếu hàng, '.count($short).' dòng');
+
+            // Ghi chú vựa gửi cho các dòng thiếu, kèm vào thông báo để thương lái biết lý do.
+            $shortNotes = collect($short)
+                ->filter(fn (ReceiptLine $l): bool => $l->stall_note !== null && $l->stall_note !== '')
+                ->map(fn (ReceiptLine $l): string => $l->product->name.': '.$l->stall_note)
+                ->implode('; ');
 
             $this->notifyWholesaler(
                 $stall,
                 $short === [] ? 'receipt.received' : 'receipt.short',
-                $short === [] ? 'Sạp đã nhận đủ hàng' : 'Sạp nhận thiếu hàng',
+                $short === [] ? 'Vựa đã nhận đủ hàng' : 'Vựa nhận thiếu hàng',
                 sprintf('%s, %s: %s.', $receipt->code, $stall->name, $short === []
                     ? 'nhận đủ '.$receiptLines->count().' dòng'
-                    : 'thiếu '.count($short).' trên '.$receiptLines->count().' dòng, chờ xác nhận'),
+                    : 'thiếu '.count($short).' trên '.$receiptLines->count().' dòng, chờ xác nhận')
+                    .($shortNotes === '' ? '' : ' Ghi chú của vựa: '.Str::limit($shortNotes, 300).'.'),
                 ['receipt_id' => $receipt->id, 'stall_id' => $stall->id],
             );
 
@@ -167,7 +170,7 @@ class ReceiptService
     }
 
     /**
-     * Sạp nhập giá báo về đầu mối theo quy cách nhập. Dòng đầu mối đã chốt thì bị khóa.
+     * Vựa về giá cho thương lái theo quy cách nhập. Dòng thương lái đã chốt thì bị khóa.
      *
      * @param  array<int, array{line_id: int, bao_price: int}>  $lines
      */
@@ -179,8 +182,8 @@ class ReceiptService
             if (! in_array($receipt->status, [ReceiptStatus::Short, ReceiptStatus::Received], true)) {
                 throw DomainException::conflict(
                     in_array($receipt->status, [ReceiptStatus::Draft, ReceiptStatus::Waiting], true)
-                        ? 'Phiếu chưa nhận hàng nên chưa nhập giá báo được.'
-                        : 'Phiếu đã đóng, giá báo chỉ đầu mối sửa.',
+                        ? 'Phiếu chưa nhận hàng nên chưa về giá cho lái được.'
+                        : 'Phiếu đã đóng, giá cho lái chỉ thương lái sửa.',
                     'RECEIPT_BAO_PRICE_CLOSED',
                     ['status' => $receipt->status->value],
                 );
@@ -212,7 +215,7 @@ class ReceiptService
 
                 if ($lot->isBaoPriceLocked()) {
                     throw DomainException::conflict(
-                        sprintf('%s: đầu mối đã nhập giá vốn nên giá báo bị khóa, chỉ đầu mối sửa.', $lot->product->name),
+                        sprintf('%s: thương lái đã nhập giá vốn nên giá cho lái bị khóa, chỉ thương lái sửa.', $lot->product->name),
                         'BAO_PRICE_LOCKED',
                         ['line_id' => (int) $line['line_id']],
                     );
@@ -240,7 +243,7 @@ class ReceiptService
                     ['code' => $receipt->code, 'changes' => $changes],
                     $receipt->code.', '.count($changes).' dòng',
                     null,
-                    'Nhập giá báo '.count($changes).' dòng',
+                    'Về giá cho lái '.count($changes).' dòng',
                 );
 
                 $left = $lots->filter(fn (Lot $lot): bool => $lot->bao_price === null)->count();
@@ -248,8 +251,8 @@ class ReceiptService
                 $this->notifyWholesaler(
                     $stall,
                     'receipt.bao_prices',
-                    'Sạp đã nhập giá báo',
-                    sprintf('%s, %s: nhập %d dòng, %s.', $receipt->code, $stall->name, count($changes), $left === 0 ? 'đã đủ giá báo' : 'còn '.$left.' dòng chưa có'),
+                    'Vựa đã về giá cho lái',
+                    sprintf('%s, %s: nhập %d dòng, %s.', $receipt->code, $stall->name, count($changes), $left === 0 ? 'đã đủ giá cho lái' : 'còn '.$left.' dòng chưa có'),
                     ['receipt_id' => $receipt->id, 'stall_id' => $stall->id],
                 );
             }
@@ -262,7 +265,7 @@ class ReceiptService
     {
         $receipt = Receipt::query()->where('stall_id', $stall->id)->whereKey($receiptId)->lockForUpdate()->first();
 
-        // Phiếu nháp chưa gửi thì với sạp coi như chưa có, giống lúc xem phiếu.
+        // Phiếu nháp chưa gửi thì với vựa coi như chưa có, giống lúc xem phiếu.
         if ($receipt === null || ($hideDraft && $receipt->status === ReceiptStatus::Draft)) {
             throw new DomainException('Không tìm thấy phiếu nhập này.', 'RECEIPT_NOT_FOUND', 404);
         }

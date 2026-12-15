@@ -70,7 +70,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           showToast(
             context,
             'Máy đang chặn thông báo của app. Vào Cài đặt của máy, Ứng dụng, '
-            'Sạp Rau Củ, Thông báo để cho phép.',
+            'Nông Sản Số, Thông báo để cho phép.',
             tone: ToastTone.info,
           );
         case PushToggleResult.notSaved:
@@ -269,7 +269,7 @@ class _Avatar extends ConsumerWidget {
   }
 }
 
-/// Tên, số đăng nhập và bảng Sạp / Máy này / Máy khác, mỗi máy khác có nút đăng xuất.
+/// Tên, số đăng nhập và bảng Vựa / Máy này / Máy khác, mỗi máy khác có nút đăng xuất.
 class _ProfileCard extends ConsumerWidget {
   const _ProfileCard({
     required this.tablet,
@@ -324,7 +324,7 @@ class _ProfileCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _InfoLine('Sạp', s.stallName),
+              _InfoLine('Vựa', s.stallName),
               const HDivider(),
               _InfoLine(
                 'Máy này',
@@ -494,7 +494,7 @@ class _BiometricBox extends StatelessWidget {
   }
 }
 
-/// "Nhận thông báo đẩy" với công tắc: bật thì phiếu nhập mới, giá báo, chốt ca... hiện lên màn
+/// "Nhận thông báo đẩy" với công tắc: bật thì phiếu nhập mới, giá cho lái, chốt ca... hiện lên màn
 /// hình máy ngay cả lúc app đang tắt; tắt thì chỉ xem trong mục Thông báo.
 /// Điện thoại: thẻ riêng. Tablet: khối viền nhạt trong thẻ thông tin.
 class _PushBox extends ConsumerWidget {
@@ -538,8 +538,8 @@ class _PushBox extends ConsumerWidget {
                           'hiện lên màn hình.'
                     : push.blocked
                     ? 'Máy đang chặn thông báo của app. Cho phép trong Cài đặt của '
-                          'máy, Ứng dụng, Sạp Rau Củ, Thông báo.'
-                    : 'Đang bật. Phiếu nhập mới, giá báo, chốt ca hiện ngay trên '
+                          'máy, Ứng dụng, Nông Sản Số, Thông báo.'
+                    : 'Đang bật. Phiếu nhập mới, giá cho lái, chốt ca hiện ngay trên '
                           '$device này.',
                 style: AppText.s(
                   12.5,
@@ -589,7 +589,7 @@ class _AppearanceBox extends ConsumerWidget {
     final value = ref.watch(appearanceProvider);
     final hint = switch (value) {
       AppAppearance.light => 'Nền sáng, dễ đọc ngoài trời.',
-      AppAppearance.dark => 'Nền tối, đỡ chói khi trời tối hoặc trong sạp.',
+      AppAppearance.dark => 'Nền tối, đỡ chói khi trời tối hoặc trong vựa.',
       AppAppearance.system =>
         'Theo chế độ sáng, tối của máy, đang '
             '${AppColors.isDark ? 'tối' : 'sáng'}.',
@@ -898,7 +898,7 @@ class _PasswordCardState extends State<_PasswordCard> {
           ),
           SizedBox(height: tablet ? 13.5 : 12),
           Text(
-            'Quên mật khẩu thì báo chủ đầu mối để đặt lại.',
+            'Quên mật khẩu thì báo thương lái để đặt lại.',
             style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
           ),
         ],

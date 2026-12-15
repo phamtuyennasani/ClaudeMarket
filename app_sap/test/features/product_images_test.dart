@@ -82,7 +82,7 @@ void main() {
           (d) => d['data']['lines'] as List,
         ),
         (
-          'C04 nhập giá báo',
+          'C04 về giá cho lái',
           '/nhan-hang/5/gia-bao',
           'GET/receipts/5/bao-prices',
           (d) => d['data']['lines'] as List,

@@ -150,7 +150,7 @@ class SaleEditReturnTest extends MarketTestCase
         $this->assertSame(60000, $this->remaining('Cà tím'));
         $this->assertSame(120000, $this->remaining('Su su'));
 
-        // Sạp vẫn giữ đúng 1.000.000đ khách đưa: 340.000đ của đơn và 660.000đ trả nợ cũ.
+        // Vựa vẫn giữ đúng 1.000.000đ khách đưa: 340.000đ của đơn và 660.000đ trả nợ cũ.
         $this->getJson('/api/v1/shifts/current')->assertOk()
             ->assertJsonPath('stats.collected', 1000000)
             ->assertJsonPath('stats.debt_collected', 660000);

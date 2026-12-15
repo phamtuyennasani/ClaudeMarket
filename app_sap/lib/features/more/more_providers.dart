@@ -16,29 +16,33 @@ import 'more_api.dart';
 // Thông báo (G02)
 // ---------------------------------------------------------------------------
 
-/// Hộp thư của màn Thông báo (`GET /notifications`): trang đầu khi mở màn, trang sau khi
-/// cuộn gần tới cuối.
-final noticesProvider =
-    NotifierProvider.autoDispose<NoticesNotifier, Paged<NoticePage>>(
-      NoticesNotifier.new,
-    );
+/// Hộp thư của một thẻ ở màn Thông báo (`GET /notifications?unread=1|read=1`): trang đầu khi
+/// mở màn, trang sau khi cuộn gần tới cuối.
+final noticesProvider = NotifierProvider.autoDispose
+    .family<NoticesNotifier, Paged<NoticePage>, NoticeTab>(NoticesNotifier.new);
 
 class NoticesNotifier extends Notifier<Paged<NoticePage>>
     with PagedLoader<NoticePage> {
+  NoticesNotifier(this.tab);
+
+  final NoticeTab tab;
+
   @override
   Paged<NoticePage> build() => firstLoad();
 
   @override
-  Future<NoticePage> fetchPage(int page) => fetchNotices(page: page);
+  Future<NoticePage> fetchPage(int page) => fetchNotices(page: page, tab: tab);
 
   /// Thông báo đã đánh dấu đọc trên máy này. Bấm thông báo đẩy thì màn Thông báo đánh dấu đọc ngay,
   /// lúc danh sách còn đang tải: danh sách về sau có thể vẫn ghi chưa đọc vì máy chủ chưa kịp ghi nhận.
   final _readHere = <String>{};
 
-  /// Số chưa đọc máy chủ vừa trả: nút Thêm / Thông báo của thanh điều hướng theo số này.
+  /// Số chưa xem máy chủ vừa trả cho thẻ Chưa xem: nút Thêm / Thông báo của thanh điều hướng
+  /// theo số này (thẻ Đã xem không đổi số, để hai thẻ không giành nhau).
   /// Thông báo vừa đọc trên máy mà danh sách còn ghi chưa đọc thì sửa lại trước.
   @override
   void onLoaded(NoticePage data) {
+    if (tab != NoticeTab.unread) return;
     final stale = [
       for (final n in data.items)
         if (!n.read && _readHere.contains(n.id)) n.id,
@@ -53,10 +57,11 @@ class NoticesNotifier extends Notifier<Paged<NoticePage>>
         );
   }
 
-  /// Đánh dấu [n] đã đọc (`POST /notifications/{id}/read`).
-  /// Đổi ngay trên màn, không chờ máy chủ trả lời; lỗi thì lần tải sau sẽ hiện lại là chưa đọc.
-  void markRead(AppNotice n) {
-    if (n.read) return;
+  /// Đánh dấu [n] đã xem (`POST /notifications/{id}/read`).
+  /// Đổi ngay trên màn, không cần chờ; Future xong khi máy chủ đã ghi (`true`) hoặc lỗi (`false`,
+  /// lần tải sau sẽ hiện lại là chưa xem). Thông báo đã xem từ trước thì trả `false` ngay.
+  Future<bool> markRead(AppNotice n) {
+    if (n.read) return Future.value(false);
     _readHere.add(n.id);
     // Lấy trước: màn mở chứng từ ngay sau lệnh này nên provider có thể đã đóng lúc máy chủ trả lời.
     final session = ref.read(sessionProvider.notifier);
@@ -65,19 +70,20 @@ class NoticesNotifier extends Notifier<Paged<NoticePage>>
         ref.read(sessionProvider).unreadNotifications;
     replaceData((data) => data.withRead(n.id));
     session.setBadges(notificationsUnread: math.max(0, unread - 1));
-    unawaited(
-      markNoticeRead(n.id).then(
-        (count) => session.setBadges(notificationsUnread: count),
-        onError: (Object _) {},
-      ),
-    );
+    return markNoticeRead(n.id).then((count) {
+      session.setBadges(notificationsUnread: count);
+      return true;
+    }, onError: (Object _) => false);
   }
 
-  /// "Đánh dấu đã đọc hết" (`POST /notifications/read-all`). Lỗi thì ném ra để màn báo.
+  /// "Đánh dấu đã xem hết" (`POST /notifications/read-all`). Lỗi thì ném ra để màn báo.
+  /// Thẻ Chưa xem thành trống ngay; thẻ Đã xem thì màn tải lại.
   Future<void> readAll() async {
     await markAllNoticesRead();
     if (!ref.mounted) return;
-    replaceData((data) => data.allRead());
+    replaceData(
+      (data) => tab == NoticeTab.unread ? data.emptied() : data.allRead(),
+    );
     ref.read(sessionProvider.notifier).setBadges(notificationsUnread: 0);
   }
 }
@@ -141,7 +147,7 @@ class ReportsState {
   );
 }
 
-/// Báo cáo của sạp (`GET /reports/summary`) cho một lần mở màn Báo cáo.
+/// Báo cáo của vựa (`GET /reports/summary`) cho một lần mở màn Báo cáo.
 final reportsProvider = NotifierProvider.autoDispose
     .family<ReportsNotifier, ReportsState, ReportsArgs>(ReportsNotifier.new);
 

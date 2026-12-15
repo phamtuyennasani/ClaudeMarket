@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Kiểm quyền theo chức năng: crm.can:receipts (xem), crm.can:receipts,act (thao tác),
- * crm.can:owner (chỉ chủ đầu mối).
+ * crm.can:owner (chỉ thương lái).
  *
  * Không đủ quyền thì dừng với 403 kèm lý do. Mở trang (gõ đường dẫn, tải lại) thì hiện trang 403
  * (resources/views/errors/403.blade.php); bấm chuyển trang hay gửi form trong CRM thì bootstrap/app.php
@@ -38,12 +38,12 @@ class EnsureCrmAccess
     public static function reason(User $user, string $feature, string $need = 'view'): string
     {
         $def = CrmAccess::FEATURES[$feature] ?? null;
-        $ask = ' Nếu cần dùng, báo chủ đầu mối cấp thêm quyền.';
+        $ask = ' Nếu cần dùng, báo thương lái cấp thêm quyền.';
 
         return match (true) {
-            $feature === 'owner' => 'Mục này chỉ chủ đầu mối dùng được.',
+            $feature === 'owner' => 'Mục này chỉ thương lái dùng được.',
             $def === null => 'Tài khoản của bạn chưa được cấp quyền ở mục này.'.$ask,
-            ($def['cost'] ?? false) && ! CrmAccess::seesCost($user) => $def['label'].' cần quyền xem giá vốn và lợi nhuận đầu mối.'.$ask,
+            ($def['cost'] ?? false) && ! CrmAccess::seesCost($user) => $def['label'].' cần quyền xem giá vốn và lợi nhuận thương lái.'.$ask,
             $need === 'act' && CrmAccess::canView($user, $feature) => 'Tài khoản của bạn chỉ được xem ở mục '.$def['label'].', chưa được thao tác.'.$ask,
             default => 'Tài khoản của bạn chưa được cấp quyền ở mục '.$def['label'].'.'.$ask,
         };

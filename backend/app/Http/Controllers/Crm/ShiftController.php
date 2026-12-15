@@ -24,7 +24,7 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** T10 Ca và chốt ca, H11 Chốt ca thay, T11 Chi tiết ca và đầu mối xác nhận ca. */
+/** T10 Ca và chốt ca, H11 Chốt ca thay, T11 Chi tiết ca và thương lái xác nhận ca. */
 class ShiftController extends CrmController
 {
     public function __construct(
@@ -75,7 +75,7 @@ class ShiftController extends CrmController
         $shrink = $this->shrinkCounts(array_values(array_unique([...array_map(fn (Shift $s): int => $s->id, $page->items()), ...$closedIds])));
 
         return Inertia::render('crm/shifts/Index', [
-            // Giờ CRM bắt đầu báo sạp chưa chốt ca, hiện trong câu mô tả đầu trang.
+            // Giờ CRM bắt đầu báo vựa chưa chốt ca, hiện trong câu mô tả đầu trang.
             'alert_time' => MarketSettings::get('close_alert_time'),
             'summary' => [
                 'open_count' => $open->count(),
@@ -90,10 +90,10 @@ class ShiftController extends CrmController
                     'shrink_qty' => Qty::num((int) $closedToday->sum('shrink_qty')),
                     'shrink_units' => self::unitTotals($shrink->whereIn('shift_id', $closedIds)),
                 ],
-                // Ca đã chốt, chờ đầu mối nhận tiền và xác nhận.
+                // Ca đã chốt, chờ thương lái nhận tiền và xác nhận.
                 'pending' => [
                     'count' => (clone $pending)->count(),
-                    // Tiền phải nộp của mỗi ca là tiền đã thu trừ tổng chi của sạp.
+                    // Tiền phải nộp của mỗi ca là tiền đã thu trừ tổng chi của vựa.
                     'due_amount' => (int) (clone $pending)->sum('collected') - (int) (clone $pending)->sum('expenses_total'),
                     'oldest' => $pendingOldest === null ? null : substr((string) $pendingOldest, 0, 10),
                 ],
@@ -113,7 +113,7 @@ class ShiftController extends CrmController
 
         $stats = $this->metrics->forShift($shift);
 
-        // Bán ròng và lợi nhuận sạp theo từng lô trong ca. Lô chưa có giá báo thì lợi nhuận để trống.
+        // Bán ròng và lợi nhuận vựa theo từng lô trong ca. Lô chưa có giá cho lái thì lợi nhuận để trống.
         $rows = $this->metrics->lotRows([$shift->id]);
         $lots = Lot::query()->whereIn('id', array_column($rows, 'lot_id'))->with('product')->get()->keyBy('id');
 
@@ -139,9 +139,9 @@ class ShiftController extends CrmController
     }
 
     /**
-     * H11 Chốt ca thay sạp. Không gửi dòng nào thì lấy tồn trên sổ làm số chốt, tức không có hao hụt.
+     * H11 Chốt ca thay vựa. Không gửi dòng nào thì lấy tồn trên sổ làm số chốt, tức không có hao hụt.
      * Có gửi thì mỗi lô còn hàng phải có số trên sổ đã thấy và số đếm, lô hao hụt phải kèm ghi chú.
-     * Các khoản sạp chi trong ca (sạp báo cho đầu mối) ghi giống chốt ca trên app.
+     * Các khoản vựa chi trong ca (vựa báo cho thương lái) ghi giống chốt ca trên app.
      */
     public function close(Request $request, Shift $shift): RedirectResponse
     {
@@ -155,7 +155,7 @@ class ShiftController extends CrmController
             'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.counted_qty' => ['required', 'numeric', 'min:0'],
             'lines.*.note' => ['nullable', 'string', 'max:500'],
-            // Các khoản sạp chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
+            // Các khoản vựa chi trong ca. Khoản cố định để 0 thì bỏ qua; khoản khác (other) phải có tên.
             'expenses' => ['nullable', 'array', 'max:50'],
             'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
             'expenses.*.name' => ['nullable', 'required_if:expenses.*.kind,other', 'string', 'max:100'],
@@ -165,7 +165,7 @@ class ShiftController extends CrmController
 
         $stall = $shift->stall()->firstOrFail();
         if (! $shift->isOpen() || $this->shifts->current($stall)->id !== $shift->id) {
-            throw DomainException::conflict('Ca này đã được chốt. Tải lại trang để xem ca đang mở của sạp.', 'SHIFT_ALREADY_CLOSED');
+            throw DomainException::conflict('Ca này đã được chốt. Tải lại trang để xem ca đang mở của vựa.', 'SHIFT_ALREADY_CLOSED');
         }
 
         $lines = $data['lines'] ?? null;
@@ -183,7 +183,7 @@ class ShiftController extends CrmController
     }
 
     /**
-     * Đầu mối xác nhận ca đã chốt: nhập tiền thực nhận, khác tiền phải nộp thì bắt buộc ghi chú.
+     * Thương lái xác nhận ca đã chốt: nhập tiền thực nhận, khác tiền phải nộp thì bắt buộc ghi chú.
      * Số liệu của ca không đổi; tồn lệch thì lập phiếu điều chỉnh tồn riêng.
      */
     public function confirm(Request $request, Shift $shift): RedirectResponse
@@ -202,7 +202,7 @@ class ShiftController extends CrmController
         return back()->with('success', sprintf(
             'Đã xác nhận ca ngày %s của %s.',
             $shift->work_date->format('d/m'),
-            $shift->stall()->value('name') ?? 'sạp',
+            $shift->stall()->value('name') ?? 'vựa',
         ));
     }
 
@@ -219,7 +219,7 @@ class ShiftController extends CrmController
             $data['collected'] = $live['collected'];
         }
 
-        // Ca mang ngày hôm nay thì sáng mai mới chốt được, giống luật trên app của sạp.
+        // Ca mang ngày hôm nay thì sáng mai mới chốt được, giống luật trên app của vựa.
         $due = $shift->isOpen() && $shift->work_date->format('Y-m-d') < MarketTime::today()->toDateString();
 
         return $data + [
@@ -261,7 +261,7 @@ class ShiftController extends CrmController
     }
 
     /**
-     * Bảng đếm để chốt thay: mọi lô còn hàng của sạp kèm số trên sổ lúc này.
+     * Bảng đếm để chốt thay: mọi lô còn hàng của vựa kèm số trên sổ lúc này.
      *
      * @return array<string, mixed>
      */
@@ -286,6 +286,8 @@ class ShiftController extends CrmController
                 'received_at' => MarketTime::iso($lot->received_at),
                 'book_qty' => Qty::num($lot->remaining_qty),
             ])->values()->all(),
+            // Khoản chi vựa đã lưu nháp trên app: điền sẵn vào khối "Chi trong ca".
+            'expense_draft' => $shift->isOpen() ? Present::expenseDraft($shift->loadMissing('draftSaver')) : null,
         ];
     }
 }

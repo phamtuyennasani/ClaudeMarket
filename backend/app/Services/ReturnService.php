@@ -42,9 +42,9 @@ class ReturnService
     }
 
     /**
-     * $expectedRefund là tiền mặt sạp đã trả lại khách theo tính toán trên máy (trả hàng lúc mất
+     * $expectedRefund là tiền mặt vựa đã trả lại khách theo tính toán trên máy (trả hàng lúc mất
      * mạng). Máy chủ tính ra số khác (máy khác vừa trả một phần đơn, nợ của khách đã đổi) thì
-     * không lưu, để sạp xem lại trước khi ghi.
+     * không lưu, để vựa xem lại trước khi ghi.
      *
      * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
      */

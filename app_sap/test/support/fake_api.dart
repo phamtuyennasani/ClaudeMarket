@@ -10,6 +10,7 @@ import 'package:app_sap/data/offline/network.dart';
 import 'package:app_sap/data/offline/sync.dart';
 import 'package:app_sap/data/push/push_controller.dart';
 import 'package:app_sap/data/session.dart';
+import 'package:app_sap/data/transfer_qr.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -101,7 +102,10 @@ class FakeApi {
     if (!signedIn) session.signOutForTest();
   }
 
-  /// Bỏ các hẹn giờ của chế độ mất mạng: hỏi thử mạng mỗi 15 giây, gửi lại giao dịch chờ.
+  /// Bỏ các hẹn giờ của chế độ mất mạng (hỏi thử mạng mỗi 15 giây, gửi lại giao dịch chờ) và
+  /// của hộp mã QR chờ tiền chuyển khoản (hỏi máy chủ mỗi 3 giây).
+  ///
+  /// Gỡ cả app khỏi cây thì provider tự hủy không còn khung hình nào để hủy, nên hủy tay ở đây.
   static void quiet() {
     final c = _container;
     if (c == null) return;
@@ -109,6 +113,7 @@ class FakeApi {
     if (c.read(networkProvider.exists)) {
       c.read(networkProvider.notifier).debugStopProbe();
     }
+    c.invalidate(transferWatchProvider);
   }
 
   /// Đóng kho provider của bài thử vừa xong.

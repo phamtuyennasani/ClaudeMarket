@@ -6,6 +6,7 @@ use App\Enums\PaymentMethod;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Sale;
+use App\Services\BankTransferService;
 use App\Services\MetricsService;
 use App\Services\PeriodService;
 use App\Services\ReturnService;
@@ -88,6 +89,20 @@ class SaleController extends ApiController
     public function show(Request $request, int $sale): JsonResponse
     {
         return response()->json(['data' => $this->detail($this->find($request, $sale))]);
+    }
+
+    /**
+     * Tiền chuyển khoản về của đơn (SePay báo qua webhook). App hỏi vài giây một lần khi đang hiện
+     * mã QR, có tiền thì chuyển sang màn đã nhận. Đơn không trả bằng chuyển khoản thì `data` là null.
+     */
+    public function transfer(Request $request, int $sale): JsonResponse
+    {
+        $model = Sale::query()->where('stall_id', $this->stall($request)->id)->find($sale);
+        if ($model === null) {
+            throw new DomainException('Không tìm thấy đơn này.', 'SALE_NOT_FOUND', 404);
+        }
+
+        return response()->json(['data' => BankTransferService::forSale($model)]);
     }
 
     /** Tính thử màn Thanh toán: kết quả, ghi nợ từ đơn, nợ của khách sau đơn. */
@@ -265,12 +280,14 @@ class SaleController extends ApiController
     /**
      * Không lọc: cộng số liệu theo ca của các ca trong khoảng (một ca thì đúng bằng số của ca đó).
      *
-     * @param  array<int, array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, profit: int, lots_missing_bao_price: int}>  $per
+     * Tiền đã thu chia thành tiền mặt và chuyển khoản như ở màn Báo cáo (tiền mặt đã trừ tiền trả lại khách).
+     *
+     * @param  array<int, array{orders_count: int, revenue: int, sales_paid: int, new_debt: int, debt_orders_count: int, debt_customers_count: int, debt_collected: int, cash_refunded: int, collected: int, cash_collected: int, transfer_collected: int, profit: int, lots_missing_bao_price: int}>  $per
      * @return array<string, int>
      */
     private function periodSummary(array $per): array
     {
-        $sum = ['orders_count' => 0, 'debt_orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'debt_collected' => 0, 'new_debt' => 0, 'debt_customers_count' => 0];
+        $sum = ['orders_count' => 0, 'debt_orders_count' => 0, 'revenue' => 0, 'collected' => 0, 'cash_collected' => 0, 'transfer_collected' => 0, 'debt_collected' => 0, 'new_debt' => 0, 'debt_customers_count' => 0];
         $paid = 0;
 
         foreach ($per as $row) {
@@ -312,6 +329,8 @@ class SaleController extends ApiController
             'debt_orders_count' => (int) ($row->dc ?? 0),
             'revenue' => (int) ($row->r ?? 0),
             'collected' => null,
+            'cash_collected' => null,
+            'transfer_collected' => null,
             'debt_collected' => null,
             'new_debt' => (int) ($row->d ?? 0),
             'debt_customers_count' => (int) ($row->dcust ?? 0),
@@ -329,7 +348,7 @@ class SaleController extends ApiController
             'customer_id' => ['nullable', 'integer'],
             // Đơn app lưu lúc mất mạng rồi gửi bù: giờ máy tạo đơn.
             'offline_at' => ['nullable', 'date'],
-            // Tiền trả lại khách app đã hiện cho sạp. Nợ của khách đổi làm số này khác đi thì không lưu.
+            // Tiền trả lại khách app đã hiện cho vựa. Nợ của khách đổi làm số này khác đi thì không lưu.
             'expected_change' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'cash_given' => [$requireCash ? 'required' : 'nullable', 'integer', 'min:0', 'max:100000000000'],
             // Hình thức của tiền khách đưa. Không gửi thì là tiền mặt, như app cũ.
@@ -357,7 +376,7 @@ class SaleController extends ApiController
             'lines.*.sale_line_id' => ['required', 'integer', 'distinct'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'note' => ['nullable', 'string', 'max:500'],
-            // Tiền mặt sạp đã trả lại khách (app ghi lúc mất mạng): máy chủ tính ra khác thì không lưu.
+            // Tiền mặt vựa đã trả lại khách (app ghi lúc mất mạng): máy chủ tính ra khác thì không lưu.
             'expected_refund' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
         ]);
 

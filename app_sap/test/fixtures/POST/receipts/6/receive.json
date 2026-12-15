@@ -3,7 +3,7 @@
   "id": 6,
   "code": "PN-081226-01",
   "status": "short",
-  "status_label": "Cần nhập giá báo",
+  "status_label": "Cần về giá cho lái",
   "app_state": "needs_bao_price",
   "note": "Hàng về khoảng 21 giờ",
   "revision": 0,

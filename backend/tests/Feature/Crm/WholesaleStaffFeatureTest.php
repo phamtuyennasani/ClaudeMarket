@@ -7,8 +7,8 @@ use App\Services\Notifier;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * Công tắc MARKET_WHOLESALE_STAFF (config market.wholesale_staff). Tắt: trang Nhân viên đầu mối 404,
- * mục ẩn khỏi thanh bên, nhân viên đầu mối không đăng nhập CRM được và không nhận thông báo.
+ * Công tắc MARKET_WHOLESALE_STAFF (config market.wholesale_staff). Tắt: trang Nhân viên thương lái 404,
+ * mục ẩn khỏi thanh bên, nhân viên thương lái không đăng nhập CRM được và không nhận thông báo.
  * Bộ test chung chạy với công tắc bật (phpunit.xml).
  */
 class WholesaleStaffFeatureTest extends CrmWebTestCase
@@ -31,7 +31,7 @@ class WholesaleStaffFeatureTest extends CrmWebTestCase
             ->assertNotFound();
         $this->assertSame(1, $member->refresh()->crm_permissions['adjustments']);
 
-        // Các trang khác của chủ đầu mối vẫn mở.
+        // Các trang khác của thương lái vẫn mở.
         $this->get('/settings')->assertOk();
     }
 
@@ -64,7 +64,7 @@ class WholesaleStaffFeatureTest extends CrmWebTestCase
             ->assertSessionHasErrors(['phone' => CrmAccess::STAFF_OFF]);
         $this->assertGuest('web');
 
-        // Sai mật khẩu thì vẫn chỉ báo sai, không lộ đây là tài khoản nhân viên đầu mối.
+        // Sai mật khẩu thì vẫn chỉ báo sai, không lộ đây là tài khoản nhân viên thương lái.
         $this->from('/login')->post(route('login.store'), ['phone' => '0902555002', 'password' => 'sai-mat-khau'])
             ->assertSessionHasErrors(['phone' => 'Số điện thoại hoặc mật khẩu không đúng.']);
     }

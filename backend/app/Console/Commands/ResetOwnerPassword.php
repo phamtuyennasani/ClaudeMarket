@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 /**
- * Chủ đầu mối quên mật khẩu: CRM không có thư hay tin nhắn để tự đặt lại trên web, và không ai khác
+ * Thương lái quên mật khẩu: CRM không có thư hay tin nhắn để tự đặt lại trên web, và không ai khác
  * có quyền đặt lại cho chủ. Người vào được máy chủ chạy lệnh này để đặt mật khẩu mới; quyền chạy lệnh
  * trên máy chủ chính là bằng chứng đó là người quản trị hệ thống.
  *
@@ -22,10 +22,10 @@ use Illuminate\Support\Str;
 class ResetOwnerPassword extends Command
 {
     protected $signature = 'market:reset-owner-password
-        {phone? : Số điện thoại đăng nhập của chủ đầu mối; bỏ trống khi chỉ có một chủ}
+        {phone? : Số điện thoại đăng nhập của thương lái; bỏ trống khi chỉ có một chủ}
         {--generate : Tự tạo mật khẩu ngẫu nhiên và in ra một lần, không hỏi}';
 
-    protected $description = 'Đặt lại mật khẩu CRM cho chủ đầu mối khi quên';
+    protected $description = 'Đặt lại mật khẩu CRM cho thương lái khi quên';
 
     public function handle(AccountService $accounts): int
     {
@@ -58,7 +58,7 @@ class ResetOwnerPassword extends Command
     {
         $owners = User::query()->where('role', UserRole::Admin)->orderBy('id')->get();
         if ($owners->isEmpty()) {
-            $this->error('Hệ thống chưa có tài khoản chủ đầu mối.');
+            $this->error('Hệ thống chưa có tài khoản thương lái.');
 
             return null;
         }
@@ -68,8 +68,8 @@ class ResetOwnerPassword extends Command
             $phone = VietText::phone($input);
             $owner = $owners->firstWhere('phone', $phone);
             if ($owner === null) {
-                // Lệnh này chỉ dành cho chủ đầu mối: nhân viên thì chủ đặt lại trong CRM.
-                $this->error('Không có chủ đầu mối nào dùng số '.$input.'.');
+                // Lệnh này chỉ dành cho thương lái: nhân viên thì chủ đặt lại trong CRM.
+                $this->error('Không có thương lái nào dùng số '.$input.'.');
             }
 
             return $owner;
@@ -79,7 +79,7 @@ class ResetOwnerPassword extends Command
             return $owners->first();
         }
 
-        $this->error('Có '.$owners->count().' tài khoản chủ đầu mối, hãy ghi rõ số điện thoại:');
+        $this->error('Có '.$owners->count().' tài khoản thương lái, hãy ghi rõ số điện thoại:');
         foreach ($owners as $owner) {
             $this->line('  '.$owner->phone.'  '.$owner->name);
         }

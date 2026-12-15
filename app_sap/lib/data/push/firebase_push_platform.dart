@@ -27,7 +27,7 @@ class FirebasePushPlatform implements PushPlatform {
     pushChannelId,
     'Thông báo của chợ',
     description:
-        'Phiếu nhập hàng mới, giá báo, chốt ca và thông báo chung của đầu mối.',
+        'Phiếu nhập hàng mới, giá cho lái, chốt ca và thông báo chung của thương lái.',
     importance: Importance.high,
   );
 

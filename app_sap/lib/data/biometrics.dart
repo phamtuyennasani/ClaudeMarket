@@ -43,7 +43,7 @@ abstract class Biometrics {
 
 /// Dùng gói `local_auth`: Face ID, Touch ID trên iPhone, iPad; cảm biến vân tay,
 /// khuôn mặt trên Android. Chỉ nhận sinh trắc học, không nhận mã khóa máy: mã khóa
-/// máy thì người khác trong sạp có thể biết, quên vân tay thì dùng mật khẩu app.
+/// máy thì người khác trong vựa có thể biết, quên vân tay thì dùng mật khẩu app.
 class DeviceBiometrics implements Biometrics {
   final _auth = LocalAuthentication();
 
@@ -75,7 +75,7 @@ class DeviceBiometrics implements Biometrics {
             localizedFallbackTitle: 'Nhập mật khẩu',
           ),
           AndroidAuthMessages(
-            signInTitle: 'Sạp Rau Củ',
+            signInTitle: 'Nông Sản Số',
             signInHint: 'Chạm cảm biến vân tay hoặc nhìn vào máy',
             cancelButton: 'Dùng mật khẩu',
           ),

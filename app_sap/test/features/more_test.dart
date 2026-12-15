@@ -28,7 +28,7 @@ final _routes = <RouteBase>[
     routes: [
       GoRoute(
         path: 'gia-bao',
-        builder: (_, s) => Text('Giá báo phiếu ${s.pathParameters['id']}'),
+        builder: (_, s) => Text('Giá cho lái phiếu ${s.pathParameters['id']}'),
       ),
     ],
   ),
@@ -58,7 +58,7 @@ String _path(GoRouter router) =>
 const _receiptNotice = '1f913279-802a-4f18-a04d-5a0b9cbd8276';
 const _baoNotice = '24af762f-5e61-4db1-a68c-e6aba688b7c8';
 
-/// Hộp thư hai trang, mỗi trang 30 thông báo đã đọc ("Thông báo 1" tới "Thông báo 60"):
+/// Thẻ Chưa xem có hai trang, mỗi trang 30 thông báo ("Thông báo 1" tới "Thông báo 60"):
 /// trang đầu dài hơn màn nên phải cuộn mới tới cuối.
 Map<String, dynamic> _noticePage(int page) => {
   'data': [
@@ -69,20 +69,22 @@ Map<String, dynamic> _noticePage(int page) => {
         'title': 'Thông báo ${(page - 1) * 30 + i}',
         'body': 'Chợ nghỉ bán ngày 01/01.',
         'data': <String, dynamic>{},
-        'read_at': '2026-12-08T07:45:00+07:00',
+        'read_at': null,
         'created_at': '2026-12-08T07:00:00+07:00',
       },
   ],
-  'unread_count': 0,
+  'unread_count': 60,
+  'read_count': 0,
   'meta': {'current_page': page, 'last_page': 2, 'per_page': 30, 'total': 60},
 };
 
 int _pageOf(http.Request req) =>
     int.parse(req.url.queryParameters['page'] ?? '1');
 
-/// Số lần đã gọi trang 2 của hộp thư.
-int _page2Calls() =>
-    FakeApi.calls.where((c) => c == 'GET /notifications?page=2').length;
+/// Số lần đã gọi trang 2 của thẻ Chưa xem.
+int _page2Calls() => FakeApi.calls
+    .where((c) => c == 'GET /notifications?unread=1&page=2')
+    .length;
 
 /// Cuộn danh sách thông báo tới cuối.
 Future<void> _scrollToEnd(WidgetTester tester) async {
@@ -114,7 +116,7 @@ void main() {
 
   // ------------------------------------------------------------------ Thêm
 
-  testWidgets('Thêm: thẻ ca và số thông báo chưa đọc lấy từ phiên', (
+  testWidgets('Thêm: thẻ ca và số thông báo chưa xem lấy từ phiên', (
     tester,
   ) async {
     setScreenSize(tester, phoneSize);
@@ -127,12 +129,12 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('2 chưa đọc'), findsOneWidget);
+    expect(find.text('2 chưa xem'), findsOneWidget);
 
     // Phiên đổi (ví dụ vừa đọc thông báo ở nơi khác) thì màn vẽ lại.
     FakeApi.session.setBadges(notificationsUnread: 0);
     await _settle(tester);
-    expect(find.text('2 chưa đọc'), findsNothing);
+    expect(find.text('2 chưa xem'), findsNothing);
     await unmountApp(tester);
   });
 
@@ -143,7 +145,7 @@ void main() {
     await pumpApp(tester, '/them', routes: _routes);
 
     final orders = tester.getTopLeft(find.text('Đơn hàng'));
-    final reports = tester.getTopLeft(find.text('Báo cáo của sạp'));
+    final reports = tester.getTopLeft(find.text('Báo cáo của vựa'));
     expect(orders.dy, lessThan(reports.dy));
     await tester.tap(find.text('Đơn hàng'));
     await _settle(tester);
@@ -154,7 +156,7 @@ void main() {
 
   // ------------------------------------------------------------------ Báo cáo
 
-  testWidgets('Báo cáo: số liệu 7 ngày, lô thiếu giá báo ghi "thiếu giá"', (
+  testWidgets('Báo cáo: số liệu 7 ngày, lô thiếu giá cho lái ghi "thiếu giá"', (
     tester,
   ) async {
     setScreenSize(tester, phoneSize);
@@ -186,7 +188,7 @@ void main() {
     );
     expect(
       find.text(
-        '2 lô chưa có giá báo, lợi nhuận của sạp chưa tính các lô này.',
+        '2 lô chưa có giá cho lái, lợi nhuận của vựa chưa tính các lô này.',
       ),
       findsOneWidget,
     );
@@ -291,7 +293,7 @@ void main() {
       // Ô "Đã bán" và dòng Quán cơm Út Mười ở khối Theo khách.
       expect(find.text('13 thùng'), findsNWidgets(2));
       expect(find.text('260 kg'), findsOneWidget);
-      expect(find.text('17,9% doanh thu của sạp'), findsOneWidget);
+      expect(find.text('17,9% doanh thu của vựa'), findsOneWidget);
       expect(find.text('Doanh thu Cà tím theo ca'), findsOneWidget);
       expect(find.text('Theo lô'), findsOneWidget);
       expect(find.text('Lô nhận 05/12'), findsOneWidget);
@@ -332,8 +334,8 @@ void main() {
     expect(find.text('thiếu giá'), findsOneWidget); // Hành lá
     expect(
       find.text(
-        'Lô Hành lá và Xà lách nhận 07/12 còn chờ giá báo, nên lợi nhuận '
-        'hai sản phẩm này đang tạm tính theo giá báo đã có.',
+        'Lô Hành lá và Xà lách nhận 07/12 còn chờ giá cho lái, nên lợi nhuận '
+        'hai sản phẩm này đang tạm tính theo giá cho lái đã có.',
       ),
       findsOneWidget,
     );
@@ -413,6 +415,151 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets(
+    'Báo cáo: ô Tổng chi và cột tiền chi màu cam cạnh cột doanh thu mỗi ca',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+
+      // Tổng chi 7 ngày: 350.000 + 730.000 + 120.000 nháp của ca 08/12 đang mở.
+      expect(find.text('Tổng chi'), findsOneWidget);
+      expect(find.text('1.200.000đ'), findsOneWidget);
+      expect(find.text('gồm 120.000đ nháp ca đang mở'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Doanh thu và chi theo ca'),
+        200,
+        scrollable: _vertical,
+      );
+      await _settle(tester);
+      expect(find.text('Tiền chi'), findsOneWidget);
+      // Ba cột doanh thu và ba cột chi (triệu đồng).
+      expect(find.text('13,1'), findsOneWidget);
+      expect(find.text('0,4'), findsOneWidget);
+      expect(find.text('0,7'), findsOneWidget);
+      expect(find.text('0,1'), findsOneWidget);
+      // Cột trong biểu đồ (ô màu của chú thích nằm ngoài).
+      Finder bars(Color color) => find.descendant(
+        of: find.byType(ReportBarChart),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).color == color,
+        ),
+      );
+      expect(bars(MoreColors.barSpent), findsNWidgets(2));
+      expect(bars(MoreColors.barSpentOpen), findsOneWidget);
+      expect(
+        find.textContaining('Cột chi của ca đang mở là khoản chi đã lưu nháp.'),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'Báo cáo: tablet có hai hàng ô số liệu, hàng dưới là tiền mặt, chuyển khoản, tổng chi',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      // Ô số liệu đứng trước chú thích màu của biểu đồ (cũng có chữ "Doanh thu").
+      double left(String text) => tester.getTopLeft(find.text(text).first).dx;
+      expect(top('Số đơn'), top('Lợi nhuận của vựa'));
+      expect(top('Thu tiền mặt'), greaterThan(top('Số đơn')));
+      expect(top('Thu chuyển khoản'), top('Thu tiền mặt'));
+      expect(top('Tổng chi'), top('Thu tiền mặt'));
+      // Hai hàng thẳng cột.
+      expect(left('Thu tiền mặt'), left('Số đơn'));
+      expect(left('Thu chuyển khoản'), left('Doanh thu'));
+      expect(find.text('Doanh thu và chi theo ca'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('Báo cáo: tiền đã thu tách thu tiền mặt và thu chuyển khoản', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/bao-cao', routes: _routes);
+
+    // 18.393.800đ = 14.837.800đ tiền mặt + 3.556.000đ chuyển khoản.
+    expect(find.text('Thu tiền mặt'), findsOneWidget);
+    expect(find.text('14.837.800đ'), findsOneWidget);
+    expect(find.text('81% tiền đã thu'), findsOneWidget);
+    expect(find.text('Thu chuyển khoản'), findsOneWidget);
+    expect(find.text('3.556.000đ'), findsOneWidget);
+    expect(find.text('19% tiền đã thu'), findsOneWidget);
+
+    // Thẻ Khách: cùng hai ô, mỗi khách ghi phần tiền mặt, chuyển khoản.
+    await tester.tap(find.text('Khách').last);
+    await _settle(tester);
+    expect(find.text('Thu tiền mặt'), findsOneWidget);
+    expect(find.text('3.556.000đ'), findsOneWidget);
+    expect(
+      find.text('Thu tiền mặt 12.837.800đ, chuyển khoản 500.000đ'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Thu tiền mặt 2.000.000đ, chuyển khoản 1.000.000đ'),
+      findsOneWidget,
+    );
+    expect(find.text('Thu chuyển khoản 2.056.000đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('Báo cáo: tablet, bảng khách có cột thu tiền mặt, chuyển khoản', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/bao-cao', routes: _routes);
+    await tester.tap(find.text('Theo khách'));
+    await _settle(tester);
+
+    // Hai ô số liệu ở đầu và hai cột của bảng.
+    expect(find.text('Thu tiền mặt'), findsNWidgets(2));
+    expect(find.text('Thu chuyển khoản'), findsNWidgets(2));
+    expect(find.text('12.837.800đ'), findsOneWidget);
+    expect(find.text('2.056.000đ'), findsWidgets);
+    expect(
+      find.textContaining(
+        'gồm tiền mặt 14.837.800đ và chuyển khoản 3.556.000đ.',
+      ),
+      findsOneWidget,
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'Báo cáo: đang lọc hoặc máy chủ cũ chưa gửi tiền chi thì không có ô và cột chi',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      // Lọc khách: khoản chi là của cả ca nên không hiện.
+      FakeApi.overrides['GET /reports/summary'] = (_) => _json(
+        FakeApi.fixture('GET/reports/summary@customers[]=1&range=7d'),
+        200,
+      );
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+      expect(find.text('Tổng chi'), findsNothing);
+      expect(find.text('Tiền chi'), findsNothing);
+      await unmountApp(tester);
+
+      // Máy chủ cũ: không có `spent`.
+      final old = FakeApi.fixture('GET/reports/summary@range=7d');
+      (old['summary'] as Map).remove('spent');
+      for (final r in (old['revenue_by_shift'] as List).cast<Map>()) {
+        r.remove('spent');
+      }
+      FakeApi.overrides['GET /reports/summary'] = (_) => _json(old, 200);
+      await pumpApp(tester, '/bao-cao', routes: _routes);
+      expect(find.text('Tổng chi'), findsNothing);
+      expect(find.text('Doanh thu theo ca'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('Báo cáo: danh sách lô bị cắt thì báo chưa đủ', (tester) async {
     setScreenSize(tester, tabletSize);
     FakeApi.overrides['GET /reports/summary'] = (_) => _json({
@@ -449,35 +596,38 @@ void main() {
   // ------------------------------------------------------------------ Thông báo
 
   testWidgets(
-    'Thông báo: bấm thông báo chưa đọc thì đánh dấu đã đọc và mở giá báo của phiếu',
+    'Thông báo: bấm thông báo chưa đọc thì đánh dấu đã đọc và mở giá cho lái của phiếu',
     (tester) async {
       setScreenSize(tester, phoneSize);
       final router = await pumpApp(tester, '/thong-bao', routes: _routes);
 
-      expect(find.text('2 thông báo chưa đọc'), findsOneWidget);
-      expect(find.text('Có phiếu nhập hàng mới'), findsNWidgets(5));
+      expect(find.text('2 thông báo chưa xem'), findsOneWidget);
+      expect(find.text('Chưa xem, 2'), findsOneWidget);
+      expect(find.text('Đã xem, 4'), findsOneWidget);
+      // Thẻ Chưa xem chỉ có hai thông báo chưa xem.
+      expect(find.text('Có phiếu nhập hàng mới'), findsOneWidget);
       expect(
         find.text('Bắp cải, PN-071226-02: 9.000đ thành 9.500đ.'),
         findsOneWidget,
       );
       expect(FakeApi.sessionState.unreadNotifications, 2);
 
-      await tester.tap(find.text('Đầu mối sửa giá báo'));
+      await tester.tap(find.text('Thương lái sửa giá cho lái'));
       await _settle(tester);
 
       expect(FakeApi.calls, contains('POST /notifications/$_baoNotice/read'));
       expect(_path(router), '/nhan-hang/5/gia-bao');
-      expect(find.text('Giá báo phiếu 5'), findsOneWidget);
+      expect(find.text('Giá cho lái phiếu 5'), findsOneWidget);
       expect(FakeApi.sessionState.unreadNotifications, 1);
       await unmountApp(tester);
     },
   );
 
-  test('Thông báo đầu mối xác nhận ca: nhận đủ thì xanh, lệch thì cam', () {
+  test('Thông báo thương lái xác nhận ca: nhận đủ thì xanh, lệch thì cam', () {
     AppNotice confirmed(Map<String, dynamic> data) => AppNotice(
       id: 'n1',
       kind: 'shift.confirmed',
-      title: 'Đầu mối đã xác nhận ca',
+      title: 'Thương lái đã xác nhận ca',
       body: '',
       data: data,
       readAt: null,
@@ -500,11 +650,43 @@ void main() {
     expect(confirmed({'shift_id': 3}).tone, TagTone.success);
   });
 
+  test(
+    'Thông báo tiền chuyển khoản về: đủ thì xanh, thiếu dư thì cam, mở đúng chứng từ',
+    () {
+      AppNotice notice(String kind, Map<String, dynamic> data) => AppNotice(
+        id: 'n1',
+        kind: kind,
+        title: 'Đã nhận chuyển khoản 680.000đ',
+        body: '',
+        data: data,
+        readAt: null,
+        createdAt: DateTime(2026, 12, 9),
+      );
+
+      final sale = notice('transfer.received', {
+        'sale_id': 11,
+        'bank_transfer_id': 3,
+      });
+      expect(sale.icon, AppIcons.check);
+      expect(sale.tone, TagTone.success);
+      expect(sale.route, '/don/11');
+
+      final collection = notice('transfer.mismatch', {
+        'collection_id': 9,
+        'customer_id': 1,
+        'bank_transfer_id': 4,
+      });
+      expect(collection.icon, AppIcons.alert);
+      expect(collection.tone, TagTone.orange);
+      expect(collection.route, '/khach/1');
+    },
+  );
+
   testWidgets('Thông báo: phiếu mới mở đúng phiếu nhập', (tester) async {
     setScreenSize(tester, tabletSize);
     final router = await pumpApp(tester, '/thong-bao', routes: _routes);
 
-    await tester.tap(find.text('PN-081226-01, 6 dòng hàng, chờ sạp nhận.'));
+    await tester.tap(find.text('PN-081226-01, 6 dòng hàng, chờ vựa nhận.'));
     await _settle(tester);
 
     expect(FakeApi.calls, contains('POST /notifications/$_receiptNotice/read'));
@@ -537,7 +719,7 @@ void main() {
 
       expect(find.text('Nhận thông báo đẩy'), findsOneWidget);
       expect(
-        find.textContaining('Phiếu nhập mới, giá báo, chốt ca'),
+        find.textContaining('Phiếu nhập mới, giá cho lái, chốt ca'),
         findsOneWidget,
       );
 
@@ -583,21 +765,95 @@ void main() {
     });
   });
 
-  testWidgets('Thông báo: "Đọc hết" gọi read-all và xóa số trên thanh dưới', (
-    tester,
-  ) async {
-    setScreenSize(tester, phoneSize);
-    await pumpApp(tester, '/thong-bao', routes: _routes);
+  testWidgets(
+    'Thông báo: "Đã xem hết" gọi read-all, thẻ Chưa xem trống và xóa số trên thanh dưới',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/thong-bao', routes: _routes);
+      FakeApi.calls.clear();
 
-    await tester.tap(find.text('Đọc hết'));
-    await _settle(tester);
+      await tester.tap(find.text('Đã xem hết'));
+      await _settle(tester);
 
-    expect(FakeApi.calls, contains('POST /notifications/read-all'));
-    expect(find.text('Không có thông báo chưa đọc'), findsOneWidget);
-    expect(find.text('Đọc hết'), findsNothing);
-    expect(FakeApi.sessionState.unreadNotifications, 0);
-    await unmountApp(tester);
-  });
+      expect(FakeApi.calls, contains('POST /notifications/read-all'));
+      // Thẻ Đã xem tải lại để có các thông báo vừa xem.
+      expect(FakeApi.calls, contains('GET /notifications?read=1'));
+      expect(find.text('Không có thông báo chưa xem'), findsOneWidget);
+      expect(find.text('Đã xem hết thông báo'), findsOneWidget);
+      expect(find.text('Chưa xem, 0'), findsOneWidget);
+      expect(find.text('Đã xem hết'), findsNothing);
+      expect(FakeApi.sessionState.unreadNotifications, 0);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'Thông báo: thẻ Đã xem chỉ có thông báo đã xem, bấm vào thì mở chứng từ',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      final router = await pumpApp(tester, '/thong-bao', routes: _routes);
+      expect(FakeApi.calls, contains('GET /notifications?unread=1'));
+      expect(FakeApi.calls, contains('GET /notifications?read=1'));
+
+      await tester.tap(find.text('Đã xem, 4'));
+      await _settle(tester);
+      expect(find.text('Có phiếu nhập hàng mới'), findsNWidgets(4));
+      expect(find.text('Thương lái sửa giá cho lái'), findsNothing);
+      // Chưa xem vẫn là 2, nút đánh dấu vẫn còn.
+      expect(find.text('Chưa xem, 2'), findsOneWidget);
+      expect(find.text('Đánh dấu đã xem hết'), findsOneWidget);
+
+      FakeApi.calls.clear();
+      await tester.tap(find.text('PN-071226-02, 6 dòng hàng, chờ vựa nhận.'));
+      await _settle(tester);
+      // Đã xem rồi nên không gọi đánh dấu lần nữa.
+      expect(FakeApi.calls.where((c) => c.endsWith('/read')), isEmpty);
+      expect(_path(router), '/nhan-hang/5');
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'Thông báo: thông báo không có chứng từ thì ở lại màn, thẻ Đã xem tải lại',
+    (tester) async {
+      final unread = FakeApi.fixture('GET/notifications@unread=1');
+      (unread['data'] as List).add({
+        'id': 'thong-bao-chung',
+        'kind': 'announcement',
+        'title': 'Chợ nghỉ bán ngày 01/01',
+        'body': 'Vựa nghỉ bán cả ngày.',
+        'data': <String, dynamic>{},
+        'read_at': null,
+        'created_at': '2026-12-08T06:00:00+07:00',
+      });
+      unread['unread_count'] = 3;
+      final read = FakeApi.fixture('GET/notifications@read=1');
+      FakeApi.overrides['GET /notifications'] = (req) => _json(
+        req.url.queryParameters.containsKey('unread') ? unread : read,
+        200,
+      );
+      FakeApi.overrides['POST /notifications/thong-bao-chung/read'] = (_) =>
+          _json({'unread_count': 2}, 200);
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/thong-bao', routes: _routes);
+      expect(find.text('Chưa xem, 3'), findsOneWidget);
+      FakeApi.calls.clear();
+
+      await tester.tap(find.text('Chợ nghỉ bán ngày 01/01'));
+      await _settle(tester);
+      expect(_path(router), '/thong-bao');
+      expect(
+        FakeApi.calls,
+        contains('POST /notifications/thong-bao-chung/read'),
+      );
+      expect(FakeApi.calls, contains('GET /notifications?read=1'));
+      // Dòng vẫn ở thẻ Chưa xem (đã mờ) tới lần tải sau, số trên thẻ đổi ngay.
+      expect(find.text('Chợ nghỉ bán ngày 01/01'), findsOneWidget);
+      expect(find.text('Chưa xem, 2'), findsOneWidget);
+      expect(find.text('Đã xem, 5'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets(
     'Thông báo: mở từ push (?id=) thì tải thông báo rồi mở chứng từ',
@@ -623,11 +879,12 @@ void main() {
       // Danh sách máy chủ trả vẫn ghi thông báo này chưa đọc (gửi đi trước lệnh đánh dấu đã đọc).
       final notice = await fetchNotice(_baoNotice);
       final c = FakeApi.container;
-      final sub = c.listen(noticesProvider, (_, _) {});
-      c.read(noticesProvider.notifier).markRead(notice);
+      final tab = noticesProvider(NoticeTab.unread);
+      final sub = c.listen(tab, (_, _) {});
+      await c.read(tab.notifier).markRead(notice);
       await pumpEventQueue();
 
-      final data = c.read(noticesProvider).data!;
+      final data = c.read(tab).data!;
       expect(data.items.firstWhere((n) => n.id == _baoNotice).read, isTrue);
       expect(data.unreadCount, 1);
       sub.close();

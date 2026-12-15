@@ -138,7 +138,7 @@ class _BiometricConfirmDialogState
                   lines: [
                     SummaryLine('Tài khoản', s.staffName),
                     SummaryLine('Số điện thoại', s.phone),
-                    SummaryLine('Sạp', s.stallName),
+                    SummaryLine('Vựa', s.stallName),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -225,7 +225,7 @@ Future<bool> enableBiometricWithFeedback(BuildContext context) async {
       ToastTone.success,
     ),
     BiometricOutcome.notAvailable => (
-      'Máy này chưa cài vân tay hoặc khuôn mặt, hoặc chưa cho Sạp Rau Củ dùng. '
+      'Máy này chưa cài vân tay hoặc khuôn mặt, hoặc chưa cho Nông Sản Số dùng. '
           'Vào Cài đặt của máy để bật rồi thử lại.',
       ToastTone.warn,
     ),

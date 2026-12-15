@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 
 /**
  * Trình duyệt của người dùng CRM đăng ký nhận thông báo đẩy (nút Bật thông báo ở chuông trên thanh trên).
- * Cùng bảng và cùng cách gửi với app sạp, nền tảng ghi là `web`; xem App\Notifications\Channels\PushChannel.
+ * Cùng bảng và cùng cách gửi với app vựa, nền tảng ghi là `web`; xem App\Notifications\Channels\PushChannel.
  */
 class BrowserPushController extends CrmController
 {

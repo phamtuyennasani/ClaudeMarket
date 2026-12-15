@@ -20,7 +20,7 @@ import 'receive_api.dart';
 import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
 
-/// C01 Phiếu nhập hàng của sạp. Kèm I04 (`?demo=empty`) và khung đang tải (`?demo=loading`).
+/// C01 Phiếu nhập hàng của vựa. Kèm I04 (`?demo=empty`) và khung đang tải (`?demo=loading`).
 ///
 /// Thẻ "Cần làm" và "Đã xong" lấy từ [receiptsProvider] (`GET /receipts?tab=todo|done`), số đếm
 /// theo `counts`. Cuộn gần tới cuối thì tự tải trang sau của thẻ đang xem.
@@ -101,13 +101,13 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
                 title: 'Không có phiếu chờ nhận trên máy',
                 message:
                     'Mất mạng: theo bản giữ trên máy lúc ${time(cachedAt)} ${dayMonth(cachedAt)}. '
-                    'Phiếu cần nhập giá báo và phiếu mới của đầu mối hiện lại khi có mạng.',
+                    'Phiếu cần về giá cho lái và phiếu mới của thương lái hiện lại khi có mạng.',
               )
             : const EmptyCardState(
                 icon: AppIcons.check,
                 title: 'Không có phiếu nào cần làm',
                 message:
-                    'Sạp đã nhận hết hàng và nhập đủ giá báo. Phiếu mới của đầu mối sẽ hiện ở đây, kèm thông báo.',
+                    'Vựa đã nhận hết hàng và nhập đủ giá cho lái. Phiếu mới của thương lái sẽ hiện ở đây, kèm thông báo.',
               ),
       );
     } else if (_tab == ReceiptTab.done && done.isEmpty && cachedAt != null) {
@@ -125,7 +125,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
         const EmptyCardState(
           icon: AppIcons.truck,
           title: 'Chưa có phiếu đã xong',
-          message: 'Phiếu nhận đủ hàng và đủ giá báo sẽ chuyển sang đây.',
+          message: 'Phiếu nhận đủ hàng và đủ giá cho lái sẽ chuyển sang đây.',
         ),
       );
     } else {
@@ -149,7 +149,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
               if (cachedAt != null) ...[
                 Callout(
                   'Mất mạng: phiếu chờ nhận theo bản giữ trên máy lúc ${time(cachedAt)} ${dayMonth(cachedAt)}. '
-                  'Vẫn nhận hàng được, có mạng app tự gửi. Nhập giá báo cần có mạng.',
+                  'Vẫn nhận hàng được, có mạng app tự gửi. Về giá cho lái cần có mạng.',
                   tone: CalloutTone.warn,
                 ),
                 gap,
@@ -202,8 +202,8 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
       tab: NavTab.receive,
       title: 'Nhận hàng',
       subtitle: tablet
-          ? 'Phiếu nhập hàng đầu mối gửi cho $stall'
-          : 'Phiếu đầu mối gửi cho $stall',
+          ? 'Phiếu nhập hàng thương lái gửi cho $stall'
+          : 'Phiếu thương lái gửi cho $stall',
       background: tablet ? AppColors.bg : AppColors.surface,
       phoneActions: [
         IconSquareButton(
@@ -253,7 +253,7 @@ class _ReceiptsScreenState extends ConsumerState<ReceiptsScreen> {
 }
 
 /// Thẻ một phiếu nhập: điện thoại xếp dọc (nút dưới), tablet một hàng (nút phải).
-/// Mỗi phiếu dẫn tới màn theo `app_state`: chờ nhận thì kiểm hàng, cần giá báo thì C04, xong thì xem lại.
+/// Mỗi phiếu dẫn tới màn theo `app_state`: chờ nhận thì kiểm hàng, cần giá cho lái thì C04, xong thì xem lại.
 class _ReceiptCard extends ConsumerWidget {
   const _ReceiptCard({required this.receipt});
   final Receipt receipt;
@@ -274,12 +274,12 @@ class _ReceiptCard extends ConsumerWidget {
             ? (TagTone.orange, 'Nhận trên máy, cần xem lại')
             : (TagTone.teal, 'Đã nhận, chờ gửi'),
       ReceiptState.needsReceive => (TagTone.blue, 'Chờ nhận hàng'),
-      ReceiptState.needsBaoPrice => (TagTone.orange, 'Cần nhập giá báo'),
+      ReceiptState.needsBaoPrice => (TagTone.orange, 'Cần về giá cho lái'),
       ReceiptState.cancelled => (TagTone.neutral, 'Đã hủy'),
       ReceiptState.done =>
         r.isCompleted
             ? (TagTone.success, 'Hoàn tất')
-            : (TagTone.teal, 'Đủ giá báo'),
+            : (TagTone.teal, 'Đủ giá cho lái'),
     };
     final (bg, fg) = StatusTag.colors(tone);
     final tag = StatusTag(label, tone: tone, dot: true);
@@ -305,7 +305,7 @@ class _ReceiptCard extends ConsumerWidget {
         onPressed: open,
       ),
       ReceiptState.needsBaoPrice => AppButton(
-        label: 'Nhập giá báo',
+        label: 'Về giá cho lái',
         icon: AppIcons.edit,
         variant: ButtonVariant.secondary,
         onPressed: openBao,

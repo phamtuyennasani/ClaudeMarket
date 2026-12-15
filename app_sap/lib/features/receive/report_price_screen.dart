@@ -22,7 +22,7 @@ import 'receive_api.dart';
 import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
 
-/// Phiếu đang nhập giá báo ở C04.
+/// Phiếu đang về giá cho lái ở C04.
 @immutable
 class BaoPricesState {
   const BaoPricesState({this.receipt, this.error, this.saving = false});
@@ -33,11 +33,11 @@ class BaoPricesState {
   /// Lỗi của lần tải gần nhất.
   final Object? error;
 
-  /// Đang lưu giá báo (kể cả lúc tải lại ngay sau khi lưu).
+  /// Đang lưu giá cho lái (kể cả lúc tải lại ngay sau khi lưu).
   final bool saving;
 }
 
-/// Giá báo của một phiếu (`GET` và `PUT /receipts/{id}/bao-prices`), sống theo màn C04.
+/// Giá cho lái của một phiếu (`GET` và `PUT /receipts/{id}/bao-prices`), sống theo màn C04.
 final baoPricesProvider = NotifierProvider.autoDispose
     .family<BaoPricesNotifier, BaoPricesState, int>(BaoPricesNotifier.new);
 
@@ -74,9 +74,9 @@ class BaoPricesNotifier extends Notifier<BaoPricesState> {
     }
   }
 
-  /// Lưu [prices] (giá báo theo id dòng) và trả về phiếu sau khi lưu; lỗi thì ném ra để màn báo.
+  /// Lưu [prices] (giá cho lái theo id dòng) và trả về phiếu sau khi lưu; lỗi thì ném ra để màn báo.
   ///
-  /// Còn dòng chưa có giá, hoặc máy chủ báo 409 (đầu mối vừa chốt dòng `BAO_PRICE_LOCKED`,
+  /// Còn dòng chưa có giá, hoặc máy chủ báo 409 (thương lái vừa chốt dòng `BAO_PRICE_LOCKED`,
   /// phiếu đã đóng `RECEIPT_BAO_PRICE_CLOSED`) thì tải lại phiếu; [BaoPricesState.saving]
   /// còn bật tới khi tải lại xong.
   Future<Receipt> save(Map<int, int> prices) async {
@@ -117,7 +117,7 @@ class BaoPricesNotifier extends Notifier<BaoPricesState> {
       );
 }
 
-/// C04 Nhập giá báo (`/nhan-hang/:id/gia-bao`): sạp báo giá về đầu mối sau khi bán,
+/// C04 Về giá cho lái (`/nhan-hang/:id/gia-bao`): vựa báo giá về thương lái sau khi bán,
 /// theo quy cách nhập. Dữ liệu từ [baoPricesProvider].
 class ReportPriceScreen extends ConsumerStatefulWidget {
   const ReportPriceScreen({super.key, required this.id});
@@ -132,7 +132,7 @@ class ReportPriceScreen extends ConsumerStatefulWidget {
 class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
   late final int? _id = int.tryParse(widget.id);
 
-  /// Ô giá báo của các dòng sửa được, theo id dòng.
+  /// Ô giá cho lái của các dòng sửa được, theo id dòng.
   final _controllers = <int, TextEditingController>{};
 
   @override
@@ -202,8 +202,8 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
       showToast(
         context,
         _missing(r) == r.lines.where((l) => _controllers[l.id] != null).length
-            ? 'Nhập giá báo cho ít nhất một dòng rồi bấm Lưu.'
-            : 'Giá báo chưa đổi.',
+            ? 'Nhập giá cho ít nhất một dòng rồi bấm Lưu.'
+            : 'Giá cho lái chưa đổi.',
         tone: ToastTone.info,
       );
       return;
@@ -216,14 +216,14 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
       if (saved.baoMissingCount == 0) {
         showToast(
           context,
-          'Đã lưu giá báo ${saved.code}. Phiếu đã đủ giá báo.',
+          'Đã lưu giá ${saved.code}. Phiếu đã đủ giá cho lái.',
         );
         context.go('/nhan-hang');
         return;
       }
       showToast(
         context,
-        'Đã lưu giá báo. Còn ${saved.baoMissingCount} dòng chưa có giá báo.',
+        'Đã lưu giá. Còn ${saved.baoMissingCount} dòng chưa có giá cho lái.',
       );
     } on Object catch (e) {
       if (mounted) showApiError(context, e);
@@ -257,7 +257,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
             child: EmptyCardState(
               icon: AppIcons.check,
               title: 'Không tìm thấy phiếu',
-              message: 'Phiếu này không có trong danh sách phiếu nhập của sạp.',
+              message: 'Phiếu này không có trong danh sách phiếu nhập của vựa.',
             ),
           ),
         );
@@ -276,7 +276,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
       }
       return AppPage(
         tab: NavTab.receive,
-        title: 'Giá báo',
+        title: 'Giá cho lái',
         onBack: back,
         tabletActions: tabletActions,
         background: tablet ? AppColors.bg : AppColors.surface,
@@ -286,7 +286,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
 
     final canSave = r.canEditBaoPrice && _controllers.isNotEmpty;
     final saveButton = AppButton(
-      label: 'Lưu giá báo',
+      label: 'Lưu giá cho lái',
       icon: AppIcons.check,
       height: tablet ? 52 : 54,
       expand: !tablet,
@@ -296,10 +296,10 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
 
     return AppPage(
       tab: NavTab.receive,
-      title: 'Giá báo ${r.code}',
+      title: 'Giá cho lái ${r.code}',
       subtitle: tablet
-          ? 'Giá sạp báo về cho đầu mối sau khi bán. Tính theo quy cách nhập.'
-          : 'Giá sạp báo về đầu mối, theo quy cách nhập',
+          ? 'Giá vựa báo về cho lái sau khi bán. Tính theo quy cách nhập.'
+          : 'Giá vựa báo về cho lái, theo quy cách nhập',
       onBack: back,
       tabletActions: tabletActions,
       background: tablet ? AppColors.bg : AppColors.surface,
@@ -314,32 +314,32 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
     if (!r.canEditBaoPrice) {
       if (r.state == ReceiptState.needsReceive) {
         return const Callout(
-          'Phiếu chưa nhận hàng nên chưa nhập giá báo được. Nhận hàng xong rồi nhập giá báo.',
+          'Phiếu chưa nhận hàng nên chưa về giá cho lái được. Nhận hàng xong rồi về giá cho lái.',
           tone: CalloutTone.warn,
         );
       }
       return const Callout(
-        'Phiếu đã hoàn tất, giá báo chỉ đầu mối sửa.',
+        'Phiếu đã hoàn tất, giá cho lái chỉ có thể sửa bởi thương lái.',
         icon: AppIcons.lock,
       );
     }
     final missing = _missing(r);
     if (missing == 0) {
       return const Callout(
-        'Đã đủ giá báo cho các dòng. Bấm Lưu giá báo để gửi về đầu mối.',
+        'Đã đủ giá cho lái ở mọi dòng. Bấm Lưu để về giá cho lái.',
         icon: AppIcons.check,
       );
     }
     final due = r.baoPriceDueAt;
     if (due == null) {
       return Callout(
-        'Còn $missing dòng chưa có giá báo.',
+        'Còn $missing dòng chưa có giá cho lái.',
         tone: CalloutTone.warn,
       );
     }
     if (r.baoPriceOverdue) {
       return Callout(
-        'Còn $missing dòng chưa có giá báo. Đã quá hạn nhập (hết ngày ${date(due)}), nhập ngay để đầu mối tính tiền.',
+        'Còn $missing dòng chưa có giá cho lái. Đã quá hạn nhập (hết ngày ${date(due)}), nhập ngay để thương lái tính tiền.',
         tone: CalloutTone.danger,
       );
     }
@@ -352,7 +352,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
             due.day,
           ).difference(DateTime(rec.year, rec.month, rec.day)).inDays;
     return Callout(
-      'Còn $missing dòng chưa có giá báo. Hạn nhập là hết ngày ${date(due)}'
+      'Còn $missing dòng chưa có giá cho lái. Hạn nhập là hết ngày ${date(due)}'
       '${days == null || days <= 0 ? '' : ', tức $days ngày từ lúc nhận hàng'}.',
       tone: CalloutTone.warn,
     );
@@ -396,18 +396,18 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
   String _defaultText(ReceiptLine l) =>
       l.defaultSalePrice == null ? 'Chưa có' : money(l.defaultSalePrice!);
 
-  /// Giá báo không sửa được: đã chốt, hàng không về, hoặc phiếu đã đóng.
+  /// Giá cho lái không sửa được: đã chốt, hàng không về, hoặc phiếu đã đóng.
   (String, String?) _fixedBao(Receipt r, ReceiptLine l) {
     if (l.lotId == null) return ('Không có', 'Hàng không về');
     final price = l.baoPrice == null ? 'Chưa có' : money(l.baoPrice!);
-    if (l.baoPriceLocked) return (price, 'Đầu mối đã chốt');
+    if (l.baoPriceLocked) return (price, 'Thương lái đã chốt');
     return (price, r.isCompleted ? 'Phiếu đã hoàn tất' : null);
   }
 
   // ---------------------------------------------------------------- Điện thoại
 
   Widget _phoneBody(Receipt r) {
-    // Dòng chưa có giá báo lên đầu, dòng không sửa được xuống cuối.
+    // Dòng chưa có giá cho lái lên đầu, dòng không sửa được xuống cuối.
     int rank(ReceiptLine l) =>
         !_editable(r, l) ? 2 : (l.baoPrice == null ? 0 : 1);
     final order = List.of(r.lines)..sort((a, b) => rank(a).compareTo(rank(b)));
@@ -445,7 +445,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
               if (missing)
                 const Padding(
                   padding: EdgeInsets.only(top: 6),
-                  child: StatusTag('Chưa có giá báo', tone: TagTone.orange),
+                  child: StatusTag('Chưa có giá cho lái', tone: TagTone.orange),
                 ),
             ],
           ),
@@ -478,7 +478,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Giá báo',
+                      'Giá về cho lái',
                       style: AppText.s(
                         12,
                         c: AppColors.textSecondary,
@@ -560,7 +560,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                       flex: 334,
                       align: TextAlign.right,
                     ),
-                    TableCol('Giá báo', flex: 594),
+                    TableCol('Giá về cho lái', flex: 594),
                   ],
                   rows: [
                     for (final l in r.lines)
@@ -597,8 +597,8 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 640),
                     child: Text(
-                      'Dòng đầu mối đã nhập giá vốn thì giá báo bị khóa, chỉ đầu mối sửa. '
-                      'Khi đầu mối sửa giá báo, sạp nhận thông báo.',
+                      'Dòng thương lái đã nhập giá vốn thì giá cho lái bị khóa, chỉ thương lái sửa. '
+                      'Khi thương lái sửa giá, vựa nhận thông báo.',
                       style: AppText.s(
                         13.5,
                         c: AppColors.textSecondary,

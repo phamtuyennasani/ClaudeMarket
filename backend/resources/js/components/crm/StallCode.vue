@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { StallRef } from '@/types';
 
-// Ô mã sạp (A1, B5) 26px dùng thống nhất ở mọi bảng; kèm tên sạp khi cần. Danh mục sạp dùng ô 30px.
+// Ô mã vựa (A1, B5) 26px dùng thống nhất ở mọi bảng; kèm tên vựa khi cần. Danh mục vựa dùng ô 30px.
 withDefaults(
     defineProps<{
         stall: StallRef | null | undefined;

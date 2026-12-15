@@ -158,7 +158,7 @@ class ReportStockNotificationTest extends MarketTestCase
 
     public function test_report_lists_every_lot_sold_with_remaining_shrink_and_missing_price(): void
     {
-        // 12 lô có bán trong ca: 11 lô có giá báo, lô cuối chưa có.
+        // 12 lô có bán trong ca: 11 lô có giá cho lái, lô cuối chưa có.
         $lines = [];
         for ($i = 1; $i <= 12; $i++) {
             $this->makeProduct('Rau '.$i, 'kg', ['Ký' => ['kg', 1]]);
@@ -170,7 +170,7 @@ class ReportStockNotificationTest extends MarketTestCase
 
         $this->postJson('/api/v1/sales', ['cash_given' => 780000, 'lines' => $lines])->assertCreated();
 
-        // Lô lãi nhất: đầu mối điều chỉnh giảm 5 kg, và đã hao hụt 4 kg ở một lần chốt ca trước.
+        // Lô lãi nhất: thương lái điều chỉnh giảm 5 kg, và đã hao hụt 4 kg ở một lần chốt ca trước.
         Lot::query()->whereKey($best)->update(['adjusted_qty' => -5, 'remaining_qty' => 100 - 11 - 5 - 4]);
 
         $response = $this->getJson('/api/v1/reports/summary')->assertOk();
@@ -184,7 +184,7 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonPath('profit_by_lot.0.sold_base_qty', 11)
             ->assertJsonPath('profit_by_lot.0.remaining_qty', 80)
             ->assertJsonPath('profit_by_lot.0.shrink_qty', 4)
-            // Lô thiếu giá báo vẫn hiện, xếp cuối, lợi nhuận để trống chứ không coi bằng 0.
+            // Lô thiếu giá cho lái vẫn hiện, xếp cuối, lợi nhuận để trống chứ không coi bằng 0.
             ->assertJsonPath('profit_by_lot.11.lot_id', $unpriced)
             ->assertJsonPath('profit_by_lot.11.profit', null)
             ->assertJsonPath('profit_by_lot.11.missing_bao_price', true)
@@ -200,13 +200,13 @@ class ReportStockNotificationTest extends MarketTestCase
 
     public function test_lot_detail_shows_adjustments_and_does_not_count_them_as_shrinkage(): void
     {
-        $admin = User::factory()->create(['name' => 'Chủ đầu mối', 'email' => null, 'phone' => '0901555001']);
+        $admin = User::factory()->create(['name' => 'Thương lái', 'email' => null, 'phone' => '0901555001']);
         $admin->forceFill(['role' => UserRole::Admin])->save();
         $lot = $this->lots['Cà tím'];
 
-        // Sạp tích nhầm lúc nhận: đầu mối điều chỉnh giảm 1 thùng (20 kg), sau đó tăng lại nửa thùng.
+        // Vựa tích nhầm lúc nhận: thương lái điều chỉnh giảm 1 thùng (20 kg), sau đó tăng lại nửa thùng.
         $service = app(AdjustmentService::class);
-        $service->create($admin, $lot->id, -1, 'Sạp tích nhầm 1 thùng');
+        $service->create($admin, $lot->id, -1, 'Vựa tích nhầm 1 thùng');
         $service->create($admin, $lot->id, 0.5, 'Đếm lại còn dư nửa thùng');
 
         $this->getJson('/api/v1/lots/'.$lot->id)
@@ -227,8 +227,8 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonPath('data.adjustments.0.note', 'Đếm lại còn dư nửa thùng')
             ->assertJsonPath('data.adjustments.1.delta_qty', -20)
             ->assertJsonPath('data.adjustments.1.delta_units', -1)
-            ->assertJsonPath('data.adjustments.1.note', 'Sạp tích nhầm 1 thùng')
-            ->assertJsonPath('data.adjustments.1.user', 'Chủ đầu mối');
+            ->assertJsonPath('data.adjustments.1.note', 'Vựa tích nhầm 1 thùng')
+            ->assertJsonPath('data.adjustments.1.user', 'Thương lái');
 
         // Hao hụt thật lúc chốt ca vẫn tính đúng: bán 1 thùng, đếm thiếu 6 kg.
         $this->postJson('/api/v1/sales', [
@@ -264,7 +264,22 @@ class ReportStockNotificationTest extends MarketTestCase
         $this->assertSame(7, $first['data']['receipt_id']);
 
         $this->postJson('/api/v1/notifications/'.$first['id'].'/read')->assertOk()->assertJsonPath('unread_count', 1);
+
+        // Hai thẻ của màn Thông báo: chưa xem và đã xem, mỗi thẻ chỉ có thông báo của thẻ đó.
+        $this->getJson('/api/v1/notifications?unread=1')
+            ->assertOk()
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('read_count', 1)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.kind', 'announcement');
+        $this->getJson('/api/v1/notifications?read=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $first['id']);
+
         $this->postJson('/api/v1/notifications/read-all')->assertOk()->assertJsonPath('unread_count', 0);
+        $this->getJson('/api/v1/notifications?unread=1')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/notifications?read=1')->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('read_count', 2);
 
         $foreign = $other->notifications()->firstOrFail();
         $this->postJson('/api/v1/notifications/'.$foreign->id.'/read')->assertNotFound();

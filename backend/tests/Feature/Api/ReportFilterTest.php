@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Date;
 /**
  * Báo cáo lọc theo sản phẩm và khách: tổng, theo sản phẩm, theo khách, ô chọn sản phẩm.
  *
- * Giá báo trong MarketTestCase: Cà tím 295.000đ/thùng 20 kg, Su su 80.000đ/bịch 10 kg, Bắp cải 9.500đ/kg.
+ * Giá cho lái trong MarketTestCase: Cà tím 295.000đ/thùng 20 kg, Su su 80.000đ/bịch 10 kg, Bắp cải 9.500đ/kg.
  */
 class ReportFilterTest extends MarketTestCase
 {
@@ -52,14 +52,21 @@ class ReportFilterTest extends MarketTestCase
                 'profit' => $profit,
                 'new_debt' => 515000,
                 'debt_collected' => 0,
+                // Hai đơn đều trả tiền mặt.
+                'cash_collected' => 1120000,
+                'transfer_collected' => 0,
                 'collected_ratio' => round(1120000 / 1635000, 4),
                 'profit_margin' => round($profit / 1635000, 4),
                 'lots_missing_bao_price' => 0,
                 'paid_at_sale' => 1120000,
                 'revenue_share' => null,
                 'sold' => null,
+                // Ca đang mở chưa lưu nháp khoản chi nào.
+                'spent' => 0,
+                'spent_draft' => 0,
             ])
             ->assertJsonPath('revenue_by_shift.0.revenue', 1635000)
+            ->assertJsonPath('revenue_by_shift.0.spent', 0)
             ->assertJsonPath('revenue_by_shift.0.profit', $profit)
             ->assertJsonCount(3, 'profit_by_lot')
             ->assertJsonPath('by_product.0', [
@@ -83,17 +90,20 @@ class ReportFilterTest extends MarketTestCase
                 [
                     'key' => 'retail', 'customer_id' => null, 'name' => 'Khách lẻ', 'kind' => 'retail', 'phone' => null,
                     'orders_count' => 1, 'revenue' => 120000, 'paid_at_sale' => 120000, 'new_debt' => 0, 'debt_collected' => 0,
+                    'collected' => 120000, 'cash_collected' => 120000, 'transfer_collected' => 0,
                     'sold_units' => null,
                 ],
                 [
                     'key' => (string) $this->customer->id, 'customer_id' => $this->customer->id, 'name' => 'Quán cơm Út Mười',
                     'kind' => 'wholesale', 'phone' => '0908555214',
                     'orders_count' => 1, 'revenue' => 1515000, 'paid_at_sale' => 1000000, 'new_debt' => 515000, 'debt_collected' => 0,
+                    'collected' => 1000000, 'cash_collected' => 1000000, 'transfer_collected' => 0,
                     'sold_units' => null,
                 ],
             ])
             ->assertJsonPath('by_customer_total', [
                 'orders_count' => 2, 'revenue' => 1635000, 'paid_at_sale' => 1120000, 'new_debt' => 515000, 'debt_collected' => 0,
+                'collected' => 1120000, 'cash_collected' => 1120000, 'transfer_collected' => 0,
             ])
             ->assertJsonPath('product_options.0', [
                 'id' => $this->products['Cà tím']->id,
@@ -118,7 +128,7 @@ class ReportFilterTest extends MarketTestCase
 
         $stallRevenue = 1515000 + 340000 + 340000;
         $catim = $this->products['Cà tím']->id;
-        // 3 thùng = 60 kg, giá báo 295.000đ/thùng.
+        // 3 thùng = 60 kg, giá cho lái 295.000đ/thùng.
         $profit = 1020000 - 3 * 295000;
 
         $this->getJson('/api/v1/reports/summary?products[]='.$catim.'&customers[]=wholesale')->assertOk()
@@ -131,6 +141,8 @@ class ReportFilterTest extends MarketTestCase
                 'orders_count' => 2,
                 'revenue' => 1020000,
                 'collected' => null,
+                'cash_collected' => null,
+                'transfer_collected' => null,
                 'profit' => $profit,
                 'new_debt' => 515000 + 340000,
                 'debt_collected' => 0,
@@ -140,6 +152,8 @@ class ReportFilterTest extends MarketTestCase
                 'paid_at_sale' => 1000000,
                 'revenue_share' => round(1020000 / $stallRevenue, 4),
                 'sold' => ['units' => [['unit' => 'thùng', 'qty' => 3]], 'base' => [['unit' => 'kg', 'qty' => 60]]],
+                'spent' => 0,
+                'spent_draft' => 0,
             ])
             ->assertJsonPath('revenue_by_shift.0.revenue', 1020000)
             ->assertJsonPath('revenue_by_shift.0.profit', $profit)
@@ -204,7 +218,7 @@ class ReportFilterTest extends MarketTestCase
     {
         $this->postJson('/api/v1/sales', $this->designOrder(1000000))->assertCreated();
 
-        // Sản phẩm chỉ có lô ở sạp khác: không phải dữ liệu của sạp này.
+        // Sản phẩm chỉ có lô ở vựa khác: không phải dữ liệu của vựa này.
         $other = Stall::create(['code' => 'A2', 'name' => 'Sạp A2']);
         $this->makeProduct('Khoai lang', 'kg', ['Ký' => ['kg', 1]]);
         $this->makeLot($other, 'Khoai lang', 'Ký', 50, 20000, '2026-12-07 21:00', 15000);
@@ -216,7 +230,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('filters.products', [])
             ->assertJsonPath('summary', $unfiltered);
 
-        // Sản phẩm của sạp nhưng không bán trong khoảng: lọc vẫn áp, ra số 0.
+        // Sản phẩm của vựa nhưng không bán trong khoảng: lọc vẫn áp, ra số 0.
         $this->makeProduct('Bí đỏ', 'kg', ['Ký' => ['kg', 1]]);
         $this->makeLot($this->stall, 'Bí đỏ', 'Ký', 30, 15000, '2026-12-07 21:00', 11000);
         $this->getJson('/api/v1/reports/summary?products[]='.$this->products['Bí đỏ']->id)->assertOk()
@@ -228,7 +242,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonCount(0, 'by_product')
             ->assertJsonCount(3, 'product_options');
 
-        $foreign = $this->makeCustomer($other, 'Khách sạp khác');
+        $foreign = $this->makeCustomer($other, 'Khách vựa khác');
         $this->getJson('/api/v1/reports/summary?customers[]='.$foreign->id)->assertNotFound()->assertJsonPath('code', 'CUSTOMER_NOT_FOUND');
         $this->getJson('/api/v1/reports/summary?customers[]=khach')->assertStatus(422)->assertJsonValidationErrors('customers');
         $this->getJson('/api/v1/reports/summary?products[]=abc')->assertStatus(422);
@@ -253,6 +267,7 @@ class ReportFilterTest extends MarketTestCase
                 'key' => (string) $this->customer->id, 'customer_id' => $this->customer->id, 'name' => 'Quán cơm Út Mười',
                 'kind' => 'wholesale', 'phone' => '0908555214',
                 'orders_count' => 0, 'revenue' => 0, 'paid_at_sale' => 0, 'new_debt' => 0, 'debt_collected' => 2000000,
+                'collected' => 2000000, 'cash_collected' => 2000000, 'transfer_collected' => 0,
                 'sold_units' => null,
             ])
             ->assertJsonPath('by_customer_total.debt_collected', 2000000);
@@ -370,7 +385,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('profit_by_lot.1.profit', null)
             ->assertJsonPath('profit_by_lot.1.sold_units', 2);
 
-        // Sản phẩm chỉ có lô chưa giá báo: lợi nhuận và tỷ suất để trống, không phải 0.
+        // Sản phẩm chỉ có lô chưa giá cho lái: lợi nhuận và tỷ suất để trống, không phải 0.
         $this->getJson('/api/v1/reports/summary?range=7d')->assertOk()
             ->assertJsonPath('summary.lots_missing_bao_price', 2)
             ->assertJsonPath('by_product.1.name', 'Hành lá')
@@ -378,5 +393,46 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('by_product.1.margin', null)
             ->assertJsonPath('by_product.1.lots_missing_bao_price', 1)
             ->assertJsonPath('by_product.1.sold_units', [['unit' => 'bó', 'qty' => 2]]);
+    }
+
+    public function test_collected_money_is_split_into_cash_and_transfer(): void
+    {
+        // Ca 08/12: Út Mười trả 1.000.000đ chuyển khoản (ghi nợ 515.000đ), khách lẻ trả tiền mặt 120.000đ.
+        $this->postJson('/api/v1/sales', $this->designOrder(1000000) + ['payment_method' => 'transfer'])->assertCreated();
+        $this->sell(null, 'Bắp cải', 10, 12000);
+        $this->nextDay('2026-12-09');
+
+        // Ca 09/12: Út Mười trả nợ 300.000đ chuyển khoản và 200.000đ tiền mặt; một lần chuyển khoản 100.000đ thu nhầm rồi đảo.
+        $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 300000, 'payment_method' => 'transfer'])->assertCreated();
+        $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 200000])->assertCreated();
+        $wrong = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 100000, 'payment_method' => 'transfer'])
+            ->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/collections/'.$wrong.'/reverse', ['reason' => 'Ghi nhầm'])->assertOk();
+
+        // Không lọc: tổng lấy theo ca (MetricsService), từng khách lấy theo ReportBuilder; hai bên phải khớp.
+        $this->getJson('/api/v1/reports/summary?range=7d')->assertOk()
+            ->assertJsonPath('summary.collected', 1620000)
+            ->assertJsonPath('summary.transfer_collected', 1300000)
+            ->assertJsonPath('summary.cash_collected', 320000)
+            ->assertJsonPath('by_customer.0.key', 'retail')
+            ->assertJsonPath('by_customer.0.cash_collected', 120000)
+            ->assertJsonPath('by_customer.0.transfer_collected', 0)
+            ->assertJsonPath('by_customer.1.collected', 1500000)
+            ->assertJsonPath('by_customer.1.transfer_collected', 1300000)
+            ->assertJsonPath('by_customer.1.cash_collected', 200000)
+            ->assertJsonPath('by_customer_total.cash_collected', 320000)
+            ->assertJsonPath('by_customer_total.transfer_collected', 1300000);
+
+        // Lọc khách sỉ: chỉ phần của Út Mười.
+        $this->getJson('/api/v1/reports/summary?range=7d&customers[]=wholesale')->assertOk()
+            ->assertJsonPath('summary.collected', 1500000)
+            ->assertJsonPath('summary.cash_collected', 200000)
+            ->assertJsonPath('summary.transfer_collected', 1300000);
+
+        // Lọc sản phẩm: tiền thu không chia theo sản phẩm.
+        $this->getJson('/api/v1/reports/summary?range=7d&products[]='.$this->products['Cà tím']->id)->assertOk()
+            ->assertJsonPath('summary.cash_collected', null)
+            ->assertJsonPath('summary.transfer_collected', null)
+            ->assertJsonPath('by_customer.1.transfer_collected', 1300000);
     }
 }

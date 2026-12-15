@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../api/api_client.dart';
@@ -30,6 +32,8 @@ extension NoticeView on AppNotice {
     'lot.default_price_changed' => AppIcons.tag,
     'shift.close_reminder' => AppIcons.clock,
     'shift.confirmed' => _confirmDiff == 0 ? AppIcons.check : AppIcons.alert,
+    'transfer.received' => AppIcons.check,
+    'transfer.mismatch' => AppIcons.alert,
     _ => AppIcons.bell,
   };
 
@@ -38,12 +42,15 @@ extension NoticeView on AppNotice {
     'receipt.bao_price_changed' ||
     'receipt.bao_price_reminder' ||
     'lot.default_price_changed' => TagTone.orange,
-    // Đầu mối nhận đủ thì xanh lá, nhận thiếu hoặc thừa thì cam để sạp chú ý.
+    // Thương lái nhận đủ thì xanh lá, nhận thiếu hoặc thừa thì cam để vựa chú ý.
     'shift.confirmed' => _confirmDiff == 0 ? TagTone.success : TagTone.orange,
+    // Tiền chuyển khoản về (webhook SePay): đủ thì xanh lá, thiếu hoặc dư thì cam.
+    'transfer.received' => TagTone.success,
+    'transfer.mismatch' => TagTone.orange,
     _ => TagTone.blue,
   };
 
-  /// Tiền đầu mối thực nhận trừ tiền phải nộp của thông báo `shift.confirmed`;
+  /// Tiền thương lái thực nhận trừ tiền phải nộp của thông báo `shift.confirmed`;
   /// máy chủ không gửi thì coi như khớp.
   int get _confirmDiff => data.integerOrNull('diff') ?? 0;
 
@@ -110,38 +117,76 @@ abstract final class MoreAccount {
 }
 
 // ---------------------------------------------------------------------------
-// Báo cáo của sạp (G01, I08)
+// Báo cáo của vựa (G01, I08)
 // ---------------------------------------------------------------------------
 
-/// Một cột "Doanh thu theo ca". [open] là ca đang mở (cột màu nhạt).
+/// Một ca của biểu đồ "Doanh thu theo ca". [open] là ca đang mở (cột màu nhạt).
+/// [spent] khác null thì ca có thêm cột tiền chi (màu cam) đứng cạnh cột doanh thu.
 class ReportBar {
   const ReportBar(
     this.date,
     this.revenue, {
     this.open = false,
     this.decimals = 1,
+    this.spent,
   });
   final String date;
   final int revenue;
   final bool open;
 
+  /// Tiền vựa đã chi trong ca; null là không vẽ cột chi.
+  final int? spent;
+
   /// Số chữ số lẻ khi ghi triệu đồng: 1 ("24,1"), 2 khi cột nhỏ ("3,06").
   final int decimals;
 
-  /// Triệu đồng: 24.120.000 -> "24,1"; 3.060.000 (2 số lẻ) -> "3,06".
-  String get value {
+  /// Doanh thu, triệu đồng: 24.120.000 -> "24,1"; 3.060.000 (2 số lẻ) -> "3,06".
+  String get value => _millions(revenue);
+
+  /// Tiền chi, triệu đồng như [value]; null khi không có cột chi.
+  String? get spentValue => spent == null ? null : _millions(spent!);
+
+  String _millions(int amount) {
     final scale = decimals == 2 ? 100 : 10;
-    final parts = (revenue / (1000000 / scale)).round();
+    final parts = (amount / (1000000 / scale)).round();
     final frac = (parts % scale).abs().toString().padLeft(decimals, '0');
     return '${parts ~/ scale},$frac';
   }
 }
 
+/// Phần [part] trong tiền đã thu [collected]: "83% tiền đã thu"; chưa thu gì thì "chưa có".
+String collectedShare(int part, int? collected) {
+  if (collected == null || collected <= 0) return 'chưa có';
+  return '${(part * 100 / collected).round()}% tiền đã thu';
+}
+
+/// Tiền đã thu của một khách theo hình thức: "Thu tiền mặt 2.000.000đ, chuyển khoản 1.000.000đ",
+/// chỉ một hình thức thì ghi một phần. Không thu gì hoặc máy chủ cũ thì null.
+String? collectedSplitText(CustomerReport c) {
+  final cash = c.cashCollected;
+  final transfer = c.transferCollected;
+  if (cash == null || transfer == null || (cash == 0 && transfer == 0)) {
+    return null;
+  }
+  if (transfer == 0) return 'Thu tiền mặt ${money(cash)}';
+  if (cash == 0) return 'Thu chuyển khoản ${money(transfer)}';
+  return 'Thu tiền mặt ${money(cash)}, chuyển khoản ${money(transfer)}';
+}
+
 /// Chữ hiện của báo cáo (khoảng ngày, chú thích số liệu).
 extension ReportView on StallReport {
+  /// Có vẽ cột tiền chi cạnh cột doanh thu: máy chủ có gửi tiền chi và không lọc sản phẩm,
+  /// khách (khoản chi là của cả ca, không chia theo sản phẩm hay khách).
+  bool get showsSpent => !filtered && spent != null;
+
   /// Cột cao nhất dưới 10 triệu thì ghi hai số lẻ cho dễ so.
   List<ReportBar> get bars {
-    final top = shifts.fold(0, (m, s) => s.revenue > m ? s.revenue : m);
+    final withSpent = showsSpent;
+    var top = 0;
+    for (final s in shifts) {
+      top = math.max(top, s.revenue);
+      if (withSpent) top = math.max(top, s.spent ?? 0);
+    }
     return [
       for (final s in shifts)
         ReportBar(
@@ -149,6 +194,7 @@ extension ReportView on StallReport {
           s.revenue,
           open: s.isOpen,
           decimals: top < 10000000 ? 2 : 1,
+          spent: withSpent ? s.spent ?? 0 : null,
         ),
     ];
   }
@@ -190,6 +236,13 @@ extension ReportView on StallReport {
     final pct = (m * 1000).round(); // phần nghìn
     final sign = pct < 0 ? '-' : '';
     return 'biên $sign${pct.abs() ~/ 10},${pct.abs() % 10}%';
+  }
+
+  /// Chú thích ô "Tổng chi": phần nháp của ca đang mở, hoặc chưa ghi khoản chi nào.
+  String get spentCaption {
+    if (spentDraft > 0) return 'gồm ${money(spentDraft)} nháp ca đang mở';
+    if ((spent ?? 0) == 0) return 'chưa ghi khoản chi';
+    return 'vựa ghi lúc chốt ca';
   }
 
   /// Chữ trong khung trống: "Chưa có số liệu trong 7 ngày này".

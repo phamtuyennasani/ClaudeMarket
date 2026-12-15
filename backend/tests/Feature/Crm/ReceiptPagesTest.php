@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T03 đến T05 Phiếu nhập hàng qua trình duyệt: quyền theo chức năng, phạm vi sạp,
+ * T03 đến T05 Phiếu nhập hàng qua trình duyệt: quyền theo chức năng, phạm vi vựa,
  * quyền giá vốn, và các thao tác trên phiếu đi đúng tới tầng dịch vụ.
  */
 class ReceiptPagesTest extends CrmWebTestCase
@@ -30,7 +30,7 @@ class ReceiptPagesTest extends CrmWebTestCase
             ->where('counts.waiting', 2)
             ->where('counts.completed', 0)
             ->where('receipts.data.0.stall.code', 'A2')
-            ->where('receipts.data.0.status_label', 'Chờ sạp nhận hàng')
+            ->where('receipts.data.0.status_label', 'Chờ vựa nhận hàng')
             ->where('receipts.data.0.suppliers', ['Vườn rau Đà Lạt'])
             ->missing('receipts.data.0.cost_price')
             ->has('statuses', 6)
@@ -150,7 +150,7 @@ class ReceiptPagesTest extends CrmWebTestCase
         $data['lines'][0]['expected_qty'] = 8;
         $this->act('put', '/receipts/'.$receipt->id, $data + ['send' => true])
             ->assertRedirect('/receipts/'.$receipt->id)
-            ->assertSessionHas('success', 'Đã gửi phiếu '.$receipt->code.' cho sạp.');
+            ->assertSessionHas('success', 'Đã gửi phiếu '.$receipt->code.' cho vựa.');
 
         $receipt->refresh();
         $this->assertSame(ReceiptStatus::Waiting, $receipt->status);
@@ -199,7 +199,7 @@ class ReceiptPagesTest extends CrmWebTestCase
 
         $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('receipt.status', 'cancelled')
-            ->where('receipt.cancelled_by', 'Chủ đầu mối')
+            ->where('receipt.cancelled_by', 'Thương lái')
             ->where('receipt.cancel_reason', 'Nhà cung cấp hoãn giao')
             ->where('can.edit', false)
             ->where('history.0.action', 'receipt.cancelled'));
@@ -214,19 +214,19 @@ class ReceiptPagesTest extends CrmWebTestCase
         $suSu = $this->line($receipt, 'Su su');
         $caTim = $this->line($receipt, 'Cà tím');
 
-        // H14: nhận thay sạp, Cà tím không về.
+        // H14: nhận thay vựa, Cà tím không về.
         $this->signIn($this->admin)->act('post', '/receipts/'.$receipt->id.'/receive', [
             'lines' => [
                 ['line_id' => $suSu->id, 'received_qty' => 4],
                 ['line_id' => $caTim->id, 'received_qty' => 0],
             ],
-            'note' => 'Sạp bận, đầu mối nhận giúp',
+            'note' => 'Vựa bận, thương lái nhận giúp',
         ])->assertRedirect('/')->assertSessionHas('success');
 
         $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('receipt.status', 'short')
             ->where('receipt.received_on_behalf', true)
-            ->where('receipt.received_by', 'Chủ đầu mối')
+            ->where('receipt.received_by', 'Thương lái')
             ->where('receipt.short_lines_count', 2)
             ->where('receipt.lines.0.received_qty', 4)
             ->where('receipt.lines.0.short_qty', 1)
@@ -253,7 +253,7 @@ class ReceiptPagesTest extends CrmWebTestCase
 
         $this->act('post', '/receipts/'.$receipt->id.'/complete')->assertSessionHas('success');
 
-        // 4 bịch, giá báo 80.000đ, giá vốn 60.000đ.
+        // 4 bịch, giá cho lái 80.000đ, giá vốn 60.000đ.
         $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('receipt.status', 'completed')
             ->where('receipt.hub_profit', ['profit' => 80000, 'missing_prices' => 0])

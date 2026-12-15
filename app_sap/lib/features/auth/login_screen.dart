@@ -54,7 +54,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _phoneError;
   String? _passwordError;
 
-  /// Lỗi không thuộc ô nào: tài khoản bị khóa, chưa gán sạp, mất mạng...
+  /// Lỗi không thuộc ô nào: tài khoản bị khóa, chưa gán vựa, mất mạng...
   String? _formError;
 
   /// Số của lần đăng nhập trước; mở app mới (chưa có) thì lấy số đã bật vân tay.
@@ -208,7 +208,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       case BiometricOutcome.notAvailable:
         error =
             'Máy không đọc được vân tay hoặc khuôn mặt (chưa cài, hoặc đã tắt cho '
-            'Sạp Rau Củ). Nhập mật khẩu để đăng nhập.';
+            'Nông Sản Số). Nhập mật khẩu để đăng nhập.';
       case BiometricOutcome.lockedOut:
         error =
             'Máy tạm khóa vân tay vì thử sai nhiều lần. Nhập mật khẩu để đăng nhập.';
@@ -355,7 +355,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (tablet) ...[
           const SizedBox(height: 6),
           Text(
-            'Dành cho nhân viên sạp',
+            'Dành cho nhân viên vựa',
             style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
           ),
         ],
@@ -433,9 +433,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         SizedBox(height: tablet ? 15.5 : 12.5),
         Text(
           tablet
-              ? 'Quên mật khẩu thì báo chủ đầu mối để đặt lại. '
+              ? 'Quên mật khẩu thì báo thương lái để đặt lại. '
                     'Một tài khoản đăng nhập được trên nhiều máy.'
-              : 'Quên mật khẩu thì báo chủ đầu mối để đặt lại.',
+              : 'Quên mật khẩu thì báo thương lái để đặt lại.',
           style: AppText.s(
             tablet ? 13.5 : 13,
             c: AppColors.textSecondary,

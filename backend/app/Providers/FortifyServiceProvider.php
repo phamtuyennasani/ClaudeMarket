@@ -18,7 +18,7 @@ use Laravel\Fortify\Fortify;
 /**
  * Đăng nhập CRM: chỉ còn đăng nhập và đăng xuất, tra tài khoản theo số điện thoại.
  * Đăng ký, quên mật khẩu, xác minh thư, mã hai lớp và passkey đều tắt ở config/fortify.php;
- * tài khoản do chủ đầu mối tạo và đặt lại mật khẩu trong CRM.
+ * tài khoản do thương lái tạo và đặt lại mật khẩu trong CRM.
  */
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -35,7 +35,7 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
-     * Chỉ chủ đầu mối và nhân viên đầu mối đang hoạt động vào được CRM.
+     * Chỉ thương lái và nhân viên thương lái đang hoạt động vào được CRM.
      * Lý do bị từ chối chỉ nói ra sau khi mật khẩu đã đúng, để người lạ không dò được số nào có tài khoản.
      */
     private function configureAuthentication(): void
@@ -44,14 +44,14 @@ class FortifyServiceProvider extends ServiceProvider
             $phone = VietText::phone($request->string(Fortify::username())->toString());
             $password = $request->string('password')->toString();
 
-            // Giới hạn theo số điện thoại trên mọi địa chỉ mạng, chung với app sạp.
+            // Giới hạn theo số điện thoại trên mọi địa chỉ mạng, chung với app vựa.
             if (($wait = LoginThrottle::secondsBlocked($phone)) > 0) {
                 throw ValidationException::withMessages([
                     Fortify::username() => LoginThrottle::message($wait),
                 ])->status(429);
             }
 
-            // Giới hạn theo địa chỉ mạng trên mọi số điện thoại, chung với app sạp.
+            // Giới hạn theo địa chỉ mạng trên mọi số điện thoại, chung với app vựa.
             if (($wait = LoginThrottle::ipSecondsBlocked($request->ip())) > 0) {
                 throw ValidationException::withMessages([
                     Fortify::username() => LoginThrottle::ipMessage($wait),
@@ -82,13 +82,13 @@ class FortifyServiceProvider extends ServiceProvider
 
             if (! $user->usesCrm()) {
                 throw ValidationException::withMessages([
-                    Fortify::username() => 'Tài khoản này dùng cho app của sạp, không đăng nhập CRM được.',
+                    Fortify::username() => 'Tài khoản này dùng cho app của vựa, không đăng nhập CRM được.',
                 ]);
             }
 
             if (! $user->is_active) {
                 throw ValidationException::withMessages([
-                    Fortify::username() => 'Tài khoản đã bị khóa. Hãy báo chủ đầu mối.',
+                    Fortify::username() => 'Tài khoản đã bị khóa. Hãy báo thương lái.',
                 ]);
             }
 

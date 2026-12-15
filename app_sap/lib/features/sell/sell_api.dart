@@ -53,7 +53,7 @@ class SellProduct {
   final int? defaultSalePrice;
   final String priceUnitName;
 
-  /// Ảnh đầu mối tải lên ở CRM (`GET /products/{id}/image`); `null` khi chưa có ảnh.
+  /// Ảnh thương lái tải lên ở CRM (`GET /products/{id}/image`); `null` khi chưa có ảnh.
   final String? imageUrl;
 
   /// "Còn 22 thùng, 2 lô"
@@ -120,6 +120,7 @@ class SellLot {
   const SellLot({
     required this.id,
     required this.receiptCode,
+    this.supplierName,
     required this.receivedAt,
     required this.ageDays,
     required this.isOldest,
@@ -131,6 +132,10 @@ class SellLot {
   factory SellLot.fromJson(Json j) => SellLot(
     id: j.integer('id'),
     receiptCode: j.strOrNull('receipt_code'),
+    supplierName: switch (j.strOrNull('supplier_name')?.trim()) {
+      final name? when name.isNotEmpty => name,
+      _ => null,
+    },
     receivedAt: j.date('received_at'),
     ageDays: j.integerOrNull('age_days') ?? 0,
     isOldest: j.flag('is_oldest'),
@@ -143,6 +148,9 @@ class SellLot {
 
   /// "PN-051226-01".
   final String? receiptCode;
+
+  /// Nhà cung cấp hàng của lô (`supplier_name`), null khi lô không có nhà cung cấp.
+  final String? supplierName;
   final DateTime receivedAt;
   final int ageDays;
 
@@ -195,7 +203,7 @@ class ProductLots {
   final int productId;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final String baseUnit;
   final List<SellLot> lots;
@@ -348,7 +356,7 @@ class SavedSale {
       math.max(0, cashGiven - paidAmount - changeAmount);
 }
 
-/// Khách sỉ của sạp cho màn Chọn khách (`GET /customers?filter=all`): các trang đã tải gộp lại.
+/// Khách sỉ của vựa cho màn Chọn khách (`GET /customers?filter=all`): các trang đã tải gộp lại.
 @immutable
 class CustomerPage implements PagedData<CustomerPage> {
   const CustomerPage({
@@ -393,7 +401,7 @@ class CustomerPage implements PagedData<CustomerPage> {
 /// Chờ máy chủ ở các màn bán hàng: mất mạng thì sớm chuyển sang bản chụp trên máy.
 const sellWait = Duration(seconds: 8);
 
-/// `GET /sell/products`: sản phẩm còn hàng tại sạp.
+/// `GET /sell/products`: sản phẩm còn hàng tại vựa.
 Future<List<SellProduct>> fetchSellProducts({String? q}) async {
   final res = await _api.get(
     ApiPaths.sellProducts,
@@ -413,7 +421,7 @@ Future<ProductLots> fetchProductLots(int productId) async =>
 Future<SaleQuote> quoteSale(Json body) async =>
     SaleQuote.fromJson(await _api.post(ApiPaths.saleQuote, body: body));
 
-/// `GET /customers?filter=all&q=&page=`: khách đang hoạt động của sạp, mỗi lần một trang.
+/// `GET /customers?filter=all&q=&page=`: khách đang hoạt động của vựa, mỗi lần một trang.
 Future<CustomerPage> fetchSellCustomers({String? q, int page = 1}) async {
   final res = await _api.get(
     ApiPaths.customers,

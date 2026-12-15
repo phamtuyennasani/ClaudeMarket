@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Màn Bán hàng: chỉ hiện sản phẩm còn hàng tại sạp, bấm một sản phẩm để chọn lô.
+ * Màn Bán hàng: chỉ hiện sản phẩm còn hàng tại vựa, bấm một sản phẩm để chọn lô.
  */
 class SellController extends ApiController
 {
@@ -59,7 +59,7 @@ class SellController extends ApiController
             ->where('stall_id', $stall->id)
             ->where('product_id', $model->id)
             ->where('remaining_qty', '>', 0)
-            ->with(['product', 'receipt'])
+            ->with(['product', 'receipt', 'supplier'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -100,7 +100,7 @@ class SellController extends ApiController
         ])->all();
     }
 
-    /** Ảnh sản phẩm cho app. Danh mục dùng chung nên nhân viên sạp nào cũng xem được. */
+    /** Ảnh sản phẩm cho app. Danh mục dùng chung nên nhân viên vựa nào cũng xem được. */
     public function productImage(int $product): StreamedResponse
     {
         $model = Product::query()->find($product);
@@ -127,12 +127,12 @@ class SellController extends ApiController
             'id' => $first->product_id,
             'name' => $first->product->name,
             'base_unit' => $first->product->base_unit,
-            // Ảnh do đầu mối tải lên ở CRM; tải kèm token như các lệnh API khác.
+            // Ảnh do thương lái tải lên ở CRM; tải kèm token như các lệnh API khác.
             'image_url' => ProductImage::url($first->product, 'api.v1.products.image'),
             'lots_count' => $lots->count(),
             'remaining_qty' => Qty::num($remaining),
             // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng. Các lô khác quy cách
-            // thì `unit_name` là đơn vị gốc nên số cũng theo đơn vị gốc (app sạp bản cũ cần số này, gửi null là lỗi).
+            // thì `unit_name` là đơn vị gốc nên số cũng theo đơn vị gốc (app vựa bản cũ cần số này, gửi null là lỗi).
             'remaining_units' => Qty::num($sameUnit ? Qty::toUnits($remaining, $first->unit_base_qty) : $remaining),
             'unit_name' => $sameUnit ? $first->unit_name : $first->product->base_unit,
             'default_sale_price' => $first->default_sale_price,
@@ -142,8 +142,8 @@ class SellController extends ApiController
 
     /**
      * Các cách bán của một lô: theo quy cách nhập của lô (hệ số của lô), theo quy cách khác
-     * của sản phẩm (hệ số mặc định, sạp sửa được trên dòng bán) và theo đơn vị gốc.
-     * Đơn vị gốc luôn có, kể cả khi đầu mối không khai quy cách hệ số 1.
+     * của sản phẩm (hệ số mặc định, vựa sửa được trên dòng bán) và theo đơn vị gốc.
+     * Đơn vị gốc luôn có, kể cả khi thương lái không khai quy cách hệ số 1.
      *
      * @param  Collection<int, ProductPackaging>  $packagings  Quy cách đang dùng của sản phẩm.
      * @return array<int, array<string, mixed>>

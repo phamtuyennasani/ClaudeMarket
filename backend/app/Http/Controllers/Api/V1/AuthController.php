@@ -66,7 +66,7 @@ class AuthController extends ApiController
             LoginThrottle::burn($data['password']);
         }
 
-        // Tài khoản CRM (chủ, nhân viên đầu mối) không dùng app: trả lời y như sai mật khẩu, để app
+        // Tài khoản CRM (chủ, nhân viên thương lái) không dùng app: trả lời y như sai mật khẩu, để app
         // không thành chỗ thử mật khẩu CRM.
         if ($user === null || ! Hash::check($data['password'], $user->password) || ! $user->isStallStaff()) {
             RateLimiter::hit($throttleKey, 60);
@@ -76,13 +76,13 @@ class AuthController extends ApiController
         }
 
         if (! $user->is_active) {
-            throw DomainException::forbidden('Tài khoản đã bị khóa. Hãy báo chủ đầu mối.', 'ACCOUNT_LOCKED');
+            throw DomainException::forbidden('Tài khoản đã bị khóa. Hãy báo thương lái.', 'ACCOUNT_LOCKED');
         }
 
         $stall = $user->stall;
 
         if ($stall === null || ! $stall->is_active) {
-            throw DomainException::forbidden('Tài khoản chưa được gán vào sạp đang hoạt động.', 'NO_STALL');
+            throw DomainException::forbidden('Tài khoản chưa được gán vào vựa đang hoạt động.', 'NO_STALL');
         }
 
         RateLimiter::clear($throttleKey);

@@ -16,8 +16,8 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * Số liệu bán hàng của các sạp theo kỳ, dùng chung cho Tổng quan và báo cáo Doanh thu sạp.
- * Kỳ tính theo ngày của ca. Lợi nhuận là lợi nhuận của sạp (doanh thu trừ giá báo), không dính giá vốn.
+ * Số liệu bán hàng của các vựa theo kỳ, dùng chung cho Tổng quan và báo cáo Doanh thu vựa.
+ * Kỳ tính theo ngày của ca. Lợi nhuận là lợi nhuận của vựa (doanh thu trừ giá cho lái), không dính giá vốn.
  */
 class StallReportService
 {
@@ -32,7 +32,7 @@ class StallReportService
     public function __construct(private readonly MetricsService $metrics) {}
 
     /**
-     * Các ca có ngày nằm trong kỳ, trong phạm vi sạp của người dùng.
+     * Các ca có ngày nằm trong kỳ, trong phạm vi vựa của người dùng.
      *
      * @return Collection<int, Shift>
      */
@@ -49,7 +49,7 @@ class StallReportService
     }
 
     /**
-     * Tổng của kỳ và các bảng chia theo ngày, theo sạp, theo ca.
+     * Tổng của kỳ và các bảng chia theo ngày, theo vựa, theo ca.
      * Có $from và $to thì bảng theo ngày đủ mọi ngày trong kỳ, ngày không bán mang số 0.
      *
      * @param  Collection<int, Shift>  $shifts
@@ -70,7 +70,7 @@ class StallReportService
         }
 
         foreach ($shifts as $shift) {
-            // Chi phí phát sinh (bốc xếp, cước xe, lương, khoản khác) sạp ghi lúc chốt ca; ca đang mở chưa có.
+            // Chi phí phát sinh (bốc xếp, cước xe, lương, khoản khác) vựa ghi lúc chốt ca; ca đang mở chưa có.
             $row = array_intersect_key($stats[$shift->id], array_flip(self::SUMS)) + [
                 'shrink_qty' => (int) $shift->shrink_qty,
                 'expenses_total' => (int) $shift->expenses_total,
@@ -99,7 +99,7 @@ class StallReportService
                 'work_date' => $date,
                 'status' => $shift->status->value,
                 'closed_by' => $shift->closer?->name,
-                // Đầu mối xác nhận ca: tiền phải nộp là tiền đã thu trừ tổng chi của sạp, chụp lúc chốt.
+                // Thương lái xác nhận ca: tiền phải nộp là tiền đã thu trừ tổng chi của vựa, chụp lúc chốt.
                 'confirm_status' => $shift->isOpen() ? null : ($shift->confirmed_at === null ? 'pending' : 'confirmed'),
                 'expenses_total' => (int) $shift->expenses_total,
                 'due_amount' => $shift->isOpen() ? null : $shift->dueAmount(),
@@ -119,8 +119,8 @@ class StallReportService
     }
 
     /**
-     * Doanh thu, lượng bán và lợi nhuận sạp theo sản phẩm, doanh thu cao trước.
-     * Lô chưa có giá báo không cộng vào lợi nhuận; missing_bao_price cho biết còn bao nhiêu lô như vậy.
+     * Doanh thu, lượng bán và lợi nhuận vựa theo sản phẩm, doanh thu cao trước.
+     * Lô chưa có giá cho lái không cộng vào lợi nhuận; missing_bao_price cho biết còn bao nhiêu lô như vậy.
      *
      * @param  array<int, int>  $shiftIds
      * @return array<int, array{product_id: int, product_name: string, base_unit: string, revenue: int, base_qty: int|float|null, profit: int|null, missing_bao_price: int}>
@@ -198,7 +198,7 @@ class StallReportService
                 'orders_count' => (int) $row->c,
                 'revenue' => (int) $row->t - ($returns[(int) $row->customer_id] ?? 0),
                 'paid' => (int) $row->p,
-                // Số dư nợ hiện tại của khách không đưa ra đây: báo cáo này mở được mà không cần quyền Khách của sạp.
+                // Số dư nợ hiện tại của khách không đưa ra đây: báo cáo này mở được mà không cần quyền Khách của vựa.
                 'new_debt' => (int) $row->d,
             ];
         })->sortByDesc('revenue')->values()->all();
@@ -233,7 +233,7 @@ class StallReportService
 
     /**
      * Đổi số lượng phần nghìn sang số thường trước khi đưa ra trang, kèm hai số sau chi phí phát sinh:
-     * tiền thực tế (tiền đã thu trừ phát sinh, đúng bằng tiền sạp nộp về đầu mối) và lợi nhuận sạp sau phát sinh.
+     * tiền thực tế (tiền đã thu trừ phát sinh, đúng bằng tiền vựa nộp về thương lái) và lợi nhuận vựa sau phát sinh.
      *
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>

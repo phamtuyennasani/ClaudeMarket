@@ -281,7 +281,7 @@ function submitUnmark() {
                     "
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -349,7 +349,7 @@ function submitUnmark() {
                       ? 'Chưa có khoản phải trả nào'
                       : 'Không còn khoản nào chưa trả'
             "
-            description="Khoản phải trả xuất hiện khi sạp nhận hàng từ phiếu nhập."
+            description="Khoản phải trả xuất hiện khi vựa nhận hàng từ phiếu nhập."
             @reset="filters.reset()"
         />
 
@@ -373,7 +373,7 @@ function submitUnmark() {
                         </th>
                         <th>Phiếu</th>
                         <th>Ngày nhận</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Nhà cung cấp</th>
                         <th class="r">Số dòng</th>
                         <th class="r">Số tiền</th>

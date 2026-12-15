@@ -13,6 +13,7 @@ import '../../data/session.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
+import '../../widgets/customer_avatar.dart';
 import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_more.dart';
@@ -239,7 +240,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
         ? '${summary.owingCount} khách đang nợ, tổng ${money(summary.totalDebt)}'
         : loading
         ? 'Đang tải danh sách khách'
-        : 'Khách sỉ của sạp';
+        : 'Khách sỉ của vựa';
 
     final searchField = SearchField(
       hint: 'Tìm tên hoặc số điện thoại',
@@ -279,7 +280,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
         child: CustomerEmptyState(
           tablet: tablet,
           icon: AppIcons.users,
-          title: 'Sạp chưa có khách sỉ',
+          title: 'Vựa chưa có khách sỉ',
           message:
               'Khách sỉ là khách được mua nợ. Thêm khách ở đây, '
               'hoặc thêm ngay lúc chọn khách khi bán hàng.',
@@ -457,7 +458,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
                 [
                   Row(
                     children: [
-                      InitialsAvatar(c.initials, size: 38),
+                      CustomerAvatar(initials: c.initials, url: c.imageUrl),
                       const SizedBox(width: 12),
                       Flexible(
                         child: Column(
@@ -622,7 +623,7 @@ class _PhoneRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Row(
             children: [
-              InitialsAvatar(c.initials, size: 38),
+              CustomerAvatar(initials: c.initials, url: c.imageUrl),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

@@ -18,10 +18,10 @@ use Inertia\Response;
 class ActivityController extends CrmController
 {
     /**
-     * Giới hạn nhật ký theo phạm vi sạp và quyền giá vốn. Người bị giới hạn sạp chỉ thấy dòng gắn với sạp của mình,
-     * không thấy dòng chung của đầu mối (danh mục, cài đặt, nhân viên đầu mối). Người không có quyền giá vốn
-     * không thấy dòng về giá vốn và tiền trả nhà cung cấp. Ngoài chủ đầu mối, không ai thấy dòng về tài khoản
-     * đầu mối và cài đặt.
+     * Giới hạn nhật ký theo phạm vi vựa và quyền giá vốn. Người bị giới hạn vựa chỉ thấy dòng gắn với vựa của mình,
+     * không thấy dòng chung của thương lái (danh mục, cài đặt, nhân viên thương lái). Người không có quyền giá vốn
+     * không thấy dòng về giá vốn và tiền trả nhà cung cấp. Ngoài thương lái, không ai thấy dòng về tài khoản
+     * thương lái và cài đặt.
      *
      * @param  Builder<ActivityLog>  $query
      * @return Builder<ActivityLog>
@@ -35,14 +35,14 @@ class ActivityController extends CrmController
         }
 
         if (! $user->isOwner()) {
-            // Tài khoản, quyền của nhân viên đầu mối và cài đặt chung là trang riêng của chủ đầu mối;
+            // Tài khoản, quyền của nhân viên thương lái và cài đặt chung là trang riêng của thương lái;
             // các dòng đó còn ghi số điện thoại đăng nhập.
             $query->where('action', 'not like', 'team.%')
                 ->where('action', 'not like', 'settings.%')
                 // Sửa thông tin tài khoản ghi số điện thoại cũ và mới: chỉ thấy dòng của chính mình.
                 ->where(fn ($b) => $b->where('action', '!=', 'auth.profile_updated')->orWhere('user_id', $user->id));
 
-            // Dòng về nhân viên sạp ghi số điện thoại: cần quyền xem danh mục Nhân viên sạp.
+            // Dòng về nhân viên vựa ghi số điện thoại: cần quyền xem danh mục Nhân viên vựa.
             if (! CrmAccess::canView($user, 'cat_staff')) {
                 $query->where('action', 'not like', 'staff.%');
             }
@@ -70,7 +70,7 @@ class ActivityController extends CrmController
             ->paginate($this->perPage($request, 50))
             ->withQueryString();
 
-        // Ô lọc theo người: người dùng CRM và nhân viên của các sạp trong phạm vi.
+        // Ô lọc theo người: người dùng CRM và nhân viên của các vựa trong phạm vi.
         $people = User::query()
             ->where(fn ($b) => $b
                 ->whereIn('role', [UserRole::Admin, UserRole::WholesaleStaff])

@@ -9,7 +9,15 @@
  "stall": {
   "id": 1,
   "code": "A1",
-  "name": "Sạp A1"
+  "name": "Sạp A1",
+  "bank": {
+   "bin": "970436",
+   "code": "VCB",
+   "short_name": "Vietcombank",
+   "name": "Ngân hàng TMCP Ngoại Thương Việt Nam",
+   "account_no": "0071000123456",
+   "account_name": "TRAN THI MAI"
+  }
  },
  "shift": {
   "id": 4,

@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Laravel\Sanctum\PersonalAccessToken;
 
 /**
- * Ngữ cảnh app cần sau khi đăng nhập và mỗi lần mở lại: tài khoản, sạp, ca đang mở,
+ * Ngữ cảnh app cần sau khi đăng nhập và mỗi lần mở lại: tài khoản, vựa, ca đang mở,
  * máy đang dùng và các con số trên thanh nút dưới cùng.
  */
 class AppContext
@@ -47,7 +47,7 @@ class AppContext
 
         return [
             'user' => Present::user($user),
-            'stall' => Present::stall($stall),
+            'stall' => Present::stall($stall) + ['bank' => Present::stallBank($stall)],
             'shift' => Present::shift($shift, $stats),
             'device' => $devices->firstWhere('is_current', true),
             'other_devices' => $devices->where('is_current', false)->values()->all(),
@@ -68,7 +68,7 @@ class AppContext
     }
 
     /**
-     * Phiếu sạp còn việc phải làm: chờ nhận hàng, hoặc đã nhận mà còn dòng chưa có giá báo.
+     * Phiếu vựa còn việc phải làm: chờ nhận hàng, hoặc đã nhận mà còn dòng chưa có giá cho lái.
      *
      * @return Builder<Receipt>
      */

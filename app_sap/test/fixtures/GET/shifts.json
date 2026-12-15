@@ -45,7 +45,7 @@
    "due_amount": 2320000,
    "received_amount": 2300000,
    "confirm_diff": -20000,
-   "confirm_note": "Sạp giữ lại tiền xe",
+   "confirm_note": "Vựa giữ lại tiền xe",
    "confirmed_at": "2026-12-07T09:40:00+07:00",
    "confirmed_by": null
   }

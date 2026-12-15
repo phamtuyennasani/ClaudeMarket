@@ -10,7 +10,7 @@ import '../session.dart';
 import 'local_store.dart';
 import 'outbox.dart';
 
-/// Bản chụp `GET /offline/snapshot` của sạp: sản phẩm còn hàng kèm lô và cách bán, khách sỉ
+/// Bản chụp `GET /offline/snapshot` của vựa: sản phẩm còn hàng kèm lô và cách bán, khách sỉ
 /// kèm nợ, phiếu chờ nhận kèm lô sẽ sinh ra. Mất mạng thì màn Bán hàng, Chọn lô, Chọn khách,
 /// Khách nợ, Nhận hàng lấy số từ đây.
 @immutable
@@ -59,7 +59,7 @@ class OfflineSnapshot {
   };
 }
 
-/// Bản chụp của sạp đang đăng nhập, giữ trên máy. Tải lại khi có mạng: mở Bán hàng, đăng nhập,
+/// Bản chụp của vựa đang đăng nhập, giữ trên máy. Tải lại khi có mạng: mở Bán hàng, đăng nhập,
 /// gửi xong các giao dịch chờ ([refresh]).
 final offlineSnapshotProvider =
     NotifierProvider<OfflineSnapshotNotifier, OfflineSnapshot?>(
@@ -195,7 +195,7 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
   final snap = ref.watch(offlineSnapshotProvider);
   if (snap == null) return null;
   final ops = ref.watch(outboxProvider);
-  // Giao dịch chưa gửi của tài khoản khác đã bán ở cùng sạp trên máy này: hàng đã ra khỏi sạp,
+  // Giao dịch chưa gửi của tài khoản khác đã bán ở cùng vựa trên máy này: hàng đã ra khỏi vựa,
   // tiền đã thu, nên người đang dùng máy cũng phải thấy tồn và nợ đã trừ chúng.
   final others = ref.watch(outboxDeviceProvider).others;
   // Đơn "cần xem lại" đang mở lại ở đơn đang tạo: hàng của nó là hàng của đơn đang sửa,
@@ -216,7 +216,7 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
       added.add({...c, 'id': o.serverRef});
     }
   }
-  // Lô của các phiếu nhận trên máy mà bản chụp chưa có: hàng đã về sạp nên bán được ngay. Lần
+  // Lô của các phiếu nhận trên máy mà bản chụp chưa có: hàng đã về vựa nên bán được ngay. Lần
   // nhận còn trên máy (kể cả máy chủ từ chối) dùng mã tạm; vừa gửi xong dùng mã lô thật.
   final received = <Json>[];
   final sentReceipts = <int>{};

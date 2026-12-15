@@ -1,5 +1,6 @@
 import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -29,7 +30,8 @@ import 'widgets/receive_widgets.dart';
 Color get _shortText => AppColors.orangeText;
 
 String _checkHint(int videoMaxMb) =>
-    'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
+    'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0; '
+    'dòng thiếu có ô ghi chú để báo lý do cho thương lái. Giá bán mặc định không bắt buộc, để trống thì lúc bán nhập giá tay. '
     'Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Ảnh và video không bắt buộc, video tối đa $videoMaxMb MB.';
 
 /// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem; phiếu đã nhận trên
@@ -37,7 +39,7 @@ String _checkHint(int videoMaxMb) =>
 ///
 /// Phiếu lấy từ [receiptDetailProvider] (`GET /receipts/{id}`, mất mạng thì bản chụp trên máy);
 /// số đã kiểm giữ trong [receiptChecksProvider] để hộp xác nhận C03 dùng và để quay lại màn vẫn
-/// còn. Ảnh, video cần mạng: phiếu đã nhận mà đầu mối chưa hoàn tất thì vẫn thêm được sau.
+/// còn. Ảnh, video cần mạng: phiếu đã nhận mà thương lái chưa hoàn tất thì vẫn thêm được sau.
 class ReceiptCheckScreen extends ConsumerStatefulWidget {
   const ReceiptCheckScreen({super.key, required this.id});
 
@@ -58,6 +60,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   /// Ô nhập theo id dòng.
   final _received = <int, TextEditingController>{};
   final _prices = <int, TextEditingController>{};
+  final _notes = <int, TextEditingController>{};
 
   @override
   void initState() {
@@ -74,7 +77,11 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   @override
   void dispose() {
-    for (final c in [..._received.values, ..._prices.values]) {
+    for (final c in [
+      ..._received.values,
+      ..._prices.values,
+      ..._notes.values,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -100,6 +107,9 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     () => TextEditingController(text: _priceText(l)),
   );
 
+  TextEditingController _noteOf(LineCheck l) =>
+      _notes.putIfAbsent(l.line.id, () => TextEditingController(text: l.note));
+
   /// Tạo ô nhập cho dòng mới và cập nhật chữ khi số đổi từ nơi khác (tích Đủ, máy chủ).
   void _syncControllers(ReceiptCheck? c) {
     if (c == null) return;
@@ -112,6 +122,8 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       if (parseMoney(price.text) != (l.price ?? 0)) {
         price.text = _priceText(l);
       }
+      final note = _noteOf(l);
+      if (note.text != l.note) note.text = l.note;
     }
   }
 
@@ -124,6 +136,31 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   void _onPrice(ReceiptCheck c, LineCheck l, String text) {
     final p = parseMoney(text);
     _checks.setPrice(c.receipt.id, l.line.id, p > 0 ? p : null);
+  }
+
+  /// Ô ghi chú phần thiếu, hiện khi số thực nhận ít hơn số trên phiếu. Không bắt buộc.
+  Widget _noteField(ReceiptCheck c, LineCheck l) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            'Ghi chú phần thiếu, không bắt buộc',
+            style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
+          ),
+        ),
+        AppTextField(
+          controller: _noteOf(l),
+          hint: 'Ví dụ: xe giao thiếu, hàng dập hỏng',
+          maxLines: 2,
+          fontSize: 15,
+          textInputAction: TextInputAction.done,
+          inputFormatters: [LengthLimitingTextInputFormatter(500)],
+          onChanged: (t) => _checks.setNote(c.receipt.id, l.line.id, t),
+        ),
+      ],
+    );
   }
 
   /// Ảnh, video của một dòng: tải lên ngay nên cần mạng.
@@ -169,16 +206,6 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       );
       return;
     }
-    final noPrice = c.lines.where((l) => l.missingPrice).toList();
-    if (noPrice.isNotEmpty) {
-      _checks.setPriceError(c.receipt.id, noPrice.first.line.id);
-      showToast(
-        context,
-        '${noPrice.map((l) => l.line.productName).join(', ')}: chưa có giá bán mặc định.',
-        tone: ToastTone.warn,
-      );
-      return;
-    }
     context.push('/nhan-hang/${c.receipt.id}/xac-nhan');
   }
 
@@ -213,7 +240,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         body = const EmptyState(
           icon: AppIcons.truck,
           title: 'Không tìm thấy phiếu',
-          message: 'Phiếu này không có trong danh sách phiếu nhập của sạp.',
+          message: 'Phiếu này không có trong danh sách phiếu nhập của vựa.',
         );
       } else if (detail.error case final error?) {
         body = LoadErrorView(error: error, onRetry: _load);
@@ -316,9 +343,9 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         children: [
           Callout(
             op.isOpen
-                ? 'Sạp đã nhận phiếu này trên máy lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)}, lúc mất mạng. '
+                ? 'Vựa đã nhận phiếu này trên máy lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)}, lúc mất mạng. '
                       'Hàng đã bán được; có mạng app tự gửi lần nhận lên máy chủ.'
-                : 'Sạp đã nhận phiếu này lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)} và lần nhận đã gửi lên máy chủ. '
+                : 'Vựa đã nhận phiếu này lúc ${time(op.createdAt)} ${dayMonth(op.createdAt)} và lần nhận đã gửi lên máy chủ. '
                       'Có mạng thì màn này tải lại phiếu sau khi nhận.',
             tone: CalloutTone.warn,
           ),
@@ -346,13 +373,13 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   ) {
     final baoButton = switch (r.state) {
       ReceiptState.needsBaoPrice => AppButton(
-        label: 'Nhập giá báo',
+        label: 'Về giá cho lái',
         icon: AppIcons.edit,
         height: tablet ? 52 : 48,
         onPressed: () => context.push('/nhan-hang/${r.id}/gia-bao'),
       ),
       ReceiptState.done when r.isPricing => AppButton(
-        label: 'Sửa giá báo',
+        label: 'Sửa giá cho lái',
         icon: AppIcons.edit,
         variant: ButtonVariant.secondary,
         height: tablet ? 52 : 48,
@@ -421,7 +448,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
-  /// Phiếu đã nhận mà đầu mối chưa hoàn tất: thêm ảnh, video được (kể cả lúc nhận bị mất mạng).
+  /// Phiếu đã nhận mà thương lái chưa hoàn tất: thêm ảnh, video được (kể cả lúc nhận bị mất mạng).
   Widget? _readOnlyMedia(Receipt r, ReceiptLine l) => r.isPricing
       ? MediaButton(
           label: l.media.isEmpty ? 'Thêm' : _mediaText(l.media),
@@ -472,6 +499,27 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 kv('Ảnh, video', _mediaText(l.media)),
             ],
           ),
+          if (_stallNote(l) case final note?) ...[
+            const SizedBox(height: 10),
+            note,
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// "Ghi chú của vựa: ..." dưới dòng đã nhận; `null` khi vựa không ghi.
+  Widget? _stallNote(ReceiptLine l) {
+    final note = l.stallNote?.trim();
+    if (note == null || note.isEmpty) return null;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: 'Ghi chú của vựa: ',
+            style: AppText.s(13, w: AppText.semibold, lh: 19),
+          ),
+          TextSpan(text: note, style: AppText.s(13, lh: 19)),
         ],
       ),
     );
@@ -485,7 +533,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         TableCol('Trên phiếu', flex: 130, align: TextAlign.right),
         TableCol('Thực nhận', flex: 130, align: TextAlign.right),
         TableCol('Giá bán mặc định', flex: 190, align: TextAlign.right),
-        TableCol('Giá báo', flex: 190, align: TextAlign.right),
+        TableCol('Giá cho lái', flex: 190, align: TextAlign.right),
         TableCol('Tình trạng', flex: 208),
         TableCol('Ảnh, video', flex: 170),
       ],
@@ -493,6 +541,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         for (final l in r.lines)
           FlexTableRow(
             minHeight: 63,
+            below: _stallNote(l),
             cells: [
               _nameBlock(l, l.packaging.label),
               Text(qty(l.expectedQty), style: cell()),
@@ -528,28 +577,28 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   }
 
   Widget _readOnlyNote(Receipt r) {
-    final shortNote = r.isShort ? ' Phần thiếu chờ đầu mối xác nhận.' : '';
+    final shortNote = r.isShort ? ' Phần thiếu chờ thương lái xác nhận.' : '';
     switch (r.state) {
       case ReceiptState.needsBaoPrice:
         final due = r.baoPriceDueAt;
         return Callout(
-          'Sạp đã cập nhật nhận hàng, không sửa lại số nhận được. '
-          'Còn ${r.baoMissingCount} dòng chưa có giá báo'
+          'Vựa đã cập nhật nhận hàng, không sửa lại số nhận được. '
+          'Còn ${r.baoMissingCount} dòng chưa có giá cho lái'
           '${due == null ? '' : ', hạn hết ngày ${date(due)}'}.$shortNote',
           tone: r.baoPriceOverdue ? CalloutTone.danger : CalloutTone.warn,
         );
       case ReceiptState.done when !r.isCompleted:
         return Callout(
-          'Sạp đã nhận hàng và nhập đủ giá báo. Giá báo còn sửa được tới khi đầu mối hoàn tất phiếu.$shortNote',
+          'Vựa đã nhận hàng và nhập đủ giá cho lái. Giá cho lái còn sửa được tới khi thương lái hoàn tất phiếu.$shortNote',
         );
       case ReceiptState.cancelled:
         return const Callout(
-          'Đầu mối đã hủy phiếu này.',
+          'Thương lái đã hủy phiếu này.',
           tone: CalloutTone.warn,
         );
       default:
         return const Callout(
-          'Phiếu đã hoàn tất: sạp đã nhận hàng và đầu mối đã chốt giá báo. Không sửa được số trên phiếu.',
+          'Phiếu đã hoàn tất: vựa đã nhận hàng và thương lái đã chốt giá cho lái. Không sửa được số trên phiếu.',
         );
     }
   }
@@ -579,7 +628,6 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
       ),
     );
-    final priceWarn = l.missingPrice || c.priceErrorLineId == l.line.id;
     return AppCard(
       attention: l.isShort,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
@@ -627,7 +675,6 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                     CompactNumberField(
                       controller: _priceOf(l),
                       hint: 'Nhập giá',
-                      warn: priceWarn,
                       inputFormatters: [MoneyInputFormatter()],
                       onChanged: (t) => _onPrice(c, l, t),
                     ),
@@ -653,6 +700,8 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 lh: 18,
               ),
             ),
+            const SizedBox(height: 10),
+            _noteField(c, l),
           ],
         ],
       ),
@@ -717,6 +766,15 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 : l.isPending
                 ? AppColors.subtle
                 : AppColors.surface,
+            below: l.isShort
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: _noteField(c, l),
+                    ),
+                  )
+                : null,
             cells: [
               _nameBlock(l.line, l.line.packaging.label),
               Text(
@@ -743,7 +801,6 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 child: CompactNumberField(
                   controller: _priceOf(l),
                   hint: 'Nhập giá',
-                  warn: l.missingPrice || c.priceErrorLineId == l.line.id,
                   inputFormatters: [MoneyInputFormatter()],
                   onChanged: (t) => _onPrice(c, l, t),
                 ),

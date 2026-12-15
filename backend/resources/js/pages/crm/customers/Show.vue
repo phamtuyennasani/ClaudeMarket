@@ -13,7 +13,7 @@ import { dayMonth, money, phone, time } from '@/lib/format';
 import { IconEdit, IconWallet } from '@/lib/icons';
 import type { CustomerRow, Paged } from '@/types';
 
-// T13 Sổ nợ một khách. Nợ cộng dồn theo khách, không theo từng đơn; đầu mối chỉ xem.
+// T13 Sổ nợ một khách. Nợ cộng dồn theo khách, không theo từng đơn; thương lái chỉ xem.
 type Entry = {
     id: number;
     type: string;
@@ -27,22 +27,24 @@ type Entry = {
         id: number;
         code: string;
         payment_status_label: string;
-        /** Giờ máy lúc sạp bán khi mất mạng; null là gửi ngay. */
+        /** Giờ máy lúc vựa bán khi mất mạng; null là gửi ngay. */
         offline_at: string | null;
     } | null;
     collection: {
         id: number;
+        /** Mã lần thu theo ca (TN-A1-111226-001), nội dung chuyển khoản qua mã QR. */
+        code: string | null;
         collected_by: string | null;
         note: string | null;
         is_reversed: boolean;
         reversal_reason: string | null;
         created_at: string;
-        /** Giờ máy lúc sạp thu khi mất mạng; null là gửi ngay. */
+        /** Giờ máy lúc vựa thu khi mất mạng; null là gửi ngay. */
         offline_at: string | null;
     } | null;
 };
 
-/** Dòng sổ do sạp ghi lúc mất mạng: lần thu nợ, hoặc đơn ghi nợ. Dòng đảo thu không tính. */
+/** Dòng sổ do vựa ghi lúc mất mạng: lần thu nợ, hoặc đơn ghi nợ. Dòng đảo thu không tính. */
 function offline(entry: Entry): { at: string; verb: string } | null {
     if (entry.type === 'collection' && entry.collection?.offline_at) {
         return { at: entry.collection.offline_at, verb: 'Thu' };
@@ -74,7 +76,7 @@ const props = defineProps<{
 
 useCrumbs(() => [
     { title: 'Công nợ' },
-    { title: 'Khách của sạp', href: '/customers' },
+    { title: 'Khách của vựa', href: '/customers' },
     { title: props.customer.name },
 ]);
 
@@ -96,6 +98,7 @@ function stamp(value: string): string {
 function detail(entry: Entry): string {
     if (entry.type === 'collection') {
         return [
+            entry.collection?.code ?? null,
             (entry.collection?.collected_by ?? entry.user)
                 ? `${entry.collection?.collected_by ?? entry.user} thu`
                 : null,
@@ -107,7 +110,12 @@ function detail(entry: Entry): string {
     }
 
     if (entry.type === 'collection_reversal') {
-        return entry.collection?.reversal_reason ?? entry.note ?? '';
+        return [
+            entry.collection?.code ? `Đảo ${entry.collection.code}` : null,
+            entry.collection?.reversal_reason ?? entry.note,
+        ]
+            .filter(Boolean)
+            .join(', ');
     }
 
     return entry.note ?? '';
@@ -124,7 +132,7 @@ function detail(entry: Entry): string {
             >
         </template>
         <template #description>
-            Khách sỉ của {{ customer.stall?.name ?? 'sạp'
+            Khách sỉ của {{ customer.stall?.name ?? 'vựa'
             }}<template v-if="customer.phone"
                 >, {{ phone(customer.phone) }}</template
             >. Nợ cộng dồn theo khách, không theo từng đơn.
@@ -185,7 +193,7 @@ function detail(entry: Entry): string {
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
             <h2 class="crm-panel-title">Sổ nợ</h2>
             <span class="text-xs text-ink-3">
-                mới nhất ở trên; thu nợ và đảo thu do sạp làm trên ứng dụng
+                mới nhất ở trên; thu nợ và đảo thu do vựa làm trên ứng dụng
             </span>
         </div>
 

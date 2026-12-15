@@ -7,7 +7,7 @@ import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
 
-/// Ô nhập số gọn cao 46 dùng trong thẻ và bảng (Thực nhận, Giá bán mặc định, Giá báo).
+/// Ô nhập số gọn cao 46 dùng trong thẻ và bảng (Thực nhận, Giá bán mặc định, Giá cho lái).
 /// Khác `AppTextField` ở chỗ đổi được màu viền ([warn] = viền cam #C2410C như Figma).
 class CompactNumberField extends StatefulWidget {
   const CompactNumberField({
@@ -24,7 +24,7 @@ class CompactNumberField extends StatefulWidget {
   final TextEditingController controller;
   final String? hint;
 
-  /// Viền cam: dòng thiếu số hoặc chưa có giá báo.
+  /// Viền cam: dòng thiếu số hoặc chưa có giá cho lái.
   final bool warn;
   final double height;
   final ValueChanged<String>? onChanged;
@@ -389,10 +389,21 @@ class FlexTable extends StatelessWidget {
                   constraints: BoxConstraints(minHeight: rows[r].minHeight),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (var i = 0; i < columns.length; i++)
-                          _cell(i, rows[r].cells[i]),
+                        Row(
+                          children: [
+                            for (var i = 0; i < columns.length; i++)
+                              _cell(i, rows[r].cells[i]),
+                          ],
+                        ),
+                        if (rows[r].below case final below?)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            child: below,
+                          ),
                       ],
                     ),
                   ),
@@ -412,12 +423,16 @@ class FlexTableRow {
     this._color,
     this.minHeight = 52,
     this.onTap,
+    this.below,
   });
   final List<Widget> cells;
   final Color? _color;
   Color get color => _color ?? AppColors.surface;
   final double minHeight;
   final VoidCallback? onTap;
+
+  /// Nội dung trải hết bề ngang dưới các ô của dòng (ô ghi chú của dòng nhận thiếu).
+  final Widget? below;
 }
 
 /// Hộp nhiều dòng nhãn và giá trị có xuống dòng (hộp xác nhận C03).

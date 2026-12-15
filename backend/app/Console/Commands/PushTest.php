@@ -13,16 +13,16 @@ use App\Support\VietText;
 use Illuminate\Console\Command;
 
 /**
- * Thử thông báo đẩy sau khi cài Firebase: gửi một thông báo tới các máy của một người (nhân viên sạp
+ * Thử thông báo đẩy sau khi cài Firebase: gửi một thông báo tới các máy của một người (nhân viên vựa
  * dùng app, hoặc người dùng CRM đã bật thông báo trên trình duyệt) và in kết quả từng máy.
  * Không ghi vào hộp thư.
  */
 class PushTest extends Command
 {
     protected $signature = 'market:push-test
-        {phone : Số điện thoại đăng nhập của nhân viên sạp hoặc người dùng CRM}
+        {phone : Số điện thoại đăng nhập của nhân viên vựa hoặc người dùng CRM}
         {--title=Thử thông báo đẩy : Tiêu đề}
-        {--body=Máy này đã nhận được thông báo từ Sạp Rau Củ. : Nội dung}';
+        {--body=Máy này đã nhận được thông báo từ Nông Sản Số. : Nội dung}';
 
     protected $description = 'Gửi thử thông báo đẩy tới các máy của một tài khoản';
 

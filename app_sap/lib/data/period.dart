@@ -432,7 +432,7 @@ class FilterCustomerPage implements PagedData<FilterCustomerPage> {
   }
 }
 
-/// `GET /customers?filter=all&q=&page=`: khách sỉ của sạp, tìm tên không dấu
+/// `GET /customers?filter=all&q=&page=`: khách sỉ của vựa, tìm tên không dấu
 /// hoặc số điện thoại.
 Future<FilterCustomerPage> fetchFilterCustomers({
   String query = '',

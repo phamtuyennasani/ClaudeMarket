@@ -3,16 +3,16 @@ import '../../core/paged.dart';
 
 /// Trạng thái phiếu theo cách app hiện (`app_state` của API).
 enum ReceiptState {
-  /// Chờ sạp kiểm và nhận hàng (C02).
+  /// Chờ vựa kiểm và nhận hàng (C02).
   needsReceive,
 
-  /// Đã nhận, còn dòng chưa có giá báo (C04).
+  /// Đã nhận, còn dòng chưa có giá cho lái (C04).
   needsBaoPrice,
 
-  /// Đủ giá báo, hoặc đầu mối đã hoàn tất phiếu.
+  /// Đủ giá cho lái, hoặc thương lái đã hoàn tất phiếu.
   done,
 
-  /// Đầu mối đã hủy phiếu.
+  /// Thương lái đã hủy phiếu.
   cancelled;
 
   static ReceiptState parse(String value) => switch (value) {
@@ -64,7 +64,7 @@ class ReceiptMedia {
   bool get isVideo => type == 'video';
 }
 
-/// Số bán của lô sinh ra từ một dòng (màn giá báo C04).
+/// Số bán của lô sinh ra từ một dòng (màn giá cho lái C04).
 class LineStats {
   const LineStats({required this.soldUnits, this.avgSalePrice, this.profit});
 
@@ -92,12 +92,12 @@ class ReceiptLine {
     required this.expectedQty,
     this.receivedQty,
     this.defaultSalePrice,
-    this.suggestedSalePrice,
     this.lotId,
     this.baoPrice,
     this.baoPriceLocked = false,
     this.media = const [],
     this.stats,
+    this.stallNote,
   });
 
   factory ReceiptLine.fromJson(Json j) {
@@ -110,7 +110,7 @@ class ReceiptLine {
       expectedQty: j.number('expected_qty'),
       receivedQty: j.numberOrNull('received_qty'),
       defaultSalePrice: j.integerOrNull('default_sale_price'),
-      suggestedSalePrice: j.integerOrNull('suggested_default_sale_price'),
+      stallNote: j.strOrNull('stall_note'),
       lotId: j.integerOrNull('lot_id'),
       baoPrice: j.integerOrNull('bao_price'),
       baoPriceLocked: j.flag('bao_price_locked'),
@@ -122,27 +122,28 @@ class ReceiptLine {
   final int id;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final ReceiptPackaging packaging;
 
   /// Số trên phiếu.
   final double expectedQty;
 
-  /// Số sạp đã nhận; `null` khi phiếu còn chờ nhận.
+  /// Số vựa đã nhận; `null` khi phiếu còn chờ nhận.
   final double? receivedQty;
 
-  /// Giá bán mặc định của lô (một quy cách).
+  /// Giá bán mặc định của lô (một quy cách). Phiếu chờ nhận: giá thương lái nhập sẵn, không nhập
+  /// thì `null`.
   final int? defaultSalePrice;
 
-  /// Phiếu chờ nhận: giá gợi ý lấy từ lô gần nhất của cùng sản phẩm.
-  final int? suggestedSalePrice;
+  /// Ghi chú vựa gửi kèm lúc nhận (`stall_note`), thường là lý do nhận thiếu.
+  final String? stallNote;
 
   /// Lô sinh ra khi nhận; `null` khi chưa nhận hoặc hàng không về.
   final int? lotId;
   final int? baoPrice;
 
-  /// Đầu mối đã nhập giá vốn nên giá báo bị khóa.
+  /// Thương lái đã nhập giá vốn nên giá cho lái bị khóa.
   final bool baoPriceLocked;
   final List<ReceiptMedia> media;
 
@@ -156,7 +157,7 @@ class ReceiptLine {
   double get shortage => isShort ? expectedQty - receivedQty! : 0;
 }
 
-/// Phiếu nhập hàng đầu mối gửi cho sạp.
+/// Phiếu nhập hàng thương lái gửi cho vựa.
 class Receipt {
   const Receipt({
     required this.id,
@@ -203,15 +204,15 @@ class Receipt {
   final String status;
   final ReceiptState state;
 
-  /// Ghi chú của đầu mối.
+  /// Ghi chú của thương lái.
   final String? note;
 
-  /// Số lần đầu mối sửa phiếu; gửi kèm khi nhận để biết phiếu có đổi giữa chừng.
+  /// Số lần thương lái sửa phiếu; gửi kèm khi nhận để biết phiếu có đổi giữa chừng.
   final int revision;
   final DateTime sentAt;
   final DateTime? receivedAt;
 
-  /// Hạn nhập giá báo: hết ngày thứ hai sau ngày nhận.
+  /// Hạn về giá cho lái: hết ngày thứ hai sau ngày nhận.
   final DateTime? baoPriceDueAt;
   final bool baoPriceOverdue;
   final int linesCount;
@@ -221,24 +222,24 @@ class Receipt {
   /// Chỉ có ở chi tiết phiếu.
   final List<ReceiptLine> lines;
 
-  /// `can_edit` của màn giá báo: phiếu đã nhận và đầu mối chưa hoàn tất.
+  /// `can_edit` của màn giá cho lái: phiếu đã nhận và thương lái chưa hoàn tất.
   final bool canEditBaoPrice;
 
   bool get isCompleted => status == 'completed';
 
-  /// Có dòng thiếu, chờ đầu mối xác nhận.
+  /// Có dòng thiếu, chờ thương lái xác nhận.
   bool get isShort => status == 'short';
 
-  /// Đã nhận và đầu mối chưa hoàn tất: sạp còn nhập, sửa giá báo được.
+  /// Đã nhận và thương lái chưa hoàn tất: vựa còn nhập, sửa giá cho lái được.
   bool get isPricing => status == 'short' || status == 'received';
 }
 
 /// Thẻ của danh sách phiếu ở C01 (`tab` của `GET /receipts`).
 enum ReceiptTab {
-  /// Cần làm: chờ nhận hàng, hoặc còn dòng chưa có giá báo.
+  /// Cần làm: chờ nhận hàng, hoặc còn dòng chưa có giá cho lái.
   todo,
 
-  /// Đã xong: đủ giá báo, đã hoàn tất hoặc đã hủy.
+  /// Đã xong: đủ giá cho lái, đã hoàn tất hoặc đã hủy.
   done,
 }
 
@@ -311,11 +312,15 @@ class ReceiveLineInput {
     required this.lineId,
     required this.receivedQty,
     this.defaultSalePrice,
+    this.note,
   });
 
   final int lineId;
   final double receivedQty;
   final int? defaultSalePrice;
+
+  /// Ghi chú của vựa cho dòng (lý do nhận thiếu); `null` là không có.
+  final String? note;
 
   Json toJson() => {
     'line_id': lineId,
@@ -323,13 +328,13 @@ class ReceiveLineInput {
         ? receivedQty.toInt()
         : receivedQty,
     'default_sale_price': ?defaultSalePrice,
+    'note': ?note,
   };
 }
 
 /// `POST /receipts/{id}/receive` với đủ mọi dòng của phiếu (C03).
 ///
-/// Lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED` (409), `RECEIPT_LINES_INCOMPLETE`,
-/// `DEFAULT_PRICE_REQUIRED` (422, `meta.line_id`).
+/// Lỗi: `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED` (409), `RECEIPT_LINES_INCOMPLETE` (422).
 Future<Receipt> receiveReceipt(
   Receipt receipt,
   List<ReceiveLineInput> lines, {
@@ -376,7 +381,7 @@ Future<Receipt> fetchBaoPrices(int id) async => Receipt.fromJson(
   (await _api.get(ApiPaths.receiptBaoPrices(id))).obj('data'),
 );
 
-/// `PUT /receipts/{id}/bao-prices`. [prices]: giá báo theo id dòng; gửi dòng nào lưu dòng đó.
+/// `PUT /receipts/{id}/bao-prices`. [prices]: giá cho lái theo id dòng; gửi dòng nào lưu dòng đó.
 ///
 /// Lỗi: `BAO_PRICE_LOCKED`, `RECEIPT_BAO_PRICE_CLOSED` (409).
 Future<Receipt> saveBaoPrices(

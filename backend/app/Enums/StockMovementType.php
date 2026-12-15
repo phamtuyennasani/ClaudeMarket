@@ -9,7 +9,7 @@ enum StockMovementType: string
     case SaleEdit = 'sale_edit';
     case SaleReturn = 'sale_return';
     case Shrinkage = 'shrinkage';
-    // Đầu mối điều chỉnh tồn trên CRM.
+    // Thương lái điều chỉnh tồn trên CRM.
     case Adjustment = 'adjustment';
 
     public function label(): string

@@ -171,7 +171,7 @@ async function submit() {
     // X07
     const ok = await confirm({
         title: 'Lưu điều chỉnh tồn?',
-        body: 'Điều chỉnh làm thay đổi lợi nhuận đầu mối và không xóa được. Muốn sửa phải tạo một điều chỉnh ngược lại.',
+        body: 'Điều chỉnh làm thay đổi lợi nhuận thương lái và không xóa được. Muốn sửa phải tạo một điều chỉnh ngược lại.',
         tone: 'yellow',
         confirmText: 'Lưu điều chỉnh',
         details: [
@@ -209,7 +209,7 @@ async function submit() {
 
     <PageHeader
         title="Điều chỉnh tồn"
-        description="Chỉ đầu mối điều chỉnh. Mỗi lần đều ghi lại và ảnh hưởng tới lợi nhuận đầu mối."
+        description="Chỉ thương lái điều chỉnh. Mỗi lần đều ghi lại và ảnh hưởng tới lợi nhuận thương lái."
     >
         <button
             v-if="can_create"
@@ -231,7 +231,7 @@ async function submit() {
                     @update:model-value="filters.applyLater()"
                 />
             </FilterField>
-            <FilterField label="Sạp" :basis="160" :max="200">
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     :model-value="filters.state.stall_id"
                     @update:model-value="
@@ -275,7 +275,7 @@ async function submit() {
             :filtered="filters.active.value"
             :icon="IconSliders"
             title="Chưa có lần điều chỉnh nào"
-            description="Điều chỉnh dùng khi số trên sổ của một lô sai so với thực tế, ví dụ sạp đếm nhầm lúc nhận hàng."
+            description="Điều chỉnh dùng khi số trên sổ của một lô sai so với thực tế, ví dụ vựa đếm nhầm lúc nhận hàng."
             @reset="filters.reset()"
         />
 
@@ -284,7 +284,7 @@ async function submit() {
                 <thead>
                     <tr>
                         <th>Thời gian</th>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <th>Lô</th>
                         <th>Sản phẩm</th>
                         <th class="r">Trước</th>
@@ -371,10 +371,10 @@ async function submit() {
         </div>
 
         <div class="flex flex-wrap gap-3.5">
-            <Field class="flex-[1_1_160px]" label="Sạp" required>
+            <Field class="flex-[1_1_160px]" label="Vựa" required>
                 <StallSelect
                     v-model="form.stall_id"
-                    all-label="Tất cả sạp"
+                    all-label="Tất cả vựa"
                     :disabled="!!filters.state.stall_id"
                     @update:model-value="form.lot_id = null"
                 />
@@ -497,9 +497,9 @@ async function submit() {
         <div class="crm-note crm-note-warn">
             <IconAlert />
             <span>
-                Điều chỉnh làm thay đổi số lượng tính lợi nhuận đầu mối. Không
-                điều chỉnh được lô của phiếu đã hoàn tất hoặc khoản đã trả nhà
-                cung cấp.
+                Điều chỉnh làm thay đổi số lượng tính lợi nhuận thương lái.
+                Không điều chỉnh được lô của phiếu đã hoàn tất hoặc khoản đã trả
+                nhà cung cấp.
             </span>
         </div>
 

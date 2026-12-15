@@ -23,7 +23,7 @@ import 'widgets/more_widgets.dart';
 import 'widgets/report_filters.dart';
 
 const _profitNote =
-    'Lợi nhuận bằng doanh thu trừ giá báo của phần hàng đã bán.';
+    'Lợi nhuận bằng doanh thu trừ giá cho lái của phần hàng đã bán.';
 
 /// Ba thẻ của báo cáo.
 enum ReportTab {
@@ -40,7 +40,7 @@ enum ReportTab {
 const _topProducts = 7;
 const _topCustomers = 4;
 
-/// G01 Báo cáo của sạp (`GET /reports/summary`): lọc theo thời gian, sản phẩm, khách;
+/// G01 Báo cáo của vựa (`GET /reports/summary`): lọc theo thời gian, sản phẩm, khách;
 /// ba thẻ Tổng quan, Theo sản phẩm, Theo khách. I08 khi `?demo=empty`,
 /// khung xương khi `?demo=loading`.
 ///
@@ -170,7 +170,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
     return AppPage(
       tab: NavTab.reports,
-      title: 'Báo cáo của sạp',
+      title: 'Báo cáo của vựa',
       subtitle: _subtitle(query, report, tablet),
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
@@ -309,7 +309,7 @@ class _PhoneBody extends StatelessWidget {
               icon: AppIcons.chart,
               title: report.emptyTitle(q.period),
               message:
-                  'Báo cáo có số khi sạp có đơn bán. Thử chọn khoảng thời gian khác.',
+                  'Báo cáo có số khi vựa có đơn bán. Thử chọn khoảng thời gian khác.',
               messageWidth: 266,
               tablet: false,
             ),
@@ -499,7 +499,7 @@ class _TabletBody extends StatelessWidget {
             icon: AppIcons.chart,
             title: report.emptyTitle(q.period),
             message:
-                'Báo cáo có số khi sạp có đơn bán. Thử chọn khoảng thời gian khác.',
+                'Báo cáo có số khi vựa có đơn bán. Thử chọn khoảng thời gian khác.',
             messageWidth: 434,
             tablet: true,
           ),
@@ -573,10 +573,11 @@ class _TabletBody extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 /// Ô số liệu đầu báo cáo, đổi theo bộ lọc và thẻ:
-/// - mặc định: Số đơn, Doanh thu, Tiền đã thu, Lợi nhuận của sạp;
-/// - lọc sản phẩm: Số đơn có ..., Đã bán, Doanh thu (phần trong cả sạp), Lợi nhuận;
+/// - mặc định: Số đơn, Doanh thu, Tiền đã thu, Lợi nhuận của vựa, Thu tiền mặt, Thu chuyển khoản,
+///   Tổng chi (không lọc khách);
+/// - lọc sản phẩm: Số đơn có ..., Đã bán, Doanh thu (phần trong cả vựa), Lợi nhuận;
 /// - điện thoại, thẻ Sản phẩm: Doanh thu, Lợi nhuận; thẻ Khách: Trả lúc mua, Ghi nợ mới,
-///   Thu nợ, Tiền đã thu.
+///   Thu nợ, Tiền đã thu, Thu tiền mặt, Thu chuyển khoản.
 class _StatGrid extends StatelessWidget {
   const _StatGrid({
     required this.report,
@@ -603,7 +604,7 @@ class _StatGrid extends StatelessWidget {
     };
     // Điện thoại, lọc sản phẩm: ô hẹp nên chỉ ghi "Lợi nhuận" (Figma).
     final profit = stat(
-      !tablet && q.products.isNotEmpty ? 'Lợi nhuận' : 'Lợi nhuận của sạp',
+      !tablet && q.products.isNotEmpty ? 'Lợi nhuận' : 'Lợi nhuận của vựa',
       money(r.profit),
       r.profitCaption,
     );
@@ -616,6 +617,11 @@ class _StatGrid extends StatelessWidget {
       ];
     } else if (!tablet && tab == ReportTab.customers) {
       final t = r.customerTotal;
+      final collected =
+          r.collected ?? t.collected ?? t.paidAtSale + t.debtCollected;
+      // Lọc sản phẩm thì tổng không có hai phần: lấy cộng các dòng khách.
+      final cash = r.cashCollected ?? t.cashCollected;
+      final transfer = r.transferCollected ?? t.transferCollected;
       tiles = [
         stat(
           'Trả lúc mua',
@@ -624,11 +630,15 @@ class _StatGrid extends StatelessWidget {
         ),
         stat('Ghi nợ mới', money(t.newDebt), 'của khách sỉ'),
         stat('Thu nợ', money(t.debtCollected), 'tính theo ngày thu'),
-        stat(
-          'Tiền đã thu',
-          money(r.collected ?? t.paidAtSale + t.debtCollected),
-          'trả lúc mua cộng thu nợ',
-        ),
+        stat('Tiền đã thu', money(collected), 'trả lúc mua cộng thu nợ'),
+        if (cash != null && transfer != null) ...[
+          stat('Thu tiền mặt', money(cash), collectedShare(cash, collected)),
+          stat(
+            'Thu chuyển khoản',
+            money(transfer),
+            collectedShare(transfer, collected),
+          ),
+        ],
       ];
     } else if (q.products.isNotEmpty) {
       final units = soldText(r.soldUnits);
@@ -653,8 +663,8 @@ class _StatGrid extends StatelessWidget {
           share == null
               ? 'gồm cả ghi nợ'
               : tablet
-              ? '${percent(share)} doanh thu của sạp'
-              : '${percent(share)} của sạp',
+              ? '${percent(share)} doanh thu của vựa'
+              : '${percent(share)} của vựa',
         ),
         profit,
       ];
@@ -670,12 +680,28 @@ class _StatGrid extends StatelessWidget {
               : r.collectedCaption(tablet: tablet),
         ),
         profit,
+        if (r.cashCollected != null && r.transferCollected != null) ...[
+          stat(
+            'Thu tiền mặt',
+            money(r.cashCollected!),
+            collectedShare(r.cashCollected!, r.collected),
+          ),
+          stat(
+            'Thu chuyển khoản',
+            money(r.transferCollected!),
+            collectedShare(r.transferCollected!, r.collected),
+          ),
+        ],
+        // Khoản chi là của cả ca: lọc khách thì không hiện.
+        if (r.showsSpent) stat('Tổng chi', money(r.spent!), r.spentCaption),
       ];
     }
     return _GridFrame(tablet: tablet, tiles: tiles);
   }
 }
 
+/// Khung các ô số liệu. Điện thoại hai cột, ô lẻ cuối rộng hết hàng. Tablet một hàng khi có
+/// tới 5 ô; nhiều hơn thì hai hàng chia đều cột, hàng dưới thiếu ô thì để trống cho thẳng cột.
 class _GridFrame extends StatelessWidget {
   const _GridFrame({required this.tablet, required this.tiles});
   final bool tablet;
@@ -683,6 +709,9 @@ class _GridFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final perRow = tablet
+        ? (tiles.length <= 5 ? tiles.length : (tiles.length + 1) ~/ 2)
+        : 2;
     Widget row(List<Widget> cells) => IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -703,16 +732,19 @@ class _GridFrame extends StatelessWidget {
       ),
       foregroundDecoration: cardBorder(),
       clipBehavior: Clip.antiAlias,
-      child: tablet
-          ? row(tiles)
-          : Column(
-              children: [
-                for (var i = 0; i < tiles.length; i += 2) ...[
-                  if (i > 0) const SizedBox(height: 1),
-                  row(tiles.sublist(i, (i + 2).clamp(0, tiles.length))),
-                ],
-              ],
-            ),
+      child: Column(
+        children: [
+          for (var i = 0; i < tiles.length; i += perRow) ...[
+            if (i > 0) const SizedBox(height: 1),
+            row([
+              ...tiles.sublist(i, (i + perRow).clamp(0, tiles.length)),
+              if (tablet)
+                for (var k = tiles.length; k < i + perRow; k++)
+                  const SizedBox.shrink(),
+            ]),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -818,9 +850,16 @@ class _ChartCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final open = report.openShift;
     final bars = report.bars;
+    final spent = report.showsSpent;
     final title = query.products.length == 1
         ? 'Doanh thu ${query.productsLabel} theo ca'
+        : spent
+        ? 'Doanh thu và chi theo ca'
         : 'Doanh thu theo ca';
+    // Cột chi của ca đang mở là khoản chi đã lưu nháp, chưa chốt.
+    final draftNote = spent && (open?.spent ?? 0) > 0
+        ? ' Cột chi của ca đang mở là khoản chi đã lưu nháp.'
+        : '';
     final note = tablet && open != null && !query.narrows
         ? 'triệu đồng, ca ${dayMonth(open.workDate)} đang mở'
         : 'triệu đồng';
@@ -832,6 +871,13 @@ class _ChartCard extends StatelessWidget {
           padding: EdgeInsets.only(left: tablet ? 0 : 2),
           child: _CardTitle(title, note, tablet: tablet),
         ),
+        if (spent) ...[
+          const SizedBox(height: 6),
+          Padding(
+            padding: EdgeInsets.only(left: tablet ? 0 : 2),
+            child: ReportChartLegend(tablet: tablet),
+          ),
+        ],
         SizedBox(height: tablet ? 15 : 13),
         ReportBarChart(bars: bars, tablet: tablet, plotHeight: plotHeight),
         // Chỉ một cột (xem một ca) thì không có cột nào để so.
@@ -840,7 +886,7 @@ class _ChartCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 2),
             child: Text(
-              'Ca ${dayMonth(open.workDate)} đang mở nên cột còn thấp. $_profitNote',
+              'Ca ${dayMonth(open.workDate)} đang mở nên cột còn thấp.$draftNote $_profitNote',
               style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
             ),
           ),
@@ -872,7 +918,7 @@ class _ChartCard extends StatelessWidget {
 
 /// "Lợi nhuận theo lô": điện thoại dạng danh sách, tablet dạng bảng.
 /// Hiện trước [_firstLots] lô lãi cao nhất, bấm "Xem thêm" để hiện đủ.
-/// Lô chưa có giá báo ghi "thiếu giá" (không ghi 0).
+/// Lô chưa có giá cho lái ghi "thiếu giá" (không ghi 0).
 class _LotCard extends StatefulWidget {
   const _LotCard({super.key, required this.report, required this.tablet});
   final StallReport report;
@@ -922,14 +968,14 @@ class _LotCardState extends State<_LotCard> {
     ),
   );
 
-  /// Ghi chú dưới tiêu đề: lô thiếu giá báo.
+  /// Ghi chú dưới tiêu đề: lô thiếu giá cho lái.
   Widget? _missingNote(EdgeInsets padding) {
     final n = widget.report.lotsMissingBaoPrice;
     if (n <= 0) return null;
     return Padding(
       padding: padding,
       child: Text(
-        '$n lô chưa có giá báo, lợi nhuận của sạp chưa tính các lô này.',
+        '$n lô chưa có giá cho lái, lợi nhuận của vựa chưa tính các lô này.',
         style: AppText.s(13, c: AppColors.badge, lh: 19),
       ),
     );
@@ -1236,11 +1282,11 @@ List<SoldQty> _sumSold(Iterable<SoldQty> list) {
 // Theo sản phẩm
 // ---------------------------------------------------------------------------
 
-/// Câu dưới bảng sản phẩm khi có lô chưa có giá báo:
-/// "Lô Xà lách và Hành lá nhận 07/12 còn chờ giá báo, nên lợi nhuận hai sản phẩm này
-/// đang tạm tính theo giá báo đã có."
+/// Câu dưới bảng sản phẩm khi có lô chưa có giá cho lái:
+/// "Lô Xà lách và Hành lá nhận 07/12 còn chờ giá cho lái, nên lợi nhuận hai sản phẩm này
+/// đang tạm tính theo giá cho lái đã có."
 String? _missingProductsNote(StallReport r) {
-  // Tên sản phẩm (theo thứ tự xuất hiện) và ngày nhận các lô chờ giá báo.
+  // Tên sản phẩm (theo thứ tự xuất hiện) và ngày nhận các lô chờ giá cho lái.
   final dates = <String, Set<String>>{};
   for (final lot in r.lots) {
     if (lot.missingBaoPrice) {
@@ -1265,8 +1311,8 @@ String? _missingProductsNote(StallReport r) {
   final which = n == 1
       ? 'sản phẩm này'
       : '${n < words.length ? words[n] : '$n'} sản phẩm này';
-  return 'Lô $lots còn chờ giá báo, nên lợi nhuận $which '
-      'đang tạm tính theo giá báo đã có.';
+  return 'Lô $lots còn chờ giá cho lái, nên lợi nhuận $which '
+      'đang tạm tính theo giá cho lái đã có.';
 }
 
 /// Thanh "phần trong doanh thu" kèm phần trăm. Vạch dài theo [share] / [scale]
@@ -1498,7 +1544,7 @@ class _ProductRow extends StatelessWidget {
     final p = product;
     final sold = soldText(p.sold);
     final profit = p.profit == null
-        ? 'thiếu giá báo'
+        ? 'thiếu giá cho lái'
         : 'lãi ${money(p.profit!)}${p.margin == null ? '' : ', ${percent(p.margin!)}'}';
     final caption = AppText.s(12.5, c: AppColors.textSecondary, lh: 17);
     final share = p.revenueShare ?? 0;
@@ -1606,7 +1652,8 @@ String _totalLabel(Period p) => switch (p.kind) {
   PeriodKind.range => 'Cộng',
 };
 
-/// Tablet: bảng Khách / Số đơn / Doanh thu / Trả lúc mua / Ghi nợ mới / Thu nợ và dòng cộng.
+/// Tablet: bảng Khách / Số đơn / Doanh thu / Trả lúc mua / Ghi nợ mới / Thu nợ / Thu tiền mặt /
+/// Thu chuyển khoản và dòng cộng.
 /// Khách lẻ gộp một dòng; bốn khách sỉ đầu hiện riêng, còn lại gộp "N khách sỉ khác".
 class _CustomerTable extends StatefulWidget {
   const _CustomerTable({required this.report, required this.query});
@@ -1641,13 +1688,19 @@ class _CustomerTableState extends State<_CustomerTable> {
         ? cellText('–', color: muted)
         : cellText(money(v), w: bold ? AppText.semibold : AppText.regular);
 
+    final t = r.customerTotal;
+    // Máy chủ cũ chưa tách tiền mặt, chuyển khoản thì bảng giữ sáu cột như trước.
+    final split = t.cashCollected != null && t.transferCollected != null;
+
     List<Widget> row(
       Widget name,
       int orders,
       int revenue,
       int paid,
       int debt,
-      int collected, {
+      int debtCollected,
+      int cash,
+      int transfer, {
       bool total = false,
     }) => [
       name,
@@ -1655,8 +1708,12 @@ class _CustomerTableState extends State<_CustomerTable> {
       amount(revenue, bold: true),
       amount(paid, bold: total),
       amount(debt, bold: total),
-      amount(collected, bold: total),
+      amount(debtCollected, bold: total),
+      if (split) ...[amount(cash, bold: total), amount(transfer, bold: total)],
     ];
+
+    int sum(int Function(CustomerReport c) of) =>
+        rest.fold(0, (s, c) => s + of(c));
 
     final rows = [
       for (final c in retail)
@@ -1667,6 +1724,8 @@ class _CustomerTableState extends State<_CustomerTable> {
           c.paidAtSale,
           c.newDebt,
           c.debtCollected,
+          c.cashCollected ?? 0,
+          c.transferCollected ?? 0,
         ),
       for (final c in shown)
         row(
@@ -1676,6 +1735,8 @@ class _CustomerTableState extends State<_CustomerTable> {
           c.paidAtSale,
           c.newDebt,
           c.debtCollected,
+          c.cashCollected ?? 0,
+          c.transferCollected ?? 0,
         ),
       if (rest.isNotEmpty)
         row(
@@ -1683,28 +1744,44 @@ class _CustomerTableState extends State<_CustomerTable> {
             '${rest.length} khách sỉ khác',
             '${rest.take(2).map((c) => c.name).join(', ')}, ...',
           ),
-          rest.fold(0, (s, c) => s + c.ordersCount),
-          rest.fold(0, (s, c) => s + c.revenue),
-          rest.fold(0, (s, c) => s + c.paidAtSale),
-          rest.fold(0, (s, c) => s + c.newDebt),
-          rest.fold(0, (s, c) => s + c.debtCollected),
+          sum((c) => c.ordersCount),
+          sum((c) => c.revenue),
+          sum((c) => c.paidAtSale),
+          sum((c) => c.newDebt),
+          sum((c) => c.debtCollected),
+          sum((c) => c.cashCollected ?? 0),
+          sum((c) => c.transferCollected ?? 0),
         ),
     ];
-    final t = r.customerTotal;
     final collected = r.collected;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppTable(
           rowHeight: 62,
-          columns: const [
-            TableCol('Khách', flex: 2380),
-            TableCol('Số đơn', flex: 1020, align: TextAlign.right),
-            TableCol('Doanh thu', flex: 1820, align: TextAlign.right),
-            TableCol('Trả lúc mua', flex: 1780, align: TextAlign.right),
-            TableCol('Ghi nợ mới', flex: 1780, align: TextAlign.right),
-            TableCol('Thu nợ', flex: 1700, align: TextAlign.right),
-          ],
+          columns: split
+              ? const [
+                  TableCol('Khách', flex: 2200),
+                  TableCol('Số đơn', flex: 800, align: TextAlign.right),
+                  TableCol('Doanh thu', flex: 1600, align: TextAlign.right),
+                  TableCol('Trả lúc mua', flex: 1550, align: TextAlign.right),
+                  TableCol('Ghi nợ mới', flex: 1550, align: TextAlign.right),
+                  TableCol('Thu nợ', flex: 1450, align: TextAlign.right),
+                  TableCol('Thu tiền mặt', flex: 1600, align: TextAlign.right),
+                  TableCol(
+                    'Thu chuyển khoản',
+                    flex: 1800,
+                    align: TextAlign.right,
+                  ),
+                ]
+              : const [
+                  TableCol('Khách', flex: 2380),
+                  TableCol('Số đơn', flex: 1020, align: TextAlign.right),
+                  TableCol('Doanh thu', flex: 1820, align: TextAlign.right),
+                  TableCol('Trả lúc mua', flex: 1780, align: TextAlign.right),
+                  TableCol('Ghi nợ mới', flex: 1780, align: TextAlign.right),
+                  TableCol('Thu nợ', flex: 1700, align: TextAlign.right),
+                ],
           onRowTap: rest.isEmpty
               ? null
               : (i) {
@@ -1721,6 +1798,8 @@ class _CustomerTableState extends State<_CustomerTable> {
             t.paidAtSale,
             t.newDebt,
             t.debtCollected,
+            t.cashCollected ?? 0,
+            t.transferCollected ?? 0,
             total: true,
           ),
         ),
@@ -1729,7 +1808,8 @@ class _CustomerTableState extends State<_CustomerTable> {
           [
             ?_wholeOrderNote(widget.query),
             if (collected != null)
-              'Tiền đã thu ${money(collected)} bằng phần trả lúc mua cộng tiền thu nợ.',
+              'Tiền đã thu ${money(collected)} bằng phần trả lúc mua cộng tiền thu nợ'
+                  '${r.cashCollected != null && r.transferCollected != null ? ', gồm tiền mặt ${money(r.cashCollected!)} và chuyển khoản ${money(r.transferCollected!)}' : ''}.',
             'Thu nợ tính theo ngày thu, kể cả nợ của đơn cũ hơn.',
           ].join(' '),
           style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
@@ -1739,7 +1819,7 @@ class _CustomerTableState extends State<_CustomerTable> {
   }
 }
 
-/// Điện thoại: mỗi khách một dòng: tên, doanh thu; số đơn, ghi nợ, thu nợ.
+/// Điện thoại: mỗi khách một dòng: tên, doanh thu; số đơn, ghi nợ, thu nợ; tiền mặt, chuyển khoản.
 class _CustomerList extends StatelessWidget {
   const _CustomerList({required this.report, required this.query});
   final StallReport report;
@@ -1795,6 +1875,15 @@ class _CustomerList extends StatelessWidget {
                     _caption(list[i]),
                     style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
                   ),
+                  if (collectedSplitText(list[i]) case final split?)
+                    Text(
+                      split,
+                      style: AppText.s(
+                        12.5,
+                        c: AppColors.textSecondary,
+                        lh: 17,
+                      ),
+                    ),
                 ],
               ),
             ),

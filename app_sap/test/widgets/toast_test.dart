@@ -42,9 +42,9 @@ void main() {
 
   testWidgets('hiện ở đầu màn, không che nút dưới cùng', (tester) async {
     setScreenSize(tester, phoneSize);
-    await pumpScreen(tester, (c) => showToast(c, 'Giá báo chưa đổi.'));
+    await pumpScreen(tester, (c) => showToast(c, 'Giá cho lái chưa đổi.'));
 
-    final toast = tester.getRect(find.text('Giá báo chưa đổi.'));
+    final toast = tester.getRect(find.text('Giá cho lái chưa đổi.'));
     final bottom = tester.getRect(find.text('Nút đáy'));
     expect(toast.bottom, lessThan(phoneSize.height / 3));
     expect(toast.overlaps(bottom), isFalse);
@@ -53,7 +53,7 @@ void main() {
   testWidgets('đoán loại theo câu: "Đã ..." là xong việc, "Không ..." là lỗi', (
     tester,
   ) async {
-    await pumpScreen(tester, (c) => showToast(c, 'Đã lưu giá báo.'));
+    await pumpScreen(tester, (c) => showToast(c, 'Đã lưu giá cho lái.'));
     expect(iconColor(tester), AppColors.primary);
 
     await pumpScreen(
@@ -64,8 +64,11 @@ void main() {
 
     await pumpScreen(
       tester,
-      (c) =>
-          showToast(c, 'Đã đổi giá, thấp hơn giá báo.', tone: ToastTone.warn),
+      (c) => showToast(
+        c,
+        'Đã đổi giá, thấp hơn giá cho lái.',
+        tone: ToastTone.warn,
+      ),
     );
     expect(iconColor(tester), const Color(0xFFB45309));
   });

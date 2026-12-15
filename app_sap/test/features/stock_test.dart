@@ -52,7 +52,7 @@ void main() {
     expect(find.text('22 thùng, 440 kg'), findsOneWidget);
     expect(find.text('Lô nhận 05/12'), findsOneWidget);
     expect(find.text('Tồn 4 ngày'), findsOneWidget);
-    expect(find.text('Giá báo 295.000đ'), findsOneWidget);
+    expect(find.text('Giá cho lái 295.000đ'), findsOneWidget);
     expect(find.text('4 thùng'), findsOneWidget);
 
     await tester.tap(find.text('Lô nhận 05/12'));
@@ -90,7 +90,7 @@ void main() {
     },
   );
 
-  testWidgets('D02: chi tiết lô, đổi giá thấp hơn giá báo thì cảnh báo', (
+  testWidgets('D02: chi tiết lô, đổi giá thấp hơn giá cho lái thì cảnh báo', (
     tester,
   ) async {
     setScreenSize(tester, phoneSize);
@@ -108,7 +108,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '290000');
     await tester.pump();
     expect(
-      find.text('Thấp hơn giá báo 295.000đ: bán theo giá này thì sạp lỗ.'),
+      find.text('Thấp hơn giá cho lái 295.000đ: bán theo giá này thì vựa lỗ.'),
       findsOneWidget,
     );
 
@@ -117,7 +117,10 @@ void main() {
     expect(FakeApi.bodies['PUT /lots/1/default-price'], {
       'default_sale_price': 290000,
     });
-    expect(find.textContaining('thấp hơn giá báo 295.000đ'), findsOneWidget);
+    expect(
+      find.textContaining('thấp hơn giá cho lái 295.000đ'),
+      findsOneWidget,
+    );
     expect(_location(router), '/ton-kho');
     await unmountApp(tester);
   });
@@ -142,20 +145,20 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('D02: lịch sử đầu mối điều chỉnh tồn', (tester) async {
+  testWidgets('D02: lịch sử thương lái điều chỉnh tồn', (tester) async {
     setScreenSize(tester, phoneSize);
     await pumpApp(tester, '/ton-kho/9', routes: stockRoutes);
 
     expect(find.text('31 thùng'), findsOneWidget);
-    expect(find.text('đầu mối thêm 1'), findsOneWidget);
+    expect(find.text('thương lái thêm 1'), findsOneWidget);
     await tester.ensureVisible(
-      find.text('Kiểm lại: sạp đã nhận thêm một thùng'),
+      find.text('Kiểm lại: vựa đã nhận thêm một thùng'),
     );
     await tester.pump();
-    expect(find.text('Đầu mối điều chỉnh tồn'), findsOneWidget);
+    expect(find.text('Thương lái điều chỉnh tồn'), findsOneWidget);
     expect(find.text('30 thành 31 thùng'), findsOneWidget);
     expect(find.text('+1'), findsOneWidget);
-    expect(find.text('08/12 08:20, Chủ đầu mối'), findsOneWidget);
+    expect(find.text('08/12 08:20, Thương lái'), findsOneWidget);
     await unmountApp(tester);
   });
 

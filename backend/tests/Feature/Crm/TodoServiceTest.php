@@ -20,7 +20,7 @@ class TodoServiceTest extends CrmTestCase
     }
 
     /**
-     * Mỗi nhóm một phiếu: quá hạn giá báo (A1, nhận 05/12), chờ nhận (A1), nhận thiếu (A1), thiếu giá vốn (A2).
+     * Mỗi nhóm một phiếu: quá hạn giá cho lái (A1, nhận 05/12), chờ nhận (A1), nhận thiếu (A1), thiếu giá vốn (A2).
      *
      * @return array<string, Receipt>
      */
@@ -75,7 +75,7 @@ class TodoServiceTest extends CrmTestCase
 
     public function test_bao_price_is_overdue_only_after_the_due_day_ends(): void
     {
-        // Nhận 13:42 ngày 08/12, hạn giá báo là hết ngày 10/12.
+        // Nhận 13:42 ngày 08/12, hạn giá cho lái là hết ngày 10/12.
         $receipt = $this->receivedReceipt($this->stall, [
             ['Cà tím', 'Thùng 20 kg', 10, 'Đà Lạt', 340000],
             ['Bắp cải', 'Ký', 100, 'Đà Lạt', 12000],
@@ -97,12 +97,12 @@ class TodoServiceTest extends CrmTestCase
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000]]);
         $this->assertSame(1, $this->todos->lists($this->admin)['bao_overdue'][0]['lines_count']);
 
-        // Sạp nhập nốt dòng còn lại thì phiếu ra khỏi nhóm.
+        // Vựa nhập nốt dòng còn lại thì phiếu ra khỏi nhóm.
         app(ReceiptService::class)->saveBaoPrices($this->stall, $this->staff, $receipt->id, [
             ['line_id' => $this->line($receipt, 'Bắp cải')->id, 'bao_price' => 9500],
         ]);
         $this->assertSame(0, $this->todos->receiptQuery('bao_overdue')->count());
-        // Đủ giá báo nhưng chưa có giá vốn: chuyển sang nhóm thiếu giá vốn.
+        // Đủ giá cho lái nhưng chưa có giá vốn: chuyển sang nhóm thiếu giá vốn.
         $this->assertSame(1, $this->todos->counts($this->admin)['missing_cost']);
     }
 
@@ -201,7 +201,7 @@ class TodoServiceTest extends CrmTestCase
         $this->assertSame(1, $this->todos->counts($this->admin)['unclosed_shifts']);
         $this->assertSame(2, $this->todos->lists($this->admin)['unclosed_shifts'][0]['age_days']);
 
-        // Ngoài phạm vi sạp thì không thấy.
+        // Ngoài phạm vi vựa thì không thấy.
         $this->assertSame(0, $this->todos->counts($this->makeWholesale('warehouse', [$this->stallB]))['unclosed_shifts']);
 
         // Chốt xong thì hết. Ca mới mở ra còn rỗng.
@@ -216,7 +216,7 @@ class TodoServiceTest extends CrmTestCase
 
         $this->at('2026-12-09 09:30');
         $this->assertSame(0, $this->todos->dueShifts('close_alert_time')->count());
-        // Giờ nhắc sạp là cài đặt riêng, vẫn 07:00.
+        // Giờ nhắc vựa là cài đặt riêng, vẫn 07:00.
         $this->assertSame(1, $this->todos->dueShifts('close_remind_time')->count());
 
         $this->at('2026-12-09 10:30');

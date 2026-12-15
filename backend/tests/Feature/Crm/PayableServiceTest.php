@@ -78,7 +78,7 @@ class PayableServiceTest extends CrmTestCase
 
     public function test_amount_uses_the_received_quantity_after_adjustments(): void
     {
-        // Nhận thiếu 2 thùng Cà tím, sau đó đầu mối điều chỉnh giảm thêm 1 thùng và tăng 5 ký Bắp cải.
+        // Nhận thiếu 2 thùng Cà tím, sau đó thương lái điều chỉnh giảm thêm 1 thùng và tăng 5 ký Bắp cải.
         $receipt = $this->receipt(['Cà tím' => 8]);
         $this->setPrices($receipt, ['Cà tím' => ['cost' => 250000], 'Bắp cải' => ['cost' => 8000]]);
 
@@ -179,7 +179,7 @@ class PayableServiceTest extends CrmTestCase
 
         try {
             $this->service->markPaid($scoped, [$this->item($receipt, 'Đà Lạt')], '2026-12-08', null);
-            $this->fail('Kế toán ngoài phạm vi sạp lẽ ra không đánh dấu được.');
+            $this->fail('Kế toán ngoài phạm vi vựa lẽ ra không đánh dấu được.');
         } catch (NotFoundHttpException) {
             $this->assertSame(0, SupplierPayment::query()->count());
         }
@@ -188,7 +188,7 @@ class PayableServiceTest extends CrmTestCase
 
         try {
             $this->service->unmark($scoped, $payment, 'Thử');
-            $this->fail('Kế toán ngoài phạm vi sạp lẽ ra không bỏ đánh dấu được.');
+            $this->fail('Kế toán ngoài phạm vi vựa lẽ ra không bỏ đánh dấu được.');
         } catch (NotFoundHttpException) {
             $this->assertSame(1, SupplierPayment::query()->count());
         }

@@ -1,5 +1,5 @@
 /// Khách trả hàng khi mất mạng. Chỉ với đơn không ghi nợ (khách lẻ, hoặc khách sỉ đã trả đủ):
-/// khi đó máy chủ không trừ nợ mà trả lại đủ bằng tiền mặt, nên số tiền sạp trả khách lúc mất
+/// khi đó máy chủ không trừ nợ mà trả lại đủ bằng tiền mặt, nên số tiền vựa trả khách lúc mất
 /// mạng không phụ thuộc nợ của khách lúc gửi. Xem phần "Bán và thu nợ khi mất mạng" ở
 /// `README.md`.
 library;
@@ -76,7 +76,7 @@ ReturnQuote localReturnQuote(
 }
 
 /// Lần trả hàng thành một giao dịch của hàng chờ gửi (`POST /sales/{id}/returns`).
-/// `expected_refund` là tiền mặt sạp trả lại khách theo [quote]: máy chủ tính ra khác (máy khác
+/// `expected_refund` là tiền mặt vựa trả lại khách theo [quote]: máy chủ tính ra khác (máy khác
 /// vừa sửa đơn, trả một phần đơn) thì không lưu (`REFUND_AMOUNT_DIFFERS`). Hàng trả nhập lại
 /// đúng lô cũ nên tồn trên máy cộng lại ([OutboxOp.lotMilli] âm).
 OutboxOp returnOp({

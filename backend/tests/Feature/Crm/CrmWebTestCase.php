@@ -10,7 +10,7 @@ use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Nền cho test trang web của CRM. MarketTestCase đăng nhập sẵn nhân viên sạp bằng Sanctum và đổi guard mặc định;
+ * Nền cho test trang web của CRM. MarketTestCase đăng nhập sẵn nhân viên vựa bằng Sanctum và đổi guard mặc định;
  * ở đây trả về guard "web" như khi chạy thật, và bắt đầu ở trạng thái chưa đăng nhập.
  */
 abstract class CrmWebTestCase extends CrmTestCase

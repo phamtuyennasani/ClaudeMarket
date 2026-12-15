@@ -28,9 +28,11 @@ import 'widgets/count_field.dart';
 import 'widgets/shift_parts.dart';
 
 /// F02 Chốt ca, đếm tồn: bảng đếm từ `GET /shifts/current/count-sheet`, app điền sẵn
-/// số trên sổ, chỉ sửa lô đếm thấy khác. Sạp ghi thêm các khoản chi trong ca (bốc xếp,
+/// số trên sổ, chỉ sửa lô đếm thấy khác. Vựa ghi thêm các khoản chi trong ca (bốc xếp,
 /// cước xe, lương, khoản khác); tiền báo cáo là tổng doanh thu trừ tổng chi.
-/// Bấm "Chốt ca" mở F03 (hộp xác nhận, không hoàn tác).
+/// Bấm "Chốt ca" mở F03 (hộp xác nhận, không hoàn tác). Bấm "Lưu nháp" thì gửi các khoản chi
+/// đang nhập lên máy chủ mà chưa chốt: vựa ghi chi trong ngày, lúc chốt máy nào mở màn này
+/// cũng có sẵn.
 ///
 /// - Điện thoại: mỗi lô một thẻ, lô hao hụt có viền cam và ô ghi chú; khối "Chi trong ca"
 ///   ở cuối danh sách.
@@ -177,7 +179,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       return;
     }
 
-    // Người dùng máy trước đó còn giao dịch của sạp này chưa gửi: người đang chốt không gửi
+    // Người dùng máy trước đó còn giao dịch của vựa này chưa gửi: người đang chốt không gửi
     // thay được, nên chỉ hỏi lại. Chốt thì ca thiếu chúng và chúng rơi sang ca sau.
     final stallId = ref.read(sessionProvider).stallId;
     final others = [
@@ -229,6 +231,35 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         if (fromRoute && currentPath(context) == '/ca/chot/xac-nhan') {
           goBack(context, '/ca/chot');
         }
+    }
+  }
+
+  /// "Lưu nháp": gửi các khoản chi đang nhập lên máy chủ, chưa chốt ca.
+  Future<void> _onSaveDraft() async {
+    FocusScope.of(context).unfocus();
+    const offline =
+        'Mất mạng: khoản chi vẫn giữ trên máy này. Có mạng lại thì bấm Lưu nháp để máy khác cũng thấy.';
+    if (ref.read(_provider).offlineAt != null) {
+      showToast(context, offline);
+      return;
+    }
+    try {
+      final saved = await _notifier.saveDraft();
+      if (!mounted) return;
+      final n = saved.expenses.length;
+      showToast(
+        context,
+        n == 0
+            ? 'Đã lưu nháp: chưa có khoản chi nào.'
+            : 'Đã lưu nháp $n khoản chi, tổng ${money(saved.total)}. Lúc chốt ca app điền sẵn.',
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.isNetwork) {
+        showToast(context, offline);
+      } else {
+        showApiError(context, e);
+      }
     }
   }
 
@@ -361,7 +392,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   /// Tiền của ca ở đầu màn đếm. Tổng doanh thu là tiền khách trả cho đơn mới trong ca cộng
   /// tiền khách trả nợ cũ, trừ tiền trả lại khách; cùng số đó tách thành phần thu tiền mặt
   /// và phần thu chuyển khoản. Tổng chi là các khoản đang nhập ở khối "Chi trong ca"; tiền
-  /// báo cáo (tổng doanh thu trừ tổng chi) là số nộp về đầu mối. Máy chủ cũ chưa tách khoản
+  /// báo cáo (tổng doanh thu trừ tổng chi) là số nộp về thương lái. Máy chủ cũ chưa tách khoản
   /// nào thì bỏ khoản đó. Số tính lúc mở màn; đơn bán thêm trong lúc đếm thì máy chủ vẫn
   /// tính đủ lúc chốt.
   Widget _money(CountSheetModel m, {required bool tablet}) {
@@ -395,7 +426,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           ShiftStat('Tiền thu nợ', money(s.debtCollected), 'khách trả nợ cũ'),
         ],
         if (s.byMethod) ...[
-          ShiftStat('Thu tiền mặt', money(s.cashCollected!), 'sạp đang giữ'),
+          ShiftStat('Thu tiền mặt', money(s.cashCollected!), 'vựa đang giữ'),
           ShiftStat(
             'Thu chuyển khoản',
             money(s.transferCollected!),
@@ -410,7 +441,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         ShiftStat(
           'Tiền báo cáo',
           money(m.reportAmount),
-          'tổng doanh thu trừ tổng chi, nộp về đầu mối',
+          'tổng doanh thu trừ tổng chi, nộp về thương lái',
           span: 2,
           valueColor: AppColors.primaryText,
         ),
@@ -447,7 +478,39 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   // ---------------------------------------------------------------- chi trong ca
 
   static const _expenseHint =
-      'Sạp chi từ tiền đã thu. Khoản nào không chi thì để trống.';
+      'Vựa chi từ tiền đã thu. Khoản nào không chi thì để trống.';
+
+  /// Dòng báo bản nháp khoản chi trên máy chủ ("Đã lưu nháp lúc 10:20 14/12, Trần Thị Mai"),
+  /// kèm nhắc khi số đang nhập khác bản đã lưu. Chưa lưu nháp lần nào thì không hiện.
+  Widget? _draftStatus({required bool tablet}) {
+    final saved = _model.savedDraft;
+    final at = saved?.savedAt;
+    if (saved == null || at == null) return null;
+    final by = saved.savedBy;
+    final changed = _model.draftChanged;
+    return Text(
+      'Đã lưu nháp lúc ${time(at)} ${dayMonth(at)}${by == null ? '' : ', $by'}.'
+      '${changed ? ' Có thay đổi chưa lưu nháp.' : ''}',
+      key: const ValueKey('expense-draft-status'),
+      style: AppText.s(
+        tablet ? 13.5 : 12.5,
+        w: AppText.medium,
+        c: changed ? AppColors.badge : AppColors.primaryText,
+        lh: tablet ? 20 : 17.5,
+      ),
+    );
+  }
+
+  /// Nút "Lưu nháp": viền, cạnh nút "Chốt ca".
+  Widget _saveDraftButton({required double height, bool expand = false}) =>
+      AppButton(
+        label: 'Lưu nháp',
+        variant: ButtonVariant.secondary,
+        height: height,
+        expand: expand,
+        loading: _model.savingDraft,
+        onPressed: _model.savingDraft ? null : _onSaveDraft,
+      );
 
   Widget _fixedField(ExpenseKind kind) => CountField(
     controller: _fixedOf(kind),
@@ -614,6 +677,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
             _expenseHint,
             style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17.5),
           ),
+          ?_draftStatus(tablet: false),
           for (final kind in ExpenseKind.fixed) ...[
             const SizedBox(height: 8),
             Row(
@@ -714,6 +778,10 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _expensesHeader(tablet: true),
+          if (_draftStatus(tablet: true) case final status?) ...[
+            const SizedBox(height: 4),
+            status,
+          ],
           const SizedBox(height: 12),
           Container(
             decoration: BoxDecoration(
@@ -789,14 +857,14 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   String? _lotHint(LotCount l) {
     if (l.isOver) {
       return 'Số đếm phải từ 0 tới ${qty(l.bookQty)} ${l.baseUnit}. '
-          'Nếu thừa hàng, báo đầu mối điều chỉnh tồn.';
+          'Nếu thừa hàng, báo thương lái điều chỉnh tồn.';
     }
     return l.serverError;
   }
 
   static const _noLots = Padding(
     padding: EdgeInsets.symmetric(vertical: 24),
-    child: Center(child: Text('Sạp không còn lô nào còn hàng để đếm.')),
+    child: Center(child: Text('Vựa không còn lô nào còn hàng để đếm.')),
   );
 
   // ---------------------------------------------------------------- điện thoại
@@ -978,12 +1046,21 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            AppButton(
-              label: 'Chốt ca',
-              icon: AppIcons.check,
-              height: 54,
-              expand: true,
-              onPressed: _onClose,
+            Row(
+              children: [
+                // Chia đôi: nút Lưu nháp lúc đang gửi còn chỗ cho vòng xoay và chữ.
+                Expanded(child: _saveDraftButton(height: 54, expand: true)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppButton(
+                    label: 'Chốt ca',
+                    icon: AppIcons.check,
+                    height: 54,
+                    expand: true,
+                    onPressed: _onClose,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -1111,6 +1188,8 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
                 ),
               ),
               const SizedBox(width: 16),
+              _saveDraftButton(height: 52),
+              const SizedBox(width: 10),
               AppButton(
                 label: 'Chốt ca',
                 icon: AppIcons.check,
@@ -1243,11 +1322,11 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
         title: 'Chốt ca ngày ${dayMonth(workDate)}?',
         message:
             'Sau khi chốt không sửa được đơn, lần thu nợ và các khoản chi của ca này. '
-            'Tiền báo cáo (tổng doanh thu trừ tổng chi) nộp về đầu mối để đầu mối xác nhận. '
+            'Tiền báo cáo (tổng doanh thu trừ tổng chi) nộp về thương lái để thương lái xác nhận. '
             'Ca ngày ${dayMonth(_nextShiftDate(workDate))} tự mở ngay.',
         lines: [
           SummaryLine('Số đơn trong ca', '${sheet.ordersCount} đơn'),
-          // Cùng ba số ở đầu màn đếm; đầu mối đối chiếu theo hai khoản này lúc nhận tiền.
+          // Cùng ba số ở đầu màn đếm; thương lái đối chiếu theo hai khoản này lúc nhận tiền.
           SummaryLine('Tổng doanh thu', money(sheet.collected)),
           if (sheet.salesPaid != null) ...[
             SummaryLine('Tiền đơn mới', money(sheet.salesPaid!)),
@@ -1255,7 +1334,7 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
             if (sheet.cashRefunded > 0)
               SummaryLine('Trả lại khách', 'trừ ${money(sheet.cashRefunded)}'),
           ],
-          // Đầu mối nhận tiền mặt và đối chiếu tiền chuyển khoản riêng.
+          // Thương lái nhận tiền mặt và đối chiếu tiền chuyển khoản riêng.
           if (sheet.byMethod) ...[
             SummaryLine('Thu tiền mặt', money(sheet.cashCollected!)),
             SummaryLine('Thu chuyển khoản', money(sheet.transferCollected!)),

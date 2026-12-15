@@ -17,17 +17,23 @@ class ReportShift {
     required this.workDate,
     required this.isOpen,
     required this.revenue,
+    this.spent,
   });
 
   factory ReportShift.fromJson(Json j) => ReportShift(
     workDate: j.date('work_date'),
     isOpen: j.str('status') == 'open',
     revenue: j.integerOrNull('revenue') ?? 0,
+    spent: j.integerOrNull('spent'),
   );
 
   final DateTime workDate;
   final bool isOpen;
   final int revenue;
+
+  /// Tiền vựa đã chi trong ca (`spent`): ca đã chốt là tổng chi lúc chốt, ca đang mở là khoản
+  /// chi đã lưu nháp. `null` với máy chủ cũ.
+  final int? spent;
 }
 
 /// Một dòng "Lợi nhuận theo lô" (`profit_by_lot`).
@@ -49,14 +55,14 @@ class LotProfit {
     receivedAt: j.date('received_at'),
     unitName: j.strOrNull('unit_name') ?? j.strOrNull('base_unit') ?? '',
     soldUnits: j.numberOrNull('sold_units') ?? 0,
-    // Lô chưa có giá báo: máy chủ gửi null và `missing_bao_price: true`.
+    // Lô chưa có giá cho lái: máy chủ gửi null và `missing_bao_price: true`.
     profit: j.flag('missing_bao_price') ? null : j.integerOrNull('profit'),
   );
 
   final int lotId;
   final String productName;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final DateTime receivedAt;
 
@@ -66,7 +72,7 @@ class LotProfit {
   /// Số quy cách đã bán trong khoảng đang xem, đã trừ hàng khách trả.
   final double soldUnits;
 
-  /// Lợi nhuận; null khi lô chưa có giá báo (app ghi "thiếu giá", không ghi 0).
+  /// Lợi nhuận; null khi lô chưa có giá cho lái (app ghi "thiếu giá", không ghi 0).
   final int? profit;
 
   bool get missingBaoPrice => profit == null;
@@ -118,7 +124,7 @@ class ProductReport {
   final int id;
   final String name;
 
-  /// Ảnh sản phẩm (`image_url`), null khi đầu mối chưa tải ảnh.
+  /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final List<SoldQty> sold;
   final int revenue;
@@ -126,7 +132,7 @@ class ProductReport {
   /// Phần trong doanh thu của bảng (0,204).
   final double? revenueShare;
 
-  /// Lợi nhuận phần đã có giá báo; null khi mọi lô của sản phẩm chưa có giá báo.
+  /// Lợi nhuận phần đã có giá cho lái; null khi mọi lô của sản phẩm chưa có giá cho lái.
   final int? profit;
   final double? margin;
   final int lotsMissingBaoPrice;
@@ -145,6 +151,9 @@ class CustomerReport {
     required this.newDebt,
     required this.debtCollected,
     required this.sold,
+    this.collected,
+    this.cashCollected,
+    this.transferCollected,
   });
 
   factory CustomerReport.fromJson(Json j) => CustomerReport(
@@ -158,6 +167,9 @@ class CustomerReport {
     newDebt: j.integerOrNull('new_debt') ?? 0,
     debtCollected: j.integerOrNull('debt_collected') ?? 0,
     sold: j.listOf('sold_units', SoldQty.fromJson),
+    collected: j.integerOrNull('collected'),
+    cashCollected: j.integerOrNull('cash_collected'),
+    transferCollected: j.integerOrNull('transfer_collected'),
   );
 
   /// `retail` hoặc id khách sỉ.
@@ -175,6 +187,12 @@ class CustomerReport {
   /// Thu nợ trong khoảng, kể cả nợ của đơn cũ hơn.
   final int debtCollected;
 
+  /// Tiền đã thu của khách (trả lúc mua cộng thu nợ, trừ tiền trả lại khách) và hai phần
+  /// tiền mặt, chuyển khoản. `null` với máy chủ cũ.
+  final int? collected;
+  final int? cashCollected;
+  final int? transferCollected;
+
   /// Đã bán cho khách (khi lọc sản phẩm).
   final List<SoldQty> sold;
 }
@@ -187,6 +205,9 @@ class CustomerReportTotal {
     required this.paidAtSale,
     required this.newDebt,
     required this.debtCollected,
+    this.collected,
+    this.cashCollected,
+    this.transferCollected,
   });
 
   factory CustomerReportTotal.fromJson(Json? j) => CustomerReportTotal(
@@ -195,6 +216,9 @@ class CustomerReportTotal {
     paidAtSale: j?.integerOrNull('paid_at_sale') ?? 0,
     newDebt: j?.integerOrNull('new_debt') ?? 0,
     debtCollected: j?.integerOrNull('debt_collected') ?? 0,
+    collected: j?.integerOrNull('collected'),
+    cashCollected: j?.integerOrNull('cash_collected'),
+    transferCollected: j?.integerOrNull('transfer_collected'),
   );
 
   final int ordersCount;
@@ -202,6 +226,11 @@ class CustomerReportTotal {
   final int paidAtSale;
   final int newDebt;
   final int debtCollected;
+
+  /// Cộng các dòng khách; `null` với máy chủ cũ.
+  final int? collected;
+  final int? cashCollected;
+  final int? transferCollected;
 }
 
 /// Sản phẩm để chọn trong bộ lọc (`product_options`): mọi sản phẩm có bán trong khoảng.
@@ -294,7 +323,7 @@ class ReportQuery {
       a.length == b.length && a.toSet().containsAll(b);
 }
 
-/// Báo cáo của sạp trong một khoảng, có thể lọc sản phẩm và khách.
+/// Báo cáo của vựa trong một khoảng, có thể lọc sản phẩm và khách.
 class StallReport {
   const StallReport({
     required this.range,
@@ -330,6 +359,10 @@ class StallReport {
     ),
     this.productOptions = const [],
     this.filterProducts = const {},
+    this.spent,
+    this.spentDraft = 0,
+    this.cashCollected,
+    this.transferCollected,
   });
 
   factory StallReport.fromJson(Json j) {
@@ -372,6 +405,10 @@ class StallReport {
             in j.objOrNull('filters')?.objList('products') ?? const <Json>[])
           p.integer('id'): p.str('name'),
       },
+      spent: s.integerOrNull('spent'),
+      spentDraft: s.integerOrNull('spent_draft') ?? 0,
+      cashCollected: s.integerOrNull('cash_collected'),
+      transferCollected: s.integerOrNull('transfer_collected'),
     );
   }
 
@@ -390,7 +427,7 @@ class StallReport {
   /// Tiền đã thu; null khi lọc sản phẩm (tiền thu không chia theo sản phẩm).
   final int? collected;
 
-  /// Lợi nhuận của sạp, chưa tính các lô thiếu giá báo.
+  /// Lợi nhuận của vựa, chưa tính các lô thiếu giá cho lái.
   final int profit;
 
   /// Tiền đã thu trên doanh thu (0,7432); null khi chưa có doanh thu.
@@ -403,7 +440,7 @@ class StallReport {
   /// Các cột "Doanh thu theo ca", ca cũ trước.
   final List<ReportShift> shifts;
 
-  /// Lợi nhuận theo lô, lãi cao nhất trước, lô thiếu giá báo xếp cuối.
+  /// Lợi nhuận theo lô, lãi cao nhất trước, lô thiếu giá cho lái xếp cuối.
   final List<LotProfit> lots;
 
   /// Khác null khi số lô vượt giới hạn tải: danh sách [lots] chưa đủ.
@@ -420,7 +457,7 @@ class StallReport {
   final int newDebt;
   final int debtCollected;
 
-  /// Doanh thu sau lọc trên doanh thu cả sạp; null khi không lọc.
+  /// Doanh thu sau lọc trên doanh thu cả vựa; null khi không lọc.
   final double? revenueShare;
 
   /// Đã bán theo quy cách và theo đơn vị gốc (khi lọc sản phẩm).
@@ -435,6 +472,18 @@ class StallReport {
 
   /// Sản phẩm máy chủ đã lọc theo (`filters.products`): id và tên.
   final Map<int, String> filterProducts;
+
+  /// Tiền vựa đã chi trong khoảng (`summary.spent`), của cả vựa, không theo lọc. `null` với
+  /// máy chủ cũ.
+  final int? spent;
+
+  /// Phần [spent] của ca đang mở: khoản chi đã lưu nháp, chưa chốt.
+  final int spentDraft;
+
+  /// [collected] tách theo hình thức: thu tiền mặt (đã trừ tiền trả lại khách) và thu chuyển
+  /// khoản. `null` khi lọc sản phẩm hoặc máy chủ cũ.
+  final int? cashCollected;
+  final int? transferCollected;
 
   bool get isEmpty => ordersCount == 0 && lots.isEmpty;
 
@@ -463,6 +512,7 @@ class StallReport {
     lotsTruncatedAt: null,
     period: period,
     productOptions: productOptions,
+    spent: spent == null ? null : 0,
   );
 }
 
@@ -531,18 +581,35 @@ class AppNotice {
         );
 }
 
-/// Hộp thư đã tải (một hoặc nhiều trang gộp lại) và số chưa đọc.
+/// Hai thẻ của màn Thông báo: thông báo chưa xem và thông báo đã xem.
+enum NoticeTab {
+  unread('Chưa xem', 'unread'),
+  read('Đã xem', 'read');
+
+  const NoticeTab(this.label, this.query);
+
+  final String label;
+
+  /// Tham số lọc của `GET /notifications` (`unread=1` hoặc `read=1`).
+  final String query;
+}
+
+/// Hộp thư đã tải của một thẻ (một hoặc nhiều trang gộp lại), số chưa xem và số đã xem.
 @immutable
 class NoticePage implements PagedData<NoticePage> {
   const NoticePage({
     required this.items,
     required this.unreadCount,
+    this.readCount,
     required this.page,
     required this.lastPage,
   });
 
   final List<AppNotice> items;
   final int unreadCount;
+
+  /// Số thông báo đã xem (`read_count`); `null` khi máy chủ không gửi.
+  final int? readCount;
   @override
   final int page;
   final int lastPage;
@@ -558,38 +625,55 @@ class NoticePage implements PagedData<NoticePage> {
     return NoticePage(
       items: [...items, ...next.items.where((n) => !seen.contains(n.id))],
       unreadCount: next.unreadCount,
+      readCount: next.readCount,
       page: next.page,
       lastPage: next.lastPage,
     );
   }
 
-  /// Thông báo [id] thành đã đọc, số chưa đọc bớt một.
+  /// Thông báo [id] thành đã xem: số chưa xem bớt một, số đã xem thêm một. Dòng vẫn nằm ở chỗ
+  /// cũ (thẻ Chưa xem chỉ bỏ nó ra ở lần tải sau) để danh sách không nhảy và trang sau không hụt.
   NoticePage withRead(String id) => NoticePage(
     items: [for (final n in items) n.id == id ? n.markedRead() : n],
     unreadCount: math.max(0, unreadCount - 1),
+    readCount: readCount == null ? null : readCount! + 1,
     page: page,
     lastPage: lastPage,
   );
 
-  /// Mọi thông báo thành đã đọc.
+  /// Mọi thông báo thành đã xem.
   NoticePage allRead() => NoticePage(
     items: [for (final n in items) n.markedRead()],
     unreadCount: 0,
+    readCount: readCount == null ? null : readCount! + unreadCount,
     page: page,
     lastPage: lastPage,
   );
+
+  /// Thẻ Chưa xem sau "Đánh dấu đã xem hết": không còn dòng nào, không còn trang sau.
+  NoticePage emptied() => NoticePage(
+    items: const [],
+    unreadCount: 0,
+    readCount: readCount == null ? null : readCount! + unreadCount,
+    page: page,
+    lastPage: page,
+  );
 }
 
-/// `GET /notifications`: hộp thư, mới nhất trước.
-Future<NoticePage> fetchNotices({int page = 1}) async {
+/// `GET /notifications?unread=1|read=1`: hộp thư của một thẻ, mới nhất trước.
+Future<NoticePage> fetchNotices({
+  int page = 1,
+  NoticeTab tab = NoticeTab.unread,
+}) async {
   final res = await ApiClient.instance.get(
     ApiPaths.notifications,
-    query: {if (page > 1) 'page': page},
+    query: {tab.query: 1, if (page > 1) 'page': page},
   );
   final meta = res.objOrNull('meta') ?? const {};
   return NoticePage(
     items: res.listOf('data', AppNotice.fromJson),
     unreadCount: res.integerOrNull('unread_count') ?? 0,
+    readCount: res.integerOrNull('read_count'),
     page: meta.integerOrNull('current_page') ?? page,
     lastPage: meta.integerOrNull('last_page') ?? page,
   );

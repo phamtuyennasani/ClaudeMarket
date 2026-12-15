@@ -172,7 +172,7 @@ const imageText = computed(() => {
 
 const imageHint = computed(() => {
     if (imagePreview.value) {
-        return 'Ảnh hiện ở màn bán hàng, tồn kho và nhận hàng trên ứng dụng của các sạp.';
+        return 'Ảnh hiện ở màn bán hàng, tồn kho và nhận hàng trên ứng dụng của các vựa.';
     }
 
     const noImage =
@@ -464,7 +464,7 @@ async function setActive(product: Product, active: boolean) {
                           label: 'Lô còn hàng',
                           value:
                               product.lots_count > 0
-                                  ? `${product.lots_count} lô ở ${product.lots_stalls_count} sạp`
+                                  ? `${product.lots_count} lô ở ${product.lots_stalls_count} vựa`
                                   : 'Không còn lô nào',
                       },
                   ],

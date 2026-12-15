@@ -47,11 +47,11 @@ type Totals = {
     profit: number;
     lots_missing_bao_price: number;
     shrink_qty: number;
-    /** Chi phí phát sinh sạp ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
+    /** Chi phí phát sinh vựa ghi lúc chốt ca (bốc xếp, cước xe, lương, khoản khác). */
     expenses_total: number;
-    /** Tiền thực tế: tiền đã thu trừ chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối. */
+    /** Tiền thực tế: tiền đã thu trừ chi phí phát sinh, đúng bằng tiền vựa nộp về thương lái. */
     net_collected: number;
-    /** Lợi nhuận sạp sau chi phí phát sinh. */
+    /** Lợi nhuận vựa sau chi phí phát sinh. */
     net_profit: number;
 };
 
@@ -248,7 +248,7 @@ function choosePreset(value: string | null) {
 }
 
 const stallOptions = computed(() => [
-    { value: null as number | null, label: 'Tất cả sạp' },
+    { value: null as number | null, label: 'Tất cả vựa' },
     ...(page.props.auth.stalls ?? [])
         .filter((s) => s.is_active || s.id === props.filters.stall_id)
         .map((s) => ({ value: s.id as number | null, label: s.name })),
@@ -347,7 +347,7 @@ const kpis = computed<Kpi[]>(() => {
     if (sales) {
         out.push({
             key: 'revenue',
-            label: 'Doanh thu các sạp',
+            label: 'Doanh thu các vựa',
             icon: IconBanknote,
             box: 'bg-brand-soft text-brand dark:text-brand-strong',
             stroke: 'var(--color-chart-green)',
@@ -361,7 +361,7 @@ const kpis = computed<Kpi[]>(() => {
     if (props.hub) {
         out.push({
             key: 'hub',
-            label: 'Lợi nhuận đầu mối',
+            label: 'Lợi nhuận thương lái',
             icon: IconTrending,
             box: 'bg-violet-bg text-violet-strong',
             stroke: 'var(--color-violet-strong)',
@@ -380,9 +380,9 @@ const kpis = computed<Kpi[]>(() => {
     if (sales) {
         out.push(
             {
-                // Lợi nhuận sạp (doanh thu trừ giá báo) đã trừ chi phí phát sinh của các ca đã chốt.
+                // Lợi nhuận vựa (doanh thu trừ giá cho lái) đã trừ chi phí phát sinh của các ca đã chốt.
                 key: 'profit',
-                label: 'Lợi nhuận các sạp',
+                label: 'Lợi nhuận các vựa',
                 icon: IconStore,
                 box: 'bg-info-bg text-info-strong',
                 stroke: 'var(--color-chart-blue)',
@@ -390,7 +390,7 @@ const kpis = computed<Kpi[]>(() => {
                 ...change(sales.totals.net_profit, sales.previous.net_profit),
                 sub:
                     sales.totals.lots_missing_bao_price > 0
-                        ? `${sales.totals.lots_missing_bao_price} lô chưa có giá báo`
+                        ? `${sales.totals.lots_missing_bao_price} lô chưa có giá cho lái`
                         : sales.totals.expenses_total > 0
                           ? 'đã trừ phát sinh'
                           : `biên ${percent(sales.totals.net_profit, sales.totals.revenue)}%`,
@@ -399,9 +399,9 @@ const kpis = computed<Kpi[]>(() => {
                 ),
             },
             {
-                // Tiền thực tế: tiền các sạp đã thu trừ chi phí phát sinh, đúng bằng tiền sạp nộp về đầu mối.
+                // Tiền thực tế: tiền các vựa đã thu trừ chi phí phát sinh, đúng bằng tiền vựa nộp về thương lái.
                 key: 'net_collected',
-                label: 'Tiền thực tế các sạp',
+                label: 'Tiền thực tế các vựa',
                 icon: IconCoins,
                 box: 'bg-teal-bg text-teal-fg',
                 stroke: 'var(--color-teal-fg)',
@@ -441,7 +441,7 @@ const kpis = computed<Kpi[]>(() => {
     if (props.debtors) {
         out.push({
             key: 'debt',
-            label: 'Khách nợ các sạp',
+            label: 'Khách nợ các vựa',
             icon: IconUsers,
             box: 'bg-warn-bg text-warn-strong',
             stroke: 'var(--color-warn-strong)',
@@ -458,7 +458,7 @@ const kpis = computed<Kpi[]>(() => {
 
 // Biểu đồ: chọn một chỉ số, kỳ này so với kỳ trước.
 // "Dòng tiền" vẽ chung ba đường cùng đơn vị tiền: doanh thu, tiền thực tế, phát sinh; bấm chú thích để ẩn, hiện
-// từng đường. Lợi nhuận (có thể âm, lợi nhuận đầu mối tính theo ngày nhận hàng) và số đơn (khác đơn vị) vẽ riêng,
+// từng đường. Lợi nhuận (có thể âm, lợi nhuận thương lái tính theo ngày nhận hàng) và số đơn (khác đơn vị) vẽ riêng,
 // so với kỳ trước.
 type Metric = 'cash' | 'hub' | 'net_profit' | 'orders_count';
 type CashKey = 'revenue' | 'net_collected' | 'expenses_total';
@@ -498,12 +498,12 @@ const metricOptions = computed(() => {
     }
 
     if (props.hub) {
-        out.push({ value: 'hub', label: 'Lợi nhuận đầu mối' });
+        out.push({ value: 'hub', label: 'Lợi nhuận thương lái' });
     }
 
     if (props.sales) {
         out.push(
-            { value: 'net_profit', label: 'Lợi nhuận sạp' },
+            { value: 'net_profit', label: 'Lợi nhuận vựa' },
             { value: 'orders_count', label: 'Số đơn' },
         );
     }
@@ -711,7 +711,7 @@ const todoRows = computed(() => {
         rows.push({
             key: `confirm-${shift.id}`,
             label: `${shift.stall.name} đã chốt ca ${dayMonth(shift.work_date)}, chờ xác nhận`,
-            detail: `Tiền nộp về đầu mối ${money(shift.due_amount)}`,
+            detail: `Tiền nộp về thương lái ${money(shift.due_amount)}`,
             count: 1,
             href: `/shifts/${shift.id}`,
             icon: IconClock,
@@ -726,7 +726,7 @@ const todoTotal = computed(() =>
     todoRows.value.reduce((sum, row) => sum + row.count, 0),
 );
 
-// Hiệu quả theo sạp: ghép số bán trong kỳ với hiện trạng của sạp.
+// Hiệu quả theo vựa: ghép số bán trong kỳ với hiện trạng của vựa.
 const stallRows = computed(() => {
     const sales = new Map(
         (props.sales?.by_stall ?? []).map((row) => [row.stall_id, row]),
@@ -862,7 +862,7 @@ function activityColor(row: ActivityRow): string {
 
 function activityText(row: ActivityRow): string {
     const actor = row.user?.name ?? 'Hệ thống';
-    // Câu đứng sau tên người làm nên chữ đầu viết thường: "Chủ đầu mối hủy phiếu…".
+    // Câu đứng sau tên người làm nên chữ đầu viết thường: "Thương lái hủy phiếu…".
     const raw =
         row.text ?? `${row.action_label}${row.target ? ` ${row.target}` : ''}`;
     const what = raw.charAt(0).toLowerCase() + raw.slice(1);
@@ -1126,7 +1126,7 @@ function activityText(row: ActivityRow): string {
                 </span>
                 <div class="font-medium">Không có việc nào đang chờ</div>
                 <div class="text-xs text-ink-3">
-                    Phiếu nhập và ca của các sạp đều đã xử lý xong.
+                    Phiếu nhập và ca của các vựa đều đã xử lý xong.
                 </div>
             </div>
             <template v-else>
@@ -1172,7 +1172,7 @@ function activityText(row: ActivityRow): string {
             class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
         >
             <div class="flex items-baseline gap-2.5">
-                <h2 class="crm-panel-title">Hiệu quả theo sạp</h2>
+                <h2 class="crm-panel-title">Hiệu quả theo vựa</h2>
                 <span class="text-xs text-ink-3">{{ periodText }}</span>
             </div>
             <Link
@@ -1180,19 +1180,19 @@ function activityText(row: ActivityRow): string {
                 :href="`/reports/stall-revenue?from=${filters.from}&to=${filters.to}`"
                 class="text-[13px] font-medium text-brand-strong hover:text-brand-hover"
             >
-                Mở báo cáo doanh thu sạp
+                Mở báo cáo doanh thu vựa
             </Link>
         </div>
         <div class="overflow-x-auto">
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Sạp</th>
+                        <th>Vựa</th>
                         <template v-if="sales">
                             <th class="r">Doanh thu</th>
                             <th>Tỷ trọng</th>
                             <th class="r">Số đơn</th>
-                            <th class="r">Lợi nhuận sạp</th>
+                            <th class="r">Lợi nhuận vựa</th>
                             <th class="r">Đã thu</th>
                             <th class="r">Phát sinh</th>
                             <th class="r">Tiền thực tế</th>
@@ -1313,7 +1313,7 @@ function activityText(row: ActivityRow): string {
                     </tr>
                     <tr v-if="stallRows.length === 0">
                         <td colspan="10" class="py-8 text-center text-ink-3">
-                            Chưa có sạp nào đang hoạt động trong phạm vi của
+                            Chưa có vựa nào đang hoạt động trong phạm vi của
                             bạn.
                         </td>
                     </tr>
@@ -1401,7 +1401,7 @@ function activityText(row: ActivityRow): string {
                     {{ money(sales.totals.expenses_total) }}
                 </span>
                 <div class="text-xs text-ink-3">
-                    sạp ghi lúc chốt ca<template
+                    vựa ghi lúc chốt ca<template
                         v-if="sales.open_shifts_count > 0"
                         >, chưa tính {{ sales.open_shifts_count }} ca chưa
                         chốt</template
@@ -1438,7 +1438,7 @@ function activityText(row: ActivityRow): string {
                 class="mt-auto flex flex-col gap-1 border-t border-line pt-2.5 text-[13px]"
             >
                 <div class="flex justify-between gap-2">
-                    <span class="text-ink-3">Tiền các sạp đã thu</span>
+                    <span class="text-ink-3">Tiền các vựa đã thu</span>
                     <span>{{ moneyShort(sales.totals.collected) }}</span>
                 </div>
                 <div class="flex justify-between gap-2">

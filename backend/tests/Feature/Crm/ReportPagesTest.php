@@ -6,8 +6,8 @@ use App\Services\DebtService;
 use Inertia\Testing\AssertableInertia;
 
 /**
- * T15 đến T18 Báo cáo qua trình duyệt: lợi nhuận đầu mối cần quyền giá vốn,
- * ba báo cáo còn lại theo quyền báo cáo sạp, tất cả chỉ tính sạp trong phạm vi.
+ * T15 đến T18 Báo cáo qua trình duyệt: lợi nhuận thương lái cần quyền giá vốn,
+ * ba báo cáo còn lại theo quyền báo cáo vựa, tất cả chỉ tính vựa trong phạm vi.
  */
 class ReportPagesTest extends CrmWebTestCase
 {
@@ -52,7 +52,7 @@ class ReportPagesTest extends CrmWebTestCase
         $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]);
 
         $this->signIn($this->makeWholesale('warehouse'))->get('/reports/hub-profit')->assertForbidden()
-            ->assertSee('Lợi nhuận đầu mối cần quyền xem giá vốn và lợi nhuận đầu mối.');
+            ->assertSee('Lợi nhuận thương lái cần quyền xem giá vốn và lợi nhuận thương lái.');
         $this->signIn($this->makeWholesale('accountant', cost: false))->get('/reports/hub-profit')->assertForbidden();
         // Có quyền giá vốn nhưng không được cấp báo cáo này.
         $this->signIn($this->makeWholesale('accountant', levels: ['reports_hub' => 0]))->get('/reports/hub-profit')->assertForbidden();
@@ -143,7 +143,7 @@ class ReportPagesTest extends CrmWebTestCase
             ->where('summary.hub_profit', 100000)
             ->where('summary.missing_hub_prices', 0));
 
-        // Mặc định 7 ngày: thêm ba lô có sẵn của Sạp A1, chưa có giá vốn nên lợi nhuận đầu mối để trống.
+        // Mặc định 7 ngày: thêm ba lô có sẵn của Sạp A1, chưa có giá vốn nên lợi nhuận thương lái để trống.
         $this->get('/reports/lot-profit')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('lots', 4)
             ->where('summary.hub_profit', 100000)

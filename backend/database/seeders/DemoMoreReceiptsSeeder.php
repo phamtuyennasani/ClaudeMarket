@@ -15,9 +15,9 @@ use App\Support\MarketTime;
 use Illuminate\Database\Seeder;
 
 /**
- * Phiếu nhập mẫu cho 20 sản phẩm của {@see DemoMoreProductsSeeder}: đầu mối gửi hai phiếu cho Sạp A1,
- * sạp nhận đủ và nhập giá báo, đầu mối nhập giá vốn (85% giá báo) rồi hoàn tất. Xong thì mỗi sản phẩm
- * có một lô còn hàng, nên hiện ở màn Bán hàng của app sạp.
+ * Phiếu nhập mẫu cho 20 sản phẩm của {@see DemoMoreProductsSeeder}: thương lái gửi hai phiếu cho Sạp A1,
+ * vựa nhận đủ và về giá cho lái, thương lái nhập giá vốn (85% giá cho lái) rồi hoàn tất. Xong thì mỗi sản phẩm
+ * có một lô còn hàng, nên hiện ở màn Bán hàng của app vựa.
  *
  * Dựng bằng chính các service nghiệp vụ nên sổ kho, khoản phải trả nhà cung cấp và nhật ký phiếu đều khớp.
  * Hàng vào ca đang mở của Sạp A1 (chưa có ca thì mở ca mới), theo giờ lúc chạy.
@@ -32,7 +32,7 @@ use Illuminate\Database\Seeder;
 class DemoMoreReceiptsSeeder extends Seeder
 {
     /**
-     * Ghi chú phiếu => [tên sản phẩm => [quy cách, số lượng, giá bán mặc định, giá báo]], giá tính theo quy cách.
+     * Ghi chú phiếu => [tên sản phẩm => [quy cách, số lượng, giá bán mặc định, giá cho lái]], giá tính theo quy cách.
      *
      * @var array<string, array<string, array{0: string, 1: int, 2: int, 3: int}>>
      */
@@ -76,7 +76,7 @@ class DemoMoreReceiptsSeeder extends Seeder
         $suppliers = Supplier::query()->where('is_active', true)->orderBy('id')->limit(2)->get();
 
         if ($stall === null || $admin === null || $staff === null || $suppliers->isEmpty()) {
-            $this->command?->warn('Chưa có Sạp A1, chủ đầu mối, nhân viên sạp hoặc nhà cung cấp: chạy MarketDemoSeeder trước.');
+            $this->command?->warn('Chưa có Sạp A1, thương lái, nhân viên vựa hoặc nhà cung cấp: chạy MarketDemoSeeder trước.');
 
             return;
         }
@@ -90,7 +90,7 @@ class DemoMoreReceiptsSeeder extends Seeder
             foreach ($items as $name => [$label, $qty, $price]) {
                 $product = $products->get($name);
                 $packaging = $product?->packagings->firstWhere('label', $label);
-                // Chưa có sản phẩm (chưa chạy DemoMoreProductsSeeder) hoặc sạp đã có lô: không nhập lại.
+                // Chưa có sản phẩm (chưa chạy DemoMoreProductsSeeder) hoặc vựa đã có lô: không nhập lại.
                 if ($product === null || $packaging === null
                     || Lot::query()->where('stall_id', $stall->id)->where('product_id', $product->id)->exists()) {
                     continue;

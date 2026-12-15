@@ -19,7 +19,7 @@ import { store } from '@/routes/login';
 defineOptions({
     layout: {
         title: 'Đăng nhập',
-        description: 'Trang quản trị dành cho chủ đầu mối',
+        description: 'Trang quản trị dành cho thương lái',
     },
 });
 
@@ -149,7 +149,7 @@ const inputClass =
             <IconTablet width="18" height="18" />
         </span>
         <span>
-            Nhân viên sạp đăng nhập trên ứng dụng iPad hoặc điện thoại, không
+            Nhân viên vựa đăng nhập trên ứng dụng iPad hoặc điện thoại, không
             dùng trang này.
         </span>
     </div>
