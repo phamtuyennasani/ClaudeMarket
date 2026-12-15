@@ -135,14 +135,15 @@ class StockController extends CrmController
 
         $shifts = $date === null
             ? collect()
-            : $closed()->whereDate('work_date', $date)->with(['stall', 'closer', 'counts.lot.product'])->orderBy('stall_id')->get();
+            : $closed()->whereDate('work_date', $date)->with(['stall', 'closer', 'counts.lot.product'])->orderBy('stall_id')->orderBy('id')->get();
 
         return Inertia::render('crm/stock/Closed', [
             'date' => $date,
             'shifts' => $shifts->map(fn (Shift $shift): array => [
-                'shift' => Present::shift($shift) + ['stall' => CrmPresent::stallRef($shift->stall)],
+                'shift' => Present::shift($shift) + ['short_label' => $shift->shortLabel(), 'stall' => CrmPresent::stallRef($shift->stall)],
                 'lines' => $shift->counts->map(fn (ShiftCount $count): array => self::count($count))->all(),
             ])->all(),
+            'two_shifts' => $this->usesTwoShifts($request),
             'filters' => $this->filters($request, ['stall_id', 'date']),
         ]);
     }

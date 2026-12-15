@@ -1,6 +1,7 @@
 import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../data/shift_name.dart';
 
 /// Loại khoản vựa chi trong ca. Ba khoản cố định ([fixed]) vựa chỉ nhập số tiền;
 /// khoản khác ([other]) vựa tự đặt tên.
@@ -78,12 +79,12 @@ class ExpenseDraft {
   final String? savedBy;
 }
 
-/// Một ca làm việc của vựa (`Present::shift` trong API). Ca mang tên ngày mở ("Ca ngày 08/12").
+/// Một ca làm việc của vựa (`Present::shift` trong API).
 class ShiftInfo {
   const ShiftInfo({
     required this.id,
-    required this.workDate,
-    required this.label,
+    required this.name,
+    this.dueAt,
     required this.isOpen,
     required this.openedAt,
     required this.closedAt,
@@ -103,8 +104,8 @@ class ShiftInfo {
 
   factory ShiftInfo.fromJson(Json j) => ShiftInfo(
     id: j.integer('id'),
-    workDate: j.date('work_date'),
-    label: j.str('label'),
+    name: ShiftName.fromJson(j),
+    dueAt: j.dateOrNull('due_at'),
     isOpen: j.str('status') == 'open',
     openedAt: j.dateOrNull('opened_at'),
     closedAt: j.dateOrNull('closed_at'),
@@ -130,8 +131,10 @@ class ShiftInfo {
   );
 
   final int id;
-  final DateTime workDate;
-  final String label;
+  final ShiftName name;
+
+  /// Từ lúc này thì chốt được; `null` với máy chủ cũ.
+  final DateTime? dueAt;
   final bool isOpen;
   final DateTime? openedAt;
   final DateTime? closedAt;
@@ -346,6 +349,7 @@ class CountSheet {
     this.cashCollected,
     this.transferCollected,
     this.expenseDraft,
+    this.nextShift,
   });
 
   factory CountSheet.fromJson(Json j) {
@@ -363,6 +367,10 @@ class CountSheet {
       lines: j.listOf('lines', CountSheetLine.fromJson),
       expenseDraft: switch (j.objOrNull('expense_draft')) {
         final Json d => ExpenseDraft.fromJson(d),
+        null => null,
+      },
+      nextShift: switch (j.objOrNull('next_shift')) {
+        final Json s => ShiftName.fromJson(s),
         null => null,
       },
     );
@@ -396,6 +404,9 @@ class CountSheet {
   /// Khoản chi đã lưu nháp trên máy chủ. `null` khi chưa ai lưu, máy chủ cũ hoặc bảng dựng
   /// trên máy lúc mất mạng.
   final ExpenseDraft? expenseDraft;
+
+  /// Ca sẽ tự mở nếu chốt ca này lúc tải bảng. `null` với máy chủ cũ hoặc lúc mất mạng.
+  final ShiftName? nextShift;
 }
 
 /// Kết quả chốt ca: ca vừa chốt và ca mới tự mở.
@@ -497,16 +508,21 @@ Future<ExpenseDraft> saveExpenseDraft(List<ExpenseLine> expenses) async {
 
 /// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm và các khoản vựa chi trong ca.
 ///
+/// [shiftId] là ca đang đếm: ca đó đã chốt ở máy khác thì 409 `SHIFT_ALREADY_CLOSED`, không
+/// chốt nhầm ca vừa mở.
+///
 /// Lỗi cần xử lý riêng: 409 `STOCK_CHANGED` (`meta.lots` là các lô phải đếm lại),
 /// 409 `SHIFT_NOT_DUE`, 422 `COUNT_OUT_OF_RANGE`, 422 `SHRINK_NOTE_REQUIRED`.
 Future<CloseShiftResult> closeShift(
   List<CountedLine> lines, {
+  required int shiftId,
   List<ExpenseLine> expenses = const [],
   required String idempotencyKey,
 }) async {
   final res = await ApiClient.instance.post(
     ApiPaths.closeShift,
     body: {
+      'shift_id': shiftId,
       'lines': [for (final l in lines) l.toJson()],
       'expenses': [for (final e in expenses) e.toJson()],
     },

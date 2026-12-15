@@ -4,6 +4,7 @@ namespace App\Services\Crm;
 
 use App\Enums\PaymentMethod;
 use App\Enums\ShiftExpenseKind;
+use App\Enums\ShiftSlot;
 use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Sale;
@@ -41,24 +42,26 @@ class StallReportService
      *
      * @return Collection<int, Shift>
      */
-    public function shifts(User $user, CarbonImmutable $from, CarbonImmutable $to, ?int $stallId = null): Collection
+    public function shifts(User $user, CarbonImmutable $from, CarbonImmutable $to, ?int $stallId = null, ?ShiftSlot $slot = null): Collection
     {
         return CrmAccess::scope(Shift::query(), $user)
             ->when($stallId !== null, fn ($q) => $q->where('stall_id', $stallId))
+            ->when($slot !== null, fn ($q) => $q->where('slot', $slot))
             ->whereDate('work_date', '>=', $from->toDateString())
             ->whereDate('work_date', '<=', $to->toDateString())
             ->with(['stall:id,code,name', 'closer:id,name'])
             ->orderBy('work_date')
             ->orderBy('stall_id')
+            ->orderBy('id')
             ->get();
     }
 
     /**
-     * Tổng của kỳ và các bảng chia theo ngày, theo vựa, theo ca.
+     * Tổng của kỳ và các bảng chia theo ngày, theo vựa, theo loại ca (cả ngày, sáng, tối), theo ca.
      * Có $from và $to thì bảng theo ngày đủ mọi ngày trong kỳ, ngày không bán mang số 0.
      *
      * @param  Collection<int, Shift>  $shifts
-     * @return array{totals: array<string, int|float>, by_day: array<int, array<string, mixed>>, by_stall: array<int, array<string, mixed>>, by_shift: array<int, array<string, mixed>>}
+     * @return array{totals: array<string, int|float>, by_day: array<int, array<string, mixed>>, by_stall: array<int, array<string, mixed>>, by_slot: array<int, array<string, mixed>>, by_shift: array<int, array<string, mixed>>}
      */
     public function summarize(Collection $shifts, ?CarbonImmutable $from = null, ?CarbonImmutable $to = null): array
     {
@@ -69,6 +72,7 @@ class StallReportService
         $totals = $zero;
         $byDay = [];
         $byStall = [];
+        $bySlot = [];
         $byShift = [];
 
         for ($day = $from; $day !== null && $to !== null && $day->lessThanOrEqualTo($to); $day = $day->addDay()) {
@@ -94,11 +98,15 @@ class StallReportService
                 'shifts_count' => 0,
             ] + $zero;
             $byStall[$shift->stall_id]['shifts_count']++;
+            $slot = $shift->slot->value;
+            $bySlot[$slot] ??= ['slot' => $slot, 'label' => $shift->slot->label(), 'order' => $shift->slot->order(), 'shifts_count' => 0] + $zero;
+            $bySlot[$slot]['shifts_count']++;
 
             foreach ($row as $key => $value) {
                 $totals[$key] += $value;
                 $byDay[$date][$key] += $value;
                 $byStall[$shift->stall_id][$key] += $value;
+                $bySlot[$slot][$key] += $value;
             }
 
             $byShift[] = [
@@ -106,6 +114,7 @@ class StallReportService
                 'stall_id' => $shift->stall_id,
                 'stall_name' => $shift->stall->name,
                 'work_date' => $date,
+                'label' => $shift->shortLabel(),
                 'status' => $shift->status->value,
                 'closed_by' => $shift->closer?->name,
                 // Thương lái xác nhận ca: tiền phải nộp là tiền đã thu trừ tổng chi của vựa, chụp lúc chốt.
@@ -118,11 +127,13 @@ class StallReportService
         }
 
         ksort($byDay);
+        usort($bySlot, fn (array $a, array $b): int => $a['order'] <=> $b['order']);
 
         return [
             'totals' => self::out($totals),
             'by_day' => array_map(self::out(...), array_values($byDay)),
             'by_stall' => array_map(self::out(...), array_values($byStall)),
+            'by_slot' => array_map(self::out(...), $bySlot),
             'by_shift' => $byShift,
         ];
     }

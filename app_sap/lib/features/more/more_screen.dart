@@ -112,9 +112,7 @@ class _ShiftCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      s != null
-                          ? 'Ca ngày ${dayMonth(s.workDate)}'
-                          : 'Chưa mở ca',
+                      s != null ? s.name.title : 'Chưa mở ca',
                       style: AppText.s(16.5, w: AppText.semibold, lh: 22.5),
                     ),
                     if (s != null)

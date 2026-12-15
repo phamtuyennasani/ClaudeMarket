@@ -616,7 +616,7 @@ class SaleService
 
     private function code(Stall $stall, Shift $shift, int $seq): string
     {
-        return sprintf('DB-%s-%s-%03d', $stall->code, $shift->work_date->format('dmy'), $seq);
+        return sprintf('DB-%s-%s-%03d', $stall->code, $shift->work_date->format('dmy'), $shift->codeNumber($seq, 'order_seq'));
     }
 
     /**

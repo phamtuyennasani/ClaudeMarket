@@ -131,10 +131,22 @@ export type CountLine = {
     note: string | null;
 };
 
+/** Loại ca: cả ngày (vựa 1 ca), ca sáng, ca tối. */
+export type ShiftSlot = 'full' | 'morning' | 'night';
+
 export type ShiftRow = {
     id: number;
     work_date: string;
+    /** "Ca ngày 15/12", "Ca sáng 15/12", "Ca tối 15/12". Vựa 2 ca có hai ca cùng work_date nên luôn hiện tên này. */
     label: string;
+    /** Như label, riêng ca cả ngày ghi gọn "Ca 15/12". Dùng trong bảng. */
+    short_label: string;
+    slot: ShiftSlot;
+    /** Giờ bắt đầu, kết thúc theo lịch; ca cả ngày là null. */
+    starts_at: string | null;
+    ends_at: string | null;
+    /** Từ lúc này thì chốt được. */
+    due_at: string;
     status: 'open' | 'closed';
     opened_at: string | null;
     closed_at: string | null;

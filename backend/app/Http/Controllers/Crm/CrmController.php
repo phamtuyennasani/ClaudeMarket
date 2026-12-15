@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\ShiftMode;
+use App\Enums\ShiftSlot;
 use App\Http\Controllers\Controller;
 use App\Http\Presenters\Present;
 use App\Models\Product;
 use App\Models\ProductPackaging;
+use App\Models\Shift;
+use App\Models\Stall;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
@@ -59,6 +63,24 @@ abstract class CrmController extends Controller
         }
 
         return CarbonImmutable::parse($raw, MarketTime::tz())->startOfDay();
+    }
+
+    /**
+     * Trong phạm vi của người xem có vựa bán 2 ca mỗi ngày, hoặc từng có ca sáng, ca tối. Không có thì
+     * các trang ẩn ô lọc loại ca và giữ cách ghi của vựa 1 ca.
+     */
+    protected function usesTwoShifts(Request $request): bool
+    {
+        $user = $this->user($request);
+
+        return CrmAccess::scope(Stall::query(), $user, 'id')->where('shift_mode', ShiftMode::Two)->exists()
+            || CrmAccess::scope(Shift::query(), $user)->where('slot', '!=', ShiftSlot::Full)->exists();
+    }
+
+    /** Loại ca đang lọc; giá trị lạ thì bỏ qua. */
+    protected function slotFilter(Request $request): ?ShiftSlot
+    {
+        return ShiftSlot::tryFrom($request->string('slot')->toString());
     }
 
     /**

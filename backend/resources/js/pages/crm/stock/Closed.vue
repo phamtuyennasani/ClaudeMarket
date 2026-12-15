@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import DateField from '@/components/crm/DateField.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
@@ -15,7 +16,8 @@ import TabBar from '@/components/crm/TabBar.vue';
 import { useFilters } from '@/composables/useFilters';
 import { dayMonth, fold, qty, time, today } from '@/lib/format';
 import { IconClock } from '@/lib/icons';
-import type { CountLine, ShiftRow } from '@/types';
+import { SLOT_OPTIONS } from '@/lib/shifts';
+import type { CountLine, ShiftRow, ShiftSlot } from '@/types';
 
 // Thẻ Tồn đã chốt theo ngày: số trên sổ, số chốt và hao hụt từng lô tại lần chốt ca của một ngày.
 defineOptions({
@@ -27,6 +29,8 @@ defineOptions({
 const props = defineProps<{
     date: string | null;
     shifts: { shift: ShiftRow; lines: CountLine[] }[];
+    /** Có vựa bán 2 ca mỗi ngày: hiện ô lọc loại ca và cột ca. */
+    two_shifts: boolean;
     filters: { stall_id: string | null; date: string | null };
 }>();
 
@@ -34,11 +38,18 @@ const page = usePage();
 const filters = useFilters(props.filters);
 const term = ref('');
 const onlyShrink = ref(false);
+const slot = ref<ShiftSlot | null>(null);
+
+const picked = computed(() =>
+    props.shifts.filter(
+        ({ shift }) => slot.value === null || shift.slot === slot.value,
+    ),
+);
 
 const rows = computed(() => {
     const needle = fold(term.value);
 
-    return props.shifts.flatMap(({ shift, lines }) =>
+    return picked.value.flatMap(({ shift, lines }) =>
         lines
             .filter(
                 (line) =>
@@ -67,13 +78,25 @@ const shown = computed(() =>
 
 watch(rows, () => (pageNo.value = 1));
 
-const all = computed(() => props.shifts.flatMap((s) => s.lines));
+const all = computed(() => picked.value.flatMap((s) => s.lines));
+
+/** Lần chốt sau cùng của mỗi vựa: vựa bán 2 ca thì tồn cuối ngày là tồn chốt của ca tối, không cộng hai ca. */
+const last = computed(() => {
+    const byStall = new Map(
+        picked.value.map((s) => [s.shift.stall?.id ?? s.shift.id, s]),
+    );
+
+    return [...byStall.values()].flatMap((s) => s.lines);
+});
 
 /** Tổng theo đơn vị gốc có nhiều hàng nhất, ví dụ "4.615 kg". */
-function total(field: 'counted_qty' | 'shrink_qty'): string {
+function total(
+    lines: CountLine[],
+    field: 'counted_qty' | 'shrink_qty',
+): string {
     const sums = new Map<string, number>();
 
-    for (const line of all.value) {
+    for (const line of lines) {
         const unit = line.base_unit ?? '';
         sums.set(unit, (sums.get(unit) ?? 0) + line[field]);
     }
@@ -90,16 +113,18 @@ const stats = computed<Stat[]>(() => {
             (!props.filters.stall_id ||
                 stall.id === Number(props.filters.stall_id)),
     );
-    const closedIds = new Set(props.shifts.map((s) => s.shift.stall?.id));
+    const closedIds = new Set(picked.value.map((s) => s.shift.stall?.id));
     const waiting = scope.filter((stall) => !closedIds.has(stall.id));
     const shrinkLots = all.value.filter((l) => l.shrink_qty > 0).length;
 
     return [
         {
             label: props.date
-                ? `Ca ngày ${dayMonth(props.date)}`
+                ? props.two_shifts
+                    ? `Ngày ${dayMonth(props.date)}`
+                    : `Ca ngày ${dayMonth(props.date)}`
                 : 'Ca đã chốt',
-            value: `${props.shifts.length} trên ${Math.max(scope.length, props.shifts.length)} vựa đã chốt`,
+            value: `${closedIds.size} trên ${Math.max(scope.length, closedIds.size)} vựa đã chốt`,
             sub:
                 waiting.length === 0
                     ? 'mọi vựa đã chốt'
@@ -107,17 +132,17 @@ const stats = computed<Stat[]>(() => {
         },
         {
             label: 'Lô có tồn chốt',
-            value: `${all.value.filter((l) => l.counted_qty > 0).length} lô`,
-            sub: `của ${props.shifts.length} vựa đã chốt`,
+            value: `${last.value.filter((l) => l.counted_qty > 0).length} lô`,
+            sub: `của ${closedIds.size} vựa đã chốt`,
         },
         {
             label: 'Tổng tồn chốt',
-            value: total('counted_qty'),
+            value: total(last.value, 'counted_qty'),
             sub: 'sau khi trừ hao hụt',
         },
         {
             label: 'Hao hụt lúc chốt',
-            value: total('shrink_qty'),
+            value: total(all.value, 'shrink_qty'),
             sub: `${shrinkLots} lô có hao hụt`,
             tone: shrinkLots > 0 ? 'warn' : 'default',
         },
@@ -148,7 +173,11 @@ const stats = computed<Stat[]>(() => {
         />
 
         <div class="crm-filters">
-            <FilterField label="Ca ngày" :basis="160" :max="200">
+            <FilterField
+                :label="two_shifts ? 'Ngày' : 'Ca ngày'"
+                :basis="160"
+                :max="200"
+            >
                 <DateField
                     :model-value="filters.state.date ?? date"
                     label="Chọn ca ngày"
@@ -162,6 +191,20 @@ const stats = computed<Stat[]>(() => {
                     @update:model-value="
                         (id) => filters.set('stall_id', id ? String(id) : null)
                     "
+                />
+            </FilterField>
+            <FilterField
+                v-if="two_shifts"
+                label="Loại ca"
+                :basis="140"
+                :max="180"
+            >
+                <Combobox
+                    v-model="slot"
+                    :options="SLOT_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm loại ca"
+                    clearable
                 />
             </FilterField>
             <FilterField label="Tìm sản phẩm">
@@ -185,6 +228,7 @@ const stats = computed<Stat[]>(() => {
             @reset="
                 term = '';
                 onlyShrink = false;
+                slot = null;
             "
         />
 
@@ -193,6 +237,7 @@ const stats = computed<Stat[]>(() => {
                 <thead>
                     <tr>
                         <th>Vựa</th>
+                        <th v-if="two_shifts">Ca</th>
                         <th>Sản phẩm</th>
                         <th>Lô</th>
                         <th class="r">Tồn trên sổ</th>
@@ -209,6 +254,7 @@ const stats = computed<Stat[]>(() => {
                         :title="line.note ?? undefined"
                     >
                         <td><StallCode :stall="shift.stall" with-name /></td>
+                        <td v-if="two_shifts">{{ shift.short_label }}</td>
                         <td>{{ line.product_name }}</td>
                         <td>
                             <Link

@@ -82,7 +82,13 @@ final class Present
         return [
             'id' => $shift->id,
             'work_date' => $shift->work_date->toDateString(),
-            'label' => 'Ca ngày '.$shift->work_date->format('d/m'),
+            'label' => $shift->label(),
+            // Loại ca: full (cả ngày, vựa 1 ca), morning, night. Giờ bắt đầu, kết thúc theo lịch; ca cả ngày để null.
+            'slot' => $shift->slot->value,
+            'starts_at' => MarketTime::iso($shift->slot->startsAt($shift->day())),
+            'ends_at' => MarketTime::iso($shift->slot->endsAt($shift->day())),
+            // Từ lúc này thì chốt được.
+            'due_at' => MarketTime::iso($shift->dueAt()),
             'status' => $shift->status->value,
             'opened_at' => MarketTime::iso($shift->opened_at),
             'closed_at' => MarketTime::iso($shift->closed_at),
@@ -174,7 +180,7 @@ final class Present
     }
 
     /**
-     * Ca của một đơn, gọn: {id, work_date, label "Ca dd/mm", is_open}. $detail thêm closed_at và
+     * Ca của một đơn, gọn: {id, work_date, label "Ca dd/mm" hoặc "Ca sáng dd/mm", slot, is_open}. $detail thêm closed_at và
      * closer {id, name} (nạp sẵn `closer` để khỏi truy vấn thêm).
      *
      * @return array<string, mixed>
@@ -184,7 +190,8 @@ final class Present
         $data = [
             'id' => $shift->id,
             'work_date' => $shift->work_date->toDateString(),
-            'label' => 'Ca '.$shift->work_date->format('d/m'),
+            'label' => $shift->shortLabel(),
+            'slot' => $shift->slot->value,
             'is_open' => $shift->isOpen(),
         ];
 

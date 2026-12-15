@@ -293,12 +293,12 @@ class DebtService
     }
 
     /**
-     * Mã lần thu nợ theo ca, như mã đơn: TN-A1-111226-001 (vựa, ngày của ca, số thứ tự trong ca).
+     * Mã lần thu nợ theo ca, như mã đơn: TN-A1-111226-001 (vựa, ngày của ca, số thứ tự trong ngày).
      * App ghi mã này làm nội dung chuyển khoản trên mã QR.
      */
     public static function collectionCode(Shift $shift, int $seq): string
     {
-        return sprintf('TN-%s-%s-%03d', $shift->stall->code, $shift->work_date->format('dmy'), $seq);
+        return sprintf('TN-%s-%s-%03d', $shift->stall->code, $shift->work_date->format('dmy'), $shift->codeNumber($seq, 'collection_seq'));
     }
 
     /**

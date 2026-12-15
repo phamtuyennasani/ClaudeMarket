@@ -355,7 +355,16 @@ Cách app dùng:
 | `GET /shifts` | Các ca đã chốt, mới nhất trước. |
 | `GET /shifts/current/count-sheet` | Bảng đếm: mọi lô còn hàng kèm `book_qty` (số trên sổ, đơn vị gốc). |
 | `PUT /shifts/current/expense-draft` | Lưu nháp khoản chi của ca đang mở (thêm ngày 14/12/2026): `expenses: [{kind, name?, amount, note?}]` như lệnh chốt, gửi đủ các khoản đang nhập, lần sau thay cả bản nháp. Trả `data` dạng `expense_draft`. |
-| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`, `expenses?: [{kind, name?, amount, note?}]`. Trả `closed` và `current` (ca mới). |
+| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`, `expenses?: [{kind, name?, amount, note?}]`, `shift_id?` (ca app đang đếm, thêm ngày 15/12/2026). Trả `closed` và `current` (ca mới). |
+
+Loại ca và giờ ca (thêm ngày 15/12/2026). Vựa bán 1 ca hoặc 2 ca mỗi ngày, thương lái đặt trên máy chủ theo từng vựa. Tên ca luôn gồm loại ca, không chỉ ngày: vựa 2 ca có hai ca cùng `work_date`. App ghép tên từ `work_date` và `slot` ở một chỗ (`app_sap/lib/data/shift_name.dart`), cùng chữ với `label`.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `label` | "Ca ngày 15/12", "Ca sáng 15/12", "Ca tối 15/12". Trong đơn, lần thu và `GET /periods` thì ca cả ngày ghi gọn "Ca 15/12". |
+| `slot` | `full` (cả ngày, vựa 1 ca), `morning`, `night`. Máy chủ cũ không trả thì hiểu là `full`. Ca tối mang ngày nó bắt đầu. |
+| `starts_at`, `ends_at` | Giờ bắt đầu, kết thúc theo lịch (mặc định 06:00, 18:00). `null` với ca `full`. Chỉ để hiển thị: đơn luôn vào ca đang mở. |
+| `due_at` | Từ lúc này thì chốt được: `full` là 00:00 hôm sau, ca sáng và ca tối là 30 phút trước `ends_at` (thương lái chỉnh được). |
 
 Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). Sạp không gửi gì: sau khi chốt, sạp nộp tiền đã thu của ca về đầu mối, đầu mối nhận tiền rồi xác nhận trên CRM.
 
@@ -370,9 +379,13 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 
 `stats` của `GET /shifts/current/count-sheet` có `collected` là số tiền sẽ phải nộp nếu chốt ngay lúc đó, tách thành `sales_paid` (tiền bán hàng trong ca), `debt_collected` (tiền thu nợ cũ) và `cash_refunded` (tiền mặt trả lại khách, đã trừ trong `collected`). Cùng số `collected` đó tách theo hình thức: `transfer_collected` (đơn trả bằng chuyển khoản cộng lần thu nợ chuyển khoản, trừ lần thu chuyển khoản bị đảo trong ca) và `cash_collected` (phần còn lại, đã trừ tiền trả lại khách). Khi đầu mối xác nhận, sạp nhận thông báo loại `shift.confirmed`; `data.diff` là tiền thực nhận trừ tiền phải nộp (âm là thiếu, 0 là khớp).
 
+`GET /shifts/current/count-sheet` có thêm `next_shift` (thêm ngày 15/12/2026): `{work_date, slot, label}` của ca sẽ tự mở nếu chốt lúc này, để app ghi ở hộp xác nhận chốt ca. Ca mở thật là `current` trong kết quả chốt.
+
 `GET /shifts/current/count-sheet` có thêm `expense_draft` (thêm ngày 14/12/2026): khoản chi đã lưu nháp của ca, `null` khi chưa lưu lần nào; dạng `{expenses: [{kind, name, amount, note}], total, saved_at, saved_by}` (`saved_by` là tên người lưu gần nhất). Nháp chưa phải khoản chi của ca: không vào `expenses_total` hay tiền phải nộp; báo cáo của sạp chỉ hiện tạm ở `spent` của ca đang mở. Nháp không bắt đủ: khoản cố định để 0 thì bỏ, khoản khác chỉ bỏ khi trống cả tên, số tiền và ghi chú. Lúc chốt, app vẫn gửi đủ `expenses` trong lệnh chốt; chốt xong máy chủ bỏ nháp.
 
-- Mỗi sạp mỗi ngày chốt một lần: ca của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`).
+- Mỗi ca chốt một lần, từ `due_at`. Ca cả ngày của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`, `meta.due_at`).
+- Có gửi `shift_id` mà ca đó không còn là ca đang mở (máy khác vừa chốt) thì 409 `SHIFT_ALREADY_CLOSED` (`meta.current_shift_id`). App nên luôn gửi: ca vừa mở có khi đã tới hạn chốt, thiếu `shift_id` thì máy thứ hai chốt nhầm ca đó.
+- Mã đơn và mã thu nợ đếm theo ngày: ca tối đếm tiếp số của ca sáng cùng ngày. `next_order_no` và `seq` vẫn đếm riêng từng ca.
 - Gửi đủ mọi lô trong bảng đếm. `book_qty` là số trên sổ app đã thấy lúc đếm.
 - Số trên sổ đã đổi (có đơn hoặc phiếu mới trong lúc đếm) hay thiếu lô: 409 `STOCK_CHANGED`. Mỗi mục của `meta.lots` có `lot_id`, `product_name`, `book_qty` (số trên sổ lúc này) và `seen_book_qty` (số app đã gửi, `null` nếu app thiếu lô đó). Máy chủ kiểm `STOCK_CHANGED` trên mọi lô trước, rồi mới kiểm số đếm.
 - `counted_qty` từ 0 tới `book_qty`. Phần chênh ghi là hao hụt. Lớn hơn sổ thì 422 `COUNT_OUT_OF_RANGE` (`meta.lot_id`, `meta.book_qty`). Lô có hao hụt phải có `note`, thiếu thì 422 `SHRINK_NOTE_REQUIRED` (`meta.lot_id`).
@@ -390,13 +403,13 @@ Số liệu của ca (`shift` trong mọi kết quả):
 - Ca đang mở có `orders_count`, `revenue`, `collected` tính tới lúc xem. Ca vừa mở sau khi chốt có `orders_count` bằng 0.
 - Ca đã chốt có thêm `shrink_by_unit`: hao hụt lúc chốt cộng theo đơn vị gốc, ví dụ `[{"unit": "bó", "qty": 2}, {"unit": "kg", "qty": 4}]`. App hiện số hao hụt từ trường này. `shrink_qty` cộng chung mọi đơn vị nên chỉ dùng để biết ca có hao hụt hay không. Ca đang mở có `shrink_by_unit` là `null`.
 
-Mã lỗi: `SHIFT_NOT_DUE`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`, `EXPENSE_NAME_REQUIRED`, `EXPENSE_AMOUNT_REQUIRED`, `EXPENSE_INVALID`.
+Mã lỗi: `SHIFT_NOT_DUE`, `SHIFT_ALREADY_CLOSED`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`, `EXPENSE_NAME_REQUIRED`, `EXPENSE_AMOUNT_REQUIRED`, `EXPENSE_INVALID`.
 
 ## Báo cáo và thông báo (G01, G02)
 
 | Lệnh | Việc |
 |---|---|
-| `GET /periods?limit=3` | Lựa chọn của hộp "Chọn thời gian": ca đang mở và các ca gần nhất, các khoảng đặt sẵn. |
+| `GET /periods?limit=3` | Lựa chọn của hộp "Chọn thời gian": ca đang mở và các ca gần nhất, các khoảng đặt sẵn. App gửi `limit=6` khi ca đang mở là ca sáng hoặc ca tối. |
 | `GET /reports/summary` | `summary`, `revenue_by_shift` (cột theo ca), `profit_by_lot` (mọi lô có bán trong khoảng, lợi nhuận cao nhất trước), `by_product`, `by_customer`, `product_options`. Lọc được theo sản phẩm và khách. |
 | `GET /notifications?unread=1\|read=1` | Hộp thư của tài khoản, mới nhất trước, kèm `unread_count` và `read_count`. `unread=1` chỉ lấy thông báo chưa xem, `read=1` chỉ lấy thông báo đã xem (hai thẻ Chưa xem, Đã xem của màn Thông báo); không gửi thì lấy hết. |
 | `GET /notifications/{id}` | Tải nội dung một thông báo khi bấm vào thông báo đẩy (`data.notification_id`). |

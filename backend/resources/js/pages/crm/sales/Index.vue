@@ -19,6 +19,7 @@ import { useFilters, visitWith } from '@/composables/useFilters';
 import {
     date,
     dayMonth,
+    lower,
     money,
     moneyShort,
     number,
@@ -65,6 +66,8 @@ type SaleRow = {
     has_returns: boolean;
     stall: StallRef | null;
     work_date: string | null;
+    /** "Ca ngày 15/12", "Ca sáng 15/12"; chỉ có ở chi tiết đơn. */
+    shift_label?: string;
 };
 
 type PaymentMethod = 'cash' | 'transfer';
@@ -496,7 +499,7 @@ function openSale(id: number) {
         :title="sale ? `Đơn ${sale.code}` : 'Chi tiết đơn'"
         :description="
             sale
-                ? `${sale.stall?.name ?? ''}, ${date(sale.created_at)} ${time(sale.created_at)}, ca ngày ${dayMonth(sale.work_date)}`
+                ? `${sale.stall?.name ?? ''}, ${date(sale.created_at)} ${time(sale.created_at)}, ${lower(sale.shift_label)}`
                 : undefined
         "
         :width="620"

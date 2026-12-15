@@ -15,6 +15,13 @@ final class MarketSettings
         'rollover_time' => '06:00',
         'close_remind_time' => '07:00',
         'close_alert_time' => '09:00',
+        // Vựa bán 2 ca mỗi ngày: ca sáng từ giờ chuyển ngày tới giờ này, ca tối từ giờ này tới giờ chuyển ngày hôm sau.
+        'night_start_time' => '18:00',
+        // Ca sáng, ca tối chốt được sớm hơn giờ kết thúc bấy nhiêu phút, để bàn giao cho ca sau.
+        'close_early_minutes' => '30',
+        // Ca sáng nhắc và báo trong ngày; ca tối và ca cả ngày dùng hai giờ close_* của hôm sau.
+        'morning_remind_time' => '18:30',
+        'morning_alert_time' => '20:00',
         'bao_due_days' => '2',
         'bao_remind_time' => '07:00',
         'media_retention_months' => '2',

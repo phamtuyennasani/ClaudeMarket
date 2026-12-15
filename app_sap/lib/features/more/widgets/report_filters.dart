@@ -109,7 +109,7 @@ class _ReportFilterBody extends ConsumerWidget {
         PeriodPills(
           options: options,
           value: value.period,
-          openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+          openShift: ref.watch(sessionProvider.select((s) => s.shiftName)),
           includeMonth: true,
           shortMonth: !tablet,
           withOrders: false,

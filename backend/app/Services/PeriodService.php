@@ -95,7 +95,7 @@ class PeriodService
             $range === '7d' ? '7d' : '30d',
             min($from->toDateString(), $currentDate),
             max($to->toDateString(), $currentDate),
-            $shifts->sortBy(fn (Shift $s): string => $s->work_date->toDateString())->values(),
+            $shifts->sortBy(fn (Shift $s): array => [$s->work_date->toDateString(), $s->id])->values(),
         );
     }
 
@@ -122,6 +122,7 @@ class PeriodService
             ->whereDate('work_date', '>=', $from)
             ->whereDate('work_date', '<=', $to)
             ->orderBy('work_date')
+            ->orderBy('id')
             ->get();
     }
 }

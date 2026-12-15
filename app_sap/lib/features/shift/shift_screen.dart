@@ -42,6 +42,9 @@ class ShiftScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final tablet = isTablet(context);
+    final twoShifts = ref.watch(
+      sessionProvider.select((s) => s.shiftName?.slot.isFull == false),
+    );
     Future<void> load() => _load(context, ref);
 
     final Widget body;
@@ -128,7 +131,9 @@ class ShiftScreen extends ConsumerWidget {
       tab: NavTab.shift,
       title: 'Ca làm việc',
       subtitle: tablet
-          ? 'Ca tự mở sau khi chốt ca trước. Vựa chốt ca vào buổi sáng.'
+          ? twoShifts
+                ? 'Ca tự mở sau khi chốt ca trước. Chốt ca sáng vào cuối buổi chiều, ca tối vào sáng hôm sau.'
+                : 'Ca tự mở sau khi chốt ca trước. Vựa chốt ca vào buổi sáng.'
           : 'Ca tự mở sau khi chốt ca trước',
       onBack: () => goBack(context, NavTab.more.path),
       showPhoneNav: true,
@@ -162,15 +167,38 @@ class _ShiftData {
 
 void _startClosing(BuildContext context) => context.go('/ca/chot');
 
-/// Vựa chốt ca vào sáng hôm sau: ca mang ngày hôm nay thì sáng mai mới chốt được.
-String _closeNote(DateTime workDate) {
+/// Ca sáng, ca tối: giờ bắt đầu chốt được khi chưa tới giờ đó, còn lại là `null`. Ca cả ngày
+/// không ghi giờ: vựa chốt vào sáng hôm sau.
+DateTime? _waitUntil(ShiftInfo s) {
+  final due = s.dueAt;
+  return s.name.slot.isFull || due == null || !due.isAfter(DateTime.now())
+      ? null
+      : due;
+}
+
+/// "Chốt ca", hoặc "Chốt ca từ 17:30" khi chưa tới giờ. Vẫn bấm được: vào đếm hàng trước và
+/// ghi khoản chi, máy chủ chỉ nhận chốt từ giờ đó.
+String _closeLabel(ShiftInfo s) {
+  final at = _waitUntil(s);
+  return at == null ? 'Chốt ca' : 'Chốt ca từ ${time(at)}';
+}
+
+/// Ca cả ngày chốt vào sáng hôm sau: ca mang ngày hôm nay thì sáng mai mới chốt được.
+/// Ca sáng và ca tối theo giờ máy chủ báo ([ShiftInfo.dueAt]).
+String _closeNote(ShiftInfo s) {
+  if (!s.name.slot.isFull) {
+    final at = _waitUntil(s);
+    return at == null
+        ? 'Đã tới lúc chốt ca này.'
+        : 'Chốt được từ ${_openedAt(at)}.';
+  }
   final today = DateUtils.dateOnly(DateTime.now());
-  return DateUtils.dateOnly(workDate).isBefore(today)
+  return DateUtils.dateOnly(s.name.workDate).isBefore(today)
       ? 'Đã tới lúc chốt ca này, nên chốt trước 7 giờ sáng.'
       : 'Chốt ca này vào sáng mai, trước 7 giờ.';
 }
 
-/// "06:12 hôm nay", "21:15 hôm qua", "21:15 ngày 05/12".
+/// "06:12 hôm nay", "21:15 hôm qua", "05:30 ngày mai", "21:15 ngày 05/12".
 String _openedAt(DateTime at) {
   final today = DateUtils.dateOnly(DateTime.now());
   final day = DateUtils.dateOnly(at);
@@ -178,26 +206,28 @@ String _openedAt(DateTime at) {
       ? 'hôm nay'
       : day == DateUtils.addDaysToDate(today, -1)
       ? 'hôm qua'
+      : day == DateUtils.addDaysToDate(today, 1)
+      ? 'ngày mai'
       : 'ngày ${dayMonth(at)}';
   return '${time(at)} $when';
 }
 
 String _phoneNote(_ShiftData d) {
   final prev = d.lastClosed;
-  final note = _closeNote(d.shift.workDate);
+  final note = _closeNote(d.shift);
   return prev == null
       ? note
-      : 'Ca mở ngay sau khi chốt ca ${dayMonth(prev.workDate)}. $note';
+      : 'Ca mở ngay sau khi chốt ${prev.name.shortInline}. $note';
 }
 
 String _tabletNote(_ShiftData d) {
   final prev = d.lastClosed;
   final opened = d.shift.openedAt;
-  final note = _closeNote(d.shift.workDate);
+  final note = _closeNote(d.shift);
   if (opened == null) return note;
   return prev == null
       ? 'Mở lúc ${time(opened)}. $note'
-      : 'Mở lúc ${time(opened)} sau khi chốt ca ${dayMonth(prev.workDate)}. $note';
+      : 'Mở lúc ${time(opened)} sau khi chốt ${prev.name.shortInline}. $note';
 }
 
 List<ShiftStat> _stats(ShiftStats s, {required bool tablet}) => [
@@ -278,7 +308,7 @@ class _PhoneBody extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Ca ngày ${dayMonth(c.workDate)}',
+                          c.name.title,
                           style: AppText.s(17, w: AppText.semibold, lh: 23),
                         ),
                         if (c.openedAt != null)
@@ -304,7 +334,7 @@ class _PhoneBody extends StatelessWidget {
               ),
               const SizedBox(height: 12.5),
               AppButton(
-                label: 'Chốt ca',
+                label: _closeLabel(c),
                 icon: AppIcons.check,
                 expand: true,
                 onPressed: () => _startClosing(context),
@@ -363,7 +393,7 @@ class _PhoneHistoryRow extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Ca ${dayMonth(shift.workDate)}',
+                  shift.name.short,
                   style: AppText.s(15, w: AppText.semibold, lh: 22),
                 ),
               ),
@@ -444,6 +474,7 @@ class _TabletBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = data.shift;
     final history = data.history;
+    final twoShifts = history.any((s) => !s.name.slot.isFull);
     final missing = _missingBaoNote(data.stats);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -463,7 +494,7 @@ class _TabletBody extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            'Ca ngày ${dayMonth(c.workDate)}',
+                            c.name.title,
                             style: AppText.s(18, w: AppText.semibold, lh: 24.5),
                           ),
                         ),
@@ -484,7 +515,7 @@ class _TabletBody extends StatelessWidget {
               ),
               const SizedBox(width: 16),
               AppButton(
-                label: 'Chốt ca',
+                label: _closeLabel(c),
                 icon: AppIcons.check,
                 height: 52,
                 onPressed: () => _startClosing(context),
@@ -517,23 +548,37 @@ class _TabletBody extends StatelessWidget {
                 AppTable(
                   bordered: false,
                   rowHeight: 51.5,
-                  columns: const [
-                    TableCol('Ca', flex: 124),
-                    TableCol('Trạng thái', flex: 128),
-                    TableCol('Mở lúc', flex: 142),
-                    TableCol('Chốt lúc', flex: 142),
-                    TableCol('Người chốt', flex: 187),
-                    TableCol('Số đơn', flex: 81, align: TextAlign.right),
-                    TableCol('Doanh thu', flex: 147, align: TextAlign.right),
-                    TableCol('Tổng chi', flex: 127, align: TextAlign.right),
-                    TableCol('Tiền nộp', flex: 147, align: TextAlign.right),
-                    TableCol('Hao hụt', flex: 97, align: TextAlign.right),
+                  columns: [
+                    // "Sáng 14/12" dài hơn "Ca 14/12": lấy bớt chỗ của cột Người chốt.
+                    TableCol('Ca', flex: twoShifts ? 152 : 124),
+                    const TableCol('Trạng thái', flex: 128),
+                    const TableCol('Mở lúc', flex: 142),
+                    const TableCol('Chốt lúc', flex: 142),
+                    TableCol('Người chốt', flex: twoShifts ? 159 : 187),
+                    const TableCol('Số đơn', flex: 81, align: TextAlign.right),
+                    const TableCol(
+                      'Doanh thu',
+                      flex: 147,
+                      align: TextAlign.right,
+                    ),
+                    const TableCol(
+                      'Tổng chi',
+                      flex: 127,
+                      align: TextAlign.right,
+                    ),
+                    const TableCol(
+                      'Tiền nộp',
+                      flex: 147,
+                      align: TextAlign.right,
+                    ),
+                    const TableCol('Hao hụt', flex: 97, align: TextAlign.right),
                   ],
                   rows: [
                     for (final s in history)
                       [
                         Text(
-                          'Ca ${dayMonth(s.workDate)}',
+                          // Cột hẹp và đã có tiêu đề "Ca": "Sáng 14/12" vừa một dòng.
+                          s.name.slot.isFull ? s.name.short : s.name.cell,
                           style: AppText.s(15, w: AppText.semibold, lh: 22),
                         ),
                         _closedTagOf(s),

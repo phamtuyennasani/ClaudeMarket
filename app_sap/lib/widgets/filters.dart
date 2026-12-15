@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/period.dart';
+import '../data/shift_name.dart';
 import '../data/session.dart' show formatPhone;
 import 'app_icon.dart';
 import 'buttons.dart';
@@ -194,7 +195,7 @@ class PeriodPills extends StatefulWidget {
     required this.options,
     required this.value,
     required this.onChanged,
-    this.openShiftDate,
+    this.openShift,
     this.includeMonth = false,
     this.shortMonth = false,
     this.customLabel = 'Chọn ngày',
@@ -206,7 +207,7 @@ class PeriodPills extends StatefulWidget {
   final PeriodOptions? options;
   final Period value;
   final ValueChanged<Period> onChanged;
-  final DateTime? openShiftDate;
+  final ShiftName? openShift;
 
   /// Thêm nút "Tháng 11/2026" (báo cáo).
   final bool includeMonth;
@@ -247,12 +248,8 @@ class _PeriodPillsState extends State<PeriodPills> {
       if (widget.includeMonth)
         if (o?.preset(PeriodKind.month) case final m?) m.period,
     ];
-    String label(Period p) => p.kind == PeriodKind.shift
-        ? 'Ca ${dayMonth(p.date!)}'
-        : p.label(
-            openShiftDate: widget.openShiftDate,
-            shortMonth: widget.shortMonth,
-          );
+    String label(Period p) =>
+        p.label(openShift: widget.openShift, shortMonth: widget.shortMonth);
 
     final caption = _caption();
     return Column(
@@ -312,7 +309,7 @@ class _PeriodPillsState extends State<PeriodPills> {
       if (p.period == v) return p.caption;
     }
     for (final s in o.shifts) {
-      if (s.period == v) return date(s.workDate);
+      if (s.period == v) return s.dateLabel;
     }
     return null;
   }

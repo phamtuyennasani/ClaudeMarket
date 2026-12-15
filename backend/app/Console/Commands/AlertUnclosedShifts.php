@@ -17,7 +17,7 @@ class AlertUnclosedShifts extends Command
         // Cùng danh sách với mục "Vựa chưa chốt ca" ở Tổng quan; mỗi ca chỉ báo một lần.
         foreach ($todos->dueShifts('close_alert_time')->with('stall')->lazyById(200) as $shift) {
             $notifications->sendOnce($shift, 'shift.close_alert', false, 'Vựa chưa chốt ca',
-                $shift->stall->name.': ca ngày '.$shift->work_date->format('d/m').' chưa được chốt.');
+                $shift->stall->name.': '.lcfirst($shift->label()).' chưa được chốt.');
         }
 
         return self::SUCCESS;

@@ -198,7 +198,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('shifts.data.0.can_close', false)
             // Dải chỉ số đầu trang: hai ca đang mở, chưa ca nào tới hạn chốt, hôm nay chưa chốt ca nào.
             ->where('summary.open_count', 2)
-            ->where('summary.open_by_day', [['date' => '2026-12-08', 'count' => 2]])
+            ->where('summary.open_by_label', [['label' => 'Ca ngày 08/12', 'count' => 2]])
             ->where('summary.due', [])
             ->where('summary.closed_today.count', 0)
             ->where('summary.closed_today.shrink_units', [])
@@ -213,7 +213,7 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('shifts.data.0.is_due', true)
             ->where('shifts.data.0.can_close', true)
             ->where('summary.open_count', 1)
-            ->where('summary.due', [['stall' => 'Sạp A1', 'work_date' => '2026-12-08']]));
+            ->where('summary.due', [['stall' => 'Sạp A1', 'label' => 'Ca 08/12']]));
 
         // Người chỉ xem thấy ca tới hạn nhưng không có nút chốt thay.
         $this->signIn($this->makeWholesale('viewer'))->get('/shifts')->assertInertia(fn (AssertableInertia $page) => $page

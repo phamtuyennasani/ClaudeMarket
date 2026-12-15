@@ -61,6 +61,13 @@ class ShiftOverviewNotifier extends Notifier<ShiftOverview> {
       final current = await fetchCurrentShift();
       if (!ref.mounted || ticket != _ticket) return null;
       state = ShiftOverview(current: current);
+      // Ca đã chốt ở máy khác (hoặc ca chưa có giao dịch vừa đổi tên): phiên còn giữ ca cũ.
+      final known = ref.read(sessionProvider).shift;
+      if (known == null ||
+          known.id < current.shift.id ||
+          (known.id == current.shift.id && known.name != current.shift.name)) {
+        ref.read(sessionProvider.notifier).refreshMeQuietly();
+      }
       return null;
     } on Object catch (e) {
       if (!ref.mounted || ticket != _ticket) return null;
@@ -526,8 +533,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
     final sheet = CountSheet(
       shift: ShiftInfo(
         id: shift.id,
-        workDate: shift.workDate,
-        label: shift.label,
+        name: shift.name,
         isOpen: true,
         openedAt: shift.openedAt,
         closedAt: null,
@@ -553,7 +559,8 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
   /// đang nhìn số cũ trên màn, số trên sổ đổi mà lặng lẽ lấy số mới thì ô đếm hiện một số, lúc
   /// chốt lại gửi số khác (cùng cách với 409 `STOCK_CHANGED`, [applyStockChanged]).
   Future<void> _apply(CountSheet s, {DateTime? offlineAt}) async {
-    final first = state.sheet == null;
+    // Ca đang đếm đã chốt ở máy khác: bảng này là của ca mới, không mang số đếm cũ sang.
+    final first = state.sheet == null || state.sheet!.shift.id != s.shift.id;
     final draft = first ? await _readDraft(s.shift.id) : _fromState(all: true);
     if (!ref.mounted) return;
     final outbox = ref.read(outboxProvider.notifier);
@@ -832,6 +839,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
     final session = ref.read(sessionProvider.notifier);
     final result = await closeShift(
       [for (final l in state.lots) l.toLine()],
+      shiftId: state.sheet!.shift.id,
       expenses: state.expenseLines,
       idempotencyKey: key,
     );
@@ -860,6 +868,7 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
       // Tải lại bảng: số đơn, doanh thu mới cho hộp xác nhận và các lô mới nhận.
       final fresh = await fetchCountSheet();
       if (!ref.mounted) return;
+      if (fresh.shift.id != state.sheet?.shift.id) return _apply(fresh);
       final byId = {for (final l in state.lots) l.lotId: l};
       merged = <LotCount>[];
       for (final line in fresh.lines) {

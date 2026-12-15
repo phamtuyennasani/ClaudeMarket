@@ -17,7 +17,7 @@ class RemindShiftClose extends Command
         // Mỗi ca chỉ nhắc một lần: ca hôm qua được nhắc từ giờ nhắc chốt ca của hôm nay.
         foreach ($todos->dueShifts('close_remind_time')->with('stall')->lazyById(200) as $shift) {
             $notifications->sendOnce($shift, 'shift.close_reminder', true, 'Nhắc chốt ca',
-                $shift->stall->name.': ca ngày '.$shift->work_date->format('d/m').' chưa chốt. Hãy kiểm tồn và chốt ca.');
+                $shift->stall->name.': '.lcfirst($shift->label()).' chưa chốt. Hãy kiểm tồn và chốt ca.');
         }
 
         return self::SUCCESS;

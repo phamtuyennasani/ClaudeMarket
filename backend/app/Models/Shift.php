@@ -3,7 +3,10 @@
 namespace App\Models;
 
 use App\Casts\QtyCast;
+use App\Enums\ShiftSlot;
 use App\Enums\ShiftStatus;
+use App\Support\MarketTime;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,11 +15,14 @@ class Shift extends Model
 {
     protected $guarded = [];
 
+    protected $attributes = ['slot' => 'full'];
+
     protected function casts(): array
     {
         return [
             'status' => ShiftStatus::class,
             'work_date' => 'date',
+            'slot' => ShiftSlot::class,
             'opened_at' => 'datetime',
             'closed_at' => 'datetime',
             'order_seq' => 'integer',
@@ -35,6 +41,54 @@ class Shift extends Model
     public function isOpen(): bool
     {
         return $this->status === ShiftStatus::Open;
+    }
+
+    /** "Ca ngày 15/12", "Ca sáng 15/12", "Ca tối 15/12". Giữa câu thì dùng lcfirst(). */
+    public function label(): string
+    {
+        return $this->slot->label().' '.$this->work_date->format('d/m');
+    }
+
+    /** Tên gọn: ca cả ngày là "Ca 15/12", ca sáng và ca tối như label(). */
+    public function shortLabel(): string
+    {
+        return $this->slot === ShiftSlot::Full ? 'Ca '.$this->work_date->format('d/m') : $this->label();
+    }
+
+    /** 00:00 của ngày ca, theo giờ nghiệp vụ. */
+    public function day(): CarbonImmutable
+    {
+        return CarbonImmutable::parse($this->work_date->format('Y-m-d'), MarketTime::tz());
+    }
+
+    public function dueAt(): CarbonImmutable
+    {
+        return $this->slot->dueAt($this->day());
+    }
+
+    /** Ca còn mở và đã tới lúc chốt được. */
+    public function isDue(): bool
+    {
+        return $this->isOpen() && MarketTime::now()->greaterThanOrEqualTo($this->dueAt());
+    }
+
+    /**
+     * Số thứ tự trong mã đơn, mã thu nợ. Mã chỉ ghi ngày nên ca tối đếm tiếp số của ca sáng cùng ngày
+     * (ca sáng có 42 đơn thì đơn đầu ca tối là 043); $seq vẫn là số thứ tự riêng trong ca.
+     *
+     * @param  'order_seq'|'collection_seq'  $column
+     */
+    public function codeNumber(int $seq, string $column): int
+    {
+        if ($this->slot === ShiftSlot::Full) {
+            return $seq;
+        }
+
+        return $seq + (int) self::query()
+            ->where('stall_id', $this->stall_id)
+            ->whereDate('work_date', $this->work_date->format('Y-m-d'))
+            ->whereKeyNot($this->id)
+            ->sum($column);
     }
 
     /** Ca đã chốt và đang chờ thương lái nhận tiền, xác nhận. */

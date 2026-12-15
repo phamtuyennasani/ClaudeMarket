@@ -26,6 +26,10 @@ type Settings = {
     rollover_time: string;
     close_remind_time: string;
     close_alert_time: string;
+    night_start_time: string;
+    close_early_minutes: number;
+    morning_remind_time: string;
+    morning_alert_time: string;
     bao_due_days: number;
     bao_remind_time: string;
     media_retention_months: number;
@@ -71,6 +75,38 @@ const SECTIONS: {
                 key: 'close_alert_time',
                 label: 'Giờ báo thương lái vựa chưa chốt',
                 help: 'Từ giờ này vựa chưa chốt hiện trong Việc cần xử lý.',
+                type: 'time',
+            },
+        ],
+    },
+    {
+        title: 'Vựa bán 2 ca mỗi ngày',
+        rows: [
+            {
+                key: 'night_start_time',
+                label: 'Giờ bắt đầu ca tối',
+                help: 'Ca sáng từ giờ chuyển ngày tới giờ này, ca tối từ giờ này tới giờ chuyển ngày hôm sau. Bật 2 ca cho từng vựa ở Danh mục, Vựa.',
+                type: 'time',
+            },
+            {
+                key: 'close_early_minutes',
+                label: 'Được chốt sớm',
+                help: 'Ca sáng và ca tối chốt được trước giờ kết thúc bấy nhiêu phút. Đơn bán sau lúc chốt vào ca kế tiếp.',
+                type: 'number',
+                unit: 'phút',
+                min: 0,
+                max: 120,
+            },
+            {
+                key: 'morning_remind_time',
+                label: 'Giờ nhắc chốt ca sáng',
+                help: 'Trong ngày. Ca tối dùng giờ nhắc vựa chốt ca ở trên, vào sáng hôm sau.',
+                type: 'time',
+            },
+            {
+                key: 'morning_alert_time',
+                label: 'Giờ báo ca sáng chưa chốt',
+                help: 'Trong ngày. Ca tối dùng giờ báo thương lái ở trên, vào sáng hôm sau.',
                 type: 'time',
             },
         ],
@@ -170,7 +206,7 @@ async function save() {
     // X15
     const ok = await confirm({
         title: 'Lưu cài đặt?',
-        body: 'Cài đặt áp dụng cho mọi vựa, tính từ ca kế tiếp.',
+        body: 'Cài đặt áp dụng cho mọi vựa. Giờ chốt và giờ nhắc áp dụng cả cho ca đang mở.',
         tone: 'yellow',
         icon: IconAlert,
         confirmText: 'Lưu cài đặt',

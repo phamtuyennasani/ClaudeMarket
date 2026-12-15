@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../core/format.dart';
 import '../core/paged.dart';
 import 'session.dart';
+import 'shift_name.dart';
 
 // Bộ lọc dùng chung cho màn Đơn hàng (B01, B05, B06) và Báo cáo (G01):
 // khoảng thời gian, khách. Lệnh `GET /periods` và `GET /customers`,
@@ -36,14 +37,14 @@ enum PeriodKind {
 /// Khoảng thời gian xem đơn hoặc báo cáo.
 @immutable
 class Period {
-  const Period._(this.kind, {this.shiftId, this.date, this.from, this.to});
+  const Period._(this.kind, {this.shiftId, this.shift, this.from, this.to});
 
   /// Ca đang mở.
   const Period.current() : this._(PeriodKind.current);
 
-  /// Một ca đã chốt, [date] là ngày làm việc của ca.
-  const Period.shift(int id, DateTime date)
-    : this._(PeriodKind.shift, shiftId: id, date: date);
+  /// Một ca đã chốt, [name] là tên của ca.
+  const Period.shift(int id, ShiftName name)
+    : this._(PeriodKind.shift, shiftId: id, shift: name);
 
   const Period.days7() : this._(PeriodKind.days7);
   const Period.days30() : this._(PeriodKind.days30);
@@ -59,8 +60,8 @@ class Period {
   final PeriodKind kind;
   final int? shiftId;
 
-  /// Ngày làm việc của ca ([PeriodKind.shift]).
-  final DateTime? date;
+  /// Tên của ca ([PeriodKind.shift]).
+  final ShiftName? shift;
   final DateTime? from;
   final DateTime? to;
 
@@ -79,14 +80,12 @@ class Period {
 
   /// Nhãn ngắn trên nút lọc và nút chọn: "Ca 08/12, đang mở", "Ca 07/12",
   /// "7 ngày", "30 ngày", "Tháng 11/2026", "02/12 đến 08/12".
-  /// [openShiftDate] là ngày của ca đang mở (từ phiên đăng nhập).
-  String label({DateTime? openShiftDate, bool shortMonth = false}) =>
+  /// [openShift] là tên của ca đang mở (từ phiên đăng nhập).
+  String label({ShiftName? openShift, bool shortMonth = false}) =>
       switch (kind) {
         PeriodKind.current =>
-          openShiftDate == null
-              ? 'Ca đang mở'
-              : 'Ca ${dayMonth(openShiftDate)}, đang mở',
-        PeriodKind.shift => 'Ca ${dayMonth(date!)}',
+          openShift == null ? 'Ca đang mở' : '${openShift.short}, đang mở',
+        PeriodKind.shift => shift!.short,
         PeriodKind.days7 => '7 ngày',
         PeriodKind.days30 => '30 ngày',
         PeriodKind.month =>
@@ -167,7 +166,7 @@ class PeriodInfo {
 class PeriodShift {
   const PeriodShift({
     required this.id,
-    required this.workDate,
+    required this.name,
     required this.isOpen,
     required this.openedAt,
     required this.closedAt,
@@ -178,7 +177,7 @@ class PeriodShift {
 
   factory PeriodShift.fromJson(Json j) => PeriodShift(
     id: j.integer('id'),
-    workDate: j.date('work_date'),
+    name: ShiftName.fromJson(j),
     isOpen: j.strOrNull('status') == 'open',
     openedAt: j.dateOrNull('opened_at'),
     closedAt: j.dateOrNull('closed_at'),
@@ -188,7 +187,7 @@ class PeriodShift {
   );
 
   final int id;
-  final DateTime workDate;
+  final ShiftName name;
   final bool isOpen;
   final DateTime? openedAt;
   final DateTime? closedAt;
@@ -196,8 +195,11 @@ class PeriodShift {
   final int ordersCount;
   final int revenue;
 
-  Period get period =>
-      isOpen ? const Period.current() : Period.shift(id, workDate);
+  Period get period => isOpen ? const Period.current() : Period.shift(id, name);
+
+  /// "08/12/2026", "Ca sáng 08/12/2026": dòng ghi dưới các nút chọn.
+  String get dateLabel =>
+      name.slot.isFull ? date(name.workDate) : name.withYear;
 
   /// "Đang mở từ 06:12 hôm nay", "Chốt 08/12 06:12, Nguyễn Văn Hùng".
   String get note {
@@ -294,7 +296,7 @@ class PeriodOptions {
   String? captionFor(Period p) {
     for (final s in shifts) {
       if (s.period == p) {
-        return '${date(s.workDate)}, ${s.ordersCount} đơn';
+        return '${s.dateLabel}, ${s.ordersCount} đơn';
       }
     }
     for (final pr in presets) {
@@ -304,7 +306,7 @@ class PeriodOptions {
   }
 }
 
-/// `GET /periods`: ba ca gần nhất và các khoảng có sẵn.
+/// `GET /periods`: [limit] ca gần nhất và các khoảng có sẵn.
 Future<PeriodOptions> fetchPeriods({int limit = 3}) async =>
     PeriodOptions.fromJson(
       await _api.get(ApiPaths.periods, query: {'limit': limit}),
@@ -324,7 +326,7 @@ class PeriodOptionsState {
   bool get failed => options == null && error != null;
 }
 
-/// Các khoảng thời gian để chọn (ba ca gần nhất, 7 ngày, 30 ngày...). Giữ lại giữa các lần
+/// Các khoảng thời gian để chọn (các ca của ba ngày gần nhất, 7 ngày, 30 ngày...). Giữ lại giữa các lần
 /// mở hộp để hộp hiện ngay bản cũ trong lúc tải lại; đổi tài khoản thì bỏ.
 /// Hộp nào mở cũng gọi `load()` trước.
 final periodOptionsProvider =
@@ -346,7 +348,11 @@ class PeriodOptionsNotifier extends Notifier<PeriodOptionsState> {
   Future<void> load() async {
     final ticket = ++_ticket;
     try {
-      final options = await fetchPeriods();
+      // Vựa 2 ca mỗi ngày thì lấy gấp đôi, vẫn đủ ba ngày gần nhất.
+      final open = ref.read(sessionProvider).shift;
+      final options = await fetchPeriods(
+        limit: open == null || open.name.slot.isFull ? 3 : 6,
+      );
       if (!ref.mounted || ticket != _ticket) return;
       state = PeriodOptionsState(options: options);
     } on Exception catch (e) {

@@ -3,6 +3,7 @@
 namespace App\Services\Crm;
 
 use App\Enums\ReceiptStatus;
+use App\Enums\ShiftSlot;
 use App\Enums\ShiftStatus;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
@@ -75,18 +76,28 @@ class TodoService
 
     /**
      * Ca còn mở đã tới hạn chốt và có giao dịch. Ca của hôm qua tới hạn từ giờ ghi trong cài đặt $setting
-     * của hôm nay, ca cũ hơn thì đã tới hạn từ những hôm trước. Ca rỗng không tính.
+     * của hôm nay, ca cũ hơn thì đã tới hạn từ những hôm trước. Ca sáng của vựa 2 ca tới hạn ngay trong ngày,
+     * theo giờ nhắc riêng của ca sáng. Ca rỗng không tính.
      *
      * @param  string  $setting  "close_remind_time" khi nhắc vựa, "close_alert_time" khi báo thương lái và hiện ở Tổng quan.
      * @return Builder<Shift>
      */
     public function dueShifts(string $setting, ?User $user = null): Builder
     {
-        $before = $this->reachedTime($setting) ? MarketTime::today() : MarketTime::today()->subDay();
+        $today = MarketTime::today();
+        $before = $this->reachedTime($setting) ? $today : $today->subDay();
+        // Giờ nhắc đặt sớm hơn lúc ca tối chốt được thì ca tối đợi tới lúc đó.
+        $nightClosable = MarketTime::now()->greaterThanOrEqualTo(ShiftSlot::Night->dueAt($today->subDay()));
+        $nightBefore = $nightClosable ? $before : $today->subDay();
+        $morningSetting = $setting === 'close_remind_time' ? 'morning_remind_time' : 'morning_alert_time';
+        $morningBefore = $this->reachedTime($morningSetting) ? $today->addDay() : $today;
 
         $query = ShiftService::withTransactionsQuery()
             ->where('status', ShiftStatus::Open)
-            ->whereDate('work_date', '<', $before->toDateString());
+            ->where(fn (Builder $q) => $q
+                ->where(fn (Builder $q) => $q->where('slot', ShiftSlot::Full)->whereDate('work_date', '<', $before->toDateString()))
+                ->orWhere(fn (Builder $q) => $q->where('slot', ShiftSlot::Night)->whereDate('work_date', '<', $nightBefore->toDateString()))
+                ->orWhere(fn (Builder $q) => $q->where('slot', ShiftSlot::Morning)->whereDate('work_date', '<', $morningBefore->toDateString())));
 
         if ($user === null) {
             return $query;
@@ -175,6 +186,7 @@ class TodoService
                     'id' => $shift->id,
                     'stall' => $shift->stall->only(['id', 'code', 'name']),
                     'work_date' => $shift->work_date->format('Y-m-d'),
+                    'label' => $shift->shortLabel(),
                     'age_days' => MarketTime::ageDays($shift->work_date),
                 ])->all();
 
@@ -187,6 +199,7 @@ class TodoService
                     'id' => $shift->id,
                     'stall' => $shift->stall->only(['id', 'code', 'name']),
                     'work_date' => $shift->work_date->format('Y-m-d'),
+                    'label' => $shift->shortLabel(),
                     'due_amount' => $shift->dueAmount(),
                     'closed_at' => MarketTime::iso($shift->closed_at),
                 ])->all();

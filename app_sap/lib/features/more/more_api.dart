@@ -6,6 +6,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/period.dart';
+import '../../data/shift_name.dart';
 
 // ---------------------------------------------------------------------------
 // Báo cáo (G01): GET /reports/summary
@@ -14,20 +15,20 @@ import '../../data/period.dart';
 /// Một cột "Doanh thu theo ca" (`revenue_by_shift`).
 class ReportShift {
   const ReportShift({
-    required this.workDate,
+    required this.name,
     required this.isOpen,
     required this.revenue,
     this.spent,
   });
 
   factory ReportShift.fromJson(Json j) => ReportShift(
-    workDate: j.date('work_date'),
+    name: ShiftName.fromJson(j),
     isOpen: j.str('status') == 'open',
     revenue: j.integerOrNull('revenue') ?? 0,
     spent: j.integerOrNull('spent'),
   );
 
-  final DateTime workDate;
+  final ShiftName name;
   final bool isOpen;
   final int revenue;
 

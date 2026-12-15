@@ -6,6 +6,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../data/period.dart';
 import '../../data/session.dart';
+import '../../data/shift_name.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/display.dart';
 import 'more_api.dart';
@@ -120,8 +121,9 @@ abstract final class MoreAccount {
 // Báo cáo của vựa (G01, I08)
 // ---------------------------------------------------------------------------
 
-/// Một ca của biểu đồ "Doanh thu theo ca". [open] là ca đang mở (cột màu nhạt).
-/// [spent] khác null thì ca có thêm cột tiền chi (màu cam) đứng cạnh cột doanh thu.
+/// Một cột của biểu đồ "Doanh thu theo ca" (hoặc theo ngày, [ReportView.barsByDay]).
+/// [open] là ca đang mở, hoặc ngày có ca đang mở (cột màu nhạt).
+/// [spent] khác null thì có thêm cột tiền chi (màu cam) đứng cạnh cột doanh thu.
 class ReportBar {
   const ReportBar(
     this.date,
@@ -130,6 +132,8 @@ class ReportBar {
     this.decimals = 1,
     this.spent,
   });
+
+  /// Chữ dưới cột: "08/12"; xem riêng một ngày 2 ca thì "Ca sáng", "Ca tối".
   final String date;
   final int revenue;
   final bool open;
@@ -179,22 +183,47 @@ extension ReportView on StallReport {
   /// khách (khoản chi là của cả ca, không chia theo sản phẩm hay khách).
   bool get showsSpent => !filtered && spent != null;
 
+  bool get _twoShifts => shifts.any((s) => !s.name.slot.isFull);
+
+  /// Khoảng nhiều ngày có ca sáng, ca tối thì mỗi ngày một cột (cộng hai ca): 30 ngày mà để
+  /// theo ca là 60 cột. Vựa 1 ca thì mỗi ca một cột, ca cũng là ngày.
+  bool get barsByDay =>
+      _twoShifts && shifts.map((s) => s.name.workDate).toSet().length > 1;
+
+  /// "ca", "ngày": mỗi cột của biểu đồ là gì.
+  String get barUnit => barsByDay ? 'ngày' : 'ca';
+
   /// Cột cao nhất dưới 10 triệu thì ghi hai số lẻ cho dễ so.
   List<ReportBar> get bars {
     final withSpent = showsSpent;
+    // Theo thứ tự máy chủ trả: ngày cũ trước, ca sáng trước ca tối.
+    final rows =
+        <Object, ({String label, int revenue, int spent, bool open})>{};
+    for (final (i, s) in shifts.indexed) {
+      final key = barsByDay ? s.name.workDate : i;
+      final old = rows[key];
+      rows[key] = (
+        label: _twoShifts && !barsByDay
+            ? s.name.kind
+            : dayMonth(s.name.workDate),
+        revenue: (old?.revenue ?? 0) + s.revenue,
+        spent: (old?.spent ?? 0) + (s.spent ?? 0),
+        open: (old?.open ?? false) || s.isOpen,
+      );
+    }
     var top = 0;
-    for (final s in shifts) {
-      top = math.max(top, s.revenue);
-      if (withSpent) top = math.max(top, s.spent ?? 0);
+    for (final r in rows.values) {
+      top = math.max(top, r.revenue);
+      if (withSpent) top = math.max(top, r.spent);
     }
     return [
-      for (final s in shifts)
+      for (final r in rows.values)
         ReportBar(
-          dayMonth(s.workDate),
-          s.revenue,
-          open: s.isOpen,
+          r.label,
+          r.revenue,
+          open: r.open,
           decimals: top < 10000000 ? 2 : 1,
-          spent: withSpent ? s.spent ?? 0 : null,
+          spent: withSpent ? r.spent : null,
         ),
     ];
   }
@@ -204,7 +233,8 @@ extension ReportView on StallReport {
   String get rangeCaption {
     final p = period;
     if (p != null && p.isShift) {
-      return 'Ca ${date(p.to)}, ${openShift != null ? 'đang mở' : 'đã chốt'}';
+      final name = shifts.firstOrNull?.name ?? ShiftName(p.to);
+      return '${name.withYear}, ${openShift != null ? 'đang mở' : 'đã chốt'}';
     }
     if (p != null) return p.caption;
     final f = from;

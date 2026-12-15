@@ -2,7 +2,9 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import { computed, reactive } from 'vue';
 import BarChart from '@/components/crm/BarChart.vue';
+import Combobox from '@/components/crm/Combobox.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
+import FilterField from '@/components/crm/FilterField.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import ReportFilters from '@/components/crm/ReportFilters.vue';
 import StallCode from '@/components/crm/StallCode.vue';
@@ -19,6 +21,8 @@ import {
     percent,
 } from '@/lib/format';
 import { IconChart } from '@/lib/icons';
+import { SLOT_OPTIONS } from '@/lib/shifts';
+import type { ShiftSlot } from '@/types';
 
 // T16 Báo cáo doanh thu và lợi nhuận vựa, tính theo ca, cùng cách tính với Tổng quan:
 // - Lợi nhuận vựa = doanh thu − giá cho lái của phần hàng đã bán − chi phí phát sinh vựa ghi lúc chốt ca.
@@ -67,11 +71,18 @@ const props = defineProps<{
             stall_name: string;
             shifts_count: number;
         })[];
+        /** Cộng theo loại ca, cả ngày, sáng rồi tối. */
+        by_slot: (Sums & {
+            slot: ShiftSlot;
+            label: string;
+            shifts_count: number;
+        })[];
         by_shift: (Sums & {
             shift_id: number;
             stall_id: number;
             stall_name: string;
             work_date: string;
+            label: string;
             status: string;
             closed_by: string | null;
             confirm_status: 'pending' | 'confirmed' | null;
@@ -106,7 +117,14 @@ const props = defineProps<{
         }[];
         open_shifts_count: number;
     };
-    filters: { stall_id: string | null; from: string; to: string };
+    /** Có vựa bán 2 ca mỗi ngày: hiện ô lọc loại ca. */
+    two_shifts: boolean;
+    filters: {
+        stall_id: string | null;
+        slot: string | null;
+        from: string;
+        to: string;
+    };
 }>();
 
 const page = usePage();
@@ -186,6 +204,17 @@ function expenseShare(amount: number): number {
     return max > 0 ? (amount / max) * 100 : 0;
 }
 
+function slotName(slot: ShiftSlot): string {
+    return SLOT_OPTIONS.find((option) => option.id === slot)?.name ?? slot;
+}
+
+/** Phần doanh thu của một loại ca trong cả kỳ. */
+function revenueShare(revenue: number): string {
+    const total = props.report.totals.revenue;
+
+    return total > 0 ? `${Math.round((revenue / total) * 100)}%` : '–';
+}
+
 const empty = computed(() => props.report.by_shift.length === 0);
 
 /** Ca đã chốt trong kỳ, mới nhất trước: tiền phải nộp về thương lái và số thương lái thực nhận. */
@@ -195,7 +224,8 @@ const handIns = computed(() =>
         .sort(
             (a, b) =>
                 b.work_date.localeCompare(a.work_date) ||
-                a.stall_name.localeCompare(b.stall_name),
+                a.stall_name.localeCompare(b.stall_name) ||
+                b.shift_id - a.shift_id,
         ),
 );
 
@@ -235,6 +265,12 @@ function diffText(diff: number): string {
 
     return diff < 0 ? `Thiếu ${money(-diff)}` : `Thừa ${money(diff)}`;
 }
+
+/** Trong kỳ có ca sáng hoặc ca tối: một ngày có thể gồm nhiều ca nên bảng trên ghi theo ngày. */
+const hasSlots = computed(() =>
+    props.report.by_slot.some((row) => row.slot !== 'full'),
+);
+
 /** Bảng chỉ liệt kê ca ngày có phát sinh; biểu đồ vẫn vẽ đủ mọi ngày của kỳ. */
 const activeDays = computed(() =>
     props.report.by_day.filter(
@@ -318,11 +354,29 @@ const customerRows = computed(() => {
 
     <section class="crm-panel overflow-hidden" style="--px: 14px; --py: 11px">
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 pt-3.5">
-            <h2 class="crm-panel-title">Doanh thu theo ca</h2>
+            <h2 class="crm-panel-title">
+                {{ hasSlots ? 'Doanh thu theo ngày' : 'Doanh thu theo ca' }}
+            </h2>
             <span class="text-xs text-ink-3">triệu đồng</span>
         </div>
 
-        <ReportFilters :filters="filters.state" @change="change" />
+        <ReportFilters :filters="filters.state" @change="change">
+            <FilterField
+                v-if="two_shifts"
+                label="Loại ca"
+                :basis="140"
+                :max="180"
+            >
+                <Combobox
+                    :model-value="filters.state.slot"
+                    :options="SLOT_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm loại ca"
+                    clearable
+                    @update:model-value="(slot) => change({ slot })"
+                />
+            </FilterField>
+        </ReportFilters>
 
         <EmptyState
             v-if="empty"
@@ -350,7 +404,7 @@ const customerRows = computed(() => {
                 <table class="crm-table">
                     <thead>
                         <tr>
-                            <th>Ca ngày</th>
+                            <th>{{ hasSlots ? 'Ngày' : 'Ca ngày' }}</th>
                             <th class="r">Số đơn</th>
                             <th class="r">Doanh thu</th>
                             <th class="r">Tiền bán hàng</th>
@@ -365,7 +419,9 @@ const customerRows = computed(() => {
                     </thead>
                     <tbody>
                         <tr v-for="row in activeDays" :key="row.date">
-                            <td>Ca {{ date(row.date) }}</td>
+                            <td>
+                                {{ hasSlots ? '' : 'Ca ' }}{{ date(row.date) }}
+                            </td>
                             <td class="r">{{ number(row.orders_count) }}</td>
                             <td class="r">{{ money(row.revenue) }}</td>
                             <td class="r">{{ money(row.sales_paid) }}</td>
@@ -431,6 +487,67 @@ const customerRows = computed(() => {
     </section>
 
     <template v-if="!empty">
+        <section
+            v-if="hasSlots"
+            class="crm-panel overflow-hidden"
+            style="--px: 14px; --py: 11px"
+            data-test="by-slot"
+        >
+            <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+                <h2 class="crm-panel-title">Ca sáng và ca tối</h2>
+                <span class="text-xs text-ink-3">cùng kỳ {{ period }}</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="crm-table">
+                    <thead>
+                        <tr>
+                            <th>Loại ca</th>
+                            <th class="r">Số ca</th>
+                            <th class="r">Số đơn</th>
+                            <th class="r">Doanh thu</th>
+                            <th class="r">Tỷ trọng</th>
+                            <th class="r">Trung bình một ca</th>
+                            <th class="r">Tiền đã thu</th>
+                            <th class="r">Phát sinh</th>
+                            <th class="r">Tiền thực tế</th>
+                            <th class="r">Lợi nhuận vựa</th>
+                            <th class="r">Biên</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in report.by_slot" :key="row.slot">
+                            <td>{{ slotName(row.slot) }}</td>
+                            <td class="r">{{ number(row.shifts_count) }}</td>
+                            <td class="r">{{ number(row.orders_count) }}</td>
+                            <td class="r">{{ money(row.revenue) }}</td>
+                            <td class="r">{{ revenueShare(row.revenue) }}</td>
+                            <td class="r">
+                                {{
+                                    money(
+                                        Math.round(
+                                            row.revenue / row.shifts_count,
+                                        ),
+                                    )
+                                }}
+                            </td>
+                            <td class="r">{{ money(row.collected) }}</td>
+                            <td class="r">
+                                <template v-if="row.expenses_total > 0">
+                                    {{ money(row.expenses_total) }}
+                                </template>
+                                <span v-else class="text-ink-3">0</span>
+                            </td>
+                            <td class="r">{{ money(row.net_collected) }}</td>
+                            <td class="r font-semibold">
+                                {{ money(row.net_profit) }}
+                            </td>
+                            <td class="r">{{ netMargin(row) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <section
             class="crm-panel overflow-hidden"
             style="--px: 14px; --py: 11px"
@@ -528,7 +645,7 @@ const customerRows = computed(() => {
                 <table class="crm-table">
                     <thead>
                         <tr>
-                            <th>Ca ngày</th>
+                            <th>Ca</th>
                             <th>Vựa</th>
                             <th class="r">Từ bán hàng</th>
                             <th class="r">Từ thu nợ</th>
@@ -547,7 +664,7 @@ const customerRows = computed(() => {
                                     :href="`/shifts/${row.shift_id}`"
                                     class="crm-link"
                                 >
-                                    Ca {{ dayMonth(row.work_date) }}
+                                    {{ row.label }}
                                 </Link>
                             </td>
                             <td>{{ row.stall_name }}</td>

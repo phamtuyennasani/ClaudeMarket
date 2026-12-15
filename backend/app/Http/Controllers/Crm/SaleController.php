@@ -97,14 +97,15 @@ class SaleController extends CrmController
             ->paginate($this->perPage($request))
             ->withQueryString();
 
-        // Ngày của ca ghi nhận lần trả: ca đêm có thể khác ngày với giờ ghi.
-        $workDates = Shift::query()->whereIn('id', collect($page->items())->pluck('shift_id')->unique())->pluck('work_date', 'id');
+        // Ca ghi nhận lần trả: ca đêm có thể khác ngày với giờ ghi.
+        $shifts = Shift::query()->whereIn('id', collect($page->items())->pluck('shift_id')->unique())->get()->keyBy('id');
 
         return Inertia::render('crm/returns/Index', [
             'returns' => $this->paged($page, fn (SaleReturn $r): array => [
                 ...Present::saleReturn($r),
                 'stall' => CrmPresent::stallRef($r->stall),
-                'work_date' => isset($workDates[$r->shift_id]) ? substr((string) $workDates[$r->shift_id], 0, 10) : null,
+                'work_date' => $shifts->get($r->shift_id)?->work_date->format('Y-m-d'),
+                'shift_label' => $shifts->get($r->shift_id)?->shortLabel(),
                 'sale_payment_label' => $r->sale?->payment_status->label(),
                 'sale_code' => $r->sale?->code,
                 'customer_label' => $r->sale?->customer === null ? 'Khách lẻ' : $r->sale->customer->name,
@@ -160,6 +161,7 @@ class SaleController extends CrmController
         return $data + [
             'stall' => CrmPresent::stallRef($sale->stall),
             'work_date' => $sale->shift->work_date->format('Y-m-d'),
+            'shift_label' => $sale->shift->label(),
             'shift_status' => $sale->shift->status->value,
             'edits' => self::edits($sale),
         ];

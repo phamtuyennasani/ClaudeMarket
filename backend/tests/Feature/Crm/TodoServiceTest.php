@@ -193,6 +193,7 @@ class TodoServiceTest extends CrmTestCase
             'id' => app(ShiftService::class)->current($this->stall)->id,
             'stall' => ['id' => $this->stall->id, 'code' => 'A1', 'name' => 'Sạp A1'],
             'work_date' => '2026-12-08',
+            'label' => 'Ca 08/12',
             'age_days' => 1,
         ]], $this->todos->lists($this->admin)['unclosed_shifts']);
 

@@ -39,6 +39,7 @@ class PeriodController extends ApiController
                 ->whereKeyNot($current->id)
                 ->with('closer')
                 ->orderByDesc('work_date')
+                ->orderByDesc('id')
                 ->limit($limit - 1)
                 ->get(),
         );

@@ -58,7 +58,7 @@ class ReportController extends CrmController
         $user = $this->user($request);
         [$from, $to] = $this->range($request, 7);
 
-        $shifts = $this->stallReports->shifts($user, $from, $to, $this->stallFilter($request));
+        $shifts = $this->stallReports->shifts($user, $from, $to, $this->stallFilter($request), $this->slotFilter($request));
         $ids = $shifts->modelKeys();
 
         return Inertia::render('crm/reports/StallRevenue', [
@@ -70,7 +70,8 @@ class ReportController extends CrmController
                 // Ca chưa chốt chưa có chi phí phát sinh: trang ghi chú để không hiểu nhầm số đã là số cuối.
                 'open_shifts_count' => $shifts->filter(fn (Shift $shift): bool => $shift->isOpen())->count(),
             ],
-            'filters' => $this->filters($request, ['stall_id']) + ['from' => $from->toDateString(), 'to' => $to->toDateString()],
+            'two_shifts' => $this->usesTwoShifts($request),
+            'filters' => $this->filters($request, ['stall_id', 'slot']) + ['from' => $from->toDateString(), 'to' => $to->toDateString()],
         ]);
     }
 
@@ -146,6 +147,7 @@ class ReportController extends CrmController
             'rows' => $counts->map(fn (ShiftCount $count): array => StockController::count($count) + [
                 'shift_id' => $count->shift_id,
                 'work_date' => $count->shift->work_date->format('Y-m-d'),
+                'shift_label' => $count->shift->shortLabel(),
                 'stall' => CrmPresent::stallRef($count->shift->stall),
                 'closed_by' => $count->shift->closer?->name,
                 'closed_at' => MarketTime::iso($count->shift->closed_at),

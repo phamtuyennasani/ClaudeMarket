@@ -27,16 +27,28 @@ class SettingsController extends CrmController
 
     public function update(Request $request): RedirectResponse
     {
+        // Trang cài đặt bản cũ chưa có các ô của vựa 2 ca: thiếu ô nào thì giữ giá trị đang dùng.
+        $request->mergeIfMissing(self::present(array_intersect_key(MarketSettings::all(), array_flip(
+            ['night_start_time', 'close_early_minutes', 'morning_remind_time', 'morning_alert_time'],
+        ))));
+
         $data = $request->validate([
             'rollover_time' => self::TIME,
             'close_remind_time' => self::TIME,
             'close_alert_time' => [...self::TIME, 'after_or_equal:close_remind_time'],
+            'night_start_time' => [...self::TIME, 'after:rollover_time'],
+            'close_early_minutes' => ['required', 'integer', 'min:0', 'max:120'],
+            'morning_remind_time' => [...self::TIME, 'after_or_equal:night_start_time'],
+            'morning_alert_time' => [...self::TIME, 'after_or_equal:morning_remind_time'],
             'bao_due_days' => ['required', 'integer', 'min:1', 'max:30'],
             'bao_remind_time' => self::TIME,
             'media_retention_months' => ['required', 'integer', 'min:1', 'max:24'],
             'video_max_mb' => ['required', 'integer', 'min:10', 'max:1000'],
         ], [
             'close_alert_time.after_or_equal' => 'Giờ báo vựa chưa chốt ca phải bằng hoặc sau giờ nhắc chốt ca.',
+            'night_start_time.after' => 'Giờ bắt đầu ca tối phải sau giờ chuyển ngày.',
+            'morning_remind_time.after_or_equal' => 'Giờ nhắc chốt ca sáng phải bằng hoặc sau giờ bắt đầu ca tối.',
+            'morning_alert_time.after_or_equal' => 'Giờ báo ca sáng chưa chốt phải bằng hoặc sau giờ nhắc chốt ca sáng.',
         ]);
 
         $before = MarketSettings::all();

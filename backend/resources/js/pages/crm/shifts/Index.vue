@@ -21,12 +21,14 @@ import {
     date,
     dateTime,
     dayMonth,
+    lower,
     money,
     number,
     qty,
     time,
 } from '@/lib/format';
 import { IconAlert, IconClock, IconPlus, IconTrash } from '@/lib/icons';
+import { SLOT_OPTIONS } from '@/lib/shifts';
 import type { Paged, ShiftRow, UnitQty } from '@/types';
 
 // T10 Ca và chốt ca, cùng ngăn H11 Chốt ca thay vựa. Ca đã chốt chờ thương lái nhận tiền và xác nhận ở trang chi tiết ca.
@@ -53,13 +55,13 @@ const props = defineProps<{
     shifts: Paged<ShiftRow>;
     summary: {
         open_count: number;
-        open_by_day: { date: string; count: number }[];
-        due: { stall: string | null; work_date: string }[];
+        open_by_label: { label: string; count: number }[];
+        due: { stall: string | null; label: string }[];
         closed_today: {
             count: number;
             first: string | null;
             last: string | null;
-            work_date: string | null;
+            by_label: { label: string; count: number }[];
             shrink_qty: number;
             shrink_units: UnitQty[];
         };
@@ -68,6 +70,10 @@ const props = defineProps<{
     };
     /** Giờ CRM bắt đầu báo vựa chưa chốt ca, lấy từ Cài đặt. */
     alert_time: string;
+    /** Giờ báo ca sáng chưa chốt, trong ngày; chỉ dùng khi có vựa bán 2 ca. */
+    morning_alert_time: string;
+    /** Có vựa bán 2 ca mỗi ngày: hiện ô lọc loại ca. */
+    two_shifts: boolean;
     closing: {
         shift: ShiftRow;
         lines: SheetLine[];
@@ -77,6 +83,7 @@ const props = defineProps<{
     filters: {
         stall_id: string | null;
         status: string | null;
+        slot: string | null;
         from: string | null;
         to: string | null;
     };
@@ -104,45 +111,56 @@ function shrinkText(units: UnitQty[] | undefined): string {
 const stats = computed<Stat[]>(() => {
     const s = props.summary;
     const closed = s.closed_today;
-    const dueDay = s.due[0]?.work_date ?? null;
+    const dueLabels = new Set(s.due.map((d) => d.label));
+    // Các vựa cùng thiếu một ca thì ghi tên ca ở tiêu đề, khác ca thì ghi kèm từng vựa.
+    const dueLabel = dueLabels.size === 1 ? lower(s.due[0].label) : null;
 
     return [
         {
             label: 'Ca đang mở',
             value: `${s.open_count} ca`,
             sub:
-                s.open_by_day
-                    .map((d) => `${d.count} ca ngày ${dayMonth(d.date)}`)
+                s.open_by_label
+                    .map((d) => `${d.count} ${lower(d.label)}`)
                     .join(', ') || 'không có ca nào đang mở',
         },
         {
-            label: dueDay ? `Chưa chốt ca ${dayMonth(dueDay)}` : 'Chưa chốt ca',
-            value: `${s.due.length} vựa`,
+            label: dueLabel ? `Chưa chốt ${dueLabel}` : 'Chưa chốt ca',
+            value: `${new Set(s.due.map((d) => d.stall)).size} vựa`,
             sub:
-                s.due.map((d) => d.stall).join(', ') ||
-                'mọi vựa đã chốt ca hôm trước',
+                s.due
+                    .map((d) =>
+                        dueLabel ? d.stall : `${d.stall} (${lower(d.label)})`,
+                    )
+                    .join(', ') || 'mọi ca tới hạn đều đã chốt',
             tone: s.due.length > 0 ? 'warn' : 'default',
         },
         {
-            label: 'Đã chốt sáng nay',
-            value: `${closed.count} vựa`,
+            label: 'Đã chốt hôm nay',
+            value: `${closed.count} ca`,
             sub: closed.first
                 ? `sớm nhất ${time(closed.first)}, muộn nhất ${time(closed.last)}`
-                : 'chưa có vựa nào chốt',
+                : 'chưa có ca nào chốt',
         },
         {
-            label: closed.work_date
-                ? `Hao hụt ca ${dayMonth(closed.work_date)}`
-                : 'Hao hụt lúc chốt',
+            label:
+                closed.by_label.length === 1
+                    ? `Hao hụt ${lower(closed.by_label[0].label)}`
+                    : 'Hao hụt chốt hôm nay',
             value: shrinkText(closed.shrink_units) || '0',
-            sub: `ở ${closed.count} vựa đã chốt`,
+            sub:
+                closed.by_label.length > 1
+                    ? closed.by_label
+                          .map((d) => `${d.count} ${lower(d.label)}`)
+                          .join(', ')
+                    : `ở ${closed.count} ca đã chốt`,
         },
         {
             label: 'Chờ xác nhận',
             value: `${s.pending.count} ca`,
             sub:
                 s.pending.count > 0
-                    ? `tiền phải nộp ${money(s.pending.due_amount)}${s.pending.oldest ? `, cũ nhất ca ${dayMonth(s.pending.oldest)}` : ''}`
+                    ? `tiền phải nộp ${money(s.pending.due_amount)}${s.pending.oldest ? `, cũ nhất ${lower(s.pending.oldest)}` : ''}`
                     : 'mọi ca đã chốt đều đã xác nhận',
             tone: s.pending.count > 0 ? 'warn' : 'default',
         },
@@ -381,7 +399,7 @@ function reloadSheet() {
 
     <PageHeader
         title="Ca và chốt ca"
-        :description="`Ca tự mở sau khi chốt ca trước. Vựa chốt vào buổi sáng; từ ${alert_time} CRM báo vựa chưa chốt. Ca đã chốt chờ thương lái nhận tiền và xác nhận.`"
+        :description="`Ca tự mở sau khi chốt ca trước. Vựa chốt vào buổi sáng; từ ${alert_time} CRM báo vựa chưa chốt.${two_shifts ? ` Vựa bán 2 ca chốt thêm ca sáng vào cuối buổi chiều, từ ${morning_alert_time} thì báo.` : ''} Ca đã chốt chờ thương lái nhận tiền và xác nhận.`"
     />
 
     <StatStrip :items="stats" />
@@ -406,6 +424,21 @@ function reloadSheet() {
                     @update:model-value="
                         (value) => filters.set('status', value)
                     "
+                />
+            </FilterField>
+            <FilterField
+                v-if="two_shifts"
+                label="Loại ca"
+                :basis="140"
+                :max="180"
+            >
+                <Combobox
+                    :model-value="filters.state.slot"
+                    :options="SLOT_OPTIONS"
+                    placeholder="Tất cả"
+                    search-label="Tìm loại ca"
+                    clearable
+                    @update:model-value="(value) => filters.set('slot', value)"
                 />
             </FilterField>
             <FilterField label="Khoảng ngày" :basis="160" :max="220">
@@ -437,7 +470,7 @@ function reloadSheet() {
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Ca ngày</th>
+                        <th>Ca</th>
                         <th>Vựa</th>
                         <th>Trạng thái</th>
                         <th>Mở lúc</th>
@@ -465,7 +498,7 @@ function reloadSheet() {
                                 class="crm-link"
                                 @click.stop
                             >
-                                Ca {{ dayMonth(shift.work_date) }}
+                                {{ shift.short_label }}
                             </Link>
                         </td>
                         <td><StallCode :stall="shift.stall" with-name /></td>
@@ -581,7 +614,7 @@ function reloadSheet() {
         "
         :description="
             closing
-                ? `Ca ngày ${dayMonth(closing.shift.work_date)}, mở lúc ${date(closing.shift.opened_at)} ${time(closing.shift.opened_at)}, ${number(closing.shift.orders_count)} đơn, ${closing.lines.length} lô còn hàng`
+                ? `${closing.shift.label}, mở lúc ${date(closing.shift.opened_at)} ${time(closing.shift.opened_at)}, ${number(closing.shift.orders_count)} đơn, ${closing.lines.length} lô còn hàng`
                 : undefined
         "
         :width="800"

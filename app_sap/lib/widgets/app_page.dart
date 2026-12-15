@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/format.dart';
 import '../core/layout.dart';
 import '../core/theme.dart';
 import '../data/session.dart';
@@ -312,14 +311,14 @@ class TabletHeader extends StatelessWidget {
   }
 }
 
-/// Chip "● Ca 08/12 đang mở" ở đầu trang tablet.
+/// Chip "● Ca 08/12 đang mở" (vựa 2 ca: "● Ca sáng 08/12 đang mở") ở đầu trang tablet.
 class ShiftChip extends ConsumerWidget {
   const ShiftChip({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shiftDate = ref.watch(sessionProvider.select((s) => s.shiftDate));
-    final open = shiftDate != null;
+    final shift = ref.watch(sessionProvider.select((s) => s.shiftName));
+    final open = shift != null;
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -340,7 +339,7 @@ class ShiftChip extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            open ? 'Ca ${dayMonth(shiftDate)} đang mở' : 'Chưa mở ca',
+            open ? '${shift.short} đang mở' : 'Chưa mở ca',
             style: AppText.s(
               13.5,
               w: AppText.medium,

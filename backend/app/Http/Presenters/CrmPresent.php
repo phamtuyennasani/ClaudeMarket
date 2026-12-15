@@ -84,6 +84,7 @@ final class CrmPresent
         'stock.adjusted' => 'Điều chỉnh tồn',
         'stall.created' => 'Thêm vựa',
         'stall.updated' => 'Sửa vựa',
+        'stall.shift_mode_changed' => 'Đổi số ca mỗi ngày',
         'stall.stopped' => 'Ngừng vựa',
         'stall.reopened' => 'Mở lại vựa',
         'staff.created' => 'Thêm nhân viên vựa',

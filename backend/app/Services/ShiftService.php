@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\ShiftExpenseKind;
+use App\Enums\ShiftMode;
+use App\Enums\ShiftSlot;
 use App\Enums\ShiftStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
@@ -52,28 +54,58 @@ class ShiftService
     }
 
     /**
-     * Vựa nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày của giao dịch đầu tiên,
-     * tính theo giờ chuyển ngày (giao dịch trước giờ đó thuộc ngày hôm trước).
+     * Vựa nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày và loại ca của giao dịch đầu tiên,
+     * tính theo giờ chuyển ngày (giao dịch trước giờ đó thuộc ngày hôm trước). Vựa 2 ca nghỉ buổi tối
+     * cũng vậy: ca tối rỗng thành ca sáng hôm sau.
      */
     private function redateIfEmpty(Shift $shift): Shift
     {
-        $businessDate = MarketTime::now()->subMinutes(MarketSettings::minutes('rollover_time'))->startOfDay();
-        $current = CarbonImmutable::parse($shift->work_date->format('Y-m-d'), MarketTime::tz());
+        [$day, $slot] = $this->slotAt($shift->stall, MarketTime::now());
 
-        if (! $current->lessThan($businessDate) || $this->hasTransactions($shift)) {
+        if (! self::isAfter($day, $slot, $shift) || $this->hasTransactions($shift)) {
             return $shift;
         }
 
         $taken = Shift::query()
             ->where('stall_id', $shift->stall_id)
-            ->whereDate('work_date', $businessDate->toDateString())
+            ->whereDate('work_date', $day->toDateString())
+            ->where('slot', $slot)
             ->exists();
 
         if (! $taken) {
-            $shift->forceFill(['work_date' => $businessDate->toDateString()])->save();
+            $shift->forceFill(['work_date' => $day->toDateString(), 'slot' => $slot])->save();
         }
 
         return $shift;
+    }
+
+    /**
+     * Ngày bán và loại ca của một thời điểm.
+     *
+     * @return array{0: CarbonImmutable, 1: ShiftSlot}
+     */
+    private function slotAt(Stall $stall, CarbonImmutable $at): array
+    {
+        $day = $at->subMinutes(MarketSettings::minutes('rollover_time'))->startOfDay();
+
+        if ($stall->shiftModeOn($day) === ShiftMode::One) {
+            return [$day, ShiftSlot::Full];
+        }
+
+        $nightStart = $day->addMinutes(MarketSettings::minutes('night_start_time'));
+
+        return [$day, $at->greaterThanOrEqualTo($nightStart) ? ShiftSlot::Night : ShiftSlot::Morning];
+    }
+
+    /** Loại ca đầu tiên của một ngày bán. */
+    private static function firstSlot(Stall $stall, CarbonImmutable $day): ShiftSlot
+    {
+        return $stall->shiftModeOn($day) === ShiftMode::One ? ShiftSlot::Full : ShiftSlot::Morning;
+    }
+
+    private static function isAfter(CarbonImmutable $day, ShiftSlot $slot, Shift $shift): bool
+    {
+        return [$day->toDateString(), $slot->order()] > [$shift->day()->toDateString(), $shift->slot->order()];
     }
 
     /** Ca đã có giao dịch: nhận hàng, đơn bán, thu nợ hoặc khách trả hàng. */
@@ -95,23 +127,96 @@ class ShiftService
             ->orWhereExists(fn ($q) => $q->selectRaw('1')->from('debt_entries')->whereColumn('debt_entries.shift_id', 'shifts.id')));
     }
 
+    /** Ca sẽ tự mở nếu chốt ca đang mở lúc này, chưa lưu; để app ghi ở hộp xác nhận chốt ca. */
+    public function upcoming(Stall $stall): Shift
+    {
+        [$day, $slot] = $this->nextSlot($stall);
+
+        return new Shift(['stall_id' => $stall->id, 'work_date' => $day->toDateString(), 'slot' => $slot]);
+    }
+
+    /**
+     * Ngày và loại của ca sắp mở: ca ứng với giờ lúc này; ca đó đã có rồi thì lấy ca kế tiếp.
+     * Vựa 1 ca lấy ngày lịch hôm nay, hoặc ngày sau ca gần nhất.
+     *
+     * @return array{0: CarbonImmutable, 1: ShiftSlot}
+     */
+    private function nextSlot(Stall $stall): array
+    {
+        $last = Shift::query()->where('stall_id', $stall->id)->orderByDesc('work_date')->orderByDesc('id')->first();
+        [$day, $slot] = $this->slotAt($stall, MarketTime::now());
+
+        if ($slot === ShiftSlot::Full) {
+            $day = MarketTime::today();
+            $day = $last === null ? $day : $day->max($last->day()->addDay());
+
+            return [$day, self::firstSlot($stall, $day)];
+        }
+
+        if ($last === null || self::isAfter($day, $slot, $last)) {
+            return [$day, $slot];
+        }
+
+        if ($last->slot === ShiftSlot::Morning) {
+            return [$last->day(), ShiftSlot::Night];
+        }
+
+        $day = $last->day()->addDay();
+
+        return [$day, self::firstSlot($stall, $day)];
+    }
+
+    /**
+     * Đổi số ca mỗi ngày của vựa. Có hiệu lực từ ngày bán sau ca đang mở, để không có ngày nào vừa có
+     * ca cả ngày vừa có ca sáng, ca tối. Chưa tới ngày đó mà đổi lại thì coi như hủy lần đổi.
+     */
+    public function changeMode(Stall $stall, User $user, ShiftMode $mode): Stall
+    {
+        return DB::transaction(function () use ($stall, $user, $mode) {
+            $stall = Stall::query()->whereKey($stall->id)->lockForUpdate()->firstOrFail();
+
+            if ($stall->shift_mode === $mode) {
+                return $stall;
+            }
+
+            $open = $this->current($stall, lock: true);
+            $before = $stall->shift_mode;
+            $from = $this->modePending($stall, $open) ? null : $this->sellingDay($stall, $open)->addDay();
+
+            $stall->forceFill(['shift_mode' => $mode, 'shift_mode_from' => $from?->toDateString()])->save();
+
+            Activity::log($stall->id, $user, 'stall.shift_mode_changed', $stall, ['shift_mode' => $mode->value, 'from' => $from?->toDateString()],
+                $stall->code.', '.$stall->name, $before->label(),
+                $from === null ? $mode->label().', hủy lần đổi trước' : $mode->label().', từ ngày '.$from->format('d/m'));
+
+            return $stall;
+        });
+    }
+
+    /** Lần đổi số ca gần nhất còn chưa tới ngày áp dụng. */
+    public function modePending(Stall $stall, ?Shift $open): bool
+    {
+        return $stall->shift_mode_from !== null
+            && $stall->shift_mode_from->toDateString() > $this->sellingDay($stall, $open)->toDateString();
+    }
+
+    /** Ngày bán hiện tại của vựa: theo giờ lúc này, hoặc ngày của ca đang mở nếu ca đó đã sang ngày sau. */
+    public function sellingDay(Stall $stall, ?Shift $open): CarbonImmutable
+    {
+        [$day] = $this->slotAt($stall, MarketTime::now());
+
+        return $open === null ? $day : $day->max($open->day());
+    }
+
     private function open(Stall $stall): Shift
     {
-        $date = MarketTime::today();
-        $last = Shift::query()->where('stall_id', $stall->id)->max('work_date');
-
-        if ($last !== null) {
-            $next = CarbonImmutable::parse(substr((string) $last, 0, 10), MarketTime::tz())->addDay();
-
-            if ($next->greaterThan($date)) {
-                $date = $next;
-            }
-        }
+        [$day, $slot] = $this->nextSlot($stall);
 
         try {
             return Shift::create([
                 'stall_id' => $stall->id,
-                'work_date' => $date->toDateString(),
+                'work_date' => $day->toDateString(),
+                'slot' => $slot,
                 'status' => ShiftStatus::Open,
                 'opened_at' => now(),
             ]);
@@ -131,25 +236,34 @@ class ShiftService
      *
      * @param  array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>  $lines
      * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
+     * @param  int|null  $shiftId  Ca người chốt đang xem; khác ca đang mở (máy khác vừa chốt) thì không chốt.
      * @return array{closed: Shift, next: Shift}
      */
-    public function close(Stall $stall, User $user, array $lines, array $expenses = []): array
+    public function close(Stall $stall, User $user, array $lines, array $expenses = [], ?int $shiftId = null): array
     {
         $expenseRows = self::expenseRows($expenses);
 
-        return DB::transaction(function () use ($stall, $user, $lines, $expenseRows) {
+        return DB::transaction(function () use ($stall, $user, $lines, $expenseRows, $shiftId) {
             $shift = $this->current($stall, lock: true);
 
-            // Mỗi vựa mỗi ngày chỉ chốt một lần: ca mang ngày hôm nay thì sáng mai mới chốt.
-            if ($shift->work_date->format('Y-m-d') >= MarketTime::today()->toDateString()) {
+            if ($shiftId !== null && $shiftId !== $shift->id) {
                 throw DomainException::conflict(
-                    sprintf(
-                        'Ca ngày %s chốt được từ ngày %s. Mỗi ngày vựa chỉ chốt ca một lần.',
-                        $shift->work_date->format('d/m'),
-                        $shift->work_date->addDay()->format('d/m'),
-                    ),
+                    'Ca này đã được chốt ở máy khác. Tải lại để xem ca đang mở.',
+                    'SHIFT_ALREADY_CLOSED',
+                    ['current_shift_id' => $shift->id],
+                );
+            }
+
+            // Mỗi ca chỉ chốt một lần, từ lúc tới hạn: ca cả ngày thì từ sáng mai, ca sáng và ca tối thì từ gần hết ca.
+            if (! $shift->isDue()) {
+                $due = $shift->dueAt();
+
+                throw DomainException::conflict(
+                    $shift->slot === ShiftSlot::Full
+                        ? sprintf('%s chốt được từ ngày %s. Mỗi ngày vựa chỉ chốt ca một lần.', $shift->label(), $due->format('d/m'))
+                        : sprintf('%s chốt được từ %s ngày %s.', $shift->label(), $due->format('H:i'), $due->format('d/m')),
                     'SHIFT_NOT_DUE',
-                    ['work_date' => $shift->work_date->format('Y-m-d')],
+                    ['work_date' => $shift->work_date->format('Y-m-d'), 'due_at' => MarketTime::iso($due)],
                 );
             }
 
@@ -273,16 +387,16 @@ class ShiftService
                 'due_amount' => $shift->dueAmount(),
                 'shrink_qty' => Qty::num($shrinkTotal),
                 'next_shift_id' => $next->id,
-            ], 'Ca '.$shift->work_date->format('d/m'), 'Đang mở', $shrinkTotal > 0
+            ], $shift->shortLabel(), 'Đang mở', $shrinkTotal > 0
                 ? 'Đã chốt, hao hụt '.rtrim(rtrim(number_format($shrinkTotal / Qty::SCALE, 3, ',', '.'), '0'), ',')
                 : 'Đã chốt');
 
             // Vựa tự chốt thì báo thương lái để nhận tiền và xác nhận. Thương lái chốt thay thì chính họ đã biết.
             if ($user->isStallStaff()) {
                 Notifier::wholesaler($stall->id, 'shift.closed', 'Vựa đã chốt ca', sprintf(
-                    '%s: ca ngày %s đã chốt, %stiền nộp về thương lái %s. Chờ xác nhận.',
+                    '%s: %s đã chốt, %stiền nộp về thương lái %s. Chờ xác nhận.',
                     $stall->name,
-                    $shift->work_date->format('d/m'),
+                    lcfirst($shift->label()),
                     $expensesTotal > 0 ? 'chi '.self::money($expensesTotal).', ' : '',
                     self::money($shift->dueAmount()),
                 ), ['shift_id' => $shift->id]);
@@ -340,11 +454,11 @@ class ShiftService
                 'received_amount' => $received,
                 'diff' => $diff,
                 'note' => $note,
-            ], 'Ca '.$shift->work_date->format('d/m'), 'Chờ xác nhận', $result);
+            ], $shift->shortLabel(), 'Chờ xác nhận', $result);
 
             Notifier::stall($shift->stall_id, 'shift.confirmed', 'Thương lái đã xác nhận ca', sprintf(
-                'Ca ngày %s: thương lái đã nhận %s%s.',
-                $shift->work_date->format('d/m'),
+                '%s: thương lái đã nhận %s%s.',
+                $shift->label(),
                 self::money($received),
                 match (true) {
                     $diff < 0 => ', thiếu '.self::money(-$diff).' so với tiền phải nộp',

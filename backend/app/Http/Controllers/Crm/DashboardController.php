@@ -116,18 +116,16 @@ class DashboardController extends CrmController
         $open = CrmAccess::canView($user, 'shifts')
             ? Shift::query()->whereIn('stall_id', $ids)->where('status', ShiftStatus::Open)->orderBy('id')->get()->keyBy('stall_id')
             : null;
-        $today = MarketTime::today()->toDateString();
 
-        // Ca gần nhất của các ngày trước hôm nay, để cột "Ca hôm qua" ghi đã chốt lúc mấy giờ hay chưa chốt.
+        // Ca gần nhất đã chốt hoặc đã tới lúc chốt, để cột "Ca gần nhất" ghi đã chốt lúc mấy giờ hay chưa chốt.
         $recent = CrmAccess::canView($user, 'shifts')
             ? Shift::query()->whereIn('stall_id', $ids)
-                ->where('work_date', '<', $today)
                 ->where('work_date', '>=', MarketTime::today()->subDays(14)->toDateString())
                 ->orderByDesc('work_date')->orderByDesc('id')
-                ->get()->unique('stall_id')->keyBy('stall_id')
+                ->get()->reject(fn (Shift $s): bool => $s->isOpen() && ! $s->isDue())->unique('stall_id')->keyBy('stall_id')
             : null;
 
-        return $stalls->map(function (Stall $stall) use ($debts, $lots, $open, $recent, $today): array {
+        return $stalls->map(function (Stall $stall) use ($debts, $lots, $open, $recent): array {
             $row = CrmPresent::stallRef($stall) + ['staff_count' => (int) $stall->getAttribute('staff_count')];
 
             if ($debts !== null) {
@@ -143,8 +141,8 @@ class DashboardController extends CrmController
                 $row['open_shift'] = $shift === null ? null : [
                     'id' => $shift->id,
                     'work_date' => $shift->work_date->format('Y-m-d'),
-                    // Ca của ngày trước hôm nay là ca đã tới lúc chốt.
-                    'is_due' => $shift->work_date->format('Y-m-d') < $today,
+                    'label' => $shift->shortLabel(),
+                    'is_due' => $shift->isDue(),
                 ];
             }
             if ($recent !== null) {
@@ -153,6 +151,7 @@ class DashboardController extends CrmController
                 $row['last_shift'] = $last === null ? null : [
                     'id' => $last->id,
                     'work_date' => $last->work_date->format('Y-m-d'),
+                    'label' => $last->shortLabel(),
                     'closed_at' => MarketTime::iso($last->closed_at),
                 ];
             }

@@ -26,6 +26,7 @@ defineOptions({
 type Row = CountLine & {
     shift_id: number;
     work_date: string;
+    shift_label: string;
     stall: StallRef | null;
     closed_by: string | null;
     closed_at: string | null;
@@ -141,7 +142,7 @@ watch(
             <table class="crm-table">
                 <thead>
                     <tr>
-                        <th>Ca ngày</th>
+                        <th>Ca</th>
                         <th>Vựa</th>
                         <th>Lô</th>
                         <th>Sản phẩm</th>
@@ -162,7 +163,7 @@ watch(
                                 :href="`/shifts/${row.shift_id}`"
                                 class="hover:text-brand-strong"
                             >
-                                {{ dayMonth(row.work_date) }}
+                                {{ row.shift_label }}
                             </Link>
                         </td>
                         <td><StallCode :stall="row.stall" with-name /></td>

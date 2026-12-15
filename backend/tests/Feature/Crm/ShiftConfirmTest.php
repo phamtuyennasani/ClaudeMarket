@@ -39,6 +39,7 @@ class ShiftConfirmTest extends CrmWebTestCase
             'id' => $shift->id,
             'stall' => ['id' => $this->stall->id, 'code' => 'A1', 'name' => 'Sạp A1'],
             'work_date' => '2026-12-08',
+            'label' => 'Ca 08/12',
             'due_amount' => 1000000,
         ], array_diff_key($todos->lists($this->admin)['unconfirmed_shifts'][0], ['closed_at' => 1]));
 
@@ -170,7 +171,7 @@ class ShiftConfirmTest extends CrmWebTestCase
             ->where('shifts.data.0.id', $shift->id)
             ->where('shifts.data.0.confirm_status', 'pending')
             ->where('shifts.data.0.can_confirm', true)
-            ->where('summary.pending', ['count' => 1, 'due_amount' => 1000000, 'oldest' => '2026-12-08'])
+            ->where('summary.pending', ['count' => 1, 'due_amount' => 1000000, 'oldest' => 'Ca 08/12'])
             ->where('filters.status', 'pending'));
 
         $this->get('/shifts?status=confirmed')->assertInertia(fn (AssertableInertia $page) => $page->has('shifts.data', 0));

@@ -8,6 +8,7 @@ import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/period.dart';
 import '../../../data/session.dart';
+import '../../../data/shift_name.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
@@ -22,15 +23,15 @@ const closedShiftNote =
 
 /// Nhãn nút thời gian trên thanh lọc tablet: "Ca 08/12, đang mở",
 /// "7 ngày, 02/12 đến 08/12", "Tháng 11/2026". [info] là khoảng máy chủ trả về.
-/// [openShiftDate] là ngày của ca đang mở ([Session.shiftDate]).
+/// [openShift] là tên của ca đang mở ([Session.shiftName]).
 String tabletPeriodLabel(
   Period p,
   PeriodInfo? info, {
-  required DateTime? openShiftDate,
+  required ShiftName? openShift,
 }) {
   return switch (p.kind) {
-    PeriodKind.current => p.label(openShiftDate: openShiftDate),
-    PeriodKind.shift => 'Ca ${dayMonth(p.date!)}, đã chốt',
+    PeriodKind.current => p.label(openShift: openShift),
+    PeriodKind.shift => '${p.shift!.short}, đã chốt',
     PeriodKind.days7 || PeriodKind.days30 =>
       info == null || info.isShift
           ? '${p.label()} gần nhất'
@@ -40,10 +41,8 @@ String tabletPeriodLabel(
 }
 
 /// Nhãn nút thời gian trên điện thoại: "Ca 08/12, đang mở", "7 ngày", "Ca 07/12".
-String phonePeriodLabel(Period p, {required DateTime? openShiftDate}) =>
-    p.kind == PeriodKind.shift
-    ? 'Ca ${dayMonth(p.date!)}'
-    : p.label(openShiftDate: openShiftDate, shortMonth: true);
+String phonePeriodLabel(Period p, {required ShiftName? openShift}) =>
+    p.label(openShift: openShift, shortMonth: true);
 
 CustomerFilter _filterOf(CustomerPick p) => switch (p.key) {
   'all' => const CustomerFilter.all(),
@@ -145,7 +144,7 @@ class _OrderFilterBarState extends ConsumerState<OrderFilterBar> {
       label: tabletPeriodLabel(
         q.period,
         widget.info,
-        openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+        openShift: ref.watch(sessionProvider.select((s) => s.shiftName)),
       ),
       active: q.period.kind != PeriodKind.current,
       maxLabelWidth: 210,
@@ -317,7 +316,7 @@ class _PeriodDialogBody extends StatelessWidget {
       for (final s in o.shifts) {
         cards.add(
           _PeriodCard(
-            title: 'Ca ${dayMonth(s.workDate)}',
+            title: s.name.short,
             openTag: s.isOpen,
             note: s.note,
             count: '${number(s.ordersCount)} đơn',
@@ -496,9 +495,7 @@ class OrderFilterChips extends ConsumerWidget {
             icon: AppIcons.calendar,
             label: phonePeriodLabel(
               q.period,
-              openShiftDate: ref.watch(
-                sessionProvider.select((s) => s.shiftDate),
-              ),
+              openShift: ref.watch(sessionProvider.select((s) => s.shiftName)),
             ),
             active: q.period.kind != PeriodKind.current,
             onTap: onOpen,
@@ -569,9 +566,7 @@ Future<SalesQuery?> showOrderFilterSheet(
             valueListenable: pending,
             builder: (context, value, _) => _OrderFilterBody(
               options: options,
-              openShiftDate: ref.watch(
-                sessionProvider.select((s) => s.shiftDate),
-              ),
+              openShift: ref.watch(sessionProvider.select((s) => s.shiftName)),
               value: value,
               onChanged: (q) => pending.value = q,
             ),
@@ -607,13 +602,13 @@ Future<SalesQuery?> showOrderFilterSheet(
 class _OrderFilterBody extends StatelessWidget {
   const _OrderFilterBody({
     required this.options,
-    required this.openShiftDate,
+    required this.openShift,
     required this.value,
     required this.onChanged,
   });
 
   final PeriodOptions? options;
-  final DateTime? openShiftDate;
+  final ShiftName? openShift;
   final SalesQuery value;
   final ValueChanged<SalesQuery> onChanged;
 
@@ -632,7 +627,7 @@ class _OrderFilterBody extends StatelessWidget {
         PeriodPills(
           options: options,
           value: value.period,
-          openShiftDate: openShiftDate,
+          openShift: openShift,
           shortMonth: true,
           onChanged: (p) => onChanged(value.copyWith(period: p)),
         ),

@@ -44,12 +44,19 @@ type Stall = {
     bank_bin: string | null;
     bank_account_no: string | null;
     bank_account_name: string | null;
+    /** Số ca mỗi ngày đang chọn. */
+    shift_mode: ShiftMode;
+    /** Ngày lần đổi gần nhất bắt đầu áp dụng, null khi đã áp dụng. */
+    shift_mode_pending_from: string | null;
+    /** Đổi lúc này thì áp dụng từ ngày này. */
+    shift_mode_change_from: string;
     created_at: string | null;
     is_active: boolean;
     staff_count: number;
     open_shift: {
         id: number;
         work_date: string;
+        label: string;
         is_due: boolean;
         has_transactions: boolean;
     } | null;
@@ -58,6 +65,21 @@ type Stall = {
     owing_customers_count: number | null;
     customer_debt: number | null;
 };
+
+type ShiftMode = 'one' | 'two';
+
+const MODES: { id: ShiftMode; name: string; help: string }[] = [
+    {
+        id: 'one',
+        name: '1 ca mỗi ngày',
+        help: 'Chốt vào sáng hôm sau.',
+    },
+    {
+        id: 'two',
+        name: '2 ca mỗi ngày',
+        help: 'Ca sáng và ca tối, mỗi ca kiểm tồn và chốt riêng.',
+    },
+];
 
 type Bank = { bin: string; short_name: string; name: string };
 
@@ -105,6 +127,7 @@ const form = reactive({
     code: '',
     name: '',
     note: '',
+    shift_mode: 'one' as ShiftMode,
     bank_bin: null as string | null,
     bank_account_no: '',
     bank_account_name: '',
@@ -115,6 +138,7 @@ function openEditor(stall: Stall | null) {
     form.code = stall?.code ?? '';
     form.name = stall?.name ?? '';
     form.note = stall?.note ?? '';
+    form.shift_mode = stall?.shift_mode ?? 'one';
     form.bank_bin = stall?.bank_bin ?? null;
     form.bank_account_no = stall?.bank_account_no ?? '';
     form.bank_account_name = stall?.bank_account_name ?? '';
@@ -133,6 +157,7 @@ async function save() {
         code: form.code.trim(),
         name: form.name.trim(),
         note: form.note.trim() === '' ? null : form.note.trim(),
+        shift_mode: form.shift_mode,
         bank_bin: form.bank_bin,
         bank_account_no:
             form.bank_account_no.trim() === ''
@@ -172,12 +197,53 @@ async function save() {
                         ? 'Không đổi'
                         : `${stall.name} thành ${data.name}`,
             },
+            ...(data.shift_mode === stall.shift_mode
+                ? []
+                : [{ label: 'Số ca mỗi ngày', value: modeChange(stall) }]),
         ],
     });
 
     if (ok) {
         action.run('put', `/catalog/stalls/${stall.id}`, data, done);
     }
+}
+
+/** "2 ca mỗi ngày, từ ngày 16/12"; lần đổi trước chưa áp dụng mà chọn lại thì là hủy lần đổi đó. */
+function modeChange(stall: Stall): string {
+    const name = form.shift_mode === 'two' ? '2 ca' : '1 ca';
+
+    return stall.shift_mode_pending_from
+        ? `Giữ ${name}, hủy lần đổi từ ngày ${dayMonth(stall.shift_mode_pending_from)}`
+        : `${name}, từ ngày ${dayMonth(stall.shift_mode_change_from)}`;
+}
+
+const modeNote = computed(() => {
+    const stall = editor.value.stall;
+
+    if (!stall) {
+        return null;
+    }
+
+    if (form.shift_mode !== stall.shift_mode) {
+        return stall.shift_mode_pending_from
+            ? `${modeChange(stall)}.`
+            : `Áp dụng từ ngày ${dayMonth(stall.shift_mode_change_from)}. Ca đang mở vẫn chốt như cũ.${form.shift_mode === 'two' ? ' Cập nhật app trên mọi máy của vựa trước ngày đó.' : ''}`;
+    }
+
+    return stall.shift_mode_pending_from
+        ? `Bắt đầu áp dụng từ ngày ${dayMonth(stall.shift_mode_pending_from)}.`
+        : null;
+});
+
+/** Dòng phụ ở cột ca: chỉ ghi khi vựa bán 2 ca hoặc sắp đổi số ca. */
+function modeText(stall: Stall): string | null {
+    const name = stall.shift_mode === 'two' ? '2 ca mỗi ngày' : '1 ca mỗi ngày';
+
+    if (stall.shift_mode_pending_from) {
+        return `${name} từ ${dayMonth(stall.shift_mode_pending_from)}`;
+    }
+
+    return stall.shift_mode === 'two' ? name : null;
 }
 
 // H15 Ngừng vựa
@@ -219,7 +285,7 @@ function shiftText(stall: Stall): string {
         return 'Không có ca';
     }
 
-    return `Ca ${dayMonth(stall.open_shift.work_date)}, ${stall.open_shift.is_due ? 'chưa chốt' : 'đang mở'}`;
+    return `${stall.open_shift.label}, ${stall.open_shift.is_due ? 'chưa chốt' : 'đang mở'}`;
 }
 </script>
 
@@ -325,6 +391,13 @@ function shiftText(stall: Stall): string {
                                 {{ shiftText(stall) }}
                             </Link>
                             <span v-else class="text-ink-3">Không có ca</span>
+                            <div
+                                v-if="modeText(stall)"
+                                class="mt-0.5 text-[12.5px] text-ink-3"
+                                :data-test="`stall-mode-${stall.id}`"
+                            >
+                                {{ modeText(stall) }}
+                            </div>
                         </td>
                         <td class="r">
                             <Link
@@ -456,6 +529,37 @@ function shiftText(stall: Stall): string {
                     placeholder="Vị trí trong chợ, người liên hệ"
                 />
             </Field>
+            <fieldset class="flex flex-col gap-1.5">
+                <legend class="mb-1.5 text-[13px] font-medium text-ink">
+                    Số ca mỗi ngày
+                </legend>
+                <label
+                    v-for="mode in MODES"
+                    :key="mode.id"
+                    class="flex cursor-pointer items-start gap-2"
+                >
+                    <input
+                        v-model="form.shift_mode"
+                        type="radio"
+                        name="shift-mode"
+                        class="mt-1"
+                        :value="mode.id"
+                    />
+                    <span>
+                        {{ mode.name }}
+                        <span class="block text-[12.5px] text-ink-3">
+                            {{ mode.help }}
+                        </span>
+                    </span>
+                </label>
+                <span
+                    v-if="modeNote"
+                    class="text-[12.5px] font-medium text-warn-fg"
+                    data-test="shift-mode-note"
+                >
+                    {{ modeNote }}
+                </span>
+            </fieldset>
             <div class="flex flex-wrap gap-3.5">
                 <Field
                     class="flex-[1_1_200px]"
@@ -580,7 +684,7 @@ function shiftText(stall: Stall): string {
                     {
                         label: 'Ca hiện tại',
                         value: stopping.open_shift
-                            ? `Ngày ${dayMonth(stopping.open_shift.work_date)}, ${stopping.open_shift.is_due ? 'chưa chốt' : 'đang mở'}`
+                            ? `${stopping.open_shift.label}, ${stopping.open_shift.is_due ? 'chưa chốt' : 'đang mở'}`
                             : 'Không có ca',
                     },
                     {

@@ -484,7 +484,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Chọn ngày và vựa',
                 side: 'bottom',
                 align: 'start',
-                body: 'Chọn ca ngày nào, vựa nào để xem số tồn vựa đếm lúc chốt ca.',
+                body: 'Chọn ngày và vựa để xem số tồn vựa đếm lúc chốt ca.',
             },
             {
                 element: STATS,
@@ -591,7 +591,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: STATS,
                 title: 'Tóm tắt ca',
                 side: 'bottom',
-                body: 'Số ca đang mở, ca đã chốt sáng nay và ca đã chốt đang chờ thương lái xác nhận.',
+                body: 'Số ca đang mở, ca đã chốt hôm nay và ca đã chốt đang chờ thương lái xác nhận.',
             },
             {
                 element: FILTERS,
@@ -605,7 +605,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 title: 'Danh sách ca',
                 side: 'top',
                 body:
-                    'Vựa chốt ca vào buổi sáng. Vựa chưa chốt thì bấm <b>Chốt thay</b>; ca đã chốt thì nhận tiền rồi bấm ' +
+                    'Vựa chốt ca vào buổi sáng, vựa bán 2 ca chốt thêm ca sáng vào cuối buổi chiều. Vựa chưa chốt thì bấm <b>Chốt thay</b>; ca đã chốt thì nhận tiền rồi bấm ' +
                     '<b>Xác nhận</b>. Bấm vào ca để xem đối chiếu tiền, chi phí và tồn theo lô.',
             },
         ],
@@ -843,7 +843,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: TABLE,
                 title: 'Danh sách vựa',
                 side: 'top',
-                body: 'Nhân viên, số lô đang có, nợ của khách và ca gần nhất của từng vựa. Bấm <b>Sửa</b> để đổi thông tin, <b>Ngừng</b> khi vựa thôi hoạt động.',
+                body: 'Nhân viên, số lô đang có, nợ của khách và ca gần nhất của từng vựa. Bấm <b>Sửa</b> để đổi thông tin hoặc chọn bán 1 hay 2 ca mỗi ngày, <b>Ngừng</b> khi vựa thôi hoạt động.',
             },
         ],
     },

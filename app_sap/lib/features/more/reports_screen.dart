@@ -9,6 +9,7 @@ import '../../core/layout.dart';
 import '../../core/theme.dart';
 import '../../data/period.dart';
 import '../../data/session.dart';
+import '../../data/shift_name.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -160,7 +161,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       error: error,
       onRetry: () => _reports.load(),
       query: query,
-      openShiftDate: ref.watch(sessionProvider.select((s) => s.shiftDate)),
+      openShift: ref.watch(sessionProvider.select((s) => s.shiftName)),
       tab: _tab,
       onTab: (t) => setState(() => _tab = t),
       onFilter: demo == DemoState.normal || demo == DemoState.empty
@@ -242,7 +243,7 @@ class _ReportState {
     required this.error,
     required this.onRetry,
     required this.query,
-    required this.openShiftDate,
+    required this.openShift,
     required this.tab,
     required this.onTab,
     required this.onFilter,
@@ -254,8 +255,8 @@ class _ReportState {
   final VoidCallback onRetry;
   final ReportQuery query;
 
-  /// Ngày của ca đang mở trong phiên (nhãn "Ca 08/12, đang mở"); null khi chưa mở ca.
-  final DateTime? openShiftDate;
+  /// Tên của ca đang mở trong phiên (nhãn "Ca 08/12, đang mở"); null khi chưa mở ca.
+  final ShiftName? openShift;
   final ReportTab tab;
   final ValueChanged<ReportTab> onTab;
   final VoidCallback onFilter;
@@ -263,12 +264,8 @@ class _ReportState {
   bool get ready => !loading && report != null;
 
   /// Nhãn nút thời gian: "7 ngày", "Ca 08/12, đang mở", "Tháng 11/2026".
-  String periodLabel({required bool tablet}) {
-    final p = query.period;
-    return p.kind == PeriodKind.shift
-        ? 'Ca ${dayMonth(p.date!)}'
-        : p.label(openShiftDate: openShiftDate, shortMonth: !tablet);
-  }
+  String periodLabel({required bool tablet}) =>
+      query.period.label(openShift: openShift, shortMonth: !tablet);
 }
 
 // ---------------------------------------------------------------------------
@@ -852,16 +849,18 @@ class _ChartCard extends StatelessWidget {
     final bars = report.bars;
     final spent = report.showsSpent;
     final title = query.products.length == 1
-        ? 'Doanh thu ${query.productsLabel} theo ca'
+        ? 'Doanh thu ${query.productsLabel} theo ${report.barUnit}'
         : spent
-        ? 'Doanh thu và chi theo ca'
-        : 'Doanh thu theo ca';
+        ? 'Doanh thu và chi theo ${report.barUnit}'
+        : 'Doanh thu theo ${report.barUnit}';
     // Cột chi của ca đang mở là khoản chi đã lưu nháp, chưa chốt.
     final draftNote = spent && (open?.spent ?? 0) > 0
-        ? ' Cột chi của ca đang mở là khoản chi đã lưu nháp.'
+        ? report.barsByDay
+              ? ' Cột chi gồm khoản chi đã lưu nháp của ca đang mở.'
+              : ' Cột chi của ca đang mở là khoản chi đã lưu nháp.'
         : '';
     final note = tablet && open != null && !query.narrows
-        ? 'triệu đồng, ca ${dayMonth(open.workDate)} đang mở'
+        ? 'triệu đồng, ${open.name.shortInline} đang mở'
         : 'triệu đồng';
     Widget chart(double? plotHeight) => Column(
       mainAxisSize: MainAxisSize.min,
@@ -886,7 +885,7 @@ class _ChartCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 2),
             child: Text(
-              'Ca ${dayMonth(open.workDate)} đang mở nên cột còn thấp.$draftNote $_profitNote',
+              '${open.name.short} đang mở nên cột còn thấp.$draftNote $_profitNote',
               style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
             ),
           ),

@@ -9,13 +9,12 @@ import {
     date,
     dateTime,
     dayMonth,
+    lower,
     money,
     moneyShort,
     number,
     qty,
-    shiftDay,
     time,
-    today,
 } from '@/lib/format';
 import {
     IconAlert,
@@ -105,12 +104,14 @@ const props = defineProps<{
             id: number;
             stall: StallRef;
             work_date: string;
+            label: string;
             age_days: number;
         }[];
         unconfirmed_shifts?: {
             id: number;
             stall: StallRef;
             work_date: string;
+            label: string;
             due_amount: number;
             closed_at: string | null;
         }[];
@@ -141,10 +142,16 @@ const props = defineProps<{
         customer_debt?: number;
         lots_count?: number;
         aging_lots_count?: number;
-        open_shift?: { id: number; work_date: string; is_due: boolean } | null;
+        open_shift?: {
+            id: number;
+            work_date: string;
+            label: string;
+            is_due: boolean;
+        } | null;
         last_shift?: {
             id: number;
             work_date: string;
+            label: string;
             closed_at: string | null;
         } | null;
     })[];
@@ -467,7 +474,7 @@ const todoRows = computed(() => {
     for (const shift of props.todo.unclosed_shifts ?? []) {
         rows.push({
             key: `shift-${shift.id}`,
-            label: `${shift.stall.name} chưa chốt ca ${dayMonth(shift.work_date)}`,
+            label: `${shift.stall.name} chưa chốt ${lower(shift.label)}`,
             detail: 'Có thể chốt thay trên CRM',
             count: 1,
             href: `/shifts?stall_id=${shift.stall.id}`,
@@ -479,7 +486,7 @@ const todoRows = computed(() => {
     for (const shift of props.todo.unconfirmed_shifts ?? []) {
         rows.push({
             key: `confirm-${shift.id}`,
-            label: `${shift.stall.name} đã chốt ca ${dayMonth(shift.work_date)}, chờ xác nhận`,
+            label: `${shift.stall.name} đã chốt ${lower(shift.label)}, chờ xác nhận`,
             detail: `Tiền nộp về thương lái ${money(shift.due_amount)}`,
             count: 1,
             href: `/shifts/${shift.id}`,
@@ -618,13 +625,6 @@ function expenseShare(amount: number): number {
 
     return max > 0 ? (amount / max) * 100 : 0;
 }
-
-/** Cột ca ghi ngày của ca gần nhất trước hôm nay; chưa có ca nào thì lấy hôm qua. */
-const shiftDayLabel = computed(() => {
-    const found = props.stalls.find((s) => s.last_shift)?.last_shift;
-
-    return dayMonth(found?.work_date ?? shiftDay(today(), -1));
-});
 
 // Doanh thu theo sản phẩm: bốn sản phẩm đứng đầu và phần còn lại, vẽ thành vòng tròn.
 const DONUT = [
@@ -1074,7 +1074,7 @@ function activityText(row: ActivityRow): string {
                         <th v-if="can.customers" class="r">Khách nợ</th>
                         <th v-if="can.stock">Tồn kho</th>
                         <th v-if="sales" class="r">Hao hụt</th>
-                        <th v-if="can.shifts">Ca {{ shiftDayLabel }}</th>
+                        <th v-if="can.shifts">Ca gần nhất</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1183,6 +1183,12 @@ function activityText(row: ActivityRow): string {
                                 }}
                             </span>
                             <span v-else class="text-ink-3">–</span>
+                            <div
+                                v-if="row.last_shift"
+                                class="mt-0.5 text-xs text-ink-3"
+                            >
+                                {{ row.last_shift.label }}
+                            </div>
                         </td>
                     </tr>
                     <tr v-if="stallRows.length === 0">

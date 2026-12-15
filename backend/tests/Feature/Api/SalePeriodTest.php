@@ -78,7 +78,7 @@ class SalePeriodTest extends MarketTestCase
             ])
             ->assertJsonCount(3, 'data')
             ->assertJsonPath('data.0.code', 'DB-A1-081226-003')
-            ->assertJsonPath('data.0.shift', ['id' => $shift->id, 'work_date' => '2026-12-08', 'label' => 'Ca 08/12', 'is_open' => true]);
+            ->assertJsonPath('data.0.shift', ['id' => $shift->id, 'work_date' => '2026-12-08', 'label' => 'Ca 08/12', 'slot' => 'full', 'is_open' => true]);
 
         foreach (['orders_count', 'debt_orders_count', 'revenue', 'collected', 'cash_collected', 'transfer_collected', 'debt_collected', 'new_debt', 'debt_customers_count'] as $key) {
             $this->assertSame($stats[$key], $response->json('summary.'.$key), $key);
@@ -356,7 +356,7 @@ class SalePeriodTest extends MarketTestCase
             ->assertJsonPath('data.shift', [
                 'id' => $sale['shift_id'],
                 'work_date' => '2026-12-08',
-                'label' => 'Ca 08/12',
+                'label' => 'Ca 08/12', 'slot' => 'full',
                 'is_open' => true,
                 'closed_at' => null,
                 'closer' => null,

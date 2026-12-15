@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
-import '../../core/format.dart';
 import '../../data/payment_method.dart';
 import '../../data/transfer_qr.dart';
 import '../../data/period.dart';
+import '../../data/shift_name.dart';
 
 export '../../data/payment_method.dart';
 
@@ -192,7 +192,7 @@ class SaleReturn {
 class SaleShift {
   const SaleShift({
     required this.id,
-    required this.workDate,
+    required this.name,
     required this.isOpen,
     this.closedAt,
     this.closerName,
@@ -200,20 +200,20 @@ class SaleShift {
 
   factory SaleShift.fromJson(Json j) => SaleShift(
     id: j.integer('id'),
-    workDate: j.date('work_date'),
+    name: ShiftName.fromJson(j),
     isOpen: j.flag('is_open'),
     closedAt: j.dateOrNull('closed_at'),
     closerName: j.objOrNull('closer')?.strOrNull('name'),
   );
 
   final int id;
-  final DateTime workDate;
+  final ShiftName name;
   final bool isOpen;
   final DateTime? closedAt;
   final String? closerName;
 
-  /// "Ca 07/12"
-  String get label => 'Ca ${dayMonth(workDate)}';
+  /// "Ca 07/12", "Ca sáng 07/12".
+  String get label => name.short;
 }
 
 /// Một đơn bán. Dòng trong `GET /sales` chỉ có phần tóm tắt ([lines], [returns] rỗng,
@@ -483,7 +483,7 @@ class SalesQuery {
 class SalesPage {
   const SalesPage({
     required this.period,
-    required this.shiftDate,
+    required this.shiftName,
     required this.filtered,
     required this.summary,
     required this.sales,
@@ -501,7 +501,10 @@ class SalesPage {
         final Json p => PeriodInfo.fromJson(p),
         null => null,
       },
-      shiftDate: j.objOrNull('shift')?.dateOrNull('work_date'),
+      shiftName: switch (j.objOrNull('shift')) {
+        final Json s => ShiftName.fromJson(s),
+        null => null,
+      },
       filtered: j.flag('filtered'),
       summary: ShiftSalesSummary.fromJson(j.obj('summary')),
       sales: sales,
@@ -514,8 +517,8 @@ class SalesPage {
   /// Khoảng đang xem theo máy chủ; `null` với bản API cũ.
   final PeriodInfo? period;
 
-  /// Ngày của ca khi đang xem đúng một ca.
-  final DateTime? shiftDate;
+  /// Tên của ca khi đang xem đúng một ca.
+  final ShiftName? shiftName;
   final bool filtered;
   final ShiftSalesSummary summary;
 
@@ -535,7 +538,7 @@ class SalesPage {
   /// Bản giữ trên máy của trang này, tải lúc [at]: không tải thêm trang sau được.
   SalesPage cachedCopy(DateTime at) => SalesPage(
     period: period,
-    shiftDate: shiftDate,
+    shiftName: shiftName,
     filtered: filtered,
     summary: summary,
     sales: sales,
@@ -550,7 +553,7 @@ class SalesPage {
     final seen = {for (final s in sales) s.id};
     return SalesPage(
       period: period,
-      shiftDate: shiftDate,
+      shiftName: shiftName,
       filtered: filtered,
       summary: summary,
       sales: [...sales, ...next.sales.where((s) => !seen.contains(s.id))],

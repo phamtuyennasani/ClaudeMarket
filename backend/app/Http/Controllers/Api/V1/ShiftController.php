@@ -44,6 +44,7 @@ class ShiftController extends ApiController
             ->where('status', ShiftStatus::Closed)
             ->with(['closer', 'counts.lot.product', 'expenses'])
             ->orderByDesc('work_date')
+            ->orderByDesc('id')
             ->paginate($this->perPage($request, 20));
 
         return response()->json([
@@ -68,6 +69,7 @@ class ShiftController extends ApiController
             ->get();
 
         $stats = $this->metrics->forShift($shift);
+        $next = $this->shifts->upcoming($stall);
 
         return response()->json([
             'shift' => Present::shift($shift, $stats),
@@ -95,6 +97,12 @@ class ShiftController extends ApiController
             ])->all(),
             // Khoản chi đã lưu nháp trong ca (máy nào lưu cũng được), để app điền sẵn.
             'expense_draft' => Present::expenseDraft($shift->loadMissing('draftSaver')),
+            // Ca sẽ tự mở nếu chốt lúc này.
+            'next_shift' => [
+                'work_date' => $next->work_date->format('Y-m-d'),
+                'slot' => $next->slot->value,
+                'label' => $next->label(),
+            ],
         ]);
     }
 
@@ -125,8 +133,10 @@ class ShiftController extends ApiController
      */
     public function close(Request $request): JsonResponse
     {
-        /** @var array{lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null} $data */
+        /** @var array{shift_id?: int|string|null, lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null} $data */
         $data = $request->validate([
+            // Ca app đang đếm. App bản cũ không gửi thì chốt ca đang mở như trước.
+            'shift_id' => ['nullable', 'integer'],
             'lines' => ['present', 'array', 'max:1000'],
             'lines.*.lot_id' => ['required', 'integer', 'distinct'],
             'lines.*.book_qty' => ['required', 'numeric', 'min:0'],
@@ -140,7 +150,7 @@ class ShiftController extends ApiController
             'expenses.*.note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines'], $data['expenses'] ?? []);
+        $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines'], $data['expenses'] ?? [], isset($data['shift_id']) ? (int) $data['shift_id'] : null);
 
         return response()->json([
             'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product', 'expenses'])),

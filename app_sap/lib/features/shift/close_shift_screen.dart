@@ -13,6 +13,7 @@ import '../../core/theme.dart';
 import '../../data/offline/network.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
+import '../../data/shift_name.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -216,11 +217,11 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         final loss = ref.read(_provider).lossText;
         showToast(
           context,
-          'Đã chốt ca ${dayMonth(c.workDate)}: ${c.ordersCount} đơn, '
+          'Đã chốt ${c.name.shortInline}: ${c.ordersCount} đơn, '
           'doanh thu ${money(c.revenue)}'
           '${c.expensesTotal > 0 ? ', chi ${money(c.expensesTotal)}' : ''}'
           '${loss.isEmpty ? ', không hao hụt' : ', hao hụt $loss'}. '
-          'Ca ${dayMonth(r.current.workDate)} đã mở.',
+          '${r.current.name.short} đã mở.',
         );
         context.go('/ca');
       case final ApiException e:
@@ -263,11 +264,26 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     }
   }
 
+  /// Ca đang đếm đã chốt ở máy khác: báo rồi về màn Ca, ở đó hiện ca đang mở. Số đếm là của
+  /// ca đã chốt nên không dùng lại.
+  void _leaveClosedShift() {
+    final name = _model.sheet?.shift.name;
+    ref.read(sessionProvider.notifier).refreshMeQuietly();
+    showToast(
+      context,
+      '${name?.short ?? 'Ca này'} đã được chốt ở máy khác. Số đang đếm không dùng nữa.',
+    );
+    context.go('/ca');
+  }
+
   Future<void> _onCloseError(ApiException e) async {
     switch (e.code) {
       case 'STOCK_CHANGED':
+        final counting = ref.read(_provider).sheet?.shift.id;
         await _notifier.applyStockChanged(e);
         if (!mounted) return;
+        // Bảng tải lại là của ca khác: ca đang đếm đã chốt, màn đã tự rời đi.
+        if (ref.read(_provider).sheet?.shift.id != counting) return;
         final lots = ref.read(_provider).lots;
         // Xóa số đếm cũ của các lô phải đếm lại.
         for (final l in lots.where((l) => l.needsRecount)) {
@@ -280,6 +296,8 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
           }
         });
         showToast(context, e.message);
+      case 'SHIFT_ALREADY_CLOSED':
+        _leaveClosedShift();
       case 'COUNT_OUT_OF_RANGE' || 'SHRINK_NOTE_REQUIRED':
         final lot = _notifier.applyLotError(e);
         setState(() {
@@ -317,15 +335,20 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       // Tải lại bảng (có mạng lại, thử lại): ô đếm của lô phải đếm lại thì xóa số cũ.
       ref.listen(_provider, (before, next) {
         if (before?.sheet == next.sheet) return;
+        final counting = before?.sheet?.shift.id;
+        if (counting != null && counting != next.sheet?.shift.id) {
+          _leaveClosedShift();
+          return;
+        }
         for (final l in next.lots.where((l) => l.needsRecount)) {
           _countControllers[l.lotId]?.text = '';
         }
       });
       _model = ref.watch(_provider);
     }
-    final workDate =
-        _model.sheet?.shift.workDate ??
-        ref.watch(sessionProvider.select((s) => s.shiftDate));
+    final name =
+        _model.sheet?.shift.name ??
+        ref.watch(sessionProvider.select((s) => s.shiftName));
     final error = demo == DemoState.loading ? null : _model.error;
     final loading =
         demo == DemoState.loading ||
@@ -343,9 +366,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
 
     return AppPage(
       tab: NavTab.shift,
-      title: workDate == null
-          ? 'Chốt ca'
-          : 'Chốt ca ngày ${dayMonth(workDate)}',
+      title: name == null ? 'Chốt ca' : 'Chốt ${name.titleInline}',
       subtitle: tablet
           ? 'App điền sẵn số trên sổ. Chỉ sửa những lô đếm thấy khác.'
           : 'App điền sẵn số trên sổ, chỉ sửa lô khác',
@@ -1266,11 +1287,17 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   }
 }
 
-/// Ngày của ca tự mở sau khi chốt ca [workDate]: ngày kế tiếp, hoặc hôm nay nếu chốt muộn.
-DateTime _nextShiftDate(DateTime workDate) {
+/// Ca tự mở sau khi chốt ca của bảng [sheet]: theo máy chủ. Máy chủ cũ chưa báo (chỉ có ca cả
+/// ngày) thì là ngày kế tiếp, hoặc hôm nay nếu chốt muộn.
+ShiftName _nextShift(CountSheet sheet) {
+  final known = sheet.nextShift;
+  if (known != null) return known;
   final today = DateUtils.dateOnly(DateTime.now());
-  final next = DateUtils.addDaysToDate(DateUtils.dateOnly(workDate), 1);
-  return next.isAfter(today) ? next : today;
+  final next = DateUtils.addDaysToDate(
+    DateUtils.dateOnly(sheet.shift.name.workDate),
+    1,
+  );
+  return ShiftName(next.isAfter(today) ? next : today);
 }
 
 /// F03 Xác nhận chốt ca: tóm tắt ca, nhắc không hoàn tác.
@@ -1309,7 +1336,6 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
   Widget build(BuildContext context) {
     final model = ref.watch(widget.provider);
     final sheet = model.sheet!;
-    final workDate = sheet.shift.workDate;
     final loss = model.lossText;
     final (warnBg, warnFg) = StatusTag.colors(TagTone.warn);
     return PopScope(
@@ -1319,11 +1345,11 @@ class _CloseConfirmDialogState extends ConsumerState<_CloseConfirmDialog> {
         icon: AppIcons.clock,
         iconBg: warnBg,
         iconColor: warnFg,
-        title: 'Chốt ca ngày ${dayMonth(workDate)}?',
+        title: 'Chốt ${sheet.shift.name.titleInline}?',
         message:
             'Sau khi chốt không sửa được đơn, lần thu nợ và các khoản chi của ca này. '
             'Tiền báo cáo (tổng doanh thu trừ tổng chi) nộp về thương lái để thương lái xác nhận. '
-            'Ca ngày ${dayMonth(_nextShiftDate(workDate))} tự mở ngay.',
+            '${_nextShift(sheet).title} tự mở ngay.',
         lines: [
           SummaryLine('Số đơn trong ca', '${sheet.ordersCount} đơn'),
           // Cùng ba số ở đầu màn đếm; thương lái đối chiếu theo hai khoản này lúc nhận tiền.

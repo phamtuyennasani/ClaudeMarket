@@ -7,7 +7,9 @@ use App\Enums\ShiftStatus;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
+use App\Models\DebtCollection;
 use App\Models\Lot;
+use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Models\User;
@@ -38,6 +40,7 @@ class ShiftController extends CrmController
         $stallId = $this->stallFilter($request);
         $from = $this->day($request, 'from');
         $to = $this->day($request, 'to');
+        $slot = $this->slotFilter($request);
         // Ô lọc trạng thái gộp cả trạng thái ca lẫn việc xác nhận: pending và confirmed là ca đã chốt.
         $filter = $request->string('status')->toString();
         $confirm = in_array($filter, ['pending', 'confirmed'], true) ? $filter : null;
@@ -48,11 +51,13 @@ class ShiftController extends CrmController
             ->when($status !== null, fn ($b) => $b->where('status', $status))
             ->when($confirm === 'pending', fn ($b) => $b->whereNull('confirmed_at'))
             ->when($confirm === 'confirmed', fn ($b) => $b->whereNotNull('confirmed_at'))
+            ->when($slot !== null, fn ($b) => $b->where('slot', $slot))
             ->when($from !== null, fn ($b) => $b->whereDate('work_date', '>=', $from->toDateString()))
             ->when($to !== null, fn ($b) => $b->whereDate('work_date', '<=', $to->toDateString()))
             ->with(['stall', 'closer', 'confirmer'])
             ->orderByDesc('work_date')
             ->orderBy('stall_id')
+            ->orderByDesc('id')
             ->paginate($this->perPage($request))
             ->withQueryString();
 
@@ -65,11 +70,11 @@ class ShiftController extends CrmController
         $today = MarketTime::today();
         $scoped = fn () => CrmAccess::scope(Shift::query(), $user)->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId));
         $open = $scoped()->where('status', ShiftStatus::Open)->with('stall')->orderByDesc('work_date')->orderBy('stall_id')->get();
-        $due = $open->filter(fn (Shift $s): bool => $s->work_date->toDateString() < $today->toDateString())->values();
+        $due = $open->filter(fn (Shift $s): bool => $s->isDue())->values();
         $closedToday = $scoped()->where('status', ShiftStatus::Closed)->where('closed_at', '>=', $today->utc())->orderBy('closed_at')->get();
 
         $pending = $scoped()->where('status', ShiftStatus::Closed)->whereNull('confirmed_at');
-        $pendingOldest = (clone $pending)->min('work_date');
+        $pendingOldest = (clone $pending)->orderBy('work_date')->orderBy('id')->first();
 
         $closedIds = $closedToday->map(fn (Shift $s): int => $s->id)->all();
         $shrink = $this->shrinkCounts(array_values(array_unique([...array_map(fn (Shift $s): int => $s->id, $page->items()), ...$closedIds])));
@@ -77,16 +82,19 @@ class ShiftController extends CrmController
         return Inertia::render('crm/shifts/Index', [
             // Giờ CRM bắt đầu báo vựa chưa chốt ca, hiện trong câu mô tả đầu trang.
             'alert_time' => MarketSettings::get('close_alert_time'),
+            'morning_alert_time' => MarketSettings::get('morning_alert_time'),
+            'two_shifts' => $this->usesTwoShifts($request),
             'summary' => [
                 'open_count' => $open->count(),
-                'open_by_day' => $open->groupBy(fn (Shift $s): string => $s->work_date->toDateString())
-                    ->map(fn ($items, string $day): array => ['date' => $day, 'count' => $items->count()])->values()->all(),
-                'due' => $due->map(fn (Shift $s): array => ['stall' => $s->stall?->name, 'work_date' => $s->work_date->toDateString()])->all(),
+                'open_by_label' => $open->groupBy(fn (Shift $s): string => $s->label())
+                    ->map(fn ($items, string $label): array => ['label' => $label, 'count' => $items->count()])->values()->all(),
+                'due' => $due->map(fn (Shift $s): array => ['stall' => $s->stall?->name, 'label' => $s->shortLabel()])->all(),
                 'closed_today' => [
                     'count' => $closedToday->count(),
                     'first' => MarketTime::iso($closedToday->first()?->closed_at),
                     'last' => MarketTime::iso($closedToday->last()?->closed_at),
-                    'work_date' => $closedToday->max(fn (Shift $s): string => $s->work_date->toDateString()),
+                    'by_label' => $closedToday->groupBy(fn (Shift $s): string => $s->shortLabel())
+                        ->map(fn ($items, string $label): array => ['label' => $label, 'count' => $items->count()])->values()->all(),
                     'shrink_qty' => Qty::num((int) $closedToday->sum('shrink_qty')),
                     'shrink_units' => self::unitTotals($shrink->whereIn('shift_id', $closedIds)),
                 ],
@@ -95,13 +103,13 @@ class ShiftController extends CrmController
                     'count' => (clone $pending)->count(),
                     // Tiền phải nộp của mỗi ca là tiền đã thu trừ tổng chi của vựa.
                     'due_amount' => (int) (clone $pending)->sum('collected') - (int) (clone $pending)->sum('expenses_total'),
-                    'oldest' => $pendingOldest === null ? null : substr((string) $pendingOldest, 0, 10),
+                    'oldest' => $pendingOldest?->shortLabel(),
                 ],
             ],
             'shifts' => $this->paged($page, fn (Shift $shift): array => $this->row($shift, $live[$shift->id] ?? null, $canClose)
                 + ['shrink_units' => self::unitTotals($shrink->where('shift_id', $shift->id))]),
             'closing' => $request->integer('close') > 0 ? $this->countSheet($user, $request->integer('close')) : null,
-            'filters' => $this->filters($request, ['stall_id', 'status', 'from', 'to']),
+            'filters' => $this->filters($request, ['stall_id', 'status', 'slot', 'from', 'to']),
         ]);
     }
 
@@ -120,6 +128,7 @@ class ShiftController extends CrmController
         return Inertia::render('crm/shifts/Show', [
             'shift' => $this->row($shift, $shift->isOpen() ? $stats : null, CrmAccess::canAct($user, 'shifts')),
             'stats' => $stats,
+            'offline_before' => $this->offlineBefore($shift),
             'counts' => $shift->counts->map(fn (ShiftCount $count): array => StockController::count($count))->all(),
             'lots' => collect($rows)->map(function (array $row) use ($lots): array {
                 /** @var Lot|null $lot */
@@ -176,10 +185,10 @@ class ShiftController extends CrmController
                 'counted_qty' => Qty::num($lot->remaining_qty),
             ])->all();
 
-        $closed = $this->shifts->close($stall, $user, $lines, $data['expenses'] ?? [])['closed'];
+        $closed = $this->shifts->close($stall, $user, $lines, $data['expenses'] ?? [], $shift->id)['closed'];
 
         return redirect()->route('crm.shifts.show', $closed)
-            ->with('success', sprintf('Đã chốt thay %s ca ngày %s.', $stall->name, $closed->work_date->format('d/m')));
+            ->with('success', sprintf('Đã chốt thay %s %s.', $stall->name, lcfirst($closed->label())));
     }
 
     /**
@@ -200,8 +209,8 @@ class ShiftController extends CrmController
         $shift = $this->shifts->confirm($shift, $user, (int) $data['received_amount'], $data['note'] ?? null);
 
         return back()->with('success', sprintf(
-            'Đã xác nhận ca ngày %s của %s.',
-            $shift->work_date->format('d/m'),
+            'Đã xác nhận %s của %s.',
+            lcfirst($shift->label()),
             $shift->stall()->value('name') ?? 'vựa',
         ));
     }
@@ -219,14 +228,34 @@ class ShiftController extends CrmController
             $data['collected'] = $live['collected'];
         }
 
-        // Ca mang ngày hôm nay thì sáng mai mới chốt được, giống luật trên app của vựa.
-        $due = $shift->isOpen() && $shift->work_date->format('Y-m-d') < MarketTime::today()->toDateString();
+        // Cùng luật với app của vựa: ca cả ngày sáng mai mới chốt được, ca sáng và ca tối từ gần hết ca.
+        $due = $shift->isDue();
 
         return $data + [
+            'short_label' => $shift->shortLabel(),
             'stall' => CrmPresent::stallRef($shift->stall),
             'is_due' => $due,
             'can_close' => $canAct && $due,
             'can_confirm' => $canAct && $shift->isPendingConfirm(),
+        ];
+    }
+
+    /**
+     * Đơn bán và lần thu nợ làm lúc mất mạng trước khi ca này mở: máy có mạng lại sau khi ca trước đã chốt nên
+     * chúng vào ca này, trong khi tiền do người của ca trước giữ. Lần thu đã đảo thì không tính.
+     *
+     * @return array{sales_count: int, collections_count: int, amount: int}
+     */
+    private function offlineBefore(Shift $shift): array
+    {
+        $sales = Sale::query()->where('shift_id', $shift->id)->where('offline_at', '<', $shift->opened_at);
+        $collections = DebtCollection::query()->where('shift_id', $shift->id)->where('offline_at', '<', $shift->opened_at)->whereNull('reversed_at');
+
+        return [
+            'sales_count' => (clone $sales)->count(),
+            // Tiền dư của đơn trả nợ cũ cũng là một lần thu: cộng tiền, nhưng không đếm riêng vì đã đếm đơn.
+            'collections_count' => (clone $collections)->whereNull('sale_id')->count(),
+            'amount' => (int) $sales->sum('paid_amount') + (int) $collections->sum('amount'),
         ];
     }
 

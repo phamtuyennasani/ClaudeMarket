@@ -663,7 +663,7 @@ void main() {
 
       // Ca mới (09/12) từ `current` của kết quả chốt ca.
       expect(FakeApi.sessionState.shift!.id, 5);
-      expect(FakeApi.sessionState.shift!.workDate, DateTime(2026, 12, 9));
+      expect(FakeApi.sessionState.shiftDate, DateTime(2026, 12, 9));
       expect(router.routerDelegate.currentConfiguration.uri.path, '/ca');
       expect(
         find.text(

@@ -953,6 +953,54 @@ Thanh bên có nhóm **Tổng quan** đứng đầu với ba trang, cùng bộ l
 - Theo ngày vựa nhận hàng trong kỳ, theo nhà cung cấp đang chọn, trong phạm vi vựa của người xem. Tiền nhiều trước.
 - Máy chủ: `OverviewController::deliveredProducts()`, prop `products`. Test trong `OverviewPagesTest`.
 
+### 2.52 Bán 2 ca mỗi ngày, bước 1: máy chủ (15/12/2026)
+
+Theo `ClaudeMarket-thiet-ke-081226/KE_HOACH_2_CA_MOI_NGAY.md`. Mọi vựa vẫn 1 ca; chưa có nút bật trên CRM (bước 2).
+
+| Phần | Đã làm |
+|---|---|
+| Migration `2026_12_19_090000_add_slots_to_shifts_table` | `shifts.slot` (`full`, `morning`, `night`), khóa duy nhất theo vựa, ngày, loại ca. `stalls.shift_mode` (`one`, `two`) và `shift_mode_from`. **Đã chạy trên MySQL `claude_market` của máy phát triển.** Không lùi được khi đã có ngày hai ca |
+| `ShiftSlot`, `ShiftMode`, `Shift` | Tên ca, giờ bắt đầu, kết thúc, giờ được chốt (`label`, `dueAt`, `isDue`) nằm một chỗ. Nơi khác không tự so ngày với hôm nay |
+| `ShiftService` | Mở ca kế theo giờ lúc mở; ca rỗng đổi cả ngày lẫn loại ca; chốt được từ `dueAt`; `changeMode` đổi số ca mỗi ngày, có hiệu lực từ ngày bán sau ca đang mở, đổi lại trước ngày đó là hủy |
+| Mã đơn, mã thu nợ | Ca tối đếm tiếp số của ca sáng cùng ngày (`Shift::codeNumber`), dạng mã không đổi nên SePay vẫn nhận ra |
+| Nhắc và báo chưa chốt | Ca sáng nhắc 18:30, báo 20:00 trong ngày; ca tối dùng hai giờ của ca cả ngày, sáng hôm sau |
+| Cài đặt | Bốn khóa mới: `night_start_time`, `close_early_minutes`, `morning_remind_time`, `morning_alert_time`. Trang Cài đặt chưa có ô, lưu trang vẫn giữ giá trị đang dùng |
+| API | Ca trả thêm `slot`, `starts_at`, `ends_at`, `due_at`; lệnh chốt nhận `shift_id`, lệch thì 409 `SHIFT_ALREADY_CLOSED` |
+| Test | `tests/Feature/Crm/TwoShiftsTest.php` (12 bài) |
+
+Kiểm tra: `php artisan test` 457 bài đạt; các bài về ca chạy đạt cả trên MySQL tạm; Pint, `npm run types:check` sạch. PHPStan báo 10 lỗi, đều ở tệp không thuộc đợt này (`TransferController`, `BankTransferService`, `ReportBuilder`, `DebtCollection`, `Sale`, migration 16/12).
+
+### 2.53 Bán 2 ca mỗi ngày, bước 2: giao diện CRM (15/12/2026)
+
+Nút bật nằm ở Danh mục, Vựa. Ô lọc, cột và bảng riêng cho 2 ca chỉ hiện khi có vựa bán 2 ca hoặc đã từng có ca sáng, ca tối (`CrmController::usesTwoShifts`, prop `two_shifts`).
+
+| Trang | Đã làm |
+|---|---|
+| Vựa | Chọn 1 hoặc 2 ca mỗi ngày khi thêm, sửa; ghi ngày bắt đầu áp dụng ở hộp sửa, hộp xác nhận và cột Ca hiện tại; chọn lại trước ngày đó là hủy. Vựa mới áp dụng ngay |
+| Cài đặt | Nhóm "Vựa bán 2 ca mỗi ngày": giờ bắt đầu ca tối, số phút chốt sớm, giờ nhắc và giờ báo ca sáng |
+| Ca và chốt ca | Tên ca, lọc loại ca, dải chỉ số đếm theo ca. "Đã chốt sáng nay" thành "Đã chốt hôm nay", đếm số ca thay cho số vựa |
+| Chi tiết ca | Khoảng giờ của ca, giờ được chốt, báo đơn bán và lần thu nợ làm lúc mất mạng trước khi ca mở (`ShiftController::offlineBefore`) |
+| Tổng quan vựa | Cột "Ca gần nhất": ca mới nhất đã chốt hoặc đã tới lúc chốt, kèm tên ca. Việc cần xử lý ghi tên ca |
+| Doanh thu vựa | Lọc loại ca, bảng "Ca sáng và ca tối" (`by_slot`), biểu đồ và bảng ngày cộng cả hai ca |
+| Tồn đã chốt | Cột và lọc loại ca. Tổng tồn chốt lấy lần chốt sau cùng của mỗi vựa trong ngày, hao hụt cộng cả hai ca |
+| Hao hụt, Đơn bán, Trả hàng, hướng dẫn từng bước | Hiện tên ca, sửa câu chữ |
+
+Dữ liệu trang đổi tên: `summary.open_by_day` thành `open_by_label`; `summary.due[].work_date` thành `label`; `summary.closed_today.work_date` thành `by_label`; `summary.pending.oldest` nay là tên ca.
+
+Kiểm tra: `php artisan test` 460 bài đạt (thêm 3 bài ở `TwoShiftsTest`); Pint, `types:check`, `vp lint` sạch; PHPStan vẫn 10 lỗi cũ ở mục 2.52. Đã mở trên trình duyệt bằng cơ sở dữ liệu SQLite tạm, cả khi có vựa 2 ca lẫn khi mọi vựa 1 ca. Chưa xem tận mắt: ngăn chi tiết đơn bán và dòng trả hàng (dữ liệu mẫu không có lần trả nào).
+
+### 2.54 Bán 2 ca mỗi ngày, bước 3: app sạp (15/12/2026)
+
+| Phần | Đã làm |
+|---|---|
+| Tên ca | `lib/data/shift_name.dart` (`ShiftName`, `ShiftSlot`) là chỗ duy nhất ghép tên ca, từ `work_date` và `slot`. Máy chủ cũ không trả `slot` thì là ca cả ngày, chữ như trước |
+| Màn Ca | Ca sáng, ca tối ghi giờ được chốt theo `due_at`. Chưa tới giờ thì nút ghi "Chốt ca từ 17:30", vẫn bấm được để đếm hàng trước và lưu nháp khoản chi; máy chủ mới là nơi chặn chốt sớm |
+| Chốt ca | Gửi `shift_id`. Hộp xác nhận ghi ca sẽ mở theo `next_shift` (API thêm ở `count-sheet`, `ShiftService::upcoming`). Ca đã chốt ở máy khác (409 `SHIFT_ALREADY_CLOSED`, hoặc bảng đếm tải lại là của ca khác) thì báo, về màn Ca và lấy lại ca đang mở |
+| Đơn hàng | Tên ca ở bộ lọc, bảng và thẻ đơn. Hộp chọn thời gian lấy 6 ca với vựa 2 ca, 3 ca với vựa 1 ca |
+| Báo cáo | Khoảng nhiều ngày có ca sáng, ca tối thì mỗi ngày một cột, tiêu đề "theo ngày". Chọn đúng một ngày thì hai cột "Ca sáng", "Ca tối" |
+
+Kiểm tra: `flutter analyze` sạch, `flutter test` 929 bài đạt (14 bài mới ở `test/features/two_shifts_test.dart`), `php artisan test` 461 bài đạt. Đã chạy bản web của app với máy chủ và dữ liệu 2 ca tạm: đăng nhập, màn Ca, chốt ca sáng, chốt khi máy khác vừa chốt, Đơn hàng, Báo cáo, khổ điện thoại và tablet. Chưa dựng APK, chưa chạy trên máy Android hay iPhone thật.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -1040,6 +1088,7 @@ Thứ tự dưới đây là thứ tự nên làm.
   - App sạp (`api_client.dart`, `uploadTimeout` 5 phút): cả lần tải phải xong trong 5 phút, tức video 200 MB cần mạng gửi lên ổn định khoảng 5,5 Mbps trở lên. 4G yếu ở chợ có thể hết giờ chờ.
 - [x] VPS: nginx của `app.clawfree.io.vn` có `error_page 502 504 /errors/502.html;` (12/12/2026, mục 2.42). Bản cấu hình trước lưu ở `/root/app.clawfree.io.vn.nginx.bak-20261212020932`.
 - [ ] **Chờ chủ dự án quyết: đề xuất áp dụng AI** (viết 12/12/2026, chưa duyệt, chưa viết mã). Bảy hướng, đề nghị làm trước: chatbot tra cứu trên CRM (H4, do chủ dự án đề xuất: "sạp nào chưa chốt hôm nay", "cô Ba nợ bao nhiêu"); điền sẵn phiếu nhập từ ảnh hoặc tin nhắn; cảnh báo giá báo, hao hụt bất thường kèm bản tóm tắt hằng ngày. Tài liệu: `ClaudeMarket-thiet-ke-081226/DE_XUAT_NANG_CAP_AI.md`, có con trỏ ở mục 14.4 của plan V2. Không bắt đầu làm khi chưa có quyết định ở mục 6 của tài liệu đó.
+- [ ] **Bán 2 ca mỗi ngày** (đã duyệt 15/12/2026, tài liệu `ClaudeMarket-thiet-ke-081226/KE_HOACH_2_CA_MOI_NGAY.md`). Bước 1 máy chủ (mục 2.52), bước 2 CRM (mục 2.53) và bước 3 app (mục 2.54) xong. Còn bước 4 tài liệu và bật thử một vựa. **Chưa bật 2 ca cho vựa nào khi các máy của vựa đó chưa cài app mới.**
 - [ ] Khi bắt đầu dùng nhân viên đầu mối: đặt `MARKET_WHOLESALE_STAFF=true` trong `.env` của VPS rồi chạy `php artisan config:cache` (mục 2.43).
 
 ## 4. Quyết định đã chọn trong lúc làm

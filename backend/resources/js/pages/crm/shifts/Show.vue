@@ -12,7 +12,16 @@ import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { useCrumbs } from '@/composables/useCrumbs';
-import { date, dayMonth, money, number, qty, time } from '@/lib/format';
+import {
+    date,
+    dayMonth,
+    isoDay,
+    lower,
+    money,
+    number,
+    qty,
+    time,
+} from '@/lib/format';
 import { IconAlert } from '@/lib/icons';
 import type { CountLine, ShiftRow } from '@/types';
 
@@ -35,6 +44,12 @@ const props = defineProps<{
         profit: number;
         lots_missing_bao_price: number;
     };
+    /** Đơn và lần thu làm lúc mất mạng trước khi ca này mở: tiền do người của ca trước giữ. */
+    offline_before: {
+        sales_count: number;
+        collections_count: number;
+        amount: number;
+    };
     counts: CountLine[];
     lots: {
         lot_id: number;
@@ -53,13 +68,47 @@ const stallName = computed(() => props.shift.stall?.name ?? 'vựa');
 useCrumbs(() => [
     { title: 'Hoạt động của vựa' },
     { title: 'Ca và chốt ca', href: '/shifts' },
-    { title: `${stallName.value}, ca ${dayMonth(props.shift.work_date)}` },
+    { title: `${stallName.value}, ${lower(props.shift.short_label)}` },
 ]);
 
 /** "07/12/2026 06:22", cách ghi thời điểm ở đầu trang của bộ mẫu. */
 function full(value: string | null): string {
     return value ? `${date(value)} ${time(value)}` : '–';
 }
+
+/** "06:00 đến 18:00 ngày 15/12", "18:00 15/12 đến 06:00 16/12"; ca cả ngày không có giờ cố định. */
+const hours = computed(() => {
+    const { starts_at: from, ends_at: to } = props.shift;
+
+    if (!from || !to) {
+        return null;
+    }
+
+    return isoDay(from) === isoDay(to)
+        ? `${time(from)} đến ${time(to)} ngày ${dayMonth(from)}`
+        : `${time(from)} ${dayMonth(from)} đến ${time(to)} ${dayMonth(to)}`;
+});
+
+const closeFrom = computed(() =>
+    props.shift.slot === 'full'
+        ? 'Vựa chốt ca vào sáng hôm sau.'
+        : `Vựa chốt được từ ${time(props.shift.due_at)} ngày ${dayMonth(props.shift.due_at)}.`,
+);
+
+/** "2 đơn và 1 lần thu nợ" làm lúc mất mạng trước khi ca mở, null khi không có. */
+const offlineBefore = computed(() => {
+    const { sales_count: sales, collections_count: collections } =
+        props.offline_before;
+
+    return (
+        [
+            sales > 0 ? `${sales} đơn bán` : null,
+            collections > 0 ? `${collections} lần thu nợ` : null,
+        ]
+            .filter((part) => part !== null)
+            .join(' và ') || null
+    );
+});
 
 const items = computed(() => [
     {
@@ -145,7 +194,7 @@ const confirmRows = computed(() => [
     { label: 'Vựa', value: stallName.value },
     {
         label: 'Ca',
-        value: `Ngày ${dayMonth(props.shift.work_date)}, chốt ${full(props.shift.closed_at)}`,
+        value: `${props.shift.label}, chốt ${full(props.shift.closed_at)}`,
     },
     {
         label: 'Số đơn và doanh thu',
@@ -190,11 +239,9 @@ onMounted(() => {
 </script>
 
 <template>
-    <Head :title="`Ca ngày ${dayMonth(shift.work_date)} của ${stallName}`" />
+    <Head :title="`${shift.label} của ${stallName}`" />
 
-    <PageHeader
-        :title="`Ca ngày ${dayMonth(shift.work_date)} của ${stallName}`"
-    >
+    <PageHeader :title="`${shift.label} của ${stallName}`">
         <template #badge>
             <StatusBadge
                 :tone="
@@ -221,7 +268,8 @@ onMounted(() => {
             </StatusBadge>
         </template>
         <template #description>
-            Mở {{ full(shift.opened_at)
+            <template v-if="hours">{{ hours }}. </template>Mở
+            {{ full(shift.opened_at)
             }}<template v-if="closed"
                 >, chốt {{ full(shift.closed_at) }} bởi
                 {{ shift.closed_by ?? 'hệ thống' }}</template
@@ -251,11 +299,20 @@ onMounted(() => {
     </PageHeader>
 
     <Banner v-if="!closed && shift.is_due" tone="warn" title="Ca chưa chốt.">
-        Ca này đã qua ngày nhưng vựa chưa chốt. Số liệu bên dưới tính tới lúc
-        này và còn thay đổi cho tới khi chốt.
+        Ca này đã tới lúc chốt nhưng vựa chưa chốt. Số liệu bên dưới tính tới
+        lúc này và còn thay đổi cho tới khi chốt.
     </Banner>
     <Banner v-else-if="!closed" tone="blue" title="Ca đang mở.">
-        Số liệu bên dưới tính tới lúc này. Vựa chốt ca vào sáng hôm sau.
+        Số liệu bên dưới tính tới lúc này. {{ closeFrom }}
+    </Banner>
+    <Banner
+        v-if="offlineBefore"
+        tone="warn"
+        title="Có giao dịch từ trước khi ca mở."
+    >
+        {{ offlineBefore }} ghi lúc máy mất mạng, trước khi ca này mở nhưng gửi
+        lên sau, tổng {{ money(offline_before.amount) }}. Tiền có thể do người
+        của ca trước giữ, hãy hỏi lại khi đối chiếu.
     </Banner>
 
     <StatStrip :items="items" />

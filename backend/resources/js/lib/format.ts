@@ -201,6 +201,11 @@ export function today(): string {
     return isoDay(new Date().toISOString());
 }
 
+/** Viết thường chữ đầu để đặt tên vào giữa câu: "Ca sáng 15/12" thành "ca sáng 15/12". */
+export function lower(value: string | null | undefined): string {
+    return value ? value.charAt(0).toLowerCase() + value.slice(1) : '';
+}
+
 /** Bỏ dấu và viết thường để tìm kiểu gõ không dấu: "Tồn kho" thành "ton kho". */
 export function fold(value: string | null | undefined): string {
     return (value ?? '')

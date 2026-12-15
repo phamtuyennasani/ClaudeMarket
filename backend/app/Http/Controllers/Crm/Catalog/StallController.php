@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm\Catalog;
 
+use App\Enums\ShiftMode;
 use App\Enums\ShiftStatus;
 use App\Exceptions\DomainException;
 use App\Http\Controllers\Crm\CrmController;
@@ -50,10 +51,9 @@ class StallController extends CrmController
             ? Customer::query()->toBase()->whereIn('stall_id', $ids)->where('debt_balance', '>', 0)
                 ->groupBy('stall_id')->selectRaw('stall_id, COUNT(*) as c, SUM(debt_balance) as d')->get()->keyBy('stall_id')
             : collect();
-        $today = MarketTime::today()->toDateString();
 
         return Inertia::render('crm/catalog/Stalls', [
-            'stalls' => $stalls->map(function (Stall $stall) use ($open, $busy, $lots, $debts, $seesDebt, $today): array {
+            'stalls' => $stalls->map(function (Stall $stall) use ($open, $busy, $lots, $debts, $seesDebt): array {
                 /** @var Shift|null $shift */
                 $shift = $open->get($stall->id);
 
@@ -65,13 +65,19 @@ class StallController extends CrmController
                     'bank_bin' => $stall->bank_bin,
                     'bank_account_no' => $stall->bank_account_no,
                     'bank_account_name' => $stall->bank_account_name,
+                    // Số ca mỗi ngày đang chọn; pending_from khác null khi lần đổi chưa tới ngày áp dụng.
+                    'shift_mode' => $stall->shift_mode->value,
+                    'shift_mode_pending_from' => $this->shifts->modePending($stall, $shift) ? $stall->shift_mode_from?->toDateString() : null,
+                    // Đổi lúc này thì áp dụng từ ngày này.
+                    'shift_mode_change_from' => $this->shifts->sellingDay($stall, $shift)->addDay()->toDateString(),
                     'created_at' => MarketTime::iso($stall->created_at),
                     'is_active' => $stall->is_active,
                     'staff_count' => (int) $stall->getAttribute('staff_count'),
                     'open_shift' => $shift === null ? null : [
                         'id' => $shift->id,
                         'work_date' => $shift->work_date->format('Y-m-d'),
-                        'is_due' => $shift->work_date->format('Y-m-d') < $today,
+                        'label' => $shift->shortLabel(),
+                        'is_due' => $shift->isDue(),
                         'has_transactions' => $busy->has($shift->id),
                     ],
                     // Ba số nêu trong hộp Ngừng vựa để người bấm biết vựa còn gì dang dở.
@@ -97,8 +103,9 @@ class StallController extends CrmController
 
         $data = $this->validated($request);
 
-        $stall = DB::transaction(function () use ($data, $user): Stall {
-            $stall = Stall::create($data);
+        $stall = DB::transaction(function () use ($data, $user, $request): Stall {
+            // Vựa mới chưa có ca nào nên số ca mỗi ngày áp dụng ngay.
+            $stall = Stall::create($data + ['shift_mode' => $this->shiftMode($request) ?? ShiftMode::One]);
             // Vựa mới có ngay ca đầu tiên để nhận hàng và bán được trong ngày.
             $this->shifts->current($stall);
             Activity::log($stall->id, $user, 'stall.created', $stall, [], $stall->code.', '.$stall->name);
@@ -114,9 +121,18 @@ class StallController extends CrmController
         $user = $this->user($request);
         CrmAccess::assertStall($user, $stall->id);
 
-        $before = $stall->code.', '.$stall->name;
-        $stall->fill($this->validated($request, $stall))->save();
-        Activity::log($stall->id, $user, 'stall.updated', $stall, [], $stall->code.', '.$stall->name, $before, $stall->code.', '.$stall->name);
+        $data = $this->validated($request, $stall);
+        $mode = $this->shiftMode($request);
+
+        DB::transaction(function () use ($stall, $user, $data, $mode): void {
+            $before = $stall->code.', '.$stall->name;
+            $stall->fill($data)->save();
+            Activity::log($stall->id, $user, 'stall.updated', $stall, [], $stall->code.', '.$stall->name, $before, $stall->code.', '.$stall->name);
+
+            if ($mode !== null) {
+                $this->shifts->changeMode($stall, $user, $mode);
+            }
+        });
 
         return back()->with('success', 'Đã lưu '.$stall->name.'.');
     }
@@ -144,6 +160,14 @@ class StallController extends CrmController
         }
 
         return back()->with('success', ($active ? 'Đã mở lại ' : 'Đã ngừng ').$stall->name.'.');
+    }
+
+    /** Số ca mỗi ngày gửi lên; không gửi thì null, tức giữ nguyên. */
+    private function shiftMode(Request $request): ?ShiftMode
+    {
+        $request->validate(['shift_mode' => ['nullable', Rule::enum(ShiftMode::class)]]);
+
+        return ShiftMode::tryFrom($request->string('shift_mode')->toString());
     }
 
     /**

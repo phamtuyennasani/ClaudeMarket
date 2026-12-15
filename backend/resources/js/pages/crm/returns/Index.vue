@@ -28,6 +28,7 @@ type Row = {
     sale_id: number;
     shift_id: number;
     work_date: string | null;
+    shift_label: string | null;
     created_at: string;
     total_amount: number;
     debt_offset_amount: number;
@@ -207,11 +208,7 @@ function goods(row: Row): string {
                                         : undefined
                                 "
                             >
-                                {{
-                                    row.work_date
-                                        ? dayMonth(row.work_date)
-                                        : 'Mở ca'
-                                }}
+                                {{ row.shift_label ?? 'Mở ca' }}
                             </Link>
                         </td>
                     </tr>

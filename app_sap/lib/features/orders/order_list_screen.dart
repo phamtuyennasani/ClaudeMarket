@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/period.dart';
 import '../../data/session.dart';
+import '../../data/shift_name.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -245,7 +246,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
   Widget build(BuildContext context) {
     final demo = demoStateOf(GoRouterState.of(context).uri);
     final store = ref.watch(ordersProvider);
-    final openShiftDate = ref.watch(sessionProvider.select((s) => s.shiftDate));
+    final openShift = ref.watch(sessionProvider.select((s) => s.shiftName));
     final tablet = isTablet(context);
     final query = switch (demo) {
       DemoState.noResult => const SalesQuery(
@@ -277,7 +278,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
       page: page,
       tablet: tablet,
       empty: empty,
-      openShiftDate: openShiftDate,
+      openShift: openShift,
     );
     final stats = loading
         ? const ShiftStatsGrid(
@@ -387,7 +388,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         filters: filters,
         stats: stats,
         tablet: tablet,
-        shift: _shiftName(page, openShiftDate),
+        shift: _shiftName(page, openShift),
         onRefresh: demo == DemoState.normal ? _refresh : null,
       );
     } else if (tablet) {
@@ -488,10 +489,8 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
   }
 
   /// "Ca 08/12" của ca đang xem.
-  static String _shiftName(SalesPage? page, DateTime? openShiftDate) {
-    final d = page?.shiftDate ?? openShiftDate;
-    return d == null ? 'Ca đang mở' : 'Ca ${dayMonth(d)}';
-  }
+  static String _shiftName(SalesPage? page, ShiftName? openShift) =>
+      (page?.shiftName ?? openShift)?.short ?? 'Ca đang mở';
 
   /// Dòng phụ đầu trang: "Ca 08/12 đang mở, 15 đơn, doanh thu 10.640.000đ",
   /// "7 ngày gần nhất, Quán cơm Út Mười, 6 đơn", "30 ngày gần nhất, không có đơn khớp".
@@ -501,14 +500,14 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
     required SalesPage? page,
     required bool tablet,
     required bool empty,
-    required DateTime? openShiftDate,
+    required ShiftName? openShift,
   }) {
     final p = query.period;
-    final open = page?.shiftDate ?? openShiftDate;
+    final open = page?.shiftName ?? openShift;
     final when = switch (p.kind) {
       PeriodKind.current =>
-        open == null ? 'Ca đang mở' : 'Ca ${dayMonth(open)} đang mở',
-      PeriodKind.shift => 'Ca ${dayMonth(p.date!)} đã chốt',
+        open == null ? 'Ca đang mở' : '${open.short} đang mở',
+      PeriodKind.shift => '${p.shift!.short} đã chốt',
       PeriodKind.days7 || PeriodKind.days30 =>
         tablet || empty ? '${p.label()} gần nhất' : p.label(),
       _ => p.label(),
@@ -558,7 +557,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
 }
 
 /// Đọc bộ lọc trên đường dẫn `/don?ky=7d&khach=le&tt=debt&ht=cash&q=071226`
-/// (`ky`: `7d`, `30d`; `ca`: id ca đã chốt kèm `ngay`; `tu`, `den`: yyyy-mm-dd;
+/// (`ky`: `7d`, `30d`; `ca`: id ca đã chốt kèm `ngay`, vựa 2 ca thêm `loai`: `morning`, `night`; `tu`, `den`: yyyy-mm-dd;
 /// `khach`: `le`, `si` hoặc id khách sỉ; `tt`: `paid`, `partial`, `debt`;
 /// `ht`: `cash`, `transfer`). Không có tham số nào thì `null`.
 SalesQuery? salesQueryFromUri(Uri uri) {
@@ -575,7 +574,7 @@ SalesQuery? salesQueryFromUri(Uri uri) {
     '30d' => const Period.days30(),
     _ when shiftId != null && shiftDate != null => Period.shift(
       shiftId,
-      shiftDate,
+      ShiftName(shiftDate, ShiftSlot.fromCode(p['loai'])),
     ),
     _ when from != null && to != null => Period.range(from, to),
     _ => const Period.current(),
@@ -793,7 +792,7 @@ class _OrderCard extends StatelessWidget {
     if (multiShift) {
       when = '${dayMonth(sale.createdAt)} ${time(sale.createdAt)}';
       who = oneCustomer && shift != null
-          ? (shift.isOpen ? 'ca đang mở' : 'ca ${dayMonth(shift.workDate)}')
+          ? (shift.isOpen ? 'ca đang mở' : shift.name.shortInline)
           : sale.customerLabel;
     } else {
       when = time(sale.createdAt);
@@ -1105,6 +1104,7 @@ class _PaidCell extends StatelessWidget {
 }
 
 /// Ô "Ca" của bảng nhiều ca: nhãn xanh "● 08/12, đang mở" hoặc "🔒 07/12, đã chốt".
+/// Ca sáng, ca tối dài hơn nên ghi hai dòng: "Sáng 08/12", dưới là "đang mở".
 class _ShiftCell extends StatelessWidget {
   const _ShiftCell(this.shift);
   final SaleShift? shift;
@@ -1113,10 +1113,38 @@ class _ShiftCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = shift;
     if (s == null) return cellText('–', color: AppColors.textSecondary);
+    if (!s.name.slot.isFull) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.name.cell,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(
+              15,
+              c: s.isOpen ? null : AppColors.textSecondary,
+              lh: 19.5,
+            ),
+          ),
+          Text(
+            s.isOpen ? 'đang mở' : 'đã chốt',
+            maxLines: 1,
+            style: AppText.s(
+              12.5,
+              w: s.isOpen ? AppText.medium : FontWeight.w400,
+              c: s.isOpen ? AppColors.primaryText : AppColors.textSecondary,
+              lh: 16.5,
+            ),
+          ),
+        ],
+      );
+    }
     if (s.isOpen) {
       return Align(
         alignment: Alignment.centerLeft,
-        child: StatusTag('${dayMonth(s.workDate)}, đang mở', dot: true),
+        child: StatusTag('${s.name.cell}, đang mở', dot: true),
       );
     }
     return Row(
@@ -1125,7 +1153,7 @@ class _ShiftCell extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            '${dayMonth(s.workDate)}, đã chốt',
+            '${s.name.cell}, đã chốt',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppText.s(15, c: AppColors.textSecondary, lh: 22),

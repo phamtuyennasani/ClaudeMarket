@@ -7,6 +7,7 @@ import '../api/api_client.dart';
 import '../api/token_store.dart';
 import 'biometrics.dart';
 import 'offline/local_store.dart';
+import 'shift_name.dart';
 
 export 'biometrics.dart' show BiometricOutcome;
 
@@ -14,8 +15,7 @@ export 'biometrics.dart' show BiometricOutcome;
 class SessionShift {
   const SessionShift({
     required this.id,
-    required this.workDate,
-    required this.label,
+    required this.name,
     required this.openedAt,
     required this.ordersCount,
     required this.nextOrderNo,
@@ -25,8 +25,7 @@ class SessionShift {
 
   factory SessionShift.fromJson(Json j) => SessionShift(
     id: j.integer('id'),
-    workDate: j.date('work_date'),
-    label: j.str('label'),
+    name: ShiftName.fromJson(j),
     openedAt: j.dateOrNull('opened_at'),
     ordersCount: j.integerOrNull('orders_count') ?? 0,
     nextOrderNo: j.integerOrNull('next_order_no') ?? 1,
@@ -35,10 +34,7 @@ class SessionShift {
   );
 
   final int id;
-  final DateTime workDate;
-
-  /// "Ca ngày 08/12".
-  final String label;
+  final ShiftName name;
   final DateTime? openedAt;
   final int ordersCount;
   final int nextOrderNo;
@@ -209,7 +205,10 @@ class Session {
   /// Token đang nằm trong kho bảo mật.
   bool get persisted => remembered || biometricEnabled;
 
-  DateTime? get shiftDate => shift?.workDate;
+  DateTime? get shiftDate => shift?.name.workDate;
+
+  /// Tên của ca đang mở, `null` khi chưa mở ca.
+  ShiftName? get shiftName => shift?.name;
   int get shiftOrderCount => shift?.ordersCount ?? 0;
   int get shiftRevenue => shift?.revenue ?? 0;
 
