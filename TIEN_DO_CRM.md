@@ -1001,6 +1001,19 @@ Kiểm tra: `php artisan test` 460 bài đạt (thêm 3 bài ở `TwoShiftsTest`
 
 Kiểm tra: `flutter analyze` sạch, `flutter test` 929 bài đạt (14 bài mới ở `test/features/two_shifts_test.dart`), `php artisan test` 461 bài đạt. Đã chạy bản web của app với máy chủ và dữ liệu 2 ca tạm: đăng nhập, màn Ca, chốt ca sáng, chốt khi máy khác vừa chốt, Đơn hàng, Báo cáo, khổ điện thoại và tablet. Chưa dựng APK, chưa chạy trên máy Android hay iPhone thật.
 
+### 2.55 Lệnh xóa dữ liệu chạy thử (15/12/2026)
+
+Người dùng muốn xóa sạch dữ liệu mẫu trên VPS để bắt đầu dùng thật. Chạy trên máy chủ, trong `/var/www/app.clawfree.io.vn`:
+
+- `sudo -u www-data php artisan market:clear-data --dry-run`: chỉ in những gì sẽ xóa.
+- `sudo -u www-data php artisan market:clear-data`: in ra, bắt gõ `XOA`, sao lưu cơ sở dữ liệu vào `storage/backups/truoc-khi-xoa-<giờ>/` rồi mới xóa. Sao lưu lỗi thì không xóa gì.
+
+Xóa: danh mục sản phẩm, nhà cung cấp, phiếu nhập, lô, tồn, ca, đơn, trả hàng, khách, công nợ, giao dịch SePay đã ghi, thông báo, nhật ký, tài khoản nhân viên vựa và nhân viên thương lái. Giữ: tài khoản thương lái, các vựa (cả tài khoản ngân hàng, số ca mỗi ngày), Cài đặt, khóa webhook SePay. Ảnh và video được chuyển vào thư mục sao lưu. Số id không quay về 1 vì app còn giữ id cũ trong bộ nhớ.
+
+Bảng mới thêm sau này phải khai ở `CLEARED` hoặc `KEPT` của `ClearBusinessData`, test sẽ báo nếu quên. Đã chạy thử trên bản sao MySQL của máy phát triển: xóa đúng phần cần xóa, phục hồi từ tệp sao lưu thì số dòng của mọi bảng khớp như trước.
+
+Cùng ngày: khóa ký APK cũ đã mất, đã tạo khóa mới và APK trên trang tải ký bằng khóa này. Máy cài bản cũ phải gửi hết giao dịch đang chờ, gỡ app rồi cài lại.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

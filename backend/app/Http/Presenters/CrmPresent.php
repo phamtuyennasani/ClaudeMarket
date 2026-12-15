@@ -42,6 +42,7 @@ final class CrmPresent
         'team' => 'Nhân viên thương lái',
         'settings' => 'Cài đặt',
         'auth' => 'Đăng nhập và mật khẩu',
+        'system' => 'Hệ thống',
     ];
 
     private const ACTIVITY_LABELS = [
@@ -102,6 +103,7 @@ final class CrmPresent
         'supplier.stopped' => 'Ngừng nhà cung cấp',
         'supplier.reopened' => 'Mở lại nhà cung cấp',
         'announcement.sent' => 'Gửi thông báo chung',
+        'system.data_cleared' => 'Xóa dữ liệu chạy thử',
         'team.created' => 'Thêm nhân viên thương lái',
         'team.updated' => 'Sửa nhân viên thương lái',
         'team.password_reset' => 'Đặt lại mật khẩu nhân viên thương lái',
