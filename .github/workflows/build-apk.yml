@@ -88,11 +88,24 @@ jobs:
       # Số bản dựng tăng theo mỗi lượt chạy để máy đã cài nhận được bản cập nhật.
       - name: Dựng APK
         run: |
+          set -o pipefail
           flutter build apk --release \
             --dart-define=API_BASE_URL="$API_BASE_URL" \
-            --build-number=${{ github.run_number }}
+            --build-number=${{ github.run_number }} 2>&1 | tee "$RUNNER_TEMP/build-apk.log"
           cp build/app/outputs/flutter-apk/app-release.apk app-sap.apk
           ls -la app-sap.apk
+
+      # Đưa đoạn báo lỗi ra trang tóm tắt của lượt chạy, khỏi phải mở cả nhật ký dài.
+      - name: Nêu lý do dựng lỗi
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build-apk.log"
+          [ -f "$log" ] || exit 0
+          reason=$(grep -nE -A12 'What went wrong|^e: |error:|Error:|ERROR|OutOfMemory|Killed' "$log" | cut -c1-300 | head -60)
+          [ -n "$reason" ] || reason=$(tail -40 "$log" | cut -c1-300)
+          reason=${reason//'%'/'%25'}
+          reason=${reason//$'\n'/'%0A'}
+          echo "::error title=Dựng APK lỗi::$reason"
 
       - name: Lưu APK vào lượt chạy
         uses: actions/upload-artifact@v4
