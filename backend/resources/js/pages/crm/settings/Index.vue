@@ -11,6 +11,7 @@ import { confirm } from '@/composables/useConfirm';
 import { date, phone } from '@/lib/format';
 import { IconAlert, IconLock } from '@/lib/icons';
 import type { AccountRow } from '@/types';
+import ReportAiSettings, { type ReportAiStatus } from './ReportAiSettings.vue';
 
 // T25 Cài đặt chung của thương lái và hộp H17 Đổi mật khẩu.
 defineOptions({
@@ -42,6 +43,7 @@ const props = defineProps<{
     settings: Settings;
     defaults: Settings;
     account: AccountRow;
+    reportAi: ReportAiStatus | null;
 }>();
 
 const SECTIONS: {
@@ -250,6 +252,7 @@ const passwordOpen = ref(false);
             Lưu cài đặt
         </button>
     </PageHeader>
+    <ReportAiSettings v-if="reportAi" :status="reportAi" />
 
     <Banner v-if="action.errors.value.domain" tone="error">
         {{ action.errors.value.domain }}

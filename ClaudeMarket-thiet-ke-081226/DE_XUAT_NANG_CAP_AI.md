@@ -1,23 +1,25 @@
 # Đề xuất nâng cấp: áp dụng AI vào hệ thống CRM chợ đầu mối
 
 - **Ngày viết:** 12/12/2026.
+- **Tích hợp cục bộ ngày 17/12/2026.** [Trợ lý CRM](THIET_KE_AI_H4_H1.md) trò chuyện trong phạm vi CRM, tra báo cáo, tồn, nợ, danh mục và công việc. Có thể soạn sản phẩm, khách, nhà cung cấp, phiếu nhập từ ảnh hoặc tin nhắn và thông báo cho vựa. Admin kiểm tra, sửa và xác nhận riêng từng lần lưu hoặc gửi. Đã thử API thật với dữ liệu mẫu. Chưa đánh giá độ chính xác đại diện hoặc bật trên VPS.
+- **Bổ sung ngày 17/12/2026.** [Trợ lý admin H4 và H1](THIET_KE_AI_H4_H1.md) có [bộ công cụ trong bong bóng chat](crm-design/Tra-cuu-va-dien-phieu-AI.html#tools). [Danh mục của bản mẫu HTML](crm-design/admin-tools.json) gồm 95 mục. Có thể thử 56 mục với dữ liệu mẫu. Các mục còn lại mô tả luồng cần kết nối CRM.
 - **Cập nhật 12/12/2026:** viết lại H4 thành chatbot tra cứu trên CRM theo đề xuất của chủ dự án; đưa H4 lên nhóm làm trước.
-- **Tình trạng:** đề xuất, **chưa duyệt**, chưa viết dòng mã nào. Không thuộc phạm vi đã thống nhất trong `PLAN_CRM_FLUTTER_V2.md`.
+- **Cập nhật H4 và H1 trên máy phát triển.** Đã bổ sung 51 thao tác trong chat cho phiếu, chi phí, kho, ca, công nợ, danh mục, nhân sự và hệ thống. CRM kiểm tra quyền và yêu cầu xác nhận trước khi ghi. Nhóm mở rộng đã được kiểm thử nội bộ. Bản triển khai lên máy chủ thật còn chờ quyết định ở mục 6.
 - **Căn cứ:** plan V2, `TIEN_DO_CRM.md` và cấu trúc mã ở `backend/`, `app_sap/` ngày 12/12/2026. Chưa thử mô hình AI nào với dữ liệu thật, nên mọi nhận định về độ chính xác và chi phí dưới đây là dự đoán cần kiểm ở bước thử (mục 5).
-- **Hiện trạng:** hệ thống chưa dùng AI ở đâu. `composer.json`, `package.json`, `pubspec.yaml` không có thư viện AI, nhận giọng nói hay đọc chữ trong ảnh.
+- **Hiện trạng ngày 17/12/2026.** CRM dùng HTTP client của Laravel để gọi Chat Completions khi có cấu hình. Ứng dụng vựa chưa tích hợp AI.
 
 ---
 
 ## 1. Tóm tắt
 
-Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu, đỡ phải vào từng trang rồi lọc; do chủ dự án đề xuất), **H1** (đỡ công nhập liệu hằng ngày của Admin) và **H2 + H3** (soi đúng chỗ đầu mối dễ mất tiền là giá báo và hao hụt).
+Có bảy hướng. Ưu tiên **H4** để admin xem báo cáo và giao việc ngay trong chat, **H1** để soạn phiếu nhập, sau đó **H2 và H3** để phát hiện giá báo hoặc hao hụt bất thường.
 
 | Mã | Việc AI làm | Ai lợi | Cỡ việc | Dùng được ngay? | Đề nghị |
 |---|---|---|---|---|---|
-| H1 | Điền sẵn phiếu nhập từ ảnh giấy giao hàng hoặc tin nhắn dán vào | Admin | Vừa | Có | Làm trước |
+| H1 | Soạn phiếu nhập trong chat từ ảnh hoặc tin nhắn dán từ Zalo, Telegram | Admin | Vừa | Có | Làm trước |
 | H2 | Cảnh báo giá báo, hao hụt, chi trong ca, đảo thu nợ bất thường | Admin | Vừa | Cần vài tuần dữ liệu thật | Làm trước, cùng H3 |
 | H3 | Bản tóm tắt hằng ngày bằng tiếng Việt, gửi qua thông báo đẩy | Admin | Nhỏ | Có | Làm trước, cùng H2 |
-| H4 | Chatbot tra cứu trên CRM: "sạp nào chưa chốt hôm nay?", "cô Ba nợ bao nhiêu?" | Admin | Vừa (mức 1) | Có | Làm trước |
+| H4 | Trợ lý admin tra cứu, quản lý danh mục, phiếu nhập, kho, công nợ và ca bán theo quyền | Admin | Lớn, chia theo nhóm công cụ | Có | Làm trước |
 | H5 | Sạp nói để lên đơn | Sạp | Lớn | Phải thử ở chợ thật | Để sau |
 | H6 | Gợi ý lượng nhập, giá bán mặc định, chấm rủi ro nợ khách sỉ | Admin, sạp | Lớn | Chưa, cần vài tháng dữ liệu | Để sau |
 | H7 | Đọc ảnh, video nhận hàng để đếm thùng, chấm chất lượng | Admin | Lớn | Không | Không nên làm |
@@ -26,7 +28,7 @@ Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu,
 
 ## 2. Nguyên tắc chung cho mọi hướng
 
-1. **AI không ghi sổ.** AI chỉ soạn nháp hoặc diễn giải. Tiền, tồn, lợi nhuận vẫn do máy chủ tính như hiện nay; thao tác vào sổ phải có người bấm xác nhận.
+1. **Người dùng quyết định thay đổi.** Mô hình đề xuất công cụ và dữ liệu. Máy chủ tính số, kiểm quyền và chuẩn bị bản xem trước. Chỉ ghi khi người có quyền bấm xác nhận đúng nội dung. Lưu nháp và gửi phiếu là hai quyết định riêng.
 2. **Không có AI thì hệ thống vẫn chạy đủ.** Gọi AI lỗi, chậm hay hết tiền thì người dùng làm tay như bây giờ. Không màn nào bị chặn vì AI.
 3. **Giữ nguyên phân quyền.** AI chỉ nhận đúng dữ liệu mà người đang dùng được xem. Tính năng cho sạp không bao giờ nhận giá vốn. Trên CRM, nhân viên đầu mối không có quyền giá vốn hoặc bị giới hạn sạp thì AI cũng bị giới hạn y như vậy (theo `CrmAccess`).
 4. **Gửi ra ngoài ít nhất có thể.** Mỗi hướng ghi rõ dữ liệu nào rời máy chủ. Mặc định không gửi số nợ của từng khách; tên khách chỉ rời máy chủ khi người dùng tự gõ vào câu hỏi của chatbot (H4).
@@ -42,24 +44,24 @@ Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu,
 
 ### H1. Điền sẵn phiếu nhập từ ảnh hoặc tin nhắn
 
-**Việc AI làm.** Ở trang lập phiếu nhập, Admin chụp giấy giao hàng của nhà cung cấp hoặc dán tin nhắn (ví dụ "A1: cải thảo 50 bịch, cà chua 30 thùng anh Tư"). AI đọc và điền sẵn các dòng: sản phẩm, nhà cung cấp, quy cách nhập, số lượng. Admin soát, sửa, nhập giá bán mặc định rồi lưu nháp hoặc gửi như bình thường.
+Admin chọn **Lập phiếu** từ bất kỳ trang CRM nào rồi đưa vào ảnh giấy giao hàng, ảnh chụp màn hình hoặc đoạn tin nhắn đã sao chép từ Zalo, Telegram. Trợ lý tách sản phẩm, nhà cung cấp, quy cách và số lượng. Nếu thiếu danh mục, người lập có thể mở công cụ thêm sản phẩm hoặc nhà cung cấp ngay trên dòng, xác nhận rồi quay lại. Soát xong có thể lưu nháp trong chat hoặc mở biểu mẫu đầy đủ. Bước gửi cho vựa cần xác nhận riêng.
 
 **Vì sao đáng làm.** Theo plan mục 4, mỗi ngày Admin lập phiếu cho từng sạp, mỗi chuyến một phiếu, mỗi phiếu nhiều dòng. Đây là việc nhập liệu lặp lại nhiều nhất của Admin.
 
 **Chạm vào đâu.**
 
-- CRM: `resources/js/pages/crm/receipts/Form.vue` thêm nút "Điền từ ảnh hoặc tin nhắn" và trạng thái "dòng do AI điền, chưa soát".
+- Tại `resources/js/pages/crm/receipts/Form.vue`, nút **Điền từ ảnh hoặc tin nhắn** mở cùng luồng trong chat. Cho phép quay về phiếu, giữ các dòng đã có và hoàn tác lượt thêm trước khi sửa tiếp.
 - Máy chủ: một đường dẫn `crm.*` mới nhận ảnh hoặc chữ, trả về danh sách dòng nháp. Không tạo phiếu, không ghi cơ sở dữ liệu.
 - Danh mục gửi kèm cho AI để khớp tên: tên sản phẩm, quy cách và hệ số, tên nhà cung cấp, tên sạp.
 
 **Quy tắc.**
 
 - Tên không khớp chắc với danh mục thì để trống ô đó và đánh dấu, không tự tạo sản phẩm hay nhà cung cấp mới.
-- Giữ luật của plan 4.1: trong một phiếu, cùng sản phẩm cùng nhà cung cấp chỉ một dòng. AI đọc ra hai dòng trùng thì gộp và báo cho Admin.
+- Giữ luật của plan 4.1. Mỗi cặp sản phẩm và nhà cung cấp chỉ có một dòng. Chỉ tự gộp các dòng cùng quy cách trong một nguồn và báo rõ cho Admin. Chặn khi trùng dòng đã có trên phiếu, sai vựa hoặc nguồn nhắc đến nhiều vựa.
 - AI không điền giá báo và giá vốn. Giá bán mặc định: không điền ở bản đầu (xem câu hỏi 3 bên dưới).
 - Ảnh gửi đi không lưu lại trên máy chủ sau khi đọc xong.
 
-**Dữ liệu rời máy chủ.** Ảnh hoặc đoạn chữ Admin đưa vào, cùng danh mục tên sản phẩm, quy cách, nhà cung cấp, sạp. Không có giá vốn, không có dữ liệu khách.
+**Quyền riêng tư khi đọc phiếu.** Bản mẫu đọc chữ tiếng Việt từ ảnh ngay trên thiết bị. Nếu sau này dùng dịch vụ AI bên ngoài, phải xác định trước phần ảnh, văn bản và danh mục được phép gửi. Ảnh hoặc tin nhắn gốc có thể chứa giá và thông tin cá nhân. Cho Admin loại bỏ phần thừa trước khi gửi.
 
 **Rủi ro.**
 
@@ -68,7 +70,7 @@ Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu,
 
 **Cần chủ dự án trả lời.**
 
-1. Hiện Admin biết hàng về qua đâu: giấy viết tay, tin nhắn chữ, ảnh gửi qua Zalo, hay gọi điện? Nếu chủ yếu là gọi điện thì H1 không giúp được nhiều.
+1. Với hai nguồn đã đề xuất là ảnh và tin nhắn sao chép, những mẫu giấy, ảnh chụp màn hình và cách viết tắt nào thường gặp nhất?
 2. Mỗi ngày khoảng bao nhiêu phiếu, mỗi phiếu bao nhiêu dòng?
 3. Có muốn AI gợi ý giá bán mặc định theo giá của lần nhập gần nhất không? (Phần này thật ra không cần AI, chỉ cần tra lần nhập trước.)
 
@@ -119,14 +121,29 @@ Có bảy hướng. Ba nhóm đáng làm trước là **H4** (chatbot tra cứu,
 1. Gửi lúc mấy giờ? Ca mang tên một ngày và sạp thường chốt ca buổi sáng, nên có hai lựa chọn: một giờ cố định, hoặc ngay khi sạp cuối cùng chốt ca.
 2. Chấp nhận để số lợi nhuận đầu mối rời máy chủ không? Nếu không, bản tóm tắt chỉ nói về doanh thu sạp và các việc cần làm.
 
-### H4. Chatbot tra cứu trên CRM
+### H4. Trợ lý kinh doanh trong bong bóng chat
 
-Viết lại ngày 12/12/2026 theo đề xuất của chủ dự án: một chatbot ngay trong CRM để hỏi thông tin đang có trong CRM, đỡ phải vào từng trang chi tiết rồi lọc.
+Admin mở bong bóng ở góc phải bên dưới để xem nhanh tình hình kinh doanh ngay trên trang đang làm. Câu trả lời có thể gồm số tiền, số đơn, lượng bán, biểu đồ theo ngày và xếp hạng sản phẩm. Bấm một mặt hàng để xem doanh số theo vựa hoặc hỏi tiếp “Còn vựa A2 thì sao?”.
 
-**Việc chatbot làm.** Người dùng CRM gõ một câu, chatbot trả ngay con số kèm liên kết tới trang chi tiết đã lọc sẵn. Chatbot chỉ tra cứu, không thao tác: không chốt ca thay, không đánh dấu đã trả, không sửa gì.
+H4 nhận câu hỏi và yêu cầu thao tác. Người dùng cũng có thể bấm **Công cụ** để tìm theo nghiệp vụ. Mỗi kết quả thống kê cần ghi kỳ, vựa, đơn vị và thời điểm cập nhật. Một yêu cầu có thể gồm nhiều việc, ví dụ “Thêm sản phẩm Su su, bịch 10 kg rồi lập phiếu A1 8 bịch Đà Lạt”. Chỉ dùng sản phẩm mới sau khi tạo thành công. Nếu dừng ở bước tiếp theo thì giữ sản phẩm và báo đúng trạng thái phiếu.
+
+| Loại công cụ | Cách dùng |
+|---|---|
+| Tra cứu | Máy chủ trả ngay số liệu hoặc danh sách đã lọc theo quyền. |
+| Soạn phiếu | H1 đọc phần nguồn do admin cung cấp. Các dòng chưa tạo chứng từ cho đến khi xác nhận lưu. |
+| Thay đổi có xác nhận | Thêm, sửa danh mục, quản lý phiếu, đổi giá, điều chỉnh kho, xác nhận tiền nộp ca hoặc đánh dấu khoản nhà cung cấp đã trả. Máy chủ kiểm lại trước khi ghi. |
+| Mở trang chuyên trách | Đưa người có quyền đến trang tài khoản, nhân viên, phân quyền hoặc ngân hàng. Giữ mật khẩu, khóa và thao tác bảo mật ở trang đó. |
+
+CRM chỉ xem phần giao dịch bán, trả hàng và thu nợ khách của vựa. Đánh dấu nhà cung cấp đã được trả là thao tác ghi nhận theo phiếu, không chuyển tiền. Xem [quy tắc xác nhận và danh sách các nhóm](THIET_KE_AI_H4_H1.md).
 
 | Câu hỏi mẫu | Lấy từ đâu | Quyền cần có |
 |---|---|---|
+| "Doanh số hôm nay thế nào? Có bao nhiêu đơn?" | `StallReportService::summarize`, tổng và chi tiết từng vựa | Báo cáo doanh thu sạp |
+| "Top 5 sản phẩm bán chạy tuần này" | `StallReportService::byProduct`, xếp theo doanh thu hoặc lượng bán cùng đơn vị | Báo cáo doanh thu sạp |
+| "Cà chua bán được bao nhiêu kg ở A1?" | `StallReportService::byProduct` cho các ca của A1 trong kỳ | Báo cáo doanh thu sạp |
+| "Doanh số 7 ngày qua" | `StallReportService::summarize` theo ngày bán | Báo cáo doanh thu sạp |
+| "Hôm nay cần xử lý việc gì?" | `TodoService`, nhóm ca và phiếu đến hạn theo quyền | Ca và chốt ca, phiếu nhập hàng |
+| "Lô nào tồn lâu?" | Tồn trên sổ và ngày nhận của từng lô | Tồn kho |
 | "Sạp nào chưa chốt hôm nay?" | `TodoService` (ca đến hạn chưa chốt) | Ca và chốt ca |
 | "Ca nào chưa xác nhận?" | `TodoService` (ca chưa xác nhận) | Ca và chốt ca |
 | "Cô Ba nợ bao nhiêu?" | Sổ nợ khách sỉ của sạp | Khách của sạp |
@@ -137,17 +154,18 @@ Viết lại ngày 12/12/2026 theo đề xuất của chủ dự án: một chat
 | "Hôm nay sạp A2 bán được bao nhiêu?" | `StallReportService` | Báo cáo doanh thu sạp |
 | "Tuần này đầu mối lời bao nhiêu?" | `HubProfitService` | Lợi nhuận đầu mối, quyền giá vốn |
 
-**Cách chạy đề nghị (mức 1): AI chỉ hiểu câu hỏi, máy chủ trả số.**
+**Cách chạy đề nghị ở mức 1 cho báo cáo và thao tác có cấu trúc**
 
 1. Người dùng gõ câu hỏi.
-2. Máy chủ gửi cho AI: câu hỏi, tên các sạp, và danh sách hàm tra cứu mà người này được phép dùng. AI trả về tên hàm và tham số (tên người, sạp, sản phẩm, khoảng ngày). AI không viết SQL và không thấy dữ liệu.
-3. Máy chủ kiểm quyền theo `CrmAccess`, tìm tên bằng cột `search_name` sẵn có (đã bỏ dấu), chạy hàm rồi tự vẽ kết quả thành thẻ hoặc bảng trong khung chat, kèm nút "Mở trang chi tiết".
+2. Máy chủ chọn nhóm công cụ phù hợp với câu hỏi, quyền và vựa. Mô hình đề xuất tên công cụ và tham số. Không chấp nhận SQL hoặc URL do mô hình tạo.
+3. Máy chủ phân giải tên và mã, kiểm tra dữ liệu theo đặc tả và `CrmAccess`. Công cụ đọc trả số trực tiếp vào giao diện. Công cụ thay đổi trả bản xem trước kèm tác động và đối tượng.
+4. Nếu người dùng xác nhận, kiểm tra lại quyền và trạng thái chứng từ, chống ghi trùng và dùng dịch vụ nghiệp vụ hiện có. Chỉ báo thành công khi đã nhận kết quả ghi. Lưu nhật ký cho mỗi bước đã thực hiện.
 
 Hệ quả của cách này:
 
-- Số nợ, doanh thu, giá vốn **không rời máy chủ**. Thứ gửi ra ngoài chỉ là câu người dùng gõ.
-- AI **không thể bịa số**, vì AI không viết ra con số nào; số do máy chủ tính như các trang hiện có.
-- Mỗi lượt hỏi gửi đi rất ngắn nên rẻ và nhanh.
+- Máy chủ không gửi kết quả báo cáo cho mô hình. Câu người dùng gõ vẫn có thể chứa tên hoặc số tiền.
+- Máy chủ tính và hiển thị số theo cùng quy tắc với báo cáo. Khi so sánh cùng giờ, cần lọc giao dịch đến đúng mốc ở cả hai ngày. Ẩn tỷ lệ nếu thiếu dữ liệu đối chiếu hoặc mẫu số bằng 0.
+- Chỉ gửi mô tả những công cụ cần cho lượt hiện tại. Cần đo số lượt, độ trễ và chi phí của cả chuỗi công việc.
 - Giới hạn: chatbot không viết được nhận xét, không trả lời được câu cần ghép nhiều báo cáo ("vì sao tuần này sạp A1 lời ít hơn?"). Câu ngoài bộ hàm thì chatbot nói rõ là chưa tra được và gợi ý các câu hỏi mẫu, không đoán.
 
 **Mức 2, để sau và cần quyết riêng.** Gửi cả kết quả tra cứu cho AI để trả lời tự do, so sánh, nhận xét. Đổi lại giá vốn, tên khách và số nợ rời máy chủ, và có rủi ro AI diễn giải sai con số.
@@ -157,16 +175,16 @@ Hệ quả của cách này:
 - **Trùng tên.** Khách sỉ là riêng của từng sạp, nên "chú Tư" có thể là nhiều người ở nhiều sạp, và có thể trùng tên một nhà cung cấp. Chatbot liệt kê mọi kết quả khớp (tên, sạp, là khách của sạp hay nhà cung cấp, số nợ) để người dùng chọn, không tự đoán.
 - **Từ xưng hô.** Tên lưu trong CRM có thể là "Tư" hoặc "Chú Tư". Tìm theo cả cụm trước, không ra thì bỏ từ xưng hô (chú, cô, anh, chị, bà, ông) rồi tìm lại.
 - **Thẻ kết quả ghi rõ đang trả lời cái gì**, ví dụ "Nợ của khách Cô Ba, sạp A1, tính đến 12/12/2026". Nhờ vậy AI hiểu sai câu hỏi thì người dùng thấy ngay.
-- **Phân quyền.** Chatbot chỉ được gọi hàm của những chức năng người dùng có quyền xem; hàm có giá vốn chỉ dành cho người có quyền giá vốn; nhân viên đầu mối chỉ thấy sạp trong phạm vi của mình.
+- **Phân quyền.** Tách quyền xem và quyền thao tác. Kiểm quyền giá vốn trên từng trường, phạm vi vựa trên từng bản ghi. Chỉ cung cấp công cụ phù hợp với tài khoản hiện tại.
 - **Hỏi nối tiếp** ("còn sạp A2 thì sao?"): gửi kèm vài câu hỏi trước và hàm đã chọn, không gửi kết quả.
 - **Khi AI tắt hoặc lỗi:** ô này vẫn tìm được theo tên khách, nhà cung cấp, sạp, sản phẩm và hiện thẻ tóm tắt. Phần tìm theo tên không cần AI.
 
 **Chạm vào đâu.**
 
-- CRM: một nút ở khung trang (`resources/js/components/crm/shell`), mở ngăn kéo chat dùng `Drawer.vue`. CRM đã cài được thành ứng dụng nên dùng được trên điện thoại; muốn nói thay gõ thì dùng nút micro của bàn phím điện thoại, không cần làm thêm.
-- Máy chủ: một đường dẫn `crm.*` mới và bộ hàm tra cứu, mỗi hàm bọc quanh một dịch vụ sẵn có (`TodoService`, `PayableService`, `StallReportService`, `HubProfitService`, tồn kho, sổ nợ khách). Bản đầu khoảng 8 đến 10 hàm.
+- Đặt bong bóng chat trong `resources/js/components/crm/shell`. Khung chat nổi phía trên nút, giữ nguyên chiều rộng trang và vị trí cuộn. Thu nhỏ vẫn giữ hội thoại và phiếu đang soạn trong phiên.
+- Máy chủ chọn công cụ từ danh sách cố định, dùng lại các quy tắc và dịch vụ CRM. Tách việc soạn đề xuất khỏi việc xác nhận. Kiểm tra đầu vào, quyền, phiên bản chứng từ và nhật ký theo từng công cụ.
 
-**Dữ liệu rời máy chủ (mức 1).** Câu người dùng gõ (có thể chứa tên người), tên các sạp, tên và mô tả các hàm tra cứu. Không có số tiền, không có giá.
+**Dữ liệu dự kiến gửi ở mức 1.** Chỉ gửi câu hỏi, thông tin ngữ cảnh cần thiết, tên các sạp được xem và mô tả hàm đã cho phép. Nội dung do người dùng gõ có thể chứa thông tin riêng. Ảnh và tin nhắn lập phiếu đi theo luồng H1.
 
 **Rủi ro.**
 
@@ -177,7 +195,7 @@ Hệ quả của cách này:
 
 1. Liệt kê 20 đến 30 câu thật sự hay hỏi nhất trong ngày. Bộ hàm đầu tiên làm theo danh sách này.
 2. "Chú Tư thiếu bao nhiêu tiền" là khách nợ sạp, hay nhà cung cấp mà đầu mối còn nợ, hay cả hai tùy người?
-3. Mức 1 (chỉ tra cứu, trả thẻ số) đã đủ chưa, hay cần mức 2 (trả lời tự do, có nhận xét)?
+3. Những thao tác nào được phép xác nhận ngay trong chat và những thao tác nào cần chuyển sang màn hình CRM? Có cần nhận xét tự do ở mức 2 không?
 4. Nhân viên đầu mối có được dùng chatbot không, hay chỉ chủ đầu mối?
 5. Có cần lưu lại lịch sử hỏi đáp không? Đề nghị: không lưu nội dung, chỉ đếm số lượt để đặt trần chi phí.
 
@@ -219,13 +237,14 @@ Gợi ý lượng nhập ngày mai cho từng sạp, giá bán mặc định, v�
 | Bước | Nội dung | Kết quả để quyết định |
 |---|---|---|
 | 0 | Thử ngoài hệ thống, hai việc: (a) chủ dự án liệt kê 20 đến 30 câu hay hỏi, cho AI chọn hàm tra cứu cho từng câu, đếm số câu chọn đúng; (b) lấy 10 đến 20 giấy giao hàng và tin nhắn thật, cho AI đọc cùng danh mục thật, đếm số dòng đúng | Tỷ lệ đúng và giá mỗi lượt của H4 và H1. Thấp ở hướng nào thì bỏ hướng đó |
-| 1 | H4 mức 1 trên CRM, bộ hàm theo danh sách câu hỏi ở bước 0 | Sau một tuần: số câu chatbot trả được trên tổng số câu đã hỏi |
-| 2 | H1 trên CRM | Admin lập phiếu nhanh hơn hay không, sau một tuần dùng |
+| 1 | H4 tra cứu, báo cáo và công nợ theo quyền | So khớp với báo cáo, kiểm tra phạm vi vựa và trường giá vốn |
+| 2 | H4 quản lý danh mục và H1 lập phiếu trong chat | Đo thời gian soạn phiếu và kiểm tra tên trùng, sửa sai, hủy trước xác nhận, gửi lặp |
+| 2b | Mở lần lượt công cụ kho, công nợ nhà cung cấp và ca bán | Kiểm tra quyền, số tiền, tác động lên tồn, nhật ký, tình huống dữ liệu đã đổi |
 | 3 | H2 bằng quy tắc, chưa cần AI; song song gom dữ liệu thật để đặt ngưỡng | Số cảnh báo đúng trên tổng số cảnh báo |
 | 4 | H3 | Chủ đầu mối có đọc bản tóm tắt hằng ngày không |
 | Sau | H4 mức 2, H5, H6 | Xem lại khi có dữ liệu và ý kiến của người dùng |
 
-H4 đứng trước H1 vì giá trị của H4 đã được chủ dự án nêu trực tiếp, còn giá trị của H1 phụ thuộc vào câu hỏi 1 của H1 (Admin hiện biết hàng về qua đâu). Hai hướng không phụ thuộc nhau nên đổi thứ tự được.
+Đề xuất thử H4 trước để kiểm tra số liệu trả về có khớp báo cáo và giúp Admin giảm số lần mở Tổng quan. Đo riêng thời gian lập phiếu H1 từ ảnh và tin nhắn đã sao chép. Hai chức năng dùng chung giao diện chat và có thể bật riêng.
 
 ---
 

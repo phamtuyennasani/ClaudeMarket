@@ -1,0 +1,147 @@
+<?php
+
+namespace App\Http\Controllers\Crm;
+
+use App\Services\Crm\AssistantActions;
+use App\Services\Crm\AssistantConversation;
+use App\Services\Crm\AssistantDirectory;
+use App\Services\Crm\AssistantInsights;
+use App\Services\Crm\AssistantOperations;
+use App\Services\Crm\AssistantTools;
+use App\Services\Crm\CrmAccess;
+use App\Services\Crm\ReportAssistant;
+use App\Services\ProductImage;
+use App\Support\MarketTime;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+final class ReportAssistantController extends CrmController
+{
+    public function __invoke(Request $request, ReportAssistant $assistant): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $input = $request->validate([
+            'question' => ['required_without:image', 'nullable', 'string', 'max:6000'],
+            'context' => ['nullable', 'string', 'max:'.AssistantConversation::MAX_TOKEN_LENGTH],
+            'image' => ['nullable', 'file', 'mimetypes:image/jpeg,image/png,image/webp', 'max:8192', 'dimensions:max_width=8000,max_height=8000'],
+            'intent' => ['nullable', 'string', 'in:receipt_create'],
+            'clarify' => ['sometimes', 'string', Rule::in(AssistantTools::RECEIPT_QUESTIONS), 'prohibits:image,context,intent'],
+        ]);
+        $user = $this->user($request);
+        if (preg_match('/(?:\bsk-[A-Za-z0-9_-]{16,}|\b(?:api[_ -]?key|password|mật khẩu|khóa bí mật)\s*(?:[:=]|là\s+)\s*\S+|\bBearer\s+[A-Za-z0-9_.-]{12,})/iu', $input['question'] ?? '')) {
+            throw ValidationException::withMessages(['question' => 'Có vẻ tin nhắn chứa thông tin bí mật. Bạn xóa phần đó và nhập trong ô bảo mật ở Công cụ nhé. Mình chưa gửi tin này cho AI.']);
+        }
+        if (isset($input['clarify'])) {
+            return $this->result($assistant->clarifyReceipt($user, $input['clarify'], $input['question']));
+        }
+        $receipt = isset($input['image']) || isset($input['intent']);
+        if ($receipt) {
+            AssistantTools::authorize($user, 'receipt_create');
+        }
+        $image = isset($input['image']) ? $this->image($input['image']) : null;
+        $answer = $assistant->answer($user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt);
+
+        return $this->result($answer);
+    }
+
+    public function options(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $user = $this->user($request);
+        $receipts = CrmAccess::canAct($user, 'receipts');
+
+        return $this->result([
+            'today' => MarketTime::today()->toDateString(),
+            'products' => $receipts ? $this->productOptions() : [],
+            'suppliers' => $receipts ? $this->supplierOptions() : [],
+            'stalls' => array_values(array_filter(CrmAccess::stalls($user), fn (array $s): bool => $s['is_active'])),
+            'cost' => CrmAccess::seesCost($user),
+            'tools' => array_keys(array_filter(AssistantTools::ACTIONS, fn (string $feature): bool => CrmAccess::canAct($user, $feature))),
+        ]);
+    }
+
+    public function menu(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+
+        $user = $this->user($request);
+
+        return $this->result(['operations' => AssistantOperations::menu($user), 'reads' => AssistantDirectory::menu($user), 'dated' => AssistantInsights::DATED]);
+    }
+
+    public function lookup(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $args = $request->validate(['resource' => ['required', 'string'], 'query' => ['nullable', 'string', 'max:120'], 'stall' => ['nullable', 'string', 'max:100'], 'period' => ['nullable', 'string', 'in:today,yesterday,this_week,last_week,this_month,last_month,range'], 'from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d']]);
+
+        return $this->result(AssistantDirectory::answer($this->user($request), 'crm_lookup', array_filter($args, fn ($v) => $v !== null)));
+    }
+
+    public function form(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $data = $request->validate(['tool' => ['required', 'string'], 'query' => ['nullable', 'string', 'max:120'], 'stall' => ['nullable', 'string', 'max:100'], 'target' => ['nullable', 'string', 'max:40'], 'page' => ['nullable', 'integer', 'min:1', 'max:5000']]);
+
+        $form = AssistantOperations::form($this->user($request), $data['tool'], $data['target'] ?? null, $data['query'] ?? '', $data['stall'] ?? '', page: (int) ($data['page'] ?? 1));
+        unset($form['ids']);
+
+        return $this->result($form);
+    }
+
+    public function review(Request $request, AssistantActions $actions): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        abort_unless($request->isJson() && $request->expectsJson(), 406);
+        $input = $request->validate(['tool' => ['required', 'string'], 'nonce' => ['required', 'uuid'], 'values' => ['required', 'array']]);
+
+        return $this->result($actions->review($this->user($request), $input['tool'], $input['values'], $input['nonce']));
+    }
+
+    public function confirm(Request $request, AssistantActions $actions): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        abort_unless($request->isJson() && $request->expectsJson(), 406);
+        $input = $request->validate(['token' => ['required', 'string', 'max:1000000'], 'confirmed' => ['required', 'accepted']]);
+        abort_unless($input['confirmed'] === true && array_diff(array_keys($request->all()), ['token', 'confirmed']) === [], 422);
+
+        return $this->result($actions->confirm($this->user($request), $input['token']));
+    }
+
+    /** Chỉ gửi ảnh đã bỏ siêu dữ liệu. Không lưu tệp gốc. */
+    private function image(UploadedFile $file): string
+    {
+        $size = @getimagesize($file->getPathname());
+        if (! $size || $size[0] * $size[1] > 20000000 || ! function_exists('imagecreatefromstring') || ! ($raw = $file->get()) || ! ($source = @imagecreatefromstring($raw))) {
+            throw ValidationException::withMessages(['image' => 'Ảnh chưa đọc được. Dùng JPG, PNG hoặc WebP tối đa 20 megapixel.']);
+        }
+        $scale = min(1, 2400 / max($size[0], $size[1]));
+        $w = max(1, (int) round($size[0] * $scale));
+        $h = max(1, (int) round($size[1] * $scale));
+        $out = imagecreatetruecolor($w, $h);
+        imagefill($out, 0, 0, 0xFFFFFF);
+        imagecopyresampled($out, $source, 0, 0, 0, 0, $w, $h, $size[0], $size[1]);
+        unset($source, $raw);
+        $out = ProductImage::upright($out, $file);
+        ob_start();
+        try {
+            imagejpeg($out, null, 90);
+            $bytes = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+        if (! $bytes) {
+            throw ValidationException::withMessages(['image' => 'Chưa xử lý được ảnh. Bạn thử ảnh khác nhé.']);
+        }
+
+        return 'data:image/jpeg;base64,'.base64_encode($bytes);
+    }
+
+    /** @param array<string,mixed> $data */
+    private function result(array $data): JsonResponse
+    {
+        return response()->json($data)->header('Cache-Control', 'private, no-store');
+    }
+}

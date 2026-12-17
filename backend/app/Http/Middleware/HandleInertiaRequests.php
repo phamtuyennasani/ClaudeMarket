@@ -3,7 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\Crm\AssistantVoice;
 use App\Services\Crm\CrmAccess;
+use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\TodoService;
 use App\Support\Push\WebPush;
 use Illuminate\Http\Request;
@@ -58,7 +60,13 @@ class HandleInertiaRequests extends Middleware
                 // Các vựa trong phạm vi, dùng cho ô lọc và ô chọn vựa.
                 'stalls' => fn (): ?array => $user === null ? null : CrmAccess::stalls($user),
                 // Chức năng bật, tắt theo .env: tắt thì thanh bên, ô tìm và phím tắt ẩn mục tương ứng.
-                'features' => ['wholesale_staff' => CrmAccess::staffEnabled()],
+                'features' => [
+                    'wholesale_staff' => CrmAccess::staffEnabled(),
+                    'assistant_name' => AssistantVoice::NAME,
+                    'report_assistant' => (bool) config('market.report_assistant'),
+                    'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')
+                        && CrmAccess::canView($user, 'reports_stall') && app(ReportAiSettings::class)->status()['configured'],
+                ],
             ],
             'nav' => [
                 // Số việc đang chờ hiện bên phải các mục của thanh bên.

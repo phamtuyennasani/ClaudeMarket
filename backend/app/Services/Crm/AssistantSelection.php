@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Services\Crm;
+
+use App\Enums\UserRole;
+use App\Models\Customer;
+use App\Models\Lot;
+use App\Models\Product;
+use App\Models\PushInstallation;
+use App\Models\Receipt;
+use App\Models\ReceiptExpense;
+use App\Models\Shift;
+use App\Models\Stall;
+use App\Models\Supplier;
+use App\Models\SupplierPayment;
+use App\Models\User;
+use App\Support\Qty;
+use App\Support\VietText;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\DatabaseNotification;
+
+final readonly class AssistantSelection
+{
+    public function __construct(private User $user, private string $tool, private string $kind) {}
+
+    /** @return Builder<covariant Model> */
+    private function records(): Builder
+    {
+        $user = $this->user;
+        $q = match ($this->kind) {
+            'product' => Product::query(),
+            'supplier' => Supplier::query(),
+            'customer' => CrmAccess::scope(Customer::query(), $user)->with('stall'),
+            'stall' => CrmAccess::scope(Stall::query(), $user, 'id'),
+            'staff' => CrmAccess::scope(User::query(), $user)->where('role', UserRole::StallStaff)->with('stall'),
+            'team' => User::query()->where('role', UserRole::WholesaleStaff),
+            'lot' => CrmAccess::scope(Lot::query(), $user)->with(['product', 'stall', 'receipt']),
+            'receipt','payable' => CrmAccess::scope(Receipt::query(), $user)->with('stall'),
+            'expense' => ReceiptExpense::query()->whereHas('receipt', fn ($b) => CrmAccess::scope($b, $user)->where('status', '!=', 'cancelled'))->with('receipt.stall'),
+            'payment' => SupplierPayment::query()->whereHas('receipt', fn ($b) => CrmAccess::scope($b, $user))->with(['receipt.stall', 'supplier']),
+            'shift' => CrmAccess::scope(Shift::query(), $user)->with('stall'),
+            'device' => PushInstallation::query()->where('user_id', $user->id)->where('platform', 'web'),
+            'notification' => $user->unreadNotifications()->getQuery(),
+            default => abort(403)
+        };
+        if (preg_match('/_(stop|lock)$/', $this->tool)) {
+            $q->where('is_active', true);
+        }
+        if (preg_match('/_(reopen|unlock)$/', $this->tool)) {
+            $q->where('is_active', false);
+        }
+        match ($this->tool) {
+            'receipt_send' => $q->where('status', 'draft'),
+            'receipt_update','receipt_cancel' => $q->whereIn('status', ['draft', 'waiting']),
+            'receipt_receive' => $q->where('status', 'waiting'),
+            'receipt_short' => $q->where('status', 'short'),
+            'receipt_prices' => $q->whereIn('status', ['short', 'received']),
+            'receipt_complete' => $q->where('status', 'received'),
+            'receipt_remove_line' => $q->whereIn('status', ['short', 'received'])->whereHas('lines', fn ($b) => $b->where('received_qty', 0)),
+            'expense_add' => $q->where('status', '!=', 'cancelled'),
+            'shift_close' => $q->where('status', 'open'),
+            'shift_confirm' => $q->where('status', 'closed')->whereNull('confirmed_at'),
+            'adjust_stock' => $q->where(fn ($b) => $b->whereNull('receipt_id')->orWhereHas('receipt', fn ($r) => $r->where('status', '!=', 'completed'))),
+            'lot_price' => $q->where('remaining_qty', '>', 0),
+            'payable_paid' => $q->whereIn('id', app(PayableService::class)->query()->whereNull('sp.id')
+                ->havingRaw('SUM(CASE WHEN lots.cost_price IS NULL THEN 1 ELSE 0 END) = 0')->select('lots.receipt_id'))->with('lots.supplier'),
+            default => null
+        };
+
+        return $q;
+    }
+
+    public function get(string $id, bool $lock): Model
+    {
+        if (! preg_match($this->kind === 'notification' ? '/^[0-9a-f-]{36}$/i' : '/^[1-9][0-9]{0,17}$/D', $id)) {
+            abort(404);
+        }
+        $q = $this->records()->whereKey($id);
+        if ($lock) {
+            $q->lockForUpdate();
+        }
+
+        return $q->first() ?? AssistantOperations::invalid('Mục này đã thay đổi hoặc không còn trong phạm vi của bạn. Vui lòng chọn lại.');
+    }
+
+    /** @return array{candidates:list<array{id:string,label:string}>,more:bool} */
+    public function search(string $query, string $stall, int $page): array
+    {
+        $items = [];
+        $skip = ($page - 1) * 20;
+        $word = VietText::fold(trim($query));
+        $place = VietText::fold(trim($stall));
+        foreach ($this->records()->orderByDesc('id')->lazy(100) as $record) {
+            $label = $this->label($record);
+            $location = match (true) {
+                $record instanceof ReceiptExpense,$record instanceof SupplierPayment => $record->receipt?->stall,
+                $record instanceof Stall => $record,
+                in_array($this->kind, ['customer', 'staff', 'shift', 'receipt', 'payable', 'lot'], true) => $record->getRelation('stall'),
+                default => null,
+            };
+            if ($place !== '' && $location && ! in_array($place, [VietText::fold($location->code), VietText::fold($location->name), 'vua '.VietText::fold($location->code), 'sap '.VietText::fold($location->code)], true)) {
+                continue;
+            }
+            if (! str_contains(VietText::fold($label), $word)) {
+                continue;
+            }
+            if ($skip > 0) {
+                $skip--;
+
+                continue;
+            }
+            if (count($items) === 20) {
+                return ['candidates' => $items, 'more' => true];
+            }
+            $items[] = ['id' => (string) $record->getKey(), 'label' => $label];
+        }
+
+        return ['candidates' => $items, 'more' => false];
+    }
+
+    public function label(Model $record): string
+    {
+        $r = $record;
+        $name = match (true) {
+            $r instanceof Product => $r->name.' · '.$r->base_unit,
+            $r instanceof Supplier,$r instanceof Stall => $r->code.' · '.$r->name.' '.($r->phone ?? ''),
+            $r instanceof Customer,$r instanceof User => $r->name.' · '.$r->phone.' '.($r->stall->code ?? ''),
+            $r instanceof Lot => ($r->code ?? 'Lô '.$r->id).' · '.$r->product?->name.' · '.$r->stall?->code.' · '.($r->receipt->code ?? '').' · còn '.Qty::num(Qty::toUnits($r->remaining_qty, $r->unit_base_qty)).' '.$r->unit_name,
+            $r instanceof Receipt => $r->code.' · '.$r->stall?->code.' · '.$r->receipt_date->format('d/m/Y').' · '.$r->status->crmLabel().($this->kind === 'payable' ? ' · '.$r->lots->pluck('supplier.name')->filter()->unique()->implode(', ') : ''),
+            $r instanceof ReceiptExpense => $r->receipt?->code.' · '.$r->receipt?->stall?->code.' · '.$r->kind.' · '.number_format($r->amount, 0, ',', '.').' đ '.($r->note ?? ''),
+            $r instanceof SupplierPayment => $r->receipt?->code.' · '.$r->receipt?->stall?->code.' · '.$r->supplier?->name.' · '.number_format($r->amount, 0, ',', '.').' đ',
+            $r instanceof Shift => $r->stall?->code.' · '.$r->stall?->name.' · '.$r->label().'/'.$r->work_date->format('Y'),
+            $r instanceof DatabaseNotification => ($r->data['title'] ?? 'Thông báo').' · '.($r->data['body'] ?? ''),
+            $r instanceof PushInstallation => 'Trình duyệt '.substr($r->installation_id, -6).' · '.($r->last_seen_at?->format('d/m/Y H:i') ?? ''),
+            default => abort(403),
+        };
+
+        return trim($name);
+    }
+}

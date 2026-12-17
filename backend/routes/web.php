@@ -12,6 +12,7 @@ use App\Http\Controllers\Crm\OverviewController;
 use App\Http\Controllers\Crm\PayableController;
 use App\Http\Controllers\Crm\ReceiptController;
 use App\Http\Controllers\Crm\ReceiptExpenseController;
+use App\Http\Controllers\Crm\ReportAssistantController;
 use App\Http\Controllers\Crm\ReportController;
 use App\Http\Controllers\Crm\SaleController;
 use App\Http\Controllers\Crm\ShiftController;
@@ -112,6 +113,13 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::prefix('reports')->name('reports.')->middleware('throttle:heavy')->group(function () {
         Route::get('/hub-profit', [ReportController::class, 'hubProfit'])->middleware('crm.can:reports_hub')->name('hub-profit');
         Route::middleware('crm.can:reports_stall')->group(function () {
+            Route::post('/ask', ReportAssistantController::class)->name('ask');
+            Route::get('/assistant/options', [ReportAssistantController::class, 'options'])->name('assistant.options');
+            Route::get('/assistant/menu', [ReportAssistantController::class, 'menu'])->name('assistant.menu');
+            Route::post('/assistant/lookup', [ReportAssistantController::class, 'lookup'])->name('assistant.lookup');
+            Route::post('/assistant/form', [ReportAssistantController::class, 'form'])->name('assistant.form');
+            Route::post('/assistant/review', [ReportAssistantController::class, 'review'])->name('assistant.review');
+            Route::post('/assistant/confirm', [ReportAssistantController::class, 'confirm'])->middleware('throttle:10,1')->name('assistant.confirm');
             Route::get('/stall-revenue', [ReportController::class, 'stallRevenue'])->name('stall-revenue');
             Route::get('/lot-profit', [ReportController::class, 'lotProfit'])->name('lot-profit');
             Route::get('/shrinkage', [ReportController::class, 'shrinkage'])->name('shrinkage');
@@ -196,6 +204,8 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::middleware('crm.can:owner')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings.show');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        Route::post('/settings/ai', [SettingsController::class, 'ai'])->middleware('throttle:10,1')->name('settings.ai');
+        Route::delete('/settings/ai', [SettingsController::class, 'disconnectAi'])->name('settings.ai.disconnect');
 
         // Chuyển khoản: thiết lập webhook SePay và nhật ký tiền ngân hàng báo về.
         Route::get('/transfers', [TransferController::class, 'index'])->name('transfers.index');

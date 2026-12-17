@@ -27,6 +27,9 @@ return [
     // tài khoản và bảng quyền cũ vẫn giữ nguyên.
     'wholesale_staff' => (bool) env('MARKET_WHOLESALE_STAFF', false),
 
+    // Trợ lý báo cáo chỉ đọc, tự bật trong môi trường phát triển trên máy.
+    'report_assistant' => (bool) env('MARKET_REPORT_ASSISTANT', env('APP_ENV') === 'local'),
+
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),
 

@@ -11,9 +11,8 @@ use App\Models\Announcement;
 use App\Models\PushInstallation;
 use App\Models\Stall;
 use App\Models\User;
-use App\Services\Activity;
+use App\Services\Crm\AnnouncementService;
 use App\Services\Crm\CrmAccess;
-use App\Services\Notifier;
 use App\Support\MarketTime;
 use App\Support\Push\FcmClient;
 use App\Support\Push\WebPush;
@@ -22,7 +21,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -187,30 +185,7 @@ class NotificationController extends CrmController
             throw ValidationException::withMessages(['stall_ids' => 'Chọn vựa đang hoạt động trong phạm vi của bạn.']);
         }
 
-        $announcement = DB::transaction(function () use ($data, $stalls, $all, $user): Announcement {
-            // "Tất cả" của người bị giới hạn vựa là mọi vựa trong phạm vi, nên vẫn ghi rõ từng vựa.
-            $everyStall = $all && CrmAccess::stallIds($user) === null;
-
-            $announcement = Announcement::create([
-                'title' => trim($data['title']),
-                'body' => trim($data['body']),
-                'all_stalls' => $everyStall,
-                'stall_ids' => $everyStall ? null : $stalls->modelKeys(),
-                'sent_by' => $user->id,
-            ]);
-
-            $recipients = 0;
-            foreach ($stalls as $stall) {
-                $recipients += Notifier::stall($stall->id, 'announcement', $announcement->title, $announcement->body, ['announcement_id' => $announcement->id]);
-            }
-            $announcement->forceFill(['recipients_count' => $recipients])->save();
-
-            Activity::log($stalls->count() === 1 ? $stalls->first()->id : null, $user, 'announcement.sent', $announcement, [
-                'stall_ids' => $stalls->modelKeys(), 'recipients' => $recipients,
-            ], $announcement->title, null, $everyStall ? 'Tất cả vựa' : $stalls->pluck('name')->implode(', '));
-
-            return $announcement;
-        });
+        $announcement = AnnouncementService::send($user, $stalls, $data, $all);
 
         return redirect()->route('crm.notifications.index', ['tab' => 'sent'])
             ->with('success', sprintf('Đã gửi thông báo tới %d nhân viên của %d vựa.', $announcement->recipients_count, $stalls->count()));
@@ -239,8 +214,9 @@ class NotificationController extends CrmController
      *
      * @return array<int, array<string, mixed>>
      */
-    private function sent(User $user): array
+    public function sent(User $user): array
     {
+        abort_unless(CrmAccess::canView($user, 'notifications'), 403);
         $items = $this->visibleAnnouncements($user);
 
         $read = [];

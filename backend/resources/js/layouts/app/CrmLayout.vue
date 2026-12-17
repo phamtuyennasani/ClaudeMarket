@@ -9,6 +9,7 @@ import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
 import InstallApp from '@/components/crm/shell/InstallApp.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
+import ReportAssistant from '@/components/crm/shell/ReportAssistant.vue';
 import ShortcutHint from '@/components/crm/shell/ShortcutHint.vue';
 import Sidebar from '@/components/crm/shell/Sidebar.vue';
 import ThemeToggle from '@/components/crm/shell/ThemeToggle.vue';
@@ -195,6 +196,13 @@ onUnmounted(() => {
             </main>
         </div>
 
+        <ReportAssistant
+            v-if="
+                page.props.auth.features.report_assistant &&
+                (page.props.auth.can?.reports_stall ?? 0) > 0
+            "
+            :key="page.props.auth.user?.id"
+        />
         <ConfirmHost />
         <ConnectionToast />
         <ShortcutHint />

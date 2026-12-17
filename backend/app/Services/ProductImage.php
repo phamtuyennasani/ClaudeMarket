@@ -192,7 +192,7 @@ final class ProductImage
     }
 
     /** Ảnh JPEG chụp xoay máy mang hướng trong EXIF: xoay lại cho đứng. */
-    private static function upright(\GdImage $image, UploadedFile $file): \GdImage
+    public static function upright(\GdImage $image, UploadedFile $file): \GdImage
     {
         if ($file->getMimeType() !== 'image/jpeg' || ! function_exists('exif_read_data')) {
             return $image;

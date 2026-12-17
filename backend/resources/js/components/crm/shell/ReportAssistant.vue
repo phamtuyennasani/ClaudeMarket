@@ -1,0 +1,1292 @@
+<script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
+import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
+import AssistantDraft from './AssistantDraft.vue';
+import { assistantRequest, titles } from './assistantDraft';
+import { fold } from '@/lib/format';
+import AssistantOperation from './AssistantOperation.vue';
+import type { Task } from './assistantOperation';
+import type { Action, Draft } from './assistantDraft';
+import type { ReceiptReply } from './receiptQuestions';
+import {
+    IconArrow,
+    IconCoins,
+    IconDown,
+    IconEdit,
+    IconImage,
+    IconLayers,
+    IconReceipt,
+    IconX,
+    IconPackage,
+    IconPlus,
+    IconSend,
+    IconStore,
+    IconClock,
+} from '@/lib/icons';
+import { xsrfToken } from '@/lib/push';
+
+type Suggestion =
+    | { kind: 'lookup' | 'operation'; key: string; label: string }
+    | { kind: 'draft'; key: Action; label: string };
+type Turn = {
+    question: string;
+    answer?: SalesAnswer;
+    message?: string;
+    suggestion?: Suggestion;
+    copyable?: boolean;
+    copyStatus?: 'done' | 'manual';
+    draft?: Draft;
+    clarification?: ReceiptReply;
+    paused?: boolean;
+    operation?: { task: Task; title: string };
+    picture?: string;
+    file?: File;
+    lookup?: {
+        open: boolean;
+        resource: string;
+        title: string;
+        source: string;
+        rows: [
+            string,
+            string,
+            (string | null)?,
+            ({
+                target?: string;
+                tools?: Record<string, string>;
+                read?: string;
+            } | null)?,
+        ][];
+    };
+    error?: string;
+    needsPeriod?: boolean;
+};
+const page = usePage();
+const assistantName = computed(() => page.props.auth.features.assistant_name);
+const configured = ref<boolean>();
+const ready = computed(
+    () => configured.value ?? page.props.auth.features.report_ai_ready,
+);
+const open = ref(false);
+const loading = ref(false);
+const trigger = ref<HTMLButtonElement>();
+const input = ref<HTMLTextAreaElement>();
+const history = ref<HTMLElement>();
+const draft = ref('');
+const tooLong = computed(() => Array.from(draft.value.trim()).length > 6000);
+const turns = ref<Turn[]>([]);
+const lastTurn = computed(() => turns.value.at(-1));
+const replying = computed(() => {
+    if (!receipt.value && !toolsOpen.value && !lastTurn.value?.paused)
+        return lastTurn.value?.clarification;
+});
+const toolsOpen = ref(false);
+const search = ref('');
+const menu = ref<Record<string, string>>({});
+const reads = ref<Record<string, string>>({});
+const reading = ref('');
+const lookupQuery = ref('');
+const lookupPeriod = ref('');
+const dated = ref<string[]>([]);
+const visibleReads = computed(() =>
+    Object.entries(reads.value).filter(([, title]) =>
+        fold(title).includes(fold(search.value)),
+    ),
+);
+async function lookup(
+    resource: string,
+    query?: string,
+    period?: string,
+    title?: string,
+) {
+    if (loading.value) return;
+    loading.value = true;
+    context = null;
+    toolsOpen.value = false;
+    const turn = ref<Turn>({
+        question:
+            (title ?? reads.value[resource] ?? 'Tra cứu CRM') +
+            (query ? ' · ' + query : ''),
+    });
+    turns.value.push(turn.value);
+    try {
+        turn.value.lookup = await assistantRequest<NonNullable<Turn['lookup']>>(
+            'lookup',
+            { resource, query, period },
+        );
+    } catch (e) {
+        turn.value.error =
+            e instanceof Error ? e.message : 'Chưa tra được dữ liệu.';
+    } finally {
+        loading.value = false;
+        void showLatest();
+    }
+}
+function chooseRead(key: string) {
+    reading.value = key;
+    lookupQuery.value = '';
+    lookupPeriod.value = '';
+    if (
+        !dated.value.includes(key) &&
+        [
+            'tasks',
+            'shifts_due',
+            'shifts_pending',
+            'receipts_overdue',
+            'receipts_waiting',
+            'receipts_short',
+            'receipts_missing_cost',
+            'settings',
+            'account',
+            'devices',
+        ].includes(key)
+    )
+        void lookup(key);
+}
+const menuError = ref('');
+const visibleTools = computed(() =>
+    Object.entries(menu.value).filter(([, title]) =>
+        fold(title).includes(fold(search.value)),
+    ),
+);
+watch(toolsOpen, async (show) => {
+    search.value = '';
+    reading.value = '';
+    if (!show) return;
+    menuError.value = '';
+    try {
+        const data = await assistantRequest<{
+            operations: Record<string, string>;
+            reads: Record<string, string>;
+            dated: string[];
+        }>('menu');
+        menu.value = data.operations;
+        reads.value = data.reads;
+        dated.value = data.dated;
+    } catch (e) {
+        menuError.value =
+            e instanceof Error ? e.message : 'Chưa tải được danh sách.';
+    }
+});
+function run(operation: string, target?: string, label?: string) {
+    toolsOpen.value = false;
+    receipt.value = false;
+    const title =
+        label ??
+        menu.value[operation] ??
+        (
+            {
+                receipt_send: 'Gửi phiếu nháp cho vựa',
+                receipt_receive: 'Nhận hàng thay vựa',
+                receipt_short: 'Xác nhận nhận thiếu',
+                receipt_prices: 'Nhập giá trên phiếu',
+                receipt_complete: 'Hoàn tất phiếu nhập',
+                ai_settings: 'Cấu hình AI',
+            } as Record<string, string>
+        )[operation] ??
+        'Thao tác CRM';
+    turns.value.push({
+        question: title,
+        operation: { title, task: { operation, target } },
+    });
+    void showLatest();
+}
+function saved(operation: string) {
+    if (['ai_settings', 'ai_disconnect'].includes(operation)) {
+        configured.value = operation === 'ai_settings';
+        context = null;
+    }
+    void showLatest();
+}
+const receipt = ref(false);
+const photo = ref<File>();
+const preview = ref('');
+const upload = ref<HTMLInputElement>();
+const uploadError = ref('');
+const actions = computed(() => {
+    const can = page.props.auth.can;
+    return (Object.keys(titles) as Action[]).filter(
+        (key) =>
+            ({
+                product_create: can?.cat_products,
+                supplier_create: can?.cat_suppliers,
+                customer_create: can?.customers,
+                receipt_create: can?.receipts,
+                announcement_send: can?.notifications,
+            })[key] === 2,
+    );
+});
+const canReceive = computed(() => actions.value.includes('receipt_create'));
+let context: string | null = null;
+let pending: AbortController | undefined;
+
+const examples = computed(() => {
+    const can = page.props.auth.can;
+    const tasks = can?.receipts || can?.shifts;
+    const top = 'Hàng nào bán chạy nhất tuần này?';
+    const revenue = 'Doanh thu từng vựa hôm nay thế nào?';
+    return [
+        ...(tasks
+            ? [
+                  {
+                      icon: IconClock,
+                      text: 'Xem việc cần xử lý',
+                      start: () =>
+                          lookup(
+                              'tasks',
+                              undefined,
+                              undefined,
+                              'Việc cần xử lý',
+                          ),
+                  },
+              ]
+            : []),
+        { icon: IconPackage, text: top, start: () => send(top) },
+        ...(canReceive.value
+            ? [
+                  {
+                      icon: IconReceipt,
+                      text: 'Lập phiếu từ ảnh hoặc tin nhắn',
+                      start: () => choose('receipt_create'),
+                  },
+              ]
+            : []),
+        ...(can?.customers
+            ? [
+                  {
+                      icon: IconCoins,
+                      text: 'Xem sổ công nợ khách',
+                      start: () =>
+                          lookup(
+                              'customer_ledger',
+                              undefined,
+                              undefined,
+                              'Sổ công nợ khách',
+                          ),
+                  },
+              ]
+            : []),
+        { icon: IconStore, text: revenue, start: () => send(revenue) },
+    ].slice(0, 4);
+});
+
+function startSuggestion(item: Suggestion) {
+    if (loading.value) return;
+    if (item.kind === 'draft') {
+        if (actions.value.includes(item.key)) choose(item.key);
+    } else if (item.kind === 'operation') {
+        run(item.key, undefined, item.label);
+    } else {
+        void lookup(item.key, undefined, undefined, item.label);
+    }
+}
+
+// Chỉ nhấn mạnh cụm ngắn. Vue thoát ký tự của mọi đoạn, kể cả HTML do AI trả về.
+function messageParts(text: string, copyable?: boolean) {
+    return copyable ? [text] : text.split(/\*\*([^*\n]{1,100})\*\*/g);
+}
+
+async function copyMessage(turn: Turn) {
+    if (!turn.copyable || !turn.message) return;
+    try {
+        await navigator.clipboard.writeText(turn.message);
+        turn.copyStatus = 'done';
+    } catch {
+        turn.copyStatus = 'manual';
+    }
+}
+
+const periods = [
+    'Hôm nay',
+    'Tuần này',
+    'Tuần trước',
+    'Tháng này',
+    '7 ngày qua',
+];
+const followUps = computed(() => {
+    const last = turns.value.at(-1);
+    if (last?.needsPeriod) return periods;
+    if (!last?.answer) return [];
+    const { filters, sections } = last.answer;
+    const snapshot = ['debt', 'stock'].includes(filters.group);
+    if (filters.group === 'debt' && filters.customer) {
+        return (last.answer.summary.debt_balance ?? 0) > 0
+            ? ['Soạn lời nhắc thanh toán nhẹ nhàng để mình sao chép sang Zalo']
+            : [];
+    }
+    const prompts = snapshot ? [] : ['Còn tuần trước?'];
+    if (snapshot && sections.some((section) => section.count > 5))
+        prompts.push('Chỉ lấy 5 kết quả đầu');
+    if (filters.group === 'product') {
+        if (filters.metric !== 'orders_count') prompts.unshift('Theo số đơn');
+        if (filters.metric !== 'revenue')
+            prompts.unshift('Tính theo doanh thu');
+        if (filters.metric !== 'base_qty') prompts.unshift('Theo lượng bán');
+        if (
+            (page.props.auth.can?.stock ?? 0) > 0 &&
+            sections.some((part) => part.rows.length)
+        ) {
+            prompts.push('Mặt hàng đầu bảng còn bao nhiêu trong kho?');
+        }
+    } else if (filters.group === 'summary') prompts.push('Theo từng ngày');
+    else if (!snapshot) prompts.push('Còn 7 ngày qua?');
+    if (filters.stall_id) prompts.push('Tất cả vựa');
+    else {
+        const stall = page.props.auth.stalls?.[0];
+        if (stall) prompts.push('Còn vựa ' + stall.code + '?');
+    }
+    return prompts;
+});
+
+async function toggle() {
+    open.value = !open.value;
+    await nextTick();
+    if (open.value) input.value?.focus({ preventScroll: true });
+    else trigger.value?.focus({ preventScroll: true });
+}
+
+function reset() {
+    pending?.abort();
+    clearPhoto();
+    for (const turn of turns.value)
+        if (turn.picture) URL.revokeObjectURL(turn.picture);
+    receipt.value = false;
+    toolsOpen.value = false;
+    loading.value = false;
+    context = null;
+    draft.value = '';
+    turns.value = [];
+    input.value?.focus();
+}
+
+function edit(turn: Turn) {
+    const last = turns.value.at(-1);
+    if (last) last.needsPeriod = false;
+    draft.value = turn.question;
+    if (turn.file) attach(turn.file);
+    input.value?.focus();
+}
+
+function clearPhoto() {
+    if (preview.value) URL.revokeObjectURL(preview.value);
+    preview.value = '';
+    photo.value = undefined;
+    uploadError.value = '';
+}
+function attach(file?: File) {
+    if (!canReceive.value || !file || loading.value) return;
+    clearPhoto();
+    if (
+        !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+        file.size > 8 * 1024 * 1024
+    ) {
+        uploadError.value = 'Chọn ảnh JPG, PNG hoặc WebP tối đa 8 MB nhé.';
+        return;
+    }
+    toolsOpen.value = false;
+    receipt.value = true;
+    photo.value = file;
+    preview.value = URL.createObjectURL(file);
+    input.value?.focus();
+}
+function choosePhoto() {
+    attach(upload.value?.files?.[0]);
+    if (upload.value) upload.value.value = '';
+}
+function paste(e: ClipboardEvent) {
+    const file = e.clipboardData?.files?.[0];
+    if (
+        file &&
+        canReceive.value &&
+        !(e.target as HTMLElement)?.closest('dialog')
+    ) {
+        e.preventDefault();
+        attach(file);
+    }
+}
+function choose(tool: Action) {
+    toolsOpen.value = false;
+    if (tool === 'receipt_create' && ready.value) {
+        receipt.value = true;
+        input.value?.focus();
+        return;
+    }
+    turns.value.push({ question: titles[tool], draft: { tool, fields: {} } });
+    void showLatest();
+}
+
+async function showLatest() {
+    await nextTick();
+    const list = history.value;
+    const last = list?.lastElementChild;
+    if (list && last instanceof HTMLElement)
+        list.scrollTop = lastTurn.value?.draft
+            ? list.scrollHeight
+            : last.offsetTop - 12;
+}
+
+function clarify(turn: Turn, reply?: ReceiptReply) {
+    turn.clarification = reply;
+    if (turn === lastTurn.value) void showLatest();
+}
+
+async function send(value: string) {
+    const question =
+        value.trim() || (photo.value ? 'Lập phiếu nhập từ ảnh này.' : '');
+    if (
+        !ready.value ||
+        !question ||
+        loading.value ||
+        Array.from(question).length > 6000
+    )
+        return;
+    const reply = replying.value;
+    if (reply) {
+        loading.value = true;
+        const turn = lastTurn.value;
+        draft.value = '';
+        try {
+            await reply.respond(question);
+        } finally {
+            if (lastTurn.value === turn) {
+                loading.value = false;
+                void showLatest();
+            }
+        }
+        return;
+    }
+    const request = new AbortController();
+    pending = request;
+    loading.value = true;
+    draft.value = '';
+    const turn = ref<Turn>({
+        question,
+        picture: preview.value,
+        file: photo.value,
+    });
+    const form = new FormData();
+    form.append('question', question);
+    if (context && !receipt.value) form.append('context', context);
+    if (receipt.value) form.append('intent', 'receipt_create');
+    if (photo.value) form.append('image', photo.value);
+    preview.value = '';
+    photo.value = undefined;
+    receipt.value = false;
+    uploadError.value = '';
+    toolsOpen.value = false;
+    turns.value.push(turn.value);
+    void showLatest();
+    try {
+        const response = await fetch('/reports/ask', {
+            method: 'POST',
+            credentials: 'same-origin',
+            signal: request.signal,
+            headers: {
+                'X-XSRF-TOKEN': xsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+                Accept: 'application/json',
+            },
+            body: form,
+        });
+        const data = response.headers
+            .get('Content-Type')
+            ?.includes('application/json')
+            ? await response.json()
+            : null;
+        if (request.signal.aborted) return;
+        if (
+            response.ok &&
+            data?.kind === 'draft' &&
+            data.context &&
+            actions.value.includes(data.tool)
+        ) {
+            context = data.context;
+            turn.value.draft = { tool: data.tool, fields: data.fields };
+        } else if (
+            response.ok &&
+            data?.kind === 'operation' &&
+            data.context &&
+            data.task?.operation
+        ) {
+            context = data.context;
+            turn.value.operation = { title: data.title, task: data.task };
+        } else if (response.ok && data?.kind === 'lookup' && data.context) {
+            context = data.context;
+            turn.value.lookup = data;
+        } else if (
+            response.ok &&
+            data?.kind === 'chat' &&
+            data.message &&
+            data.context
+        ) {
+            context = data.context;
+            turn.value.message = data.message;
+            turn.value.suggestion = data.suggestion;
+            turn.value.copyable = data.copyable;
+            turn.value.needsPeriod = data.needs_period;
+        } else if (response.ok && data?.filters && data.context) {
+            context = data.context;
+            turn.value.answer = data;
+        } else if (response.status === 422) {
+            turn.value.error =
+                data?.errors?.image?.[0] ??
+                data?.errors?.question?.[0] ??
+                data?.errors?.context?.[0] ??
+                data?.errors?.base_url?.[0] ??
+                'Hãy kiểm tra lại câu hỏi.';
+        } else if (response.status === 413) {
+            turn.value.error =
+                'Ảnh vượt giới hạn tải lên của máy chủ. Bạn chọn ảnh nhỏ hơn nhé.';
+        } else if ([502, 503].includes(response.status)) {
+            turn.value.error = data?.message ?? 'Chưa kết nối được dịch vụ AI.';
+        } else if (
+            response.status === 401 ||
+            response.status === 419 ||
+            response.redirected
+        ) {
+            turn.value.error =
+                'Phiên đã hết hạn. Hãy tải lại trang và đăng nhập.';
+        } else if (response.status === 403 || response.status === 404) {
+            turn.value.error = 'Tài khoản này chưa được dùng trợ lý AI.';
+        } else if (response.status === 429) {
+            turn.value.error =
+                'Mình đang nhận nhiều yêu cầu. Bạn thử lại sau một phút nhé.';
+        } else {
+            turn.value.error =
+                'Mình chưa nhận được phản hồi. Bạn thử gửi lại nhé.';
+        }
+    } catch {
+        if (!request.signal.aborted)
+            turn.value.error =
+                'Mình chưa kết nối được CRM. Bạn kiểm tra mạng rồi thử lại nhé.';
+    } finally {
+        if (!request.signal.aborted) {
+            loading.value = false;
+            void showLatest();
+        }
+    }
+}
+
+function enter(event: KeyboardEvent) {
+    if (event.isComposing || event.shiftKey) return;
+    event.preventDefault();
+    void send(draft.value);
+}
+
+watch(ready, reset);
+onBeforeUnmount(() => {
+    pending?.abort();
+    clearPhoto();
+    for (const turn of turns.value)
+        if (turn.picture) URL.revokeObjectURL(turn.picture);
+});
+</script>
+
+<template>
+    <Teleport to="body">
+        <svg aria-hidden="true" width="0" height="0" class="absolute">
+            <symbol id="report-assistant-face" viewBox="0 0 48 48">
+                <path d="M24 16C22 7 15 5 9 7c2 7 7 11 15 9Z" fill="#91e6a7" />
+                <path
+                    d="M24 16C25 6 33 1 40 3c-1 9-8 14-16 13Z"
+                    fill="#d2f6a7"
+                />
+                <path
+                    d="M7 29c0-9 7-14 17-14s18 5 18 14c0 8-7 14-18 14-4 0-6-.4-8-1.4l-8.4 2.6 2-7A13 13 0 0 1 7 29Z"
+                    fill="white"
+                />
+                <path
+                    d="M17 26v3m14-3v3"
+                    stroke="#116644"
+                    stroke-width="3.4"
+                    stroke-linecap="round"
+                />
+                <path
+                    d="M20 33c2.8 2.6 5.2 2.6 8 0"
+                    stroke="#116644"
+                    stroke-width="2.2"
+                    fill="none"
+                    stroke-linecap="round"
+                />
+            </symbol>
+        </svg>
+        <button
+            v-show="!open"
+            ref="trigger"
+            type="button"
+            class="assistant-green fixed right-4 bottom-5 z-30 grid size-14 place-items-center rounded-full border-2 border-white shadow-[0_6px_22px_rgba(16,93,64,.27)] transition-transform motion-safe:hover:-translate-y-1 sm:right-6 sm:bottom-6 sm:size-[60px] print:hidden"
+            aria-label="Mở trợ lý AI"
+            :title="'Trò chuyện với ' + assistantName"
+            aria-controls="report-assistant"
+            :aria-expanded="open"
+            @click="toggle"
+        >
+            <svg class="size-10" aria-hidden="true">
+                <use href="#report-assistant-face" />
+            </svg>
+        </button>
+        <section
+            v-show="open"
+            id="report-assistant"
+            role="dialog"
+            aria-label="Trợ lý AI"
+            class="crm-pop fixed right-2 bottom-2 z-40 flex h-[min(652px,calc(100dvh-16px))] w-[min(412px,calc(100vw-16px))] origin-bottom-right flex-col overflow-hidden rounded-[22px] border border-border bg-canvas text-sm text-ink shadow-[0_16px_64px_rgba(9,45,33,0.24)] sm:right-6 sm:bottom-6 sm:max-h-[calc(100dvh-48px)] print:hidden"
+            @keydown.esc.stop="toggle"
+            @drop.prevent="attach($event.dataTransfer?.files?.[0])"
+            @dragover.prevent
+            @paste="paste"
+        >
+            <header
+                class="assistant-green flex shrink-0 items-center gap-2.5 px-4 py-3.5 text-white"
+            >
+                <svg class="size-10 shrink-0" aria-hidden="true">
+                    <use href="#report-assistant-face" />
+                </svg>
+                <div class="grow">
+                    <h2 class="text-base font-semibold">{{ assistantName }}</h2>
+                    <p class="text-xs text-emerald-50">
+                        {{
+                            ready
+                                ? 'Trợ lý AI · Nông Sản Số'
+                                : 'Chưa kết nối AI'
+                        }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="grid size-9 place-items-center rounded-full hover:bg-white/15"
+                    title="Bắt đầu cuộc trò chuyện mới"
+                    aria-label="Bắt đầu lại"
+                    @click="reset"
+                >
+                    <IconPlus class="size-5" />
+                </button>
+                <button
+                    type="button"
+                    class="grid size-9 place-items-center rounded-full hover:bg-white/15"
+                    title="Thu nhỏ"
+                    aria-label="Thu nhỏ"
+                    @click="toggle"
+                >
+                    <IconDown class="size-5" />
+                </button>
+            </header>
+            <div
+                ref="history"
+                role="log"
+                aria-label="Cuộc trò chuyện"
+                aria-live="polite"
+                class="relative min-h-0 grow space-y-5 overflow-y-auto overscroll-contain p-4"
+            >
+                <div
+                    v-if="!ready && !turns.length"
+                    class="mt-2 space-y-3 rounded-2xl border border-border bg-card p-5"
+                >
+                    <h3 class="text-base font-semibold">
+                        Kết nối {{ assistantName }} với AI
+                    </h3>
+                    <p
+                        v-if="page.props.auth.user?.is_owner"
+                        class="leading-relaxed text-ink-3"
+                    >
+                        Bạn nhập Base URL, API key và model trong Cài đặt để
+                        mình có thể trò chuyện và tra cứu dữ liệu CRM nhé.
+                    </p>
+                    <p v-else>
+                        Chủ CRM cần cấu hình dịch vụ AI để bắt đầu tra cứu.
+                    </p>
+                    <button
+                        v-if="page.props.auth.user?.is_owner"
+                        type="button"
+                        class="crm-btn crm-btn-primary"
+                        @click="run('ai_settings')"
+                    >
+                        Cấu hình AI <IconArrow />
+                    </button>
+                </div>
+                <div v-else-if="turns.length === 0" class="space-y-3 pt-2">
+                    <div class="mb-5 px-1">
+                        <h3 class="mb-1.5 text-lg font-semibold tracking-tight">
+                            Chào bạn, mình là {{ assistantName }}!
+                        </h3>
+                        <p class="leading-relaxed text-ink-3">
+                            Bạn muốn làm gì hôm nay?
+                            <template v-if="actions.length"
+                                >Mình chỉ lưu hoặc gửi sau khi bạn xem lại và
+                                xác nhận.</template
+                            >
+                        </p>
+                    </div>
+                    <button
+                        v-for="item in examples"
+                        :key="item.text"
+                        type="button"
+                        class="group flex min-h-15 w-full items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 text-left font-medium shadow-xs transition-colors hover:border-brand-line disabled:opacity-60"
+                        :disabled="loading || receipt || !!draft.trim()"
+                        @click="item.start()"
+                    >
+                        <span
+                            class="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-strong"
+                        >
+                            <component :is="item.icon" class="size-[18px]" />
+                        </span>
+                        <span class="grow">{{ item.text }}</span>
+                        <IconArrow
+                            class="text-ink-3 group-hover:text-brand-strong"
+                        />
+                    </button>
+                </div>
+                <div v-for="(turn, i) in turns" :key="i" class="space-y-3">
+                    <a
+                        v-if="turn.picture"
+                        class="ml-auto block w-fit"
+                        :href="turn.picture"
+                        target="_blank"
+                        rel="noopener"
+                        ><img
+                            class="max-h-32 max-w-44 rounded-xl object-contain"
+                            :src="turn.picture"
+                            alt="Ảnh lập phiếu"
+                    /></a>
+                    <p
+                        class="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-brand px-3.5 py-2.5 leading-relaxed wrap-anywhere whitespace-pre-wrap text-white"
+                    >
+                        {{ turn.question }}
+                    </p>
+                    <ReportAnswer v-if="turn.answer" :answer="turn.answer" />
+                    <AssistantDraft
+                        v-else-if="turn.draft"
+                        :draft="turn.draft"
+                        :active="
+                            i === turns.length - 1 &&
+                            !receipt &&
+                            !toolsOpen &&
+                            !turn.paused
+                        "
+                        :original="turn.question"
+                        :photo="turn.picture"
+                        @clarify="clarify(turn, $event)"
+                        @saved="showLatest"
+                        @run="run"
+                    />
+                    <AssistantOperation
+                        v-else-if="turn.operation"
+                        :task="turn.operation.task"
+                        :title="turn.operation.title"
+                        @run="run"
+                        @saved="saved(turn.operation.task.operation)"
+                    />
+                    <div
+                        v-else-if="turn.lookup"
+                        class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
+                    >
+                        <h3 class="font-semibold">{{ turn.lookup.title }}</h3>
+                        <p
+                            v-if="turn.lookup.resource === 'tasks'"
+                            class="leading-relaxed text-ink-3"
+                        >
+                            {{
+                                turn.lookup.rows.some((row) => row[3]?.read)
+                                    ? 'Bạn chọn nhóm bên dưới để mình mở danh sách cần xử lý nhé.'
+                                    : 'Hiện mình chưa thấy việc nào đang chờ trong các nhóm bên dưới.'
+                            }}
+                        </p>
+                        <p
+                            v-else-if="
+                                !turn.lookup.open && !turn.lookup.rows.length
+                            "
+                        >
+                            Mình chưa tìm thấy kết quả phù hợp trong phạm vi bạn
+                            được xem.
+                        </p>
+                        <div
+                            v-for="(row, j) in turn.lookup.rows"
+                            :key="j"
+                            class="border-t border-border pt-2 text-[13px] wrap-anywhere"
+                        >
+                            <button
+                                v-if="row[3]?.read"
+                                type="button"
+                                class="-my-2 flex min-h-10 w-full items-center justify-between gap-2 text-left font-semibold text-brand-strong hover:underline"
+                                :disabled="loading"
+                                @click="
+                                    lookup(
+                                        row[3].read,
+                                        undefined,
+                                        undefined,
+                                        row[0],
+                                    )
+                                "
+                            >
+                                {{ row[0] }}
+                                <span class="flex items-center gap-1"
+                                    >{{ row[1] }} <IconArrow class="size-4"
+                                /></span>
+                            </button>
+                            <a
+                                v-else-if="row[2]"
+                                :href="row[2]"
+                                target="_blank"
+                                rel="noopener"
+                                class="font-medium text-brand-strong"
+                                >{{ row[0] }} ↗</a
+                            >
+                            <span
+                                v-else-if="turn.lookup.resource === 'tasks'"
+                                class="flex justify-between text-ink-3"
+                            >
+                                {{ row[0] }} <span>{{ row[1] }}</span>
+                            </span>
+                            <span v-else class="font-medium">{{ row[0] }}</span>
+                            <p
+                                v-if="turn.lookup.resource !== 'tasks'"
+                                class="mt-0.5 whitespace-pre-line text-ink-3"
+                            >
+                                {{ row[1] }}
+                            </p>
+                            <div
+                                v-if="turn.lookup.resource !== 'tasks'"
+                                class="mt-1.5 flex flex-wrap gap-1.5"
+                            >
+                                <button
+                                    v-if="
+                                        turn.lookup.resource === 'receipts' ||
+                                        turn.lookup.resource.startsWith(
+                                            'receipts_',
+                                        )
+                                    "
+                                    type="button"
+                                    :disabled="loading"
+                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                    @click="
+                                        lookup(
+                                            'receipt_detail',
+                                            row[0].split(' · ')[0],
+                                            undefined,
+                                            'Chi tiết phiếu',
+                                        )
+                                    "
+                                >
+                                    Xem chi tiết
+                                </button>
+                                <button
+                                    v-if="turn.lookup.resource === 'customers'"
+                                    type="button"
+                                    :disabled="loading"
+                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                    @click="
+                                        lookup(
+                                            'customer_ledger',
+                                            row[0].split(' · ')[0],
+                                            undefined,
+                                            'Sổ công nợ',
+                                        )
+                                    "
+                                >
+                                    Xem sổ nợ
+                                </button>
+                                <button
+                                    v-for="(label, tool) in row[3]?.tools"
+                                    :key="tool"
+                                    type="button"
+                                    :disabled="loading"
+                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                    @click="run(tool, row[3]?.target, label)"
+                                >
+                                    {{ label }}
+                                </button>
+                            </div>
+                        </div>
+                        <p
+                            v-if="turn.lookup.rows.length === 20"
+                            class="text-xs text-ink-3"
+                        >
+                            Đang xem tối đa 20 dòng.
+                        </p>
+                        <a
+                            class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
+                            :href="turn.lookup.source"
+                            target="_blank"
+                            rel="noopener"
+                            >Mở trong CRM <IconArrow
+                        /></a>
+                    </div>
+                    <div
+                        v-else-if="turn.message"
+                        class="flex items-start gap-2"
+                    >
+                        <svg
+                            class="assistant-green size-7 shrink-0 rounded-full p-1"
+                            aria-hidden="true"
+                        >
+                            <use href="#report-assistant-face" />
+                        </svg>
+                        <div
+                            class="min-w-0 rounded-2xl rounded-tl-sm border border-border bg-card px-3.5 py-2.5 leading-relaxed wrap-anywhere"
+                        >
+                            <p class="whitespace-pre-wrap">
+                                <template
+                                    v-for="(part, n) in messageParts(
+                                        turn.message,
+                                        turn.copyable,
+                                    )"
+                                    :key="n"
+                                    ><strong
+                                        v-if="n % 2"
+                                        class="font-semibold"
+                                        >{{ part }}</strong
+                                    ><template v-else>{{
+                                        part
+                                    }}</template></template
+                                >
+                            </p>
+                            <button
+                                v-if="turn.suggestion"
+                                type="button"
+                                class="mt-2 flex items-center gap-1.5 rounded-lg bg-brand-tint px-2.5 py-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft disabled:opacity-50"
+                                :disabled="loading || receipt || !!draft.trim()"
+                                @click="startSuggestion(turn.suggestion)"
+                            >
+                                {{ turn.suggestion.label }}
+                                <IconArrow class="size-4 shrink-0" />
+                            </button>
+                            <button
+                                v-if="turn.copyable"
+                                type="button"
+                                class="mt-2 block py-1 text-[13px] font-semibold text-brand-strong"
+                                @click="copyMessage(turn)"
+                            >
+                                {{
+                                    turn.copyStatus === 'done'
+                                        ? 'Đã sao chép'
+                                        : 'Sao chép nội dung'
+                                }}
+                            </button>
+                            <p
+                                v-if="turn.copyStatus === 'manual'"
+                                role="status"
+                                class="text-xs text-ink-3"
+                            >
+                                Trình duyệt đang chặn sao chép. Bạn chọn phần
+                                nội dung ở trên rồi sao chép thủ công nhé.
+                            </p>
+                        </div>
+                    </div>
+                    <div
+                        v-else-if="turn.error"
+                        class="rounded-2xl rounded-tl-sm border border-border bg-card p-4 leading-relaxed"
+                    >
+                        <p>{{ turn.error }}</p>
+                        <button
+                            type="button"
+                            class="mt-2 flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
+                            @click="edit(turn)"
+                        >
+                            <IconEdit class="size-3.5" /> Sửa câu hỏi
+                        </button>
+                    </div>
+                    <p
+                        v-else
+                        class="flex items-center gap-2 py-2 text-[13px] text-ink-3"
+                        role="status"
+                    >
+                        <span
+                            aria-hidden="true"
+                            class="size-2 rounded-full bg-brand motion-safe:animate-pulse"
+                        ></span>
+                        {{ assistantName }} đang xử lý…
+                    </p>
+                </div>
+            </div>
+            <form
+                class="shrink-0 space-y-2.5 border-t border-border bg-card p-3"
+                @submit.prevent="send(draft)"
+            >
+                <p
+                    v-if="ready && !turns.length && !receipt && !toolsOpen"
+                    class="px-1 text-xs text-ink-3"
+                >
+                    AI nhận tin nhắn và tối đa 3 lượt chat gần nhất. Nhập mật
+                    khẩu và khóa riêng trong Công cụ.
+                </p>
+                <div
+                    v-if="followUps.length && !receipt && !toolsOpen"
+                    class="flex max-h-20 flex-wrap gap-1.5 overflow-auto"
+                >
+                    <button
+                        v-for="next in followUps"
+                        :key="next"
+                        type="button"
+                        class="rounded-full border border-brand-line bg-brand-tint px-2.5 py-1.5 text-xs font-medium text-brand-strong hover:bg-brand-soft"
+                        :disabled="loading || !!draft.trim()"
+                        @click="send(next)"
+                    >
+                        {{ next }}
+                    </button>
+                </div>
+                <input
+                    ref="upload"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    class="hidden"
+                    aria-label="Chọn ảnh lập phiếu"
+                    @change="choosePhoto"
+                />
+                <div v-if="toolsOpen && reading" class="space-y-2">
+                    <button
+                        type="button"
+                        class="text-sm font-semibold text-brand-strong"
+                        @click="reading = ''"
+                    >
+                        ← {{ reads[reading] }}
+                    </button>
+                    <input
+                        v-if="
+                            ![
+                                'dashboard',
+                                'stall_revenue',
+                                'overview_hub',
+                            ].includes(reading)
+                        "
+                        type="search"
+                        v-model="lookupQuery"
+                        placeholder="Tên hoặc mã nếu có"
+                        aria-label="Từ khóa tra cứu"
+                        maxlength="120"
+                        class="w-full rounded-lg border border-border bg-subtle px-3 py-2 text-sm"
+                        @keydown.enter.prevent="
+                            lookup(reading, lookupQuery, lookupPeriod)
+                        "
+                    />
+                    <select
+                        v-if="dated.includes(reading)"
+                        v-model="lookupPeriod"
+                        class="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                        aria-label="Kỳ tra cứu"
+                    >
+                        <option value="">7 ngày qua</option>
+                        <option value="today">Hôm nay</option>
+                        <option value="yesterday">Hôm qua</option>
+                        <option value="this_week">Tuần này</option>
+                        <option value="last_week">Tuần trước</option>
+                        <option value="this_month">Tháng này</option>
+                        <option value="last_month">Tháng trước</option>
+                    </select>
+                    <button
+                        type="button"
+                        class="w-full rounded-lg bg-brand-strong py-2.5 font-semibold text-white"
+                        @click="lookup(reading, lookupQuery, lookupPeriod)"
+                    >
+                        Tra cứu trong chat
+                    </button>
+                </div>
+                <div v-else-if="toolsOpen" class="space-y-2">
+                    <input
+                        type="search"
+                        v-model="search"
+                        placeholder="Tìm việc cần làm, ví dụ chốt ca…"
+                        aria-label="Tìm công cụ"
+                        class="w-full rounded-lg border border-border bg-subtle px-3 py-2 text-sm"
+                        @keydown.enter.prevent
+                    />
+                    <div
+                        class="grid max-h-[min(29dvh,250px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain"
+                    >
+                        <button
+                            v-for="action in actions.filter((a) =>
+                                fold(titles[a]).includes(fold(search)),
+                            )"
+                            :key="action"
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg border border-border p-2 text-left text-[13px] font-medium hover:bg-brand-tint"
+                            @click="choose(action)"
+                        >
+                            {{ titles[action] }}
+                        </button>
+                        <button
+                            v-for="[key, label] in visibleTools"
+                            :key="key"
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg border border-border p-2 text-left text-[13px] font-medium hover:bg-brand-tint"
+                            @click="run(key)"
+                        >
+                            {{ label }}
+                        </button>
+                        <p
+                            v-if="visibleReads.length"
+                            class="col-span-full mt-1.5 text-xs font-semibold text-ink-3"
+                        >
+                            Tra cứu và báo cáo
+                        </p>
+                        <button
+                            v-for="[key, label] in visibleReads"
+                            :key="'read-' + key"
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg bg-brand-tint p-2 text-left text-[13px] font-medium text-brand-strong"
+                            @click="chooseRead(key)"
+                        >
+                            {{ label }}
+                        </button>
+                    </div>
+                    <p
+                        v-if="menuError"
+                        role="alert"
+                        class="text-xs text-red-700"
+                    >
+                        {{ menuError }}
+                    </p>
+                    <p
+                        v-else-if="
+                            search &&
+                            !visibleTools.length &&
+                            !visibleReads.length &&
+                            !actions.some((a) =>
+                                fold(titles[a]).includes(fold(search)),
+                            )
+                        "
+                        class="text-xs text-ink-3"
+                    >
+                        Chưa có công cụ phù hợp với từ khóa và quyền hiện tại.
+                    </p>
+                </div>
+                <div
+                    v-if="receipt"
+                    class="flex items-start gap-2 rounded-xl bg-brand-tint p-2.5"
+                >
+                    <img
+                        v-if="preview"
+                        :src="preview"
+                        class="size-14 shrink-0 rounded-lg object-cover"
+                        alt="Ảnh đã chọn"
+                    />
+                    <div class="grow text-xs leading-relaxed">
+                        <p class="font-semibold text-brand-strong">
+                            Lập phiếu nhập · Chưa lưu
+                        </p>
+                        {{
+                            preview
+                                ? 'Khi gửi, AI sẽ đọc ảnh này và lời nhắn kèm theo.'
+                                : 'Dán tin nhắn Zalo, Telegram hoặc chọn ảnh. Khi gửi, AI sẽ đọc nội dung bạn chọn.'
+                        }}
+                    </div>
+                    <button
+                        type="button"
+                        aria-label="Hủy lập phiếu"
+                        @click="
+                            clearPhoto();
+                            receipt = false;
+                        "
+                    >
+                        <IconX />
+                    </button>
+                </div>
+                <p v-if="tooLong" role="alert" class="text-xs text-red-700">
+                    Tin nhắn dài hơn 6.000 ký tự. Bạn chia thành từng phần để
+                    mình đọc đủ các dòng nhé.
+                </p>
+                <p
+                    v-else-if="uploadError"
+                    role="alert"
+                    class="text-xs text-red-700"
+                >
+                    {{ uploadError }}
+                </p>
+                <div
+                    class="flex flex-wrap gap-x-3 gap-y-1 px-0.5 text-xs font-semibold text-brand-strong"
+                >
+                    <button
+                        v-if="
+                            lastTurn?.draft?.tool === 'receipt_create' &&
+                            (replying || lastTurn.paused) &&
+                            !receipt &&
+                            !toolsOpen
+                        "
+                        type="button"
+                        :disabled="loading"
+                        class="inline-flex items-center gap-1"
+                        @click="lastTurn.paused = !lastTurn.paused"
+                    >
+                        <IconArrow class="size-4" />{{
+                            replying ? 'Hỏi việc khác' : 'Bổ sung phiếu'
+                        }}
+                    </button>
+                    <button
+                        v-if="!receipt"
+                        type="button"
+                        class="inline-flex items-center gap-1"
+                        :disabled="loading"
+                        :aria-expanded="toolsOpen"
+                        @click="toolsOpen = !toolsOpen"
+                    >
+                        <IconLayers class="size-4" />Công cụ
+                    </button>
+                    <button
+                        v-if="
+                            ready &&
+                            canReceive &&
+                            !receipt &&
+                            !toolsOpen &&
+                            !replying
+                        "
+                        type="button"
+                        class="inline-flex items-center gap-1"
+                        :disabled="loading"
+                        @click="choose('receipt_create')"
+                    >
+                        <IconReceipt class="size-4" />Lập phiếu
+                    </button>
+                    <button
+                        v-if="canReceive"
+                        type="button"
+                        class="inline-flex items-center gap-1"
+                        :disabled="loading"
+                        @click="upload?.click()"
+                    >
+                        <IconImage class="size-4" />{{
+                            preview ? 'Đổi ảnh' : 'Chọn ảnh'
+                        }}
+                    </button>
+                </div>
+                <div
+                    v-if="ready && !toolsOpen"
+                    class="flex items-end gap-2 rounded-2xl border border-border bg-subtle p-2 focus-within:border-brand focus-within:bg-card focus-within:ring-2 focus-within:ring-brand-ring"
+                >
+                    <textarea
+                        ref="input"
+                        v-model="draft"
+                        rows="2"
+                        aria-label="Tin nhắn cho trợ lý"
+                        class="max-h-28 min-w-0 grow resize-none border-0 bg-transparent px-1.5 py-1 text-base leading-5 outline-none placeholder:text-ink-3 sm:text-sm"
+                        :placeholder="
+                            replying
+                                ? replying.placeholder
+                                : receipt
+                                  ? 'Dán tin nhắn hoặc ghi thêm vựa nhận…'
+                                  : turns.length
+                                    ? 'Nhắn tiếp cho ' + assistantName + '…'
+                                    : 'Hỏi ' + assistantName + '…'
+                        "
+                        @keydown.enter="enter"
+                    />
+                    <button
+                        type="submit"
+                        aria-label="Gửi câu hỏi"
+                        class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-45"
+                        :disabled="
+                            loading || tooLong || (!draft.trim() && !photo)
+                        "
+                    >
+                        <IconSend class="size-[18px]" />
+                    </button>
+                </div>
+            </form>
+        </section>
+    </Teleport>
+</template>
+
+<style scoped>
+.assistant-green {
+    background: linear-gradient(115deg, #10573f 0%, #0a8054 100%);
+}
+</style>

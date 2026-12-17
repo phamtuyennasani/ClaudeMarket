@@ -19,6 +19,7 @@ import {
     moneyShort,
     number,
     percent,
+    qty,
 } from '@/lib/format';
 import { IconChart } from '@/lib/icons';
 import { SLOT_OPTIONS } from '@/lib/shifts';
@@ -94,6 +95,7 @@ const props = defineProps<{
         by_product: {
             product_id: number;
             product_name: string;
+            orders_count?: number;
             base_unit: string;
             revenue: number;
             base_qty: number;
@@ -783,7 +785,16 @@ const customerRows = computed(() => {
                                     : productRows.slice(0, TOP)"
                                 :key="row.product_id"
                             >
-                                <td class="wrap">{{ row.product_name }}</td>
+                                <td class="wrap">
+                                    {{ row.product_name }}
+                                    <p
+                                        v-if="row.orders_count !== undefined"
+                                        class="mt-0.5 text-xs whitespace-nowrap text-ink-3"
+                                    >
+                                        {{ qty(row.base_qty, row.base_unit) }} ·
+                                        {{ number(row.orders_count) }} đơn
+                                    </p>
+                                </td>
                                 <td class="r">{{ money(row.revenue) }}</td>
                                 <td class="r">
                                     <span

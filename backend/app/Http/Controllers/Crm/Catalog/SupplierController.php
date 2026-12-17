@@ -5,13 +5,13 @@ namespace App\Http\Controllers\Crm\Catalog;
 use App\Http\Controllers\Crm\CrmController;
 use App\Models\Supplier;
 use App\Services\Activity;
+use App\Services\Crm\CatalogWriter;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\PayableService;
 use App\Support\VietText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -79,14 +79,9 @@ class SupplierController extends CrmController
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validated($request);
+        $data = CatalogWriter::supplierInput($request);
 
-        $supplier = DB::transaction(function () use ($data, $request): Supplier {
-            $supplier = Supplier::create(['code' => Supplier::nextCode()] + $data);
-            Activity::log(null, $this->user($request), 'supplier.created', $supplier, [], $supplier->code.', '.$supplier->name);
-
-            return $supplier;
-        });
+        $supplier = DB::transaction(fn () => CatalogWriter::createSupplier($this->user($request), $data));
 
         return back()->with('success', 'Đã thêm nhà cung cấp '.$supplier->name.'.');
     }
@@ -94,7 +89,7 @@ class SupplierController extends CrmController
     public function update(Request $request, Supplier $supplier): RedirectResponse
     {
         $before = $supplier->name;
-        $supplier->fill($this->validated($request, $supplier))->save();
+        $supplier->fill(CatalogWriter::supplierInput($request, $supplier))->save();
         Activity::log(null, $this->user($request), 'supplier.updated', $supplier, [], $supplier->code.', '.$supplier->name, $before, $supplier->name);
 
         return back()->with('success', 'Đã lưu nhà cung cấp '.$supplier->name.'.');
@@ -120,31 +115,5 @@ class SupplierController extends CrmController
         }
 
         return back()->with('success', ($active ? 'Đã mở lại nhà cung cấp ' : 'Đã ngừng nhà cung cấp ').$supplier->name.'.');
-    }
-
-    /** @return array{name: string, phone: string|null, address: string|null, note: string|null} */
-    private function validated(Request $request, ?Supplier $supplier = null): array
-    {
-        /** @var array{name: string, phone?: string|null, address?: string|null, note?: string|null} $data */
-        $data = $request->validate([
-            'name' => ['required', 'string', 'min:2', 'max:120'],
-            'phone' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+().\s-]{8,30}$/'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'note' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        $name = trim((string) preg_replace('/\s+/u', ' ', $data['name']));
-        $twin = Supplier::query()->where('search_name', VietText::fold($name))
-            ->when($supplier !== null, fn ($b) => $b->whereKeyNot($supplier->id))->first();
-        if ($twin !== null) {
-            throw ValidationException::withMessages(['name' => 'Đã có nhà cung cấp '.$twin->name.' ('.$twin->code.').']);
-        }
-
-        return [
-            'name' => $name,
-            'phone' => VietText::phone($data['phone'] ?? null),
-            'address' => $data['address'] ?? null,
-            'note' => $data['note'] ?? null,
-        ];
     }
 }

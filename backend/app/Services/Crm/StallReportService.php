@@ -8,6 +8,7 @@ use App\Enums\ShiftSlot;
 use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Sale;
+use App\Models\SaleLine;
 use App\Models\SaleReturn;
 use App\Models\Shift;
 use App\Models\ShiftExpense;
@@ -179,6 +180,31 @@ class StallReportService
         usort($acc, fn (array $a, array $b): int => [$b['revenue'], $a['product_name']] <=> [$a['revenue'], $b['product_name']]);
 
         return array_map(fn (array $row): array => ['base_qty' => Qty::num($row['base_qty'])] + $row, $acc);
+    }
+
+    /**
+     * Một đơn có thể mua cùng mặt hàng từ nhiều lô. Như perShift(), phiếu trả
+     * thay đổi lượng bán và doanh thu, không xóa đơn bán ban đầu khỏi số đơn.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return array<int, array{product_id: int, product_name: string, base_unit: string, revenue: int, base_qty: int|float|null, profit: int|null, missing_bao_price: int, orders_count: int}>
+     */
+    public function byProductWithOrders(array $shiftIds): array
+    {
+        $products = $this->byProduct($shiftIds);
+        if ($products === []) {
+            return [];
+        }
+        $orders = SaleLine::query()->toBase()
+            ->join('sales', 'sales.id', '=', 'sale_lines.sale_id')
+            ->whereIn('sales.shift_id', $shiftIds)
+            ->groupBy('sale_lines.product_id')
+            ->selectRaw('sale_lines.product_id, COUNT(DISTINCT sale_lines.sale_id) as order_total')
+            ->pluck('order_total', 'product_id');
+
+        return array_map(static fn (array $row): array => $row + [
+            'orders_count' => (int) $orders->get($row['product_id'], 0),
+        ], $products);
     }
 
     /**

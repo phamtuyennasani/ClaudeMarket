@@ -5,7 +5,10 @@ namespace App\Http\Controllers\Crm\System;
 use App\Http\Controllers\Crm\CrmController;
 use App\Http\Presenters\CrmPresent;
 use App\Services\Activity;
+use App\Services\Crm\OpenAiToolClient;
+use App\Services\Crm\ReportAiSettings;
 use App\Support\MarketSettings;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -16,13 +19,41 @@ class SettingsController extends CrmController
 {
     private const TIME = ['required', 'date_format:H:i'];
 
-    public function show(Request $request): Response
+    public function show(Request $request, ReportAiSettings $ai): Response
     {
         return Inertia::render('crm/settings/Index', [
             'settings' => self::present(MarketSettings::all()),
             'defaults' => self::present(MarketSettings::DEFAULTS),
             'account' => CrmPresent::account($this->user($request)),
+            'reportAi' => config('market.report_assistant') ? $ai->status() : null,
         ]);
+    }
+
+    public function ai(Request $request, ReportAiSettings $settings, OpenAiToolClient $client): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        abort_unless($request->isJson() && $request->expectsJson(), 406);
+        $input = $request->validate([
+            'base_url' => ['required', 'string', 'max:500'],
+            'model' => ['required', 'string', 'max:150', 'regex:/^[^\s\x00-\x1F]+$/u'],
+            'api_key' => ['nullable', 'string', 'max:4096'],
+            'save' => ['required', 'boolean'],
+        ]);
+        $candidate = $settings->candidate($input['base_url'], $input['model'], $input['api_key'] ?? null);
+        $client->test($this->user($request), $candidate);
+        if ($input['save']) {
+            $settings->save($candidate);
+        }
+
+        return response()->json($settings->status())->header('Cache-Control', 'private, no-store');
+    }
+
+    public function disconnectAi(ReportAiSettings $settings): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $settings->disconnect();
+
+        return response()->json($settings->status())->header('Cache-Control', 'private, no-store');
     }
 
     public function update(Request $request): RedirectResponse

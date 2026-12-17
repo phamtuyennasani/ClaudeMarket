@@ -14,6 +14,12 @@ return [
     |
     */
 
+    'report_ai' => [
+        'base_url' => env('AI_BASE_URL', 'https://platform.beeknoee.com/v1'),
+        'key' => env('AI_API_KEY'),
+        'model' => env('AI_MODEL', 'gpt-5.4-mini'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

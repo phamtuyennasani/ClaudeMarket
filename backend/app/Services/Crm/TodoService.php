@@ -213,7 +213,7 @@ class TodoService
      *
      * @return array<int, string>
      */
-    private function groupsFor(User $user): array
+    public function groupsFor(User $user): array
     {
         if (! CrmAccess::canView($user, 'receipts')) {
             return [];

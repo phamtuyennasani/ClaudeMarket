@@ -25,7 +25,12 @@ export type Auth = {
     sees_cost: boolean;
     stalls: StallOption[] | null;
     /** Chức năng bật, tắt theo .env của máy chủ. */
-    features: { wholesale_staff: boolean };
+    features: {
+        wholesale_staff: boolean;
+        assistant_name: string;
+        report_assistant: boolean;
+        report_ai_ready: boolean;
+    };
 };
 
 export type Nav = {

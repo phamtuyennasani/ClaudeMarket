@@ -1,0 +1,3628 @@
+{
+  "version": "2026-12-17",
+  "status": "design-only",
+  "tools": [
+    {
+      "name": "products_list",
+      "description": "Tra danh mục sản phẩm",
+      "group": "Danh mục",
+      "icon": "Package",
+      "mode": "read",
+      "access": {
+        "feature": "cat_products",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.catalog.products.index",
+      "detail": "Tra tên, đơn vị gốc và quy cách.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "product_create",
+      "description": "Thêm sản phẩm",
+      "group": "Danh mục",
+      "icon": "Plus",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_products",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.products.store",
+      "detail": "So trùng tên và kiểm tra hệ số từng quy cách.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "base_unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "packagings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "unit_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "base_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100000,
+                  "multipleOf": 0.001
+                }
+              },
+              "required": [
+                "label",
+                "unit_name",
+                "base_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name",
+          "base_unit",
+          "packagings"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "product_update",
+      "description": "Sửa sản phẩm",
+      "group": "Danh mục",
+      "icon": "Edit",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_products",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.products.update",
+      "detail": "Kiểm tra quy cách đã dùng. Không sửa dữ liệu lịch sử.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "base_unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "packagings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "unit_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "base_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 100000,
+                  "multipleOf": 0.001
+                }
+              },
+              "required": [
+                "label",
+                "unit_name",
+                "base_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "base_unit",
+          "packagings"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "product_stop",
+      "description": "Ngừng sản phẩm",
+      "group": "Danh mục",
+      "icon": "Package",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_products",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.products.stop",
+      "detail": "Giữ các chứng từ cũ của sản phẩm.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "product_reopen",
+      "description": "Mở lại sản phẩm",
+      "group": "Danh mục",
+      "icon": "Package",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_products",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.products.reopen",
+      "detail": "Dùng lại sản phẩm đã ngừng.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "product_delete",
+      "description": "Xóa sản phẩm",
+      "group": "Danh mục",
+      "icon": "Package",
+      "mode": "open",
+      "access": {
+        "feature": "cat_products",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.products.destroy",
+      "detail": "Chỉ xóa sản phẩm chưa sử dụng. Kiểm tra liên kết và xác nhận tại Danh mục.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.products.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "suppliers_list",
+      "description": "Danh sách nhà cung cấp",
+      "group": "Danh mục",
+      "icon": "Factory",
+      "mode": "read",
+      "access": {
+        "feature": "cat_suppliers",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.catalog.suppliers.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "supplier_create",
+      "description": "Thêm nhà cung cấp",
+      "group": "Danh mục",
+      "icon": "Factory",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_suppliers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.suppliers.store",
+      "detail": "Chọn ngay trên phiếu sau khi thêm.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "supplier_update",
+      "description": "Sửa nhà cung cấp",
+      "group": "Danh mục",
+      "icon": "Factory",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_suppliers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.suppliers.update",
+      "detail": "Đối chiếu tên và thông tin liên hệ.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "supplier_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "supplier_id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "supplier_stop",
+      "description": "Ngừng nhà cung cấp",
+      "group": "Danh mục",
+      "icon": "Factory",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_suppliers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.suppliers.stop",
+      "detail": "Giữ nguyên lịch sử công nợ.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "supplier_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "supplier_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "supplier_reopen",
+      "description": "Mở lại nhà cung cấp",
+      "group": "Danh mục",
+      "icon": "Factory",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_suppliers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.suppliers.reopen",
+      "detail": "Cho phép chọn lại trên phiếu nhập.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "supplier_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "supplier_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_extract",
+      "description": "Lập phiếu từ ảnh hoặc chat",
+      "group": "Phiếu nhập",
+      "icon": "Scan",
+      "mode": "prepare",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.create",
+      "detail": "Đọc ảnh hoặc đoạn chat do admin chọn. Chỉ trả các dòng dự kiến.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "source_ref"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "receipts_list",
+      "description": "Tra cứu phiếu nhập",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "read",
+      "access": {
+        "feature": "receipts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.receipts.index",
+      "detail": "Lọc theo vựa, mã phiếu hoặc trạng thái.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "receipt_show",
+      "description": "Chi tiết phiếu nhập",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "read",
+      "access": {
+        "feature": "receipts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.receipts.show",
+      "detail": "Xem nhà cung cấp, từng dòng, giá được phép và tình trạng.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "receipt_draft",
+      "description": "Tạo phiếu nháp",
+      "group": "Phiếu nhập",
+      "icon": "Plus",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.store",
+      "detail": "Kiểm tra các dòng hàng. Máy chủ chỉ lưu nháp sau xác nhận.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "receipt_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "supplier_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "packaging_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "unit_base_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000000,
+                  "multipleOf": 0.001
+                },
+                "expected_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000000,
+                  "multipleOf": 0.001
+                },
+                "default_sale_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "bao_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "cost_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "product_id",
+                "supplier_id",
+                "packaging_id",
+                "expected_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "stall_id",
+          "receipt_date",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_update",
+      "description": "Sửa phiếu nhập",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.update",
+      "detail": "Kiểm tra trạng thái, vựa và phiên bản trước khi lưu.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "receipt_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "product_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "supplier_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "packaging_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "unit_base_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000000,
+                  "multipleOf": 0.001
+                },
+                "expected_qty": {
+                  "type": "number",
+                  "minimum": 0.001,
+                  "maximum": 1000000,
+                  "multipleOf": 0.001
+                },
+                "default_sale_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "bao_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "cost_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "product_id",
+                "supplier_id",
+                "packaging_id",
+                "expected_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "receipt_id",
+          "stall_id",
+          "receipt_date",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_send",
+      "description": "Gửi phiếu cho vựa",
+      "group": "Phiếu nhập",
+      "icon": "Send",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.update",
+      "detail": "Đọc lại bản nháp đã lưu, kiểm tra số lượng và xác nhận vựa nhận.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_cancel",
+      "description": "Hủy phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.cancel",
+      "detail": "Phiếu đã gửi cần lý do hủy. Giữ chứng từ trong lịch sử.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_overdue",
+      "description": "Phiếu quá hạn giá cho lái",
+      "group": "Phiếu nhập",
+      "icon": "Clock",
+      "mode": "read",
+      "access": {
+        "feature": "receipts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.receipts.index",
+      "detail": "Kiểm tra mốc báo giá của từng vựa.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "receipt_receive",
+      "description": "Nhận hàng thay vựa",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.receive",
+      "detail": "Đối chiếu số thực nhận từng dòng và tác động lên lô trước khi ghi kho.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "received_qty": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000,
+                  "multipleOf": 0.001
+                }
+              },
+              "required": [
+                "line_id",
+                "received_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "receipt_id",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_short",
+      "description": "Xác nhận nhận thiếu",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.confirm-short",
+      "detail": "Chỉ với phiếu nhận thiếu. Nêu các dòng không về hàng trước khi xác nhận.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "delete_line_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_prices",
+      "description": "Cập nhật giá trên phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.prices",
+      "detail": "Giá vốn cần quyền riêng. Kiểm tra dòng đã nhận và khoản đã trả.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "default_sale_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "bao_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                },
+                "cost_price": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000
+                }
+              },
+              "required": [
+                "line_id"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "receipt_id",
+          "lines"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_complete",
+      "description": "Hoàn tất phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.complete",
+      "detail": "Kiểm tra trạng thái, điều kiện về giá và các thay đổi bị khóa sau khi hoàn tất.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "receipt_remove_line",
+      "description": "Xóa dòng không về hàng",
+      "group": "Phiếu nhập",
+      "icon": "Receipt",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.receipts.lines.destroy",
+      "detail": "Dòng thực nhận bằng 0. Phiếu phải còn ít nhất một dòng.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "line_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "line_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "expense_add",
+      "description": "Thêm chi phí phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Coins",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": true
+      },
+      "route": "crm.receipts.expenses.store",
+      "detail": "Ghi chi phí phát sinh theo phiếu chưa hủy.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "receipt_id",
+          "kind",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "expense_edit",
+      "description": "Sửa chi phí phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Coins",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": true
+      },
+      "route": "crm.receipts.expenses.update",
+      "detail": "So sánh nội dung và số tiền trước và sau.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expense_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "kind",
+          "amount",
+          "expense_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "expense_delete",
+      "description": "Xóa chi phí phiếu",
+      "group": "Phiếu nhập",
+      "icon": "Coins",
+      "mode": "confirm",
+      "access": {
+        "feature": "receipts",
+        "level": "act",
+        "cost": true
+      },
+      "route": "crm.receipts.expenses.destroy",
+      "detail": "Xác nhận đúng khoản chi và phiếu.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expense_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "receipt_id",
+          "expense_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "customers_list",
+      "description": "Danh sách khách của vựa",
+      "group": "Công nợ",
+      "icon": "Users",
+      "mode": "read",
+      "access": {
+        "feature": "customers",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.customers.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "receivables",
+      "description": "Tổng nợ khách hàng",
+      "group": "Công nợ",
+      "icon": "Users",
+      "mode": "read",
+      "access": {
+        "feature": "customers",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.customers.index",
+      "detail": "Xếp theo số còn nợ, tách đúng khách của từng vựa.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "customer_ledger",
+      "description": "Sổ nợ từng khách",
+      "group": "Công nợ",
+      "icon": "Users",
+      "mode": "read",
+      "access": {
+        "feature": "customers",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.customers.show",
+      "detail": "Chỉ xem ghi nợ và đã thu. Thu nợ thuộc app vựa.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "customer_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "customer_create",
+      "description": "Thêm khách sỉ",
+      "group": "Công nợ",
+      "icon": "Users",
+      "mode": "confirm",
+      "access": {
+        "feature": "customers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.customers.store",
+      "detail": "Chọn đúng vựa. Không ghi nợ đầu kỳ.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "stall_id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "customer_update",
+      "description": "Sửa khách sỉ",
+      "group": "Công nợ",
+      "icon": "Users",
+      "mode": "confirm",
+      "access": {
+        "feature": "customers",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.customers.update",
+      "detail": "Không thay đổi số dư hoặc chuyển nợ sang vựa khác.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 30
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customer_id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "payables",
+      "description": "Công nợ nhà cung cấp",
+      "group": "Công nợ",
+      "icon": "Wallet",
+      "mode": "read",
+      "access": {
+        "feature": "payables",
+        "level": "view",
+        "cost": true
+      },
+      "route": "crm.payables.index",
+      "detail": "Tách khoản đủ giá vốn và khoản đang chờ giá.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "supplier_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tab": {
+            "type": "string",
+            "enum": [
+              "unpaid",
+              "paid",
+              "all"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "payable_paid",
+      "description": "Đánh dấu đã trả",
+      "group": "Công nợ",
+      "icon": "Wallet",
+      "mode": "confirm",
+      "access": {
+        "feature": "payables",
+        "level": "act",
+        "cost": true
+      },
+      "route": "crm.payables.pay",
+      "detail": "Ghi nhận khoản đã trả đủ theo phiếu và nhà cung cấp. Không chuyển tiền.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "receipt_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "supplier_id": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "receipt_id",
+                "supplier_id"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "payment_method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "transfer"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "items",
+          "paid_on",
+          "payment_method"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "payable_unmark",
+      "description": "Bỏ đánh dấu đã trả",
+      "group": "Công nợ",
+      "icon": "Wallet",
+      "mode": "confirm",
+      "access": {
+        "feature": "payables",
+        "level": "act",
+        "cost": true
+      },
+      "route": "crm.payables.unmark",
+      "detail": "Cần lý do. Khoản trở lại danh sách chưa trả.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "payment_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "stock_lookup",
+      "description": "Tồn kho theo vựa và lô",
+      "group": "Kho",
+      "icon": "Layers",
+      "mode": "read",
+      "access": {
+        "feature": "stock",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.stock.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "stock_aging",
+      "description": "Lô hàng tồn lâu",
+      "group": "Kho",
+      "icon": "Layers",
+      "mode": "read",
+      "access": {
+        "feature": "stock",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.stock.index",
+      "detail": "Xếp lô còn hàng theo ngày nhận.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "stock_closed",
+      "description": "Lô đã hết hàng",
+      "group": "Kho",
+      "icon": "Layers",
+      "mode": "read",
+      "access": {
+        "feature": "stock",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.stock.closed",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "lot_price",
+      "description": "Đổi giá bán mặc định",
+      "group": "Kho",
+      "icon": "Tag",
+      "mode": "confirm",
+      "access": {
+        "feature": "stock",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.stock.default-price",
+      "detail": "Đổi giá cho giao dịch sau, giữ giá của đơn đã bán.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lot_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "default_sale_price": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "lot_id",
+          "default_sale_price"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "adjustments",
+      "description": "Lịch sử điều chỉnh tồn",
+      "group": "Kho",
+      "icon": "Layers",
+      "mode": "read",
+      "access": {
+        "feature": "adjustments",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.adjustments.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "adjust_stock",
+      "description": "Điều chỉnh tồn theo lô",
+      "group": "Kho",
+      "icon": "Sliders",
+      "mode": "confirm",
+      "access": {
+        "feature": "adjustments",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.adjustments.store",
+      "detail": "Chênh lệch tính theo quy cách nhập. Chặn tồn âm, phiếu đã hoàn tất hoặc khoản đã trả.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lot_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "delta": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "multipleOf": 0.001,
+            "not": {
+              "const": 0
+            }
+          },
+          "note": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "lot_id",
+          "delta",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "sales_summary",
+      "description": "Doanh số và số đơn",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.stall-revenue",
+      "detail": "Xem doanh thu, số đơn và lượng bán trong kỳ.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "sales_stalls",
+      "description": "Doanh thu từng vựa",
+      "group": "Báo cáo",
+      "icon": "Store",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.stall-revenue",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "sales_trend",
+      "description": "Doanh thu 7 ngày qua",
+      "group": "Báo cáo",
+      "icon": "Trending",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.stall-revenue",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "product_ranking",
+      "description": "Sản phẩm bán chạy",
+      "group": "Báo cáo",
+      "icon": "Package",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.stall-revenue",
+      "detail": "Theo doanh thu hoặc lượng bán cùng đơn vị.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          },
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "revenue",
+              "base_qty"
+            ]
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "lot_profit",
+      "description": "Lợi nhuận theo lô",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.lot-profit",
+      "detail": "Quyền báo cáo vựa. Ghi rõ lô chưa có giá cho lái.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          },
+          "product_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "shrinkage",
+      "description": "Hao hụt theo vựa",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "reports_stall",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.reports.shrinkage",
+      "detail": "Theo số kiểm đếm khi chốt ca.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "hub_profit",
+      "description": "Lợi nhuận thương lái",
+      "group": "Báo cáo",
+      "icon": "Trending",
+      "mode": "read",
+      "access": {
+        "feature": "reports_hub",
+        "level": "view",
+        "cost": true
+      },
+      "route": "crm.reports.hub-profit",
+      "detail": "Tính theo ngày nhận hàng.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "overview",
+      "description": "Tổng quan kinh doanh",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "sections",
+        "level": "sections",
+        "cost": false
+      },
+      "route": "crm.dashboard",
+      "detail": "Chỉ tổng hợp các khối người dùng được xem.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "hub_overview",
+      "description": "Tổng quan thương lái",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "sections",
+        "level": "sections",
+        "cost": false
+      },
+      "route": "crm.overview.hub",
+      "detail": "Cần reports_hub hoặc receipts. Tách phần được xem giá vốn.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "supplier_overview",
+      "description": "Tổng quan nhà cung cấp",
+      "group": "Báo cáo",
+      "icon": "Chart",
+      "mode": "read",
+      "access": {
+        "feature": "payables",
+        "level": "view",
+        "cost": true
+      },
+      "route": "crm.overview.suppliers",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "sales_list",
+      "description": "Tra đơn bán",
+      "group": "Đơn và ca",
+      "icon": "Receipt",
+      "mode": "read",
+      "access": {
+        "feature": "sales",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.sales.index",
+      "detail": "CRM chỉ xem đơn của vựa.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "returns_list",
+      "description": "Tra khách trả hàng",
+      "group": "Đơn và ca",
+      "icon": "Undo",
+      "mode": "read",
+      "access": {
+        "feature": "sales",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.returns.index",
+      "detail": "CRM chỉ xem phiếu trả.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "tasks",
+      "description": "Việc cần xử lý",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "read",
+      "access": {
+        "feature": "sections",
+        "level": "sections",
+        "cost": false
+      },
+      "route": "crm.dashboard",
+      "detail": "Chỉ cộng nhóm ca và phiếu có quyền xem.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "shifts_due",
+      "description": "Ca đến hạn chưa chốt",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "read",
+      "access": {
+        "feature": "shifts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.shifts.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "shifts_pending",
+      "description": "Ca chờ xác nhận",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "read",
+      "access": {
+        "feature": "shifts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.shifts.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "full",
+              "morning",
+              "night"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "shift_detail",
+      "description": "Chi tiết ca",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "read",
+      "access": {
+        "feature": "shifts",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.shifts.show",
+      "detail": "Xem chi phí, số đơn, tiền phải nộp và tiền đã nhận.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shift_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "shift_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "shift_confirm",
+      "description": "Xác nhận tiền nộp ca",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "confirm",
+      "access": {
+        "feature": "shifts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.shifts.confirm",
+      "detail": "Đối chiếu tiền thực nhận, hiện chênh lệch. Không thể bỏ xác nhận.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shift_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "received_amount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999999999
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "shift_id",
+          "received_amount"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "shift_close",
+      "description": "Chốt ca thay vựa",
+      "group": "Đơn và ca",
+      "icon": "Clock",
+      "mode": "confirm",
+      "access": {
+        "feature": "shifts",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.shifts.close",
+      "detail": "Yêu cầu kiểm đếm, đối chiếu tồn, hao hụt và chi phí. Không suy đoán số đếm.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shift_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lot_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "book_qty": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "multipleOf": 0.001
+                },
+                "counted_qty": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "multipleOf": 0.001
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "lot_id",
+                "book_qty",
+                "counted_qty"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 1000
+          },
+          "expenses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "loading",
+                    "freight",
+                    "wage",
+                    "other"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999999999999
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "kind",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "shift_id",
+          "lines",
+          "expenses"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "stalls_list",
+      "description": "Danh sách vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "Store",
+      "mode": "read",
+      "access": {
+        "feature": "cat_stalls",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.catalog.stalls.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "stall_create",
+      "description": "Thêm vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "Store",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_stalls",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.stalls.store",
+      "detail": "Kiểm tra phạm vi vựa và trạng thái hoạt động. Thông tin ngân hàng nhập tại CRM.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "shift_mode": {
+            "type": "string",
+            "enum": [
+              "one",
+              "two"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "stall_update",
+      "description": "Sửa vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "Store",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_stalls",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.stalls.update",
+      "detail": "Kiểm tra phạm vi vựa và trạng thái hoạt động. Thông tin ngân hàng nhập tại CRM.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "shift_mode": {
+            "type": "string",
+            "enum": [
+              "one",
+              "two"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "stall_id",
+          "code",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "stall_stop",
+      "description": "Ngừng vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "Store",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_stalls",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.stalls.stop",
+      "detail": "Kiểm tra phạm vi vựa và trạng thái hoạt động. Thông tin ngân hàng nhập tại CRM.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "stall_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "stall_reopen",
+      "description": "Mở lại vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "Store",
+      "mode": "confirm",
+      "access": {
+        "feature": "cat_stalls",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.stalls.reopen",
+      "detail": "Kiểm tra phạm vi vựa và trạng thái hoạt động. Thông tin ngân hàng nhập tại CRM.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "stall_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "staff_list",
+      "description": "Nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "read",
+      "access": {
+        "feature": "cat_staff",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.index",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "staff_create",
+      "description": "Thêm nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "open",
+      "access": {
+        "feature": "cat_staff",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.store",
+      "detail": "Xác minh đúng tài khoản ở trang nhân viên. Không nhập mật khẩu vào chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "stall_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.staff.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "staff_update",
+      "description": "Sửa nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "open",
+      "access": {
+        "feature": "cat_staff",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.update",
+      "detail": "Xác minh đúng tài khoản ở trang nhân viên. Không nhập mật khẩu vào chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "staff_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.staff.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "staff_password",
+      "description": "Đặt lại mật khẩu nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "open",
+      "access": {
+        "feature": "cat_staff",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.password",
+      "detail": "Xác minh đúng tài khoản ở trang nhân viên. Không nhập mật khẩu vào chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "staff_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.staff.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "staff_lock",
+      "description": "Khóa nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "open",
+      "access": {
+        "feature": "cat_staff",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.lock",
+      "detail": "Xác minh đúng tài khoản ở trang nhân viên. Không nhập mật khẩu vào chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "staff_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.staff.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "staff_unlock",
+      "description": "Mở khóa nhân viên vựa",
+      "group": "Vựa và nhân sự",
+      "icon": "User",
+      "mode": "open",
+      "access": {
+        "feature": "cat_staff",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.catalog.staff.unlock",
+      "detail": "Xác minh đúng tài khoản ở trang nhân viên. Không nhập mật khẩu vào chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staff_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "staff_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.catalog.staff.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "inbox",
+      "description": "Thông báo của tôi",
+      "group": "Hệ thống",
+      "icon": "Bell",
+      "mode": "read",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.notifications.index",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false,
+      "viewerDemo": true
+    },
+    {
+      "name": "announcement_history",
+      "description": "Thông báo đã gửi",
+      "group": "Hệ thống",
+      "icon": "Bell",
+      "mode": "read",
+      "access": {
+        "feature": "notifications",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.notifications.index",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "read_notification",
+      "description": "Đánh dấu đã đọc",
+      "group": "Hệ thống",
+      "icon": "Bell",
+      "mode": "confirm",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.notifications.read",
+      "detail": "Chỉ được chọn thông báo của chính mình.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "notification_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "notification_id"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "read_all",
+      "description": "Đọc tất cả thông báo",
+      "group": "Hệ thống",
+      "icon": "Bell",
+      "mode": "confirm",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.notifications.read-all",
+      "detail": "Xác nhận số thông báo sẽ đánh dấu.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "announce",
+      "description": "Gửi thông báo cho vựa",
+      "group": "Hệ thống",
+      "icon": "Bell",
+      "mode": "confirm",
+      "access": {
+        "feature": "notifications",
+        "level": "act",
+        "cost": false
+      },
+      "route": "crm.announcements.store",
+      "detail": "Liệt kê vựa và người nhận trong phạm vi trước khi bấm gửi.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 150
+          },
+          "body": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2000
+          },
+          "stall_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "stall_ids"
+        ],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": true
+    },
+    {
+      "name": "activity",
+      "description": "Nhật ký thao tác",
+      "group": "Hệ thống",
+      "icon": "History",
+      "mode": "read",
+      "access": {
+        "feature": "activity",
+        "level": "view",
+        "cost": false
+      },
+      "route": "crm.activity.index",
+      "detail": "Xem các thay đổi trong phiên mẫu.",
+      "demo": true,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "stall_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "requiresConfirmation": false
+    },
+    {
+      "name": "account",
+      "description": "Hồ sơ cá nhân",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.account.show",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.account.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "account_edit",
+      "description": "Cập nhật tài khoản",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.account.update",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.account.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "password",
+      "description": "Đổi mật khẩu của tôi",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.account.password",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.account.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "preferences",
+      "description": "Tùy chọn hướng dẫn",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.tours.auto",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.account.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "devices",
+      "description": "Thiết bị nhận thông báo",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.push-installations.update",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.notifications.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "devices_disable",
+      "description": "Tắt thông báo thiết bị",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "self",
+        "level": "self",
+        "cost": false
+      },
+      "route": "crm.push-installations.destroy",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.notifications.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "settings",
+      "description": "Xem thiết lập hệ thống",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.settings.show",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.settings.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "settings_edit",
+      "description": "Đổi thiết lập hệ thống",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.settings.update",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.settings.show",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "bank_log",
+      "description": "Đối soát giao dịch ngân hàng",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.transfers.index",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.transfers.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "bank_key",
+      "description": "Tạo khóa kết nối ngân hàng",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.transfers.key",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.transfers.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "bank_disable",
+      "description": "Tắt kết nối ngân hàng",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.transfers.key.destroy",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.transfers.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team",
+      "description": "Nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.index",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_create",
+      "description": "Thêm nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.store",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_edit",
+      "description": "Sửa nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.update",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_password",
+      "description": "Đặt lại mật khẩu nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.password",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_lock",
+      "description": "Khóa nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.lock",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_unlock",
+      "description": "Mở khóa nhân viên thương lái",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.unlock",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.index",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_access",
+      "description": "Xem phân quyền",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.permissions.edit",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.permissions.edit",
+      "requiresConfirmation": false
+    },
+    {
+      "name": "team_authorize",
+      "description": "Cập nhật phân quyền",
+      "group": "Hệ thống",
+      "icon": "Shield",
+      "mode": "open",
+      "access": {
+        "feature": "owner",
+        "level": "owner",
+        "cost": false
+      },
+      "route": "crm.team.permissions.update",
+      "detail": "Mở trang CRM sau kiểm tra quyền. Không đọc mật khẩu, khóa hay dữ liệu xác thực qua chat.",
+      "demo": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "member_id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "member_id"
+        ],
+        "additionalProperties": false
+      },
+      "view": "crm.team.permissions.edit",
+      "requiresConfirmation": false
+    }
+  ]
+}

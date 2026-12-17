@@ -1,0 +1,42 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "app-sap-web",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd app_sap && flutter build web --release --no-pub && cd build/web && python3 -m http.server 5310 --bind 127.0.0.1"
+      ],
+      "port": 5310
+    },
+    {
+      "name": "backend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && php artisan serve --host=127.0.0.1 --port=8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "backend-8010",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && php artisan serve --host=127.0.0.1 --port=8010"
+      ],
+      "port": 8010
+    },
+    {
+      "name": "app-sap-web-5312",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd app_sap && flutter build web --release --no-pub && cd build/web && python3 -m http.server 5312 --bind 127.0.0.1"
+      ],
+      "port": 5312,
+      "autoPort": false
+    }
+  ]
+}

@@ -64,7 +64,9 @@ class ReportController extends CrmController
         return Inertia::render('crm/reports/StallRevenue', [
             // Tiền thực tế và lợi nhuận vựa sau phát sinh (net_collected, net_profit) tính sẵn trong summarize, như Tổng quan.
             'report' => $this->stallReports->summarize($shifts, $from, $to) + [
-                'by_product' => $this->stallReports->byProduct($ids),
+                'by_product' => config('market.report_assistant')
+                    ? $this->stallReports->byProductWithOrders($ids)
+                    : $this->stallReports->byProduct($ids),
                 'by_customer' => $this->stallReports->byCustomer($ids),
                 'expenses_by_kind' => $this->stallReports->expensesByKind($ids),
                 // Ca chưa chốt chưa có chi phí phát sinh: trang ghi chú để không hiểu nhầm số đã là số cuối.
