@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Http\Responses\MamStream;
 use App\Models\BusinessMemory;
-use App\Models\ReceiptMemory;
 use App\Services\Crm\AssistantActions;
 use App\Services\Crm\AssistantAnalysis;
 use App\Services\Crm\AssistantBusinessMemory;
@@ -19,15 +19,17 @@ use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\ReportAssistant;
 use App\Services\ProductImage;
 use App\Support\MarketTime;
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class ReportAssistantController extends CrmController
 {
-    public function __invoke(Request $request, ReportAssistant $assistant): JsonResponse
+    public function __invoke(Request $request, ReportAssistant $assistant): JsonResponse|StreamedResponse
     {
         abort_unless(config('market.report_assistant'), 404);
         $input = $request->validate([
@@ -49,9 +51,13 @@ final class ReportAssistantController extends CrmController
             AssistantTools::authorize($user, 'receipt_create');
         }
         $image = isset($input['image']) ? $this->image($input['image']) : null;
-        $answer = $assistant->answer($user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt);
+        $answer = static fn (?Closure $progress = null) => $assistant->answer(
+            $user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt, $progress,
+        );
 
-        return $this->result($answer);
+        return $request->header('X-Mam-Stream') === '1'
+            ? MamStream::make($answer, $image !== null)
+            : $this->result($answer());
     }
 
     public function options(Request $request): JsonResponse
@@ -122,12 +128,12 @@ final class ReportAssistantController extends CrmController
         abort_unless($user->isOwner(), 403);
         AssistantTools::authorize($user, 'receipt_create');
         abort_unless($request->isJson() && $request->expectsJson(), 406);
-        $data = $request->validate(['id' => ['required', 'integer'], 'revision' => ['required', 'integer'], 'confirmed' => ['required', 'accepted']]);
-        abort_unless($data['confirmed'] === true, 422);
-        $deleted = ReceiptMemory::query()->where('user_id', $user->id)->whereKey($data['id'])->where('revision', $data['revision'])->delete();
-        if (! $deleted) {
-            throw ValidationException::withMessages(['memory' => 'Mục này đã thay đổi. Bạn mở lại danh sách để kiểm tra nhé.']);
-        }
+        $data = $request->validate([
+            'id' => ['required', 'integer'], 'revision' => ['required', 'integer'],
+            'token' => ['required', 'string', 'max:16384'], 'confirmed' => ['required', 'accepted'],
+        ], ['token.required' => 'Bạn tải lại danh sách và xem lại mục muốn quên nhé.']);
+        abort_unless($data['confirmed'] === true && array_diff(array_keys($request->all()), array_keys($data)) === [], 422);
+        AssistantReceiptMemory::forget($user, (int) $data['id'], (int) $data['revision'], $data['token']);
 
         return $this->result(['forgotten' => true]);
     }

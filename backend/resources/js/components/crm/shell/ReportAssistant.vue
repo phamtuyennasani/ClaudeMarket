@@ -38,6 +38,7 @@ import {
     IconClock,
 } from '@/lib/icons';
 import { xsrfToken } from '@/lib/push';
+import { readMamResponse } from './mamStream';
 
 type Suggestion =
     | { kind: 'lookup' | 'operation'; key: string; label: string }
@@ -63,6 +64,8 @@ type ReadResult = Lookup | Analysis | ({ kind: 'report' } & SalesAnswer);
 type Turn = {
     question: string;
     activity?: 'reply' | 'search' | 'analyze';
+    progress?: string;
+    step?: number;
     applied?: string[];
     investigation?: Investigation;
     memory?: MemoryReply;
@@ -655,17 +658,24 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
     turns.value.push(turn.value);
     void showLatest();
     try {
-        const response = await fetch('/reports/ask', {
+        const incoming = await fetch('/reports/ask', {
             method: 'POST',
             credentials: 'same-origin',
             signal: request.signal,
             headers: {
                 'X-XSRF-TOKEN': xsrfToken(),
+                'X-Mam-Stream': '1',
                 'X-Requested-With': 'XMLHttpRequest',
                 Accept: 'application/json',
             },
             body: form,
         });
+        const response = await readMamResponse(incoming, (label, step) => {
+            if (request.signal.aborted) return;
+            turn.value.progress = label;
+            turn.value.step = step;
+        });
+        if (request.signal.aborted) return;
         const data = response.headers
             .get('Content-Type')
             ?.includes('application/json')
@@ -807,13 +817,7 @@ onBeforeUnmount(() => {
                 <div class="grow">
                     <h2 class="text-base font-semibold">
                         {{ assistantName
-                        }}{{
-                            v21
-                                ? ' 2.1'
-                                : page.props.auth.features.mam_v2
-                                  ? ' 2.0'
-                                  : ''
-                        }}
+                        }}{{ page.props.auth.features.mam_v3 ? ' 3.0' : '' }}
                     </h2>
                     <p class="text-xs text-emerald-50">
                         {{
@@ -885,7 +889,6 @@ onBeforeUnmount(() => {
                             <template
                                 v-if="
                                     actions.length &&
-                                    page.props.auth.features.mam_v2 &&
                                     !page.props.auth.user?.is_owner
                                 "
                                 >Bạn có thể soạn và xem trước. Chỉ chủ CRM được
@@ -1290,12 +1293,19 @@ onBeforeUnmount(() => {
                         <span class="wrap-anywhere">
                             {{ assistantName }}
                             {{
-                                turn.activity === 'analyze'
+                                turn.progress ??
+                                (turn.activity === 'analyze'
                                     ? 'đang đối chiếu số liệu'
                                     : turn.activity === 'search'
                                       ? 'đang tìm kiếm cho bạn'
-                                      : 'đang trả lời'
+                                      : 'đang trả lời')
                             }}
+                            <span
+                                v-if="turn.step"
+                                class="ml-1 inline-flex items-center rounded-md bg-brand-soft px-1.5 py-0.5 text-xs font-medium text-brand-strong"
+                            >
+                                Bước {{ turn.step }}
+                            </span>
                         </span>
                         <span aria-hidden="true" class="mam-dots flex gap-1">
                             <span

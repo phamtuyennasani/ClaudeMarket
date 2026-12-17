@@ -9,6 +9,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -256,13 +257,48 @@ final class AssistantReceiptMemory
             ->latest('updated_at')->orderByDesc('id')->paginate(20, page: $page);
         $rows = [];
         foreach ($result->items() as $row) {
-            $rows[] = [
-                'id' => $row->id, 'revision' => $row->revision, 'kind' => self::LABELS[$row->kind],
-                'alias' => $row->alias, 'context' => $row->context,
-                'target' => $row->usable() ? $row->label() : 'Cần hỏi lại',
-            ];
+            $preview = self::preview($row);
+            $rows[] = $preview + ['forget_token' => Crypt::encryptString(json_encode([
+                'forget_receipt_alias' => $preview, 'actor' => $actor->id, 'expires' => now()->addMinutes(10)->timestamp,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE))];
         }
 
         return ['rows' => $rows, 'total' => $result->total(), 'pages' => $result->lastPage()];
+    }
+
+    /** @return array<string,mixed> */
+    private static function preview(ReceiptMemory $row): array
+    {
+        return [
+            'id' => $row->id, 'revision' => $row->revision, 'kind' => self::LABELS[$row->kind],
+            'alias' => $row->alias, 'context' => $row->context,
+            'target' => $row->usable() ? $row->label() : 'Cần hỏi lại',
+        ];
+    }
+
+    /** Chỉ dùng mã của đúng dòng đã hiển thị cho chủ CRM, kể cả khi tên đích đổi mà revision vẫn giữ nguyên. */
+    public static function forget(User $actor, int $id, int $revision, #[\SensitiveParameter] string $token): void
+    {
+        try {
+            $state = json_decode(Crypt::decryptString($token), true, 5, JSON_THROW_ON_ERROR);
+        } catch (DecryptException|\JsonException) {
+            $state = null;
+        }
+        if (($state['actor'] ?? null) !== $actor->id || ($state['expires'] ?? 0) <= now()->timestamp
+            || ($state['forget_receipt_alias']['id'] ?? null) !== $id || ($state['forget_receipt_alias']['revision'] ?? null) !== $revision) {
+            throw ValidationException::withMessages(['memory' => 'Bạn tải lại danh sách và xem lại cách gọi muốn quên nhé.']);
+        }
+
+        DB::transaction(function () use ($actor, $id, $revision, $state) {
+            $owner = User::query()->lockForUpdate()->findOrFail($actor->id);
+            abort_unless($owner->isOwner() && CrmAccess::canView($owner, 'reports_stall'), 403);
+            AssistantTools::authorize($owner, 'receipt_create');
+            $row = ReceiptMemory::query()->where('user_id', $owner->id)->whereKey($id)->where('revision', $revision)
+                ->with(['product', 'supplier', 'packaging'])->lockForUpdate()->first();
+            if (! $row || $state['forget_receipt_alias'] !== self::preview($row)) {
+                throw ValidationException::withMessages(['memory' => 'Mục này đã thay đổi. Bạn mở lại danh sách để kiểm tra nhé.']);
+            }
+            $row->delete();
+        });
     }
 }

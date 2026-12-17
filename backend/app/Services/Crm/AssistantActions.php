@@ -53,9 +53,7 @@ final class AssistantActions
 
         return DB::transaction(function () use ($user, $state): array {
             $actor = User::query()->lockForUpdate()->findOrFail($user->id);
-            if (config('market.mam_v2')) {
-                abort_unless($actor->isOwner() && ($state['owner_review'] ?? false) === true, 403, 'Chủ CRM cần xem lại và xác nhận trên tài khoản của mình.');
-            }
+            abort_unless($actor->isOwner() && ($state['owner_review'] ?? false) === true, 403, 'Chủ CRM cần xem lại và xác nhận trên tài khoản của mình.');
             $tool = $state['action'];
             abort_unless(CrmAccess::canView($actor, 'reports_stall'), 403);
             AssistantTools::authorize($actor, $tool);

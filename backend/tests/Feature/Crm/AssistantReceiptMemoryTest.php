@@ -128,6 +128,7 @@ final class AssistantReceiptMemoryTest extends CrmWebTestCase
         $this->save([$line]);
         $row = ReceiptMemory::query()->firstOrFail();
         $forget = ['id' => $row->id, 'revision' => 1, 'confirmed' => true];
+        $forget['token'] = $this->getJson(self::LISTING)->assertOk()->json('rows.0.forget_token');
         $other = User::factory()->create();
         $other->forceFill(['role' => UserRole::Admin])->save();
         $this->signIn($other->refresh());
@@ -159,9 +160,34 @@ final class AssistantReceiptMemoryTest extends CrmWebTestCase
         $id = ['id' => $stored->id];
         $this->postJson(self::FORGET, $id + ['revision' => 2])->assertUnprocessable();
         $this->postJson(self::FORGET, $id + ['revision' => 1, 'confirmed' => true])->assertUnprocessable();
-        $this->postJson(self::FORGET, $id + ['revision' => 2, 'confirmed' => true])->assertOk();
+        $input = $id + ['revision' => 2, 'confirmed' => true];
+        $this->postJson(self::FORGET, $input)->assertUnprocessable();
+        $input['token'] = $this->getJson(self::LISTING)->assertOk()->json('rows.0.forget_token');
+        $this->postJson(self::FORGET, $input)->assertOk();
+        $this->postJson(self::FORGET, $input)->assertUnprocessable();
         $this->assertArrayNotHasKey('supplier', $this->memory());
         $this->assertSame(0, ReceiptMemory::count());
+    }
+
+    public function test_forgetting_requires_a_current_owner_preview_even_if_the_supplier_is_renamed(): void
+    {
+        $this->save([$this->memoryLine($this->memory()['ticket'], ['supplier'])]);
+        $read = fn () => $this->getJson(self::LISTING)->assertOk()->json('rows.0');
+        $row = $read();
+        $input = ['id' => $row['id'], 'revision' => $row['revision'], 'token' => $row['forget_token']];
+        $this->postJson(self::FORGET, $input + ['confirmed' => false])->assertUnprocessable();
+        $input['confirmed'] = true;
+        $this->postJson(self::FORGET, ['token' => 'tampered'] + $input)->assertUnprocessable();
+        $this->travel(11)->minutes();
+        $this->postJson(self::FORGET, $input)->assertUnprocessable();
+        $input['token'] = $read()['forget_token'];
+        ReceiptMemory::query()->firstOrFail()->supplier->forceFill(['name' => 'Đã đổi tên'])->save();
+        $this->postJson(self::FORGET, $input)->assertUnprocessable();
+        $this->assertSame(1, ReceiptMemory::count());
+        $input['token'] = $read()['forget_token'];
+        $this->postJson(self::FORGET, $input)->assertOk();
+        $this->assertSame(0, ReceiptMemory::count());
+        Http::assertNothingSent();
     }
 
     public function test_conflicting_meanings_require_another_choice_and_stale_catalog_entries_are_not_reused(): void

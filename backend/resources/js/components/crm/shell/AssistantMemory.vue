@@ -6,6 +6,7 @@ import { assistantRequest } from './assistantDraft';
 type Item = {
     id: number;
     revision: number;
+    forget_token: string;
     kind: string;
     alias: string;
     context: string;
@@ -29,6 +30,7 @@ async function update(index: number, item?: Item) {
             await assistantRequest('forget', {
                 id: item.id,
                 revision: item.revision,
+                token: item.forget_token,
                 confirmed: true,
             });
             notice.value =
@@ -42,6 +44,7 @@ async function update(index: number, item?: Item) {
         page.value = index;
         dialog.value?.querySelector('section')?.scrollTo({ top: 0 });
     } catch (e) {
+        pending.value = undefined;
         error.value =
             e instanceof Error
                 ? e.message
@@ -140,7 +143,10 @@ function open() {
                         v-if="pending === item.id"
                         class="rounded-lg bg-subtle p-3"
                     >
-                        <p>Bỏ cách ghi nhớ này cho các phiếu sau?</p>
+                        <p>
+                            Quên cách gọi “{{ item.alias }}” cho các phiếu sau?
+                            Các phiếu đã lập vẫn giữ nguyên.
+                        </p>
                         <div class="mt-2 flex justify-end gap-4 font-semibold">
                             <button
                                 type="button"

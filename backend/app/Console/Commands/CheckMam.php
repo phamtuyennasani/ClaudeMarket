@@ -10,9 +10,11 @@ use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
+use Composer\InstalledVersions;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Ai\Providers\OpenAiCompatibleProvider;
 use Throwable;
 
 /** Kiểm tra sau khi khôi phục VPS. Mặc định không gọi nhà cung cấp hoặc ghi dữ liệu CRM. */
@@ -26,10 +28,17 @@ final class CheckMam extends Command
     public function handle(ReportAiSettings $settings, OpenAiToolClient $client): int
     {
         if (! config('market.report_assistant') || ! config('market.mam_v2')) {
-            $this->error('Mầm 2.0 đang tắt. Kiểm tra MARKET_REPORT_ASSISTANT, MARKET_MAM_V2 và dựng lại config:cache.');
+            $this->error('Mầm hoặc phân tích dữ liệu đang tắt. Kiểm tra MARKET_REPORT_ASSISTANT, MARKET_MAM_V2 và dựng lại config:cache.');
 
             return self::FAILURE;
         }
+        if (! InstalledVersions::isInstalled('laravel/ai') || ! class_exists(OpenAiCompatibleProvider::class)) {
+            $this->error('Thiếu Laravel AI SDK. Chạy composer install từ composer.lock của CRM.');
+
+            return self::FAILURE;
+        }
+        $this->info('Mầm 3.0 · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
+            .(config('market.mam_stream') ? 'stream' : 'JSON'));
         if (! config('app.key')) {
             $this->error('Cần khôi phục APP_KEY gốc của CRM.');
 
@@ -63,7 +72,7 @@ final class CheckMam extends Command
                         throw new \UnexpectedValueException;
                     }
                 });
-                $this->info('Mầm 2.1 đã bật. Đọc được bảng trí nhớ nghiệp vụ.');
+                $this->info('Đã bật phân tích nhiều bước. Đọc được bảng trí nhớ nghiệp vụ.');
             } catch (Throwable) {
                 $this->error('Kiểm tra migration assistant_business_memories, quyền SELECT và APP_KEY gốc để giải mã trí nhớ.');
 

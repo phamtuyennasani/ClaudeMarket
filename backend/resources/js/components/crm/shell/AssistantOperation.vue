@@ -483,11 +483,7 @@ onMounted(() => void show());
                     {{ review ? 'Sửa lại' : secret ? 'Đóng' : 'Để sau' }}
                 </button>
                 <p
-                    v-if="
-                        review &&
-                        crm.props.auth.features.mam_v2 &&
-                        !crm.props.auth.user?.is_owner
-                    "
+                    v-if="review && !crm.props.auth.user?.is_owner"
                     class="text-sm text-ink-3"
                 >
                     Đây là bản xem trước. Chỉ chủ CRM có thể soát và xác nhận

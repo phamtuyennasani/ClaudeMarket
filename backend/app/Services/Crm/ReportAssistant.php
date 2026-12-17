@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -38,7 +39,7 @@ final class ReportAssistant
     }
 
     /** @return array<string, mixed> */
-    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false): array
+    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, ?Closure $progress = null): array
     {
         abort_unless(CrmAccess::canView($user, 'reports_stall'), 403);
         $config = $this->settings->current();
@@ -52,16 +53,24 @@ final class ReportAssistant
                 return ['keys' => BusinessMemory::query()->where('user_id', $actor->id)->distinct()->pluck('kind')->all()];
             })['keys'];
         }
-        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds);
+        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress);
         if ($tool === 'crm_investigate') {
             try {
-                return $this->investigation->run($user, $args, $conversation, $config, $started);
+                return $this->investigation->run($user, $args, $conversation, $config, $started, $progress);
             } catch (ValidationException $error) {
                 if (isset($error->errors()['period'])) {
                     return $conversation->chat($question, $error->errors()['question'][0], true);
                 }
                 throw $error;
             }
+        }
+        if ($progress && $tool !== 'crm_reply') {
+            $progress(match (true) {
+                $tool === 'crm_memory' => 'memory',
+                $tool === 'receipt_create' => 'matching',
+                $tool === 'crm_operation', isset(AssistantTools::ACTIONS[$tool]), $tool === 'restock_draft' => 'draft',
+                default => 'reading',
+            });
         }
         if ($tool === 'crm_memory') {
             return AssistantReadSession::run($user, ['crm_memory'], fn (User $actor) => AssistantBusinessMemory::answer($actor, $args, $conversation, $this->analysis));

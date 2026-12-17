@@ -3,6 +3,7 @@
 namespace App\Services\Crm;
 
 use App\Models\User;
+use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\ValidationException;
 
@@ -35,7 +36,7 @@ final class AssistantInvestigation
      * @param  array{base_url:string,model:string,key:string}  $config
      * @return array<string,mixed>
      */
-    public function run(User $user, array $input, AssistantConversation $conversation, #[\SensitiveParameter] array $config, float $started): array
+    public function run(User $user, array $input, AssistantConversation $conversation, #[\SensitiveParameter] array $config, float $started, ?Closure $progress = null): array
     {
         abort_unless(AssistantAgentTools::enabled(), 403);
         $baseline = AssistantReadSession::run($user, ['investigate'], function (User $actor) use ($input, $conversation) {
@@ -88,6 +89,9 @@ final class AssistantInvestigation
         $stop = 'limit';
         $context = null;
         for ($step = 0; $step < self::MAX_TABLES; $step++) {
+            if ($progress) {
+                $progress($tool, $step + 1);
+            }
             $group = $step === 0 ? $baseline['group'] : self::TOOLS[$tool][0];
             $targetMetric = match (true) {
                 $tool === 'inspect_expenses' => 'expenses_total',
@@ -155,7 +159,7 @@ final class AssistantInvestigation
                 break;
             }
             try {
-                [$name, $params] = $this->ai->nextRead($config, $signals, $tools, min(18, $remaining));
+                [$name, $params] = $this->ai->nextRead($config, $signals, $tools, min(18, $remaining), $progress);
             } catch (HttpResponseException|ValidationException) {
                 // Không chuyển lời gọi bị từ chối sang bộ thực thi nghiệp vụ.
                 $stop = 'partial';
