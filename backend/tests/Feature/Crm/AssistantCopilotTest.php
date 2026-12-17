@@ -11,6 +11,7 @@ use App\Services\Crm\Analytics\MamWorkbook;
 use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\StallReportService;
+use App\Services\ReturnService;
 use App\Services\SaleService;
 use App\Support\MarketTime;
 use App\Support\Push\WebPush;
@@ -577,5 +578,28 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->reply(self::OPEN);
         $this->postJson(self::ASK, ['question' => 'Ca mở'])->assertOk();
         $this->assertDatabaseCount('mam_usage', 2);
+    }
+
+    public function test_staff_net_sales_and_forecast_require_closed_history(): void
+    {
+        $sale = $this->sell();
+        $line = $sale->lines()->firstOrFail();
+        app(ReturnService::class)->create($this->stall, $this->staff, $sale->id, [['sale_line_id' => $line->id, 'quantity' => 1]]);
+        $this->reply(['topic' => 'staff', 'period' => 'today', 'stall' => 'A1'], 'crm_outlook');
+        $this->postJson(self::ASK, ['question' => 'Nhân viên nào bán tốt hôm nay?'])->assertOk()
+            ->assertJsonPath('values.0.orders', 1)->assertJsonPath('values.0.revenue', 1515000 - $line->unit_price)
+            ->assertJsonPath('values.0.returns', $line->unit_price)->assertJsonStructure(['presentation' => ['ticket']]);
+        $this->reply(['topic' => 'revenue', 'window' => 'tomorrow'], 'crm_outlook');
+        $this->postJson(self::ASK, ['question' => 'Dự báo ngày mai'])->assertOk()->assertJsonCount(0, 'values')->assertJsonMissingPath('presentation');
+        $this->at('2026-12-09 10:00');
+        $this->closeShift($this->stall);
+        foreach (range(1, 6) as $i) {
+            $date = MarketTime::today()->subDays($i + 1);
+            Shift::create(['stall_id' => $this->stall->id, 'work_date' => $date->toDateString(), 'status' => ShiftStatus::Closed, 'opened_at' => $date->utc(), 'closed_at' => $date->addHour()->utc()]);
+        }
+        $this->reply(['topic' => 'revenue', 'window' => 'next_week'], 'crm_outlook');
+        $this->postJson(self::ASK, ['question' => 'Dự báo tuần tới'])->assertOk()->assertJsonCount(7, 'values')->assertJsonPath('values.0.estimate', (int) round((1515000 - $line->unit_price) / 7));
+        $this->reply(['topic' => 'stock', 'horizon' => 7, 'product' => 'Su su'], 'crm_outlook');
+        $this->postJson(self::ASK, ['question' => 'Dự báo tồn su su'])->assertOk()->assertJsonCount(1, 'values')->assertJsonPath('values.0.stock',70)->assertJsonPath('values.0.left',20);
     }
 }

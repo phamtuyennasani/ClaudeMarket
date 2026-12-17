@@ -74,6 +74,9 @@ final class ReportAssistant
             })['keys'];
         }
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page);
+        if ($tool === 'crm_outlook') {
+            return AssistantReadSession::run($user, [$tool], fn (User $actor) => app(MamOutlook::class)->run($actor,$args,$conversation));
+        }
         if ($tool === 'crm_schedule' && AssistantSchedule::enabled()) {
             return AssistantReadSession::run($user, ['crm_schedule'], static fn (User $actor) => AssistantSchedule::suggest($actor, $args, $conversation));
         }

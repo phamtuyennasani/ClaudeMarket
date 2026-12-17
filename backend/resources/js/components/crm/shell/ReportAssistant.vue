@@ -947,7 +947,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.5'
+                                ? ' 4.6'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''

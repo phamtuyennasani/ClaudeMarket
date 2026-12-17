@@ -107,6 +107,7 @@ final class AssistantAgentTools
         }
 
         if (self::copilot()) {
+            $tools['crm_outlook'] = MamOutlook::tool($user,$tools['sales_by_stall']['function']['parameters']['properties']);
             if (AssistantSchedule::enabled() && $user->isOwner()) {
                 $tools['crm_schedule'] = AssistantSchedule::tool();
             }

@@ -142,6 +142,9 @@ PROMPT;
         if (in_array('sale_create', $tools['crm_operation']['function']['parameters']['properties']['operation']['enum'] ?? [], true)) {
             $prompt .= "\nDùng crm_operation cho giao dịch tại vựa. sale_create chọn vựa bằng stall và query là mã vựa, fields.customer là tên khách, cash_given là tiền khách đưa, payment_method cash hoặc transfer. sale_update sửa đơn với extra_cash là tiền đưa thêm. sale_return khi khách trả hàng. lines dùng product, packaging, quantity và unit_price theo đồng. collection_create thu nợ, collection_update sửa lần thu, collection_reverse đảo khoản thu. Dùng query là tên khách hoặc mã đơn/lần thu, fields.amount là số tiền và reason là lý do đảo. Không tự chọn khách, lô, số tiền hay hình thức thanh toán khi chưa rõ. Không hứa chuyển tiền.";
         }
+        if (isset($tools['crm_outlook'])) {
+            $prompt .= "\nDùng crm_outlook topic staff để xếp hạng người bán theo kỳ, revenue dự báo doanh thu, stock dự báo tồn. Dự báo chỉ dùng window hoặc horizon, bỏ period. Không gọi dự báo khi hỏi số thực tế.";
+        }
         if (isset($tools['crm_schedule'])) {
             $prompt .= "\nKhi chủ CRM muốn nhận bản tin, báo cáo định kỳ, cảnh báo tự động hoặc quản lý lịch, dùng crm_schedule. Chỉ đề xuất cho chính chủ, không hứa đã đặt hoặc gửi. Với lịch cho bên khác, nói rõ hiện chỉ có thể báo cho chính chủ. Phân biệt yêu cầu xem báo cáo một lần. Nếu chưa nói giờ thì bỏ để chủ chọn. Chọn đúng nội dung sections. Ngưỡng nợ đổi sang đồng, phần trăm ghi bằng số nguyên.";
         }

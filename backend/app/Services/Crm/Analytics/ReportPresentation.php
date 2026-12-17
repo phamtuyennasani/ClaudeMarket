@@ -73,7 +73,7 @@ final class ReportPresentation
     public static function sheet(array $answer): ?array
     {
         $kind = $answer['kind'];
-        if (! in_array($kind, ['report', 'analysis'], true) && ($answer['resource'] ?? null) !== 'query_analytics') {
+        if (! in_array($kind, ['report', 'analysis'], true) && ! in_array($answer['resource'] ?? null, ['query_analytics', 'crm_outlook'], true)) {
             return null;
         }
         $rows = $columns = $keys = [];
@@ -119,9 +119,10 @@ final class ReportPresentation
             }
         } else {
             $rows = $answer['values'];
-            $keys = $answer['metrics'];
+            $keys = $answer['metrics'] ?? [];
+            $columns = $answer['columns'] ?? [];
             $total = $answer['total_groups'] ?: count($rows);
-            $calendar = in_array($answer['dimensions'] ?? [], [['day'], ['month']], true);
+            $calendar = ($answer['calendar'] ?? false) || in_array($answer['dimensions'] ?? [], [['day'], ['month']], true);
         }
         if (! $rows || count($rows) > 1000) {
             return null;
