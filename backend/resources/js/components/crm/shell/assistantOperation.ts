@@ -89,6 +89,47 @@ export function suggest(task: Task, form: Form): string[] {
         }
         values[key] = raw;
     }
+    if (task.operation === 'sale_create') {
+        const customers =
+            form.fields.find((f) => f.key === 'customer_id')?.options ?? {};
+        if (task.fields?.customer) {
+            const customer = match(String(task.fields.customer), customers);
+            if (customer) values.customer_id = customer;
+            else
+                warnings.push(
+                    'Mình chưa xác định đúng khách. Bạn chọn lại trước khi ghi sổ nhé.',
+                );
+        }
+        const table = form.fields.find((f) => f.key === 'lines');
+        const options =
+            table?.columns?.find((c) => c.key === 'pick')?.options ?? {};
+        if (task.lines?.length)
+            values.lines = task.lines.map((item) => {
+                const pairs = Object.entries(options).filter(([, v]) => {
+                    const [name, supplier, unit] = v.split(' · ');
+                    return (
+                        item.product &&
+                        fold(String(item.product)) === fold(name) &&
+                        (!item.supplier ||
+                            fold(String(item.supplier)) === fold(supplier)) &&
+                        item.packaging &&
+                        fold(String(item.packaging)) === fold(unit)
+                    );
+                });
+                if (pairs.length !== 1)
+                    warnings.push(
+                        'Bạn chọn đúng lô và đơn vị của ' +
+                            String(item.product ?? 'mặt hàng') +
+                            ' nhé.',
+                    );
+                return {
+                    pick: pairs.length === 1 ? pairs[0][0] : null,
+                    quantity: item.quantity ?? null,
+                    unit_price: item.unit_price ?? null,
+                };
+            });
+        return warnings;
+    }
     const place = form.fields.find((f) => f.key === 'stall_id');
     if (place && task.stall && !form.target) {
         const id = match(task.stall, place.options);

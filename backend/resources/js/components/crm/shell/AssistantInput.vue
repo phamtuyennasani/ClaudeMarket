@@ -72,6 +72,8 @@ const number = ['number', 'money', 'qty'].includes(field.type);
         class="block min-w-0 space-y-1.5 font-medium"
         :class="{
             'col-span-full': [
+                'pick',
+                'customer_id',
                 'note',
                 'reason',
                 'base_url',

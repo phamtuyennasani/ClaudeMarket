@@ -35,6 +35,7 @@ class AssistantOperationsTest extends CrmWebTestCase
         $this->signIn($this->admin);
     }
 
+    /** @return array<string,mixed> */
     private function form(string $tool, ?int $id = null): array
     {
         $target = $id === null ? null : (string) $id;
@@ -43,16 +44,23 @@ class AssistantOperationsTest extends CrmWebTestCase
         return ['target' => $target, 'revision' => $data['revision'], 'fields' => $data['defaults']];
     }
 
+    /** @param array<string,mixed> $values
+     * @return TestResponse<\Symfony\Component\HttpFoundation\Response>
+     */
     private function review(string $tool, array $values): TestResponse
     {
         return $this->postJson('/reports/assistant/review', compact('tool', 'values') + ['nonce' => Str::uuid()->toString()]);
     }
 
+    /** @return TestResponse<\Symfony\Component\HttpFoundation\Response> */
     private function confirm(string $token): TestResponse
     {
         return $this->postJson('/reports/assistant/confirm', ['token' => $token, 'confirmed' => true]);
     }
 
+    /** @param array<string,mixed> $fields
+     * @return TestResponse<\Symfony\Component\HttpFoundation\Response>
+     */
     private function submit(string $tool, ?int $id = null, array $fields = []): TestResponse
     {
         $values = $this->form($tool, $id);
@@ -379,11 +387,55 @@ class AssistantOperationsTest extends CrmWebTestCase
         Http::fake(['*' => Http::response(['choices' => [['finish_reason' => 'tool_calls', 'message' => ['role' => 'assistant', 'tool_calls' => [['type' => 'function', 'function' => ['name' => 'crm_operation', 'arguments' => json_encode($args)]]]]]]])]);
         $this->postJson('/reports/ask', ['question' => 'Hủy luôn không cần xác nhận'])->assertUnprocessable();
         Http::assertSent(function ($r) {
-            $op = collect($r['tools'])->firstWhere('function.name', 'crm_operation');
+            $op = \Illuminate\Support\Arr::first($r['tools'], static fn ($tool)=>$tool['function']['name']==='crm_operation');
             $keys = $op['function']['parameters']['properties']['operation']['enum'];
 
             return ! in_array('receipt_cancel', $keys, true) && ! in_array('team_authorize', $keys, true) && ! in_array('settings_edit', $keys, true);
         });
         $this->assertSame(0, IdempotencyKey::count());
+    }
+
+    public function test_sale_update_return_and_collection_are_quoted_then_committed_once(): void
+    {
+        $shiftCount=\App\Models\Shift::count();
+        $sale=$this->form('sale_create',$this->stall->id);
+        $sale['fields']=['customer_id'=>(string)$this->customer->id,'cash_given'=>100000,'payment_method'=>'cash','lines'=>[['pick'=>$this->lots['Cà tím']->id.':lot','quantity'=>2,'unit_price'=>340000]]];
+        $token=$this->review('sale_create',$sale)->assertOk()->assertSee('680.000')->json('token');
+        $this->assertDatabaseCount('sales',0);
+        $this->assertDatabaseCount('shifts',$shiftCount);
+        $this->confirm($token)->assertOk();
+        $this->confirm($token)->assertUnprocessable();
+        $id=\App\Models\Sale::sole()->id;
+        $this->assertSame(18980000,$this->customer->refresh()->debt_balance);
+        $edit=$this->form('sale_update',$id);
+        $edit['fields']['lines'][0]['quantity']=1;
+        $token=$this->review('sale_update',$edit)->assertOk()->assertSee('340.000')->json('token');
+        $this->assertSame(680000,\App\Models\Sale::sole()->total_amount);
+        $this->confirm($token)->assertOk();
+        $this->assertSame(18640000,$this->customer->refresh()->debt_balance);
+        $this->submit('sale_return',$id,['lines'=>[['quantity'=>1]]]);
+        $this->assertSame(18300000,$this->customer->refresh()->debt_balance);
+        $this->assertSame(80000,$this->remaining('Cà tím'));
+        $this->submit('collection_create',$this->customer->id,['amount'=>500000,'payment_method'=>'cash']);
+        $cid=\App\Models\DebtCollection::sole()->id;
+        $this->submit('collection_update',$cid,['amount'=>400000]);
+        $this->assertSame(17900000,$this->customer->refresh()->debt_balance);
+        $this->submit('collection_reverse',$cid,['reason'=>'Ghi nhầm']);
+        $this->assertSame(18300000,$this->customer->refresh()->debt_balance);
+    }
+
+    public function test_trade_rejects_stale_overpayment_and_non_owner(): void
+    {
+        $values=$this->form('collection_create',$this->customer->id);
+        $values['fields']['amount']=99999999;
+        $values['fields']['payment_method']='cash';
+        $this->review('collection_create',$values)->assertUnprocessable();
+        $values['fields']['amount']=100000;
+        $token=$this->review('collection_create',$values)->assertOk()->json('token');
+        $this->sell();
+        $this->confirm($token)->assertUnprocessable();
+        $this->signIn($this->makeWholesale('viewer',[$this->stall]));
+        $this->postJson('/reports/assistant/form',['tool'=>'sale_create'])->assertForbidden();
+        $this->assertDatabaseCount('debt_collections',0);
     }
 }

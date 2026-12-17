@@ -40,6 +40,10 @@ final class AssistantForm extends AssistantFields
     {
         $tool = $this->tool;
         $r = $this->record;
+        if (MamTrade::handles($tool) && $r) {
+            MamTrade::form($this,$tool,$r,$this->lock);
+            return;
+        }
         if ($r instanceof Receipt && str_starts_with($tool, 'receipt_')) {
             $this->receipt($r);
 

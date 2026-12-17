@@ -9,6 +9,12 @@ use Illuminate\Validation\ValidationException;
 final class AssistantOperations
 {
     public const TASKS = [
+        'sale_create' => ['Tạo đơn bán tại vựa', 'owner', 'stall'],
+        'sale_update' => ['Sửa đơn bán', 'owner', 'sale'],
+        'sale_return' => ['Khách trả hàng', 'owner', 'sale'],
+        'collection_create' => ['Thu nợ khách hàng', 'owner', 'customer'],
+        'collection_update' => ['Sửa lần thu nợ', 'owner', 'collection'],
+        'collection_reverse' => ['Đảo thu nợ', 'owner', 'collection'],
         'receipt_update' => ['Sửa phiếu nhập', 'receipts', 'receipt'],
         'receipt_send' => ['Gửi phiếu nháp cho vựa', 'receipts', 'receipt'],
         'receipt_cancel' => ['Hủy phiếu nhập', 'receipts', 'receipt'],
@@ -128,6 +134,10 @@ final class AssistantOperations
         [$input,$changes] = AssistantForm::review($form['fields'], $form['defaults'], $values['fields']);
         if (isset($input['password_confirmation']) && $input['password'] !== $input['password_confirmation']) {
             self::invalid('Hai lần nhập mật khẩu chưa trùng nhau.');
+        }
+        if (MamTrade::handles($tool)) {
+            [$input,$quote] = MamTrade::preview($user,$tool,(int) $target,$input,$lock);
+            array_push($changes,...$quote);
         }
         if ($tool === 'team_authorize') {
             if ($input['stall_scope'] === 'selected' && ! $input['stall_ids']) {

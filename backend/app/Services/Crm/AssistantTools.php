@@ -200,12 +200,21 @@ final class AssistantTools
         if (CrmAccess::seesCost($user)) {
             $changes['amount'] = ['type' => 'integer', 'minimum' => 1, 'maximum' => 1000000000];
         }
+        if (isset($operations['sale_create'])) {
+            $money = ['type'=>'integer','minimum'=>0,'maximum'=>100000000000];
+            $changes['cash_given']=$money;
+            $changes['extra_cash']=$money;
+            $changes['customer']=$name;
+            $changes['amount']=['minimum'=>1]+$money;
+            $line['unit_price']=['type'=>'integer','minimum'=>1,'maximum'=>1000000000];
+        }
         $add('crm_operation', 'Soạn một thao tác trong chat kể cả khi chưa đủ dữ liệu. receipt áp dụng cho phiếu nhập hiện có, receipt_short xác nhận thiếu, receipt_prices sửa giá, expense là chi phí phiếu, lot_price giá bán mặc định lô, adjust_stock điều chỉnh tồn, payable_paid đánh dấu đủ tiền nhà cung cấp, shift_close chốt ca, shift_confirm xác nhận tiền, staff là nhân viên vựa, team là nhân viên thương lái. Chỉ điền các thay đổi rõ ràng. Dùng lines cho số lượng và giá theo từng sản phẩm. Mật khẩu, khóa và quyền do admin tự điền.', [
             'operation' => self::options(array_keys($operations)),
             'query' => self::text(120, 'Mã phiếu, mã lô, tên cũ hoặc tên đối tượng cần tìm, không gồm tên vựa nếu đã có stall. Không tự tạo ID.'),
             'stall' => $stall, 'fields' => self::object($changes),
             'lines' => self::rows($line + ['received_qty' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000], 'counted_qty' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000]], 200),
         ], ['operation']);
+        unset($line['unit_price']);
         $part = $line;
         $part['product'] = self::text(120, 'Tên hàng gốc, tách riêng tên nhà vườn và loại hàng. Nếu chưa rõ tên hàng, đánh dấu product trong unclear.');
         $part['variant'] = self::text(60, 'Loại sản phẩm trong nguồn, ví dụ VIP, tơ, bình, bói, cột dây. Mỗi loại là một sản phẩm riêng. Nếu không ghi loại thì bỏ trường.');

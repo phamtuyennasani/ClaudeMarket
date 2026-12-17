@@ -4,6 +4,8 @@ namespace App\Services\Crm;
 
 use App\Enums\UserRole;
 use App\Models\Customer;
+use App\Models\Sale;
+use App\Models\DebtCollection;
 use App\Models\Lot;
 use App\Models\Product;
 use App\Models\PushInstallation;
@@ -29,6 +31,8 @@ final readonly class AssistantSelection
     {
         $user = $this->user;
         $q = match ($this->kind) {
+            'sale' => CrmAccess::scope(Sale::query(), $user)->with(['stall','customer']),
+            'collection' => CrmAccess::scope(DebtCollection::query(),$user)->whereNull('reversed_at')->with(['customer.stall','shift']),
             'product' => Product::query(),
             'supplier' => Supplier::query(),
             'customer' => CrmAccess::scope(Customer::query(), $user)->with('stall'),
@@ -51,6 +55,10 @@ final readonly class AssistantSelection
             $q->where('is_active', false);
         }
         match ($this->tool) {
+            'sale_create' => $q->where('is_active',true),
+            'collection_create' => $q->where('debt_balance','>',0),
+            'collection_update' => $q->whereNull('sale_id')->whereHas('shift',fn ($b)=>$b->where('status','open')),
+            'sale_update' => $q->whereHas('shift',fn ($b)=>$b->where('status','open'))->whereDoesntHave('returns'),
             'receipt_send' => $q->where('status', 'draft'),
             'receipt_update','receipt_cancel' => $q->whereIn('status', ['draft', 'waiting']),
             'receipt_receive' => $q->where('status', 'waiting'),
@@ -96,6 +104,8 @@ final readonly class AssistantSelection
             $location = match (true) {
                 $record instanceof ReceiptExpense,$record instanceof SupplierPayment => $record->receipt?->stall,
                 $record instanceof Stall => $record,
+                $record instanceof DebtCollection => $record->customer?->stall,
+                $record instanceof Sale => $record->stall,
                 in_array($this->kind, ['customer', 'staff', 'shift', 'receipt', 'payable', 'lot'], true) => $record->getRelation('stall'),
                 default => null,
             };
@@ -123,6 +133,8 @@ final readonly class AssistantSelection
     {
         $r = $record;
         $name = match (true) {
+            $r instanceof Sale => $r->code.' · '.$r->stall?->code.' · '.($r->customer->name ?? 'Khách lẻ').' · '.number_format($r->total_amount,0,',','.').' đ',
+            $r instanceof DebtCollection => ($r->code ?: 'Lần thu '.$r->id).' · '.$r->customer?->name.' · '.$r->customer?->stall?->code.' · '.number_format($r->amount,0,',','.').' đ · '.$r->payment_method->label(),
             $r instanceof Product => $r->name.' · '.$r->base_unit,
             $r instanceof Supplier,$r instanceof Stall => $r->code.' · '.$r->name.' '.($r->phone ?? ''),
             $r instanceof Customer,$r instanceof User => $r->name.' · '.$r->phone.' '.($r->stall->code ?? ''),

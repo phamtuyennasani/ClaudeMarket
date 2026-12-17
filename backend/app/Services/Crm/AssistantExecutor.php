@@ -44,6 +44,9 @@ final class AssistantExecutor
     {
         $id = (string) $data['target'];
         $input = $data['input'];
+        if (MamTrade::handles($tool)) {
+            return MamTrade::save($user,$tool,(int) $id,$input);
+        }
         switch ($tool) {
             case 'read_all':
                 $user->unreadNotifications()->whereKey($data['ids'])->update(['read_at' => now()]);
