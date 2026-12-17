@@ -24,6 +24,12 @@ final class AssistantHistory
     public static function access(User $user): string
     {
         abort_unless(self::enabled(), 404);
+
+        return self::fingerprint($user);
+    }
+
+    public static function fingerprint(User $user): string
+    {
         abort_unless(CrmAccess::canView($user, 'reports_stall'), 403);
         $scope = CrmAccess::stallIds($user);
         if ($scope !== null) {

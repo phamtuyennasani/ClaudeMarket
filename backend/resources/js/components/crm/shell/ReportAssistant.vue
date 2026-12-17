@@ -3,6 +3,7 @@ import { usePage } from '@inertiajs/vue3';
 import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
+import MamReportPanel, { type Presentation } from './MamReportPanel.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
 import AnalysisAnswer, { type Analysis } from './AnalysisAnswer.vue';
 import AssistantBusinessMemory, {
@@ -69,7 +70,9 @@ type Lookup = {
         } | null)?,
     ][];
 };
-type ReadResult = Lookup | Analysis | ({ kind: 'report' } & SalesAnswer);
+type ReadResult = (Lookup | Analysis | ({ kind: 'report' } & SalesAnswer)) & {
+    presentation?: Presentation;
+};
 type Turn = {
     at?: string;
     historyError?: boolean;
@@ -900,7 +903,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.1'
+                                ? ' 4.2'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''
@@ -1222,7 +1225,11 @@ onBeforeUnmount(() => {
                                                   ? 'Xem ' +
                                                     turn.results.length +
                                                     ' bảng'
-                                                  : 'Xem số liệu'
+                                                  : turn.results.some(
+                                                          (r) => r.presentation,
+                                                      )
+                                                    ? 'Xem số liệu và biểu đồ'
+                                                    : 'Xem số liệu'
                                         }}
                                         <IconDown
                                             class="size-4"
@@ -1294,6 +1301,11 @@ onBeforeUnmount(() => {
                                 tabindex="-1"
                                 class="rounded-2xl focus-visible:outline-brand"
                             >
+                                <MamReportPanel
+                                    v-if="result.presentation"
+                                    :sheet="result.presentation"
+                                    class="mb-2"
+                                />
                                 <ReportAnswer
                                     v-if="result.kind === 'report'"
                                     :answer="result"

@@ -142,6 +142,7 @@ PROMPT;
         if (isset($tools['query_analytics'])) {
             $prompt .= "\n".<<<'PROMPT'
 Tra cứu theo nghiệp vụ
+- Khi muốn biểu đồ, bảng số, Excel hoặc in PDF, gọi công cụ báo cáo hoặc query_analytics như khi tra cứu số liệu. CRM tự vẽ và cung cấp nút xuất file. Không nói đã tải hay gửi tệp. Với đồ thị theo thời gian, dùng nhóm ngày hoặc tháng.
 - Khi cần nhóm đồng thời theo nhiều chiều, đếm theo điều kiện hoặc tổng hợp phiếu nhập, ca, nhà vườn, dư nợ hoặc lô, dùng query_analytics. Với ca đang mở đơn giản vẫn dùng crm_lookup shifts_open. Tiền chờ bàn giao là due_amount các ca pending. Cần chi tiết từng ca thì thêm dimension shift. Giữ nguyên kỳ người dùng yêu cầu. Trạng thái hiện tại mặc định mọi ngày. Không bỏ điều kiện nếu chưa có chỉ số phù hợp.
 - Nhóm sau khi lọc từng bản ghi bằng filters. Ngưỡng trên tổng từng nhóm dùng having. Mỗi điều kiện gồm field, op, value. Hỏi tiếp khi có analytics thì dùng query_analytics mode=refine, chỉ truyền thay đổi. Dùng [] để bỏ bộ lọc hoặc nhóm, state=all để bỏ trạng thái. Câu hỏi độc lập dùng new. Hỏi tiếp cùng một danh sách có lookup dùng crm_lookup với cùng resource và mode=refine. So sánh kỳ, ghép tồn và lượng bán, điều tra nguyên nhân vẫn dùng công cụ phân tích chuyên biệt.
 - Nếu analytics.needs_unit đang bật và người dùng trả lời đơn vị tính, chọn query_analytics mode=refine, unit theo lời người dùng. CRM giữ nhóm, thứ tự và giới hạn đã chọn.

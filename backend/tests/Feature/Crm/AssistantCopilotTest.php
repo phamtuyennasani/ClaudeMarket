@@ -6,6 +6,8 @@ use App\Enums\ShiftStatus;
 use App\Models\MamConversation;
 use App\Models\Shift;
 use App\Services\Crm\Analytics\DatasetRegistry;
+use App\Services\Crm\Analytics\MamWorkbook;
+use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\StallReportService;
 use App\Support\MarketTime;
@@ -308,5 +310,46 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->postJson(self::ASK, ['question' => 'Ca mở'], self::SAVE)->assertOk()->assertJsonPath('count', 1)->assertJsonMissingPath('thread');
         $this->getJson(self::HISTORY)->assertNotFound();
         $this->assertNotContains('query_analytics', array_column(array_column(Http::recorded()[1][0]->data()['tools'], 'function'), 'name'));
+    }
+
+    public function test_presentation_contains_only_returned_values_and_download_is_bound_to_user_permissions_and_time(): void
+    {
+        $this->extraShift();
+        $this->reply(self::OPEN + ['dimensions' => ['stall'], 'limit' => 1]);
+        $response = $this->postJson(self::ASK, ['question' => 'Vẽ biểu đồ top 1 ca theo vựa'], self::SAVE)
+            ->assertOk()->assertJsonCount(1, 'presentation.rows')->assertJsonPath('presentation.total', 2)
+            ->assertJsonPath('presentation.rows.0.values.0', 1)->assertJsonPath('presentation.columns.0.key', 'shift_count');
+        $ticket = $response->json('presentation.ticket');
+        $route = '/reports/assistant/excel';
+        $this->assertStringNotContainsString($ticket, json_encode(MamConversation::query()->sole()->payload, JSON_THROW_ON_ERROR));
+        $result = $this->postJson($route, compact('ticket'))->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $file = $result->getContent();
+        $this->assertIsString($file);
+        $this->assertStringStartsWith('PK', $file);
+        $this->postJson($route, ['ticket' => $ticket.'oops'])->assertUnprocessable();
+        $this->signIn($this->makeWholesale('viewer', [$this->stall]));
+        $this->postJson($route, compact('ticket'))->assertForbidden();
+        $this->signIn($this->admin);
+        $this->travel(11)->minutes();
+        $this->postJson($route, compact('ticket'))->assertStatus(410);
+        Http::assertSentCount(1);
+    }
+
+    public function test_sales_and_comparison_produce_typed_columns_without_interpreting_labels_as_formulas(): void
+    {
+        $this->sell();
+        $this->reply(['mode' => 'new', 'period' => 'this_week', 'metric' => 'revenue'], 'sales_by_day');
+        $this->postJson(self::ASK, ['question' => 'Vẽ doanh thu tuần này theo ngày'])->assertOk()
+            ->assertJsonPath('presentation.calendar', true)->assertJsonPath('presentation.columns.0.format', 'money');
+        $this->reply(['mode' => 'new', 'period' => 'today', 'group' => 'stall', 'metrics' => ['revenue'], 'compare' => 'previous_period'], 'crm_analyze');
+        $this->postJson(self::ASK, ['question' => 'So sánh doanh thu vựa'])->assertOk()->assertJsonPath('presentation.columns.0.key', 'revenue');
+        $sheet = ReportPresentation::sheet([
+            'kind' => 'lookup', 'resource' => 'query_analytics', 'title' => 'Kho', 'total_groups' => 1,
+            'metrics' => ['stock_qty'], 'values' => [['label' => '=1+2 & <X>', 'unit' => 'kg', 'stock_qty' => 2.75]]]);
+        $this->assertNotNull($sheet);
+        $xlsx = MamWorkbook::make($sheet);
+        $this->assertStringContainsString('=1+2 &amp; &lt;X&gt;', $xlsx);
+        $this->assertStringContainsString('<v>2.75</v>',$xlsx);
+        $this->assertStringNotContainsString('<f>',$xlsx);
     }
 }

@@ -1,6 +1,12 @@
-# Mầm 4.1 trong CRM
+# Mầm 4.2 trong CRM
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
+
+## Mầm 4.2 · Xem bảng và tải báo cáo
+
+Chọn **Xem số liệu và biểu đồ** bên dưới nhận xét. Mầm dựng các chỉ số và biểu đồ từ đúng số liệu CRM trả trong lượt tra cứu. Có thể chuyển chỉ số, lọc đơn vị của biểu đồ, xem bảng hoặc so sánh bằng thanh. Biểu đồ đường áp dụng cho chuỗi ngày hoặc tháng không âm và có đủ dữ liệu. Biểu đồ tỷ lệ chỉ dùng với 2 đến 6 nhóm của chỉ số phù hợp, tính trên các dòng đang xem. Dòng thiếu số không được vẽ thành 0.
+
+**Excel** xuất toàn bộ dòng CRM đã trả trong bảng đó, kể cả các đơn vị khác, kèm thời điểm và ghi chú giới hạn. CRM kiểm tra lại quyền và phạm vi trước khi xuất, mã tải được mã hóa và hết hạn sau 10 phút. Tệp được dựng bằng Phar ngay trên máy chủ và xóa khỏi thư mục tạm sau khi đọc. **In / PDF** mở hộp thoại in của trình duyệt để lưu PDF. Hãy hỏi lại để xuất số liệu mới nhất. Không có lượt gọi AI bổ sung khi đổi biểu đồ hay tải tệp.
 
 ## Mầm 4.0 · Tra cứu bằng ngôn ngữ nghiệp vụ
 

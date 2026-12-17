@@ -176,7 +176,7 @@ final class SemanticQueryEngine
                 'status' => $state === 'all' ? null : ($state === 'due' ? 'open' : $state)]), false),
             'message' => $message, 'scope' => implode(' · ', array_filter($scope)),
             'as_of' => MarketTime::now()->format('H:i d/m/Y'), 'rows' => $rows,
-            'total_groups' => $plan->dimensions ? count($all) : 0, 'metrics' => $plan->metrics, 'values' => $facts,
+            'total_groups' => $plan->dimensions ? count($all) : 0, 'dimensions' => $plan->dimensions, 'metrics' => $plan->metrics, 'values' => $facts,
             'context' => $conversation->reportContext(['analytics' => $args]),
         ];
     }

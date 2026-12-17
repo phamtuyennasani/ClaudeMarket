@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Responses\MamStream;
 use App\Models\BusinessMemory;
+use App\Services\Crm\Analytics\MamWorkbook;
+use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantActions;
 use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantAnalysis;
@@ -24,6 +26,7 @@ use App\Support\MarketTime;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -73,12 +76,26 @@ final class ReportAssistantController extends CrmController
                 $user, $question, $input['context'] ?? null, $image, $receipt, $progress, $brief, $input['page'] ?? [],
             );
 
+            $result = ReportPresentation::attach($user, $result);
+
             return $access === null ? $result : AssistantHistory::append($user, $thread, $access, $question, $result);
         };
 
         return $request->header('X-Mam-Stream') === '1'
             ? MamStream::make($answer, $image !== null)
             : $this->result($answer());
+    }
+
+    public function excel(Request $request): Response
+    {
+        $ticket = $request->validate(['ticket' => ['required', 'string', 'max:1000000']])['ticket'];
+        $sheet = ReportPresentation::verify($this->user($request), $ticket);
+
+        return response(MamWorkbook::make($sheet), 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="Mam-'.MarketTime::now()->format('Ymd-Hi').'.xlsx"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function history(Request $request): JsonResponse
