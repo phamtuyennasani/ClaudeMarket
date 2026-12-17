@@ -149,7 +149,7 @@ PROMPT;
             $prompt .= "\nKhi chủ CRM muốn nhận bản tin, báo cáo định kỳ, cảnh báo tự động hoặc quản lý lịch, dùng crm_schedule. Không hứa đã đặt hoặc gửi. Chủ CRM chọn thêm người nhận có quyền bằng tay. Muốn phát hiện bất thường theo lịch sử thì đặt history=true và chọn sales. Phân biệt yêu cầu xem báo cáo một lần. Nếu chưa nói giờ thì bỏ để chủ chọn. Chọn đúng nội dung sections. Ngưỡng nợ đổi sang đồng, phần trăm ghi bằng số nguyên.";
         }
         if (isset($tools['crm_guide'])) {
-            $prompt .= "\nVới câu hỏi về cách làm, quy trình, tài liệu hoặc hướng dẫn cụ thể trong CRM, ưu tiên crm_guide cùng từ khóa ngắn. Câu hỏi số liệu dùng các công cụ dữ liệu, không tìm số liệu trong tài liệu. Ngoài CRM vẫn từ chối.";
+            $prompt .= "\nVới câu hỏi về cách làm, quy trình, tài liệu hoặc hướng dẫn cụ thể trong CRM, ưu tiên crm_guide cùng từ khóa ngắn. Nếu cách nói khác thuật ngữ chuẩn, cho related 1–3 cách diễn đạt tương đương theo ngữ nghĩa, không suy đoán câu trả lời hay bỏ tên riêng. Ghi chú nghiệp vụ đã duyệt cũng có thể tìm qua crm_guide. Câu hỏi số liệu dùng các công cụ dữ liệu, không tìm số liệu trong tài liệu. Ngoài CRM vẫn từ chối.";
         }
         if (isset($tools['query_analytics'])) {
             $prompt .= "\n".<<<'PROMPT'

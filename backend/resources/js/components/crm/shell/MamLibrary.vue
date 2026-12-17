@@ -61,6 +61,7 @@ function start(item?: DocumentRow, drop = false) {
         ? { ...item, id: item.id }
         : { title: '', body: '', audience: 'owner' };
 }
+const reading = ref(false);
 async function importText(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.item(0);
@@ -68,19 +69,25 @@ async function importText(e: Event) {
     const active = edit.value;
     if (!active || !file) return;
     error.value = '';
+    reading.value = true;
+    const previous = active.body;
     try {
-        if (!/\.(md|txt)$/i.test(file.name) || file.size > 64000)
-            throw new Error();
-        const body = new TextDecoder('utf-8', { fatal: true }).decode(
-            await file.arrayBuffer(),
-        );
-        if (!body.trim() || Array.from(body).length > 16000) throw new Error();
-        if (edit.value !== active) return;
+        const { readMamFile } = await import('./mamFile');
+        const body = await readMamFile(file);
+        if (edit.value !== active || active.body !== previous) return;
         active.body = body;
         if (!active.title)
             active.title = file.name.replace(/\.\w+$/, '').slice(0, 120);
-    } catch {
-        error.value = 'Chọn tệp .md hoặc .txt dạng UTF-8, tối đa 16.000 ký tự.';
+        notice.value =
+            'Đã trích chữ trên thiết bị. Bạn kiểm tra lại nội dung và quyền xem trước khi lưu nhé.';
+    } catch (e) {
+        if (edit.value === active)
+            error.value =
+                e instanceof Error && /^[À-ỹA-Z][^]*[đạệớữ]/u.test(e.message)
+                    ? e.message
+                    : 'Mình chưa đọc được tệp. Kiểm tra định dạng và gỡ mật khẩu bảo vệ nếu có nhé.';
+    } finally {
+        reading.value = false;
     }
 }
 function close() {
@@ -198,17 +205,23 @@ defineExpose({ open });
                             />
                         </label>
                         <label class="block text-xs text-ink-2"
-                            >Hoặc đọc tệp .md, .txt để thay nội dung trên<input
+                            >{{
+                                reading
+                                    ? 'Mầm đang đọc tệp…'
+                                    : 'Đọc PDF, Word (.docx), .md hoặc .txt để thay nội dung trên'
+                            }}<input
                                 type="file"
-                                accept=".txt,.md"
+                                accept=".txt,.md,.pdf,.docx"
+                                :disabled="reading"
                                 class="mt-1 block w-full text-xs file:mr-2 file:rounded-md file:bg-brand-tint file:px-2 file:py-1.5 file:text-brand-strong"
                                 @change="importText"
                         /></label>
                         <p class="text-xs text-ink-3">
-                            Tối đa 16.000 ký tự. Mầm tra nội dung nội bộ tại
-                            CRM. Quyền chia sẻ áp dụng cho toàn bộ tài liệu. Chỉ
-                            nhập quy trình chung, tránh thông tin riêng của từng
-                            vựa.
+                            Tối đa 10 MB và 16.000 ký tự. PDF cần có lớp văn
+                            bản. Chỉ lấy chữ, có thể mất bố cục và bảng. Mầm tra
+                            nội dung nội bộ tại CRM. Quyền chia sẻ áp dụng cho
+                            toàn bộ tài liệu. Chỉ nhập quy trình chung, tránh
+                            thông tin riêng của từng vựa.
                         </p>
                     </template>
                 </MamApproval>

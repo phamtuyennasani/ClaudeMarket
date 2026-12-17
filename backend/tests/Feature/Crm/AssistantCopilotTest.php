@@ -638,4 +638,19 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->assertNull(MamWatch::unusual(123, [100, 102, 98, 100]));
         $this->assertSame(100.0, MamWatch::unusual(60, [100, 102, 98, 100, 1000]));
     }
+
+    public function test_guide_uses_model_paraphrases_to_find_approved_private_memory_only_for_its_owner(): void
+    {
+        $note = ['key' => 'note', 'name' => 'Khay bạc', 'value' => 'Gom thùng đựng hàng về ô S-671.', 'revision' => 0, 'remove' => false];
+        $this->approve($this->preparePolicy($note, 'business_memory'))->assertOk();
+        $args = ['query' => 'bao bì cất ở đâu', 'related' => ['gom thùng đựng hàng']];
+        $this->reply($args, 'crm_guide');
+        $this->postJson(self::ASK, ['question' => 'Cất bao bì ở đâu?'], self::SAVE)->assertOk()
+            ->assertJsonPath('references.0.title', 'Ghi nhớ · Khay bạc')->assertJsonPath('message', $note['value'])->assertJsonMissingPath('thread');
+        $this->assertStringNotContainsString('671', Http::recorded()[0][0]->body());
+        $this->signIn($this->makeWholesale('viewer', [$this->stall]));
+        $this->reply($args, 'crm_guide');
+        $this->postJson(self::ASK, ['question' => 'Cất bao bì ở đâu?'])->assertOk()->assertDontSee('671');
+        Http::assertSentCount(2);
+    }
 }

@@ -125,15 +125,33 @@ final class AssistantKnowledge
         return array_values(array_unique(array_diff($terms, explode(' ', 'huong dan quy trinh toi cho minh voi lam the nao de duoc ve co khong va cua la nhu gi khi theo mot can xem tra cuu tai lieu noi bo mam giup o thi hay cach ban dang luc trong'))));
     }
 
-    /** @return array{sources:list<array<string,mixed>>} */
-    public static function retrieve(User $user, string $query): array
+    /** @param list<string> $related
+     * @return array{sources:list<array<string,mixed>>} */
+    public static function retrieve(User $user, string $query, array $related = []): array
     {
         $terms = array_slice(self::terms($query), 0, 20);
         if (! $terms) {
             return ['sources' => []];
         }
+        // AI diễn đạt lại ý định. Tìm kiếm nội dung và trí nhớ sau khi lọc quyền, ngay tại CRM.
+        $queries = [$terms];
+        foreach (array_slice($related, 0, 3) as $phrase) {
+            $alt = array_slice(self::terms($phrase), 0, 20);
+            if (count($alt) >= 2 && ! array_diff(array_filter($terms, 'is_numeric'), $alt)) {
+                $queries[] = $alt;
+            }
+        }
+        $documents = self::library($user)['documents'];
+        if ($user->isOwner()) {
+            foreach (AssistantBusinessMemory::listing($user)['rows'] as $item) {
+                if ($item['key'] !== 'note') {
+                    continue;
+                }
+                $documents[] = ['id' => $item['id'], 'title' => 'Ghi nhớ · '.$item['name'], 'version' => $item['revision'], 'body' => $item['value']];
+            }
+        }
         $sources = [];
-        foreach (self::library($user)['documents'] as $doc) {
+        foreach ($documents as $doc) {
             $heading = $doc['title'];
             foreach (preg_split('/\R+/u', $doc['body'], -1, PREG_SPLIT_NO_EMPTY) ?: [] as $para) {
                 if (preg_match('/^#{1,6}\s+(.+)$/u', $para, $match)) {
@@ -143,11 +161,19 @@ final class AssistantKnowledge
                 }
                 foreach (mb_str_split(trim($para), 850) as $part) {
                     $keys = self::terms($heading.' '.$doc['title']);
-                    $matched = count(array_intersect($terms, array_unique([...$keys, ...self::terms($part)])));
-                    if ($matched < max(min(2, count($terms)), (int) ceil(count($terms) * 0.40))) {
+                    $tokens = array_unique([...$keys, ...self::terms($part)]);
+                    $score = 0;
+                    foreach ($queries as $index => $words) {
+                        $matched = count(array_intersect($words, $tokens));
+                        if ($matched < max(min(2, count($words)), (int) ceil(count($words) * ($index ? 0.7 : 0.4)))) {
+                            continue;
+                        }
+                        $quality = $matched * 4 + count(array_intersect($words, $keys)) * 2 + ($doc['id'] ? 1 : 0);
+                        $score = max($score, $quality * ($index ? 0.76 : 1));
+                    }
+                    if (! $score) {
                         continue;
                     }
-                    $score = $matched * 4 + count(array_intersect($terms, $keys)) * 2 + ($doc['id'] ? 1 : 0);
                     $sources[] = ['title' => $doc['title'], 'heading' => $heading, 'version' => $doc['version'], 'excerpt' => $part, 'internal' => $doc['id'] !== null, 'score' => $score];
                 }
             }
@@ -166,12 +192,13 @@ final class AssistantKnowledge
     }
 
     /** @param array{base_url:string,key:string,model:string} $config
+     * @param  list<string>  $related
      * @return array<string,mixed>
      */
-    public static function answer(User $user, AssistantConversation $conversation, string $query, string $question, OpenAiToolClient $client, #[\SensitiveParameter] array $config, float $start, ?Closure $progress): array
+    public static function answer(User $user, AssistantConversation $conversation, string $query, string $question, OpenAiToolClient $client, #[\SensitiveParameter] array $config, float $start, ?Closure $progress, array $related = []): array
     {
         $progress?->__invoke('guide');
-        $read = static fn (User $actor) => self::retrieve($actor, $query);
+        $read = static fn (User $actor) => self::retrieve($actor, $query, $related);
         $sources = AssistantReadSession::run($user, ['crm_guide'], $read)['sources'];
         $message = $sources[0]['excerpt'] ?? 'Mình chưa tìm thấy hướng dẫn đủ sát trong tài liệu bạn được xem. Bạn cho mình thêm từ khóa hoặc tên quy trình nhé.';
         $generated = false;

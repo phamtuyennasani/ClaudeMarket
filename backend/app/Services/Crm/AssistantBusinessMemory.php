@@ -143,7 +143,7 @@ final class AssistantBusinessMemory
             $rows = self::listing($user)['rows'];
             if ($key || $name !== '') {
                 $rows = array_values(array_filter($rows, static fn ($row) => (! $key || $key === $row['key'])
-                    && ($name === '' || str_contains(VietText::fold($row['name']), VietText::fold($name)))));
+                    && ($name === '' || str_contains(VietText::fold($row['name'].' '.($row['key']==='note'?$row['value']:'')), VietText::fold($name)))));
             }
 
             return ['kind' => 'memory', 'items' => $rows, 'context' => $context];

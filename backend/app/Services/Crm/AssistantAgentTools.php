@@ -113,6 +113,7 @@ final class AssistantAgentTools
             }
             if (AssistantKnowledge::enabled()) {
                 $tools['crm_guide'] = self::tool('crm_guide', 'Tìm quy trình hoặc tài liệu hướng dẫn trong CRM và dẫn nguồn. Không dùng để lấy số liệu, sửa dữ liệu hay thực hiện giao dịch.', [
+                    'related' => ['type'=>'array','maxItems'=>3,'items'=>['type'=>'string','minLength'=>3,'maxLength'=>100],'description'=>'Tối đa 3 cụm từ đồng nghĩa theo nghiệp vụ để tìm cả tài liệu và ghi chú đã duyệt, giữ tên riêng và điều kiện.'],
                     'query' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 150, 'description' => 'Từ khóa nghiệp vụ chính, ví dụ kiểm kê chốt ca hoặc xử lý phiếu thiếu.'],
                 ], ['query']);
             }
