@@ -90,7 +90,7 @@ final class MamWatch
         $shifts = $reports->shifts($owner, $from->subWeeks(8), $to->subWeek(), $options['stall_id']);
         $series = [];
         $days = (int) $from->diffInDays($to) + 1;
-        $daily = $reports->summarize($shifts)['by_day'];
+        $daily = $reports->dailySales($shifts);
         $open = $shifts->filter(fn (Shift $s) => $s->isOpen())->map(fn (Shift $s) => $s->work_date->toDateString())->all();
         for ($i = 1; $i <= 8; $i++) {
             $a = $from->subWeeks($i)->toDateString();

@@ -1,6 +1,55 @@
-# Mầm 4.4 trong CRM
+# Mầm 5.0 trong CRM
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
+
+## Mầm 5.0 · Kiểm tra chất lượng và hiệu năng
+
+Giữ cấu hình OpenAI Compatible, Laravel AI SDK, các công cụ cũ, lịch sử trò chuyện và trí nhớ. Mọi thao tác thêm, sửa, xóa và gửi đều cần chủ CRM xem lại và xác nhận. Khi đã duyệt một lịch, Mầm chạy tự động trong phạm vi lịch đó. Mầm không được cấp quyền tự duyệt.
+
+[Bộ 100 câu hỏi](../app/Ai/Evaluation/questions.txt) gồm lời chào, câu ngoài CRM, từ viết tắt, báo cáo, ca làm, kho, giao dịch, công nợ, bản tin và câu hỏi nối tiếp. Mỗi dòng ghi câu mẫu, công cụ được chấp nhận, các tham số trọng yếu và ngữ cảnh giả lập nếu có. Các cột cách nhau bằng dấu `|`. Cặp `resource/state=shifts_open/open` chấp nhận tên tài nguyên hoặc trạng thái tương ứng.
+
+Chạy trong `backend` trên môi trường local hoặc testing đã bật đầy đủ tính năng Mầm.
+
+```sh
+php artisan mam:evaluate
+php artisan mam:evaluate --live
+php artisan mam:evaluate --live --ids=21,37,55,79,98
+APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= vendor/bin/phpunit --filter Assistant
+```
+
+- Lệnh mặc định kiểm tra danh mục câu hỏi ngoại tuyến. `--live` gọi model đã cấu hình, dùng ngữ cảnh giả lập và kết nối SQLite trống. Lệnh chỉ kiểm tra kế hoạch do AI trả về, không gọi bộ thực thi, ghi giao dịch, gửi thông báo hay đọc kết quả CRM. Có thể chia theo khoảng bằng `--from=1 --to=25`.
+- Kết quả JSON từng dòng chứa số thứ tự, công cụ, tên tham số thiếu hoặc sai và thời gian mili giây. Dòng cuối ghi tổng số, số chọn đúng công cụ, số khớp cả các tham số được kiểm tra và độ trễ p95. Nếu có câu không đạt thì lệnh trả mã khác 0. Kết quả có thể thay đổi giữa các lượt gọi.
+- PHPUnit kiểm tra riêng báo cáo trên dữ liệu mẫu, phân quyền, bản duyệt quá hạn, thay đổi giữa lúc xem và xác nhận, chống ghi lặp và hoàn tác khi lỗi. Cần kiểm tra số liệu, quyền và xác nhận kể cả khi AI chọn đúng hết công cụ.
+- [Báo cáo theo ngày](../app/Services/Crm/StallReportService.php) dùng hai truy vấn tổng hợp đơn và hàng trả cho các ca đã chọn. Ngày có ca và doanh số bằng 0 vẫn là dữ liệu. Ngày thiếu ca bị loại khỏi chuỗi lịch sử. Danh sách chọn đối tượng áp dụng phạm vi vựa trước khi tải chi tiết.
+
+## Mầm 4.9 · Quản trị và phản hồi
+
+Chủ CRM mở **Công cụ → Quản trị Mầm** để xem 100 yêu cầu gần nhất của mình trong 90 ngày, lọc theo tình trạng, duyệt hoặc hủy. Bản duyệt có hiệu lực 10 phút, gắn với tài khoản và nội dung đã xem. Khi xác nhận, máy chủ kiểm tra lại quyền, phiên bản và dữ liệu. Hủy hoặc thay bản duyệt sẽ vô hiệu hóa mã cũ. Khi đã lưu, việc sửa hoặc đảo giao dịch cần bản duyệt mới.
+
+Chi tiết duyệt chỉ ở bộ nhớ của trang đang mở. Sau khi tải lại trang, khi bắt đầu cuộc trò chuyện mới, với phiếu nhập hoặc biểu mẫu nhạy cảm, hãy dùng biểu mẫu gốc để xem lại. Nhật ký duyệt lưu loại thao tác, người duyệt, thời gian và trạng thái, không lưu nội dung bản soạn hoặc mã xác nhận dùng được.
+
+Hai thẻ **Lượt hỏi** và **Phản hồi** cho biết chuỗi công cụ, thời gian, kết quả và ý kiến về câu trả lời. Người dùng có thể đánh giá một lần trong một giờ. Không dùng phản hồi này để tự thay đổi trí nhớ hay quyền. Không giới hạn lượt hỏi theo chi phí.
+
+## Mầm 4.8 · Đọc tài liệu và tìm theo cách diễn đạt tương đương
+
+Mở **Công cụ → Tài liệu của Mầm**. Trình duyệt trích chữ từ PDF có lớp văn bản (tối đa 80 trang), DOCX, TXT hoặc Markdown, tối đa 10 MB và 16.000 ký tự. Hãy kiểm tra lại tên, số và bảng sau khi trích. PDF chỉ có ảnh cần nhận dạng chữ trước. Tệp gốc không được tải lên CRM hoặc chuyển tới AI.
+
+Khi tra cứu, AI có thể đề xuất tối đa ba cách diễn đạt khác. CRM tìm theo từ khóa đã chuẩn hóa trong nội dung được phép xem và ghi chú nghiệp vụ đã duyệt của chính chủ. Các đoạn trích nội bộ được hiển thị trực tiếp cùng nguồn. Không cần dịch vụ vector riêng.
+
+## Mầm 4.7 · Bất thường và chia sẻ bản tin
+
+Trong **Bản tin và cảnh báo**, có thể bật so sánh lịch sử và chọn tối đa 20 nhân viên thương lái đủ quyền. Lịch đã có vẫn chỉ gửi chủ CRM cho đến khi chủ xác nhận thay đổi. Hệ thống kiểm tra lại quyền theo nội dung và vựa khi duyệt, khi gửi và khi mở. Thông báo chỉ nhắc mở CRM. Người nhận không xem được cài đặt riêng hoặc danh sách người cùng nhận.
+
+[So sánh lịch sử](../app/Services/Crm/MamWatch.php) dùng doanh thu và số đơn của các kỳ cùng thứ trong tám tuần trước. Cần kỳ hiện tại đủ ngày đã chốt và ít nhất bốn kỳ tham chiếu đầy đủ có trung vị dương. Cảnh báo khi độ lệch đạt cả 25% trung vị và 3 lần độ lệch tuyệt đối trung vị đã chuẩn hóa. Kiểm tra thêm hàng trả, vựa và mặt hàng trước khi điều chỉnh kế hoạch.
+
+## Mầm 4.6 · Người bán và dự báo
+
+- “Xếp hạng nhân viên theo doanh thu tháng này” tính doanh thu sau hàng trả. Hàng trả trừ cho người bán ban đầu vào ngày trả. Giá trị trung bình đơn tính trước khi trả. Cần quyền xem nhân viên.
+- “Dự báo doanh thu tuần sau” hoặc “Tồn su su 5 ngày tới còn bao nhiêu?” dùng ít nhất 7 ngày đủ dữ liệu trong 28 ngày trước hôm nay. Loại ngày còn ca mở. Có thể dự báo từ 1 đến 31 ngày. Doanh thu dùng trung bình cùng thứ nếu có ít nhất 2 mẫu, còn lại lấy trung bình chung. Tồn dự kiến dựa trên tồn hiện tại và tốc độ bán bình quân. Các ước tính chưa tính sự kiện đặc biệt, thay đổi giá hoặc hàng sắp nhập.
+
+## Mầm 4.5 · Giao dịch tại vựa
+
+Chủ CRM có thể yêu cầu tạo hoặc sửa đơn bán, nhận hàng khách trả, thu nợ, sửa hoặc đảo khoản thu. Mầm dùng [dịch vụ giao dịch của CRM](../app/Services/Crm/MamTrade.php) để đối chiếu vựa, ca, lô, quy cách, số tiền và dư nợ. Mở bản soạn, kiểm tra khách, lô và cách thanh toán, bấm xem trước rồi xác nhận khi số liệu khớp. Đây là thao tác ghi sổ. CRM không chuyển tiền qua ngân hàng. Ca mới chỉ mở khi ghi giao dịch nếu cần.
 
 ## Mầm 4.4 · Bản tin và cảnh báo
 
@@ -9,18 +58,18 @@ Chủ CRM có thể hỏi “Mỗi sáng lúc 7 giờ báo doanh thu hôm qua c�
 - **Bản tin định kỳ** gửi cả khi không có cảnh báo. **Chỉ cảnh báo** gửi khi có ít nhất một điều kiện trong các mục đã chọn. Lịch chạy sau khi chủ CRM duyệt, sớm nhất vào giờ hẹn tiếp theo. Mỗi lịch chỉ gửi một lần trong ngày đến hạn. Nếu máy chủ chạy trễ, CRM có thể gửi bù trong cùng ngày.
 - [Bộ lập báo cáo](../app/Services/Crm/MamDigest.php) lấy doanh thu, tiền thu và chi trong ca theo ngày bán hôm qua hoặc bảy ngày đến hết hôm qua. So sánh khi hai kỳ có ca, các ca đều đã chốt và doanh thu kỳ trước dương. Cảnh báo mặc định khi giảm từ 20%, khi chi từ 10% doanh thu hoặc khi có chi nhưng doanh thu chưa dương. Có hao hụt cũng được nhắc. Có thể đổi hai ngưỡng phần trăm.
 - Dư nợ, ca mở và phiếu chờ lấy tại lúc chạy. Mặc định nhắc khi một khách nợ từ 5 triệu đồng, có thể đổi ngưỡng. Các điều kiện khác gồm đảo thu nợ trong kỳ, ca đến hạn, phiếu nhận thiếu chờ xác nhận và quá hạn báo giá. Cảnh báo dựa trên điều kiện đã duyệt.
-- [Lệnh gửi](../app/Console/Commands/DeliverMamReports.php) tự đọc lại quyền và số liệu trong CRM, không gọi AI. Chỉ tài khoản chủ đã tạo lịch nhận thông báo chung trong hộp thư và trên thiết bị đã bật thông báo. Mở thông báo để xem bản tin gần nhất của lịch. Cấu hình lịch và bản tin gần nhất được mã hóa bằng `APP_KEY`. Nếu tài khoản mất quyền hoặc vựa đã chọn ngừng hoạt động, lịch được bỏ qua.
-- Mở **Hoạt động của Mầm** để xem thống kê lượt hỏi toàn CRM trong 30 ngày, gồm các câu hỏi ở chế độ riêng tư. [Bộ đo](../app/Services/Crm/MamUsage.php) ghi ngày, công cụ, số lượt gọi AI, lỗi, thời gian, token và ước tính phí khi đủ dữ liệu. Không ghi tài khoản, nội dung hay kết quả. Nếu nhà cung cấp tính theo triệu token, đặt `MAM_INPUT_VND_PER_MILLION` và `MAM_OUTPUT_VND_PER_MILLION` bằng đơn giá VND tương ứng. Phí ước tính dùng đơn giá tại lúc hỏi. CRM không hiển thị tổng phí khi thiếu đơn giá hoặc số token. Scheduler dọn số liệu cũ lúc 02:50 giờ chợ.
+- [Lệnh gửi](../app/Console/Commands/DeliverMamReports.php) tự đọc lại quyền và số liệu trong CRM, không gọi AI. Mặc định chủ lịch nhận thông báo chung trong hộp thư và trên thiết bị đã bật thông báo. Mở thông báo để xem bản tin gần nhất của lịch. Cấu hình lịch và bản tin gần nhất được mã hóa bằng `APP_KEY`. Nếu tài khoản mất quyền hoặc vựa đã chọn ngừng hoạt động, lịch được bỏ qua.
+- Xem thống kê 30 ngày trong **Quản trị Mầm**. [Bộ đo](../app/Services/Crm/MamUsage.php) ghi ngày, công cụ, số lượt gọi AI, lỗi, thời gian và lượng token nếu có. Nhật ký lượt hỏi không ghi tài khoản, câu hỏi, tham số hay kết quả. Scheduler dọn số liệu cũ lúc 02:50 giờ chợ.
 
 ### Khi nâng cấp hoặc đổi VPS
 
-Giữ `APP_KEY`, cơ sở dữ liệu và tệp cấu hình AI như hướng dẫn bên dưới. Chạy `php artisan migrate --force` trong thư mục Laravel. Nếu phân quyền đọc theo bảng, cấp thêm SELECT cho `mam_documents`, `mam_schedules` và `mam_usage`. Dùng một lịch hệ thống gọi `php artisan schedule:run` mỗi phút tại thư mục Laravel bằng tài khoản chạy ứng dụng. Nếu CRM đã chạy Scheduler thì dùng lại. CLI và web cần dùng chung cache để hiển thị đúng trạng thái lịch.
+Giữ `APP_KEY`, cơ sở dữ liệu và tệp cấu hình AI như hướng dẫn bên dưới. Bản 4.9 thêm `mam_decisions` và các cột theo dõi trên `mam_usage`. Khi triển khai thủ công, dựng lại giao diện bằng `npm ci` và `npm run build`, chuyển cả thư mục `public_html/build` gồm các tệp đọc PDF và DOCX. Chạy `php artisan migrate --force` trong thư mục Laravel. Nếu phân quyền đọc theo bảng, cấp thêm SELECT cho `mam_documents`, `mam_schedules` và `mam_usage`. Dùng một lịch hệ thống gọi `php artisan schedule:run` mỗi phút tại thư mục Laravel bằng tài khoản chạy ứng dụng. Nếu CRM đã chạy Scheduler thì dùng lại. CLI và web cần dùng chung cache để hiển thị đúng trạng thái lịch.
 
 Chạy `php artisan mam:check` và `php artisan mam:deliver --dry-run` để kiểm tra. Chạy thử chỉ đếm lịch đến hạn. Nếu đã bật lịch nhưng không ghi nhận lần chạy thành công trong 5 phút, màn hình quản lý lịch nhắc kiểm tra máy chủ. Có thể tắt lịch bằng `MARKET_MAM_SCHEDULES=false` hoặc tắt thống kê bằng `MARKET_MAM_USAGE=false`. Dựng lại `php artisan config:cache` sau khi thay đổi.
 
 ## Mầm 4.3 · Tài liệu có dẫn nguồn
 
-Trong **Công cụ → Tài liệu của Mầm**, người dùng có thể tìm hướng dẫn và xem nội dung theo quyền. Chủ CRM có thể thêm, sửa hoặc xóa sau khi xem lại và xác nhận. Nhập văn bản hoặc đọc tệp Markdown, TXT mã hóa UTF-8. Giới hạn 60 tài liệu nội bộ, 16.000 ký tự mỗi tài liệu. Đặt tiêu đề bằng dấu # và tách các đoạn bằng dòng mới. Mỗi lần thay đổi tăng số phiên bản, chỉ giữ nội dung hiện hành. Mặc định chỉ chủ CRM thấy tài liệu. Khi chia sẻ theo chức năng, mọi tài khoản có quyền đó và quyền xem Doanh thu vựa đều có thể đọc toàn văn. Chỉ chia sẻ quy trình chung.
+Trong **Công cụ → Tài liệu của Mầm**, người dùng có thể tìm hướng dẫn và xem nội dung theo quyền. Chủ CRM có thể thêm, sửa hoặc xóa sau khi xem lại và xác nhận. Có thể nhập văn bản, tệp Markdown hoặc TXT mã hóa UTF-8, PDF có lớp chữ và DOCX. Giới hạn 60 tài liệu nội bộ, 16.000 ký tự mỗi tài liệu. Đặt tiêu đề bằng dấu # và tách các đoạn bằng dòng mới. Mỗi lần thay đổi tăng số phiên bản, chỉ giữ nội dung hiện hành. Mặc định chỉ chủ CRM thấy tài liệu. Khi chia sẻ theo chức năng, mọi tài khoản có quyền đó và quyền xem Doanh thu vựa đều có thể đọc toàn văn. Chỉ chia sẻ quy trình chung.
 
 Khi có câu hỏi hướng dẫn, AI chọn công cụ `crm_guide` và từ khóa. [Bộ tra cứu](../app/Services/Crm/AssistantKnowledge.php) lọc quyền, tìm trong tiêu đề và nội dung không phân biệt dấu, xếp hạng và trả tối đa ba đoạn. Nguồn hiển thị tên tài liệu, phiên bản, đề mục và đoạn gốc. Không đủ căn cứ thì Mầm hỏi thêm. Với hướng dẫn chuẩn đi cùng mã nguồn, Mầm có thể dùng thêm một lượt AI chỉ để diễn giải. Nếu lượt này lỗi, CRM hiển thị đoạn gốc. Với tài liệu nội bộ, CRM trích trực tiếp, không gửi đoạn trích sang AI hay lưu vào lịch sử trò chuyện. Câu hỏi do bạn nhập vẫn được gửi đến nhà cung cấp AI.
 

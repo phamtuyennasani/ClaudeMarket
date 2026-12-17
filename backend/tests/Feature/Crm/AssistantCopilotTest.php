@@ -311,10 +311,12 @@ final class AssistantCopilotTest extends CrmWebTestCase
 
     public function test_batch_includes_semantic_reads_and_feature_can_be_disabled_independently(): void
     {
+        config(['market.mam_usage' => true]);
         $this->reply(['steps' => [['tool' => 'query_analytics'] + self::OPEN,
             ['tool' => 'query_analytics', 'mode' => 'new', 'dataset' => 'customers', 'metrics' => ['debt_balance']]]], 'crm_read_plan');
         $this->postJson(self::ASK, ['question' => 'Ca mở và tổng dư nợ'])->assertOk()->assertJsonPath('kind', 'batch')
             ->assertJsonPath('results.0.values.0.shift_count', 1)->assertJsonPath('results.1.values.0.debt_balance', 18400000);
+        $this->assertDatabaseHas('mam_usage', ['steps' => 'crm_read_plan → query_analytics → query_analytics']);
         config(['market.mam_v4' => false]);
         $this->reply(['resource' => 'shifts_open'], 'crm_lookup');
         $this->postJson(self::ASK, ['question' => 'Ca mở'], self::SAVE)->assertOk()->assertJsonPath('count', 1)->assertJsonMissingPath('thread');
@@ -677,5 +679,49 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->signIn($this->makeWholesale('viewer', [$this->stall]));
         $this->getJson($panel)->assertForbidden();
         $this->postJson($rate, $rating)->assertUnprocessable();
+    }
+
+    public function test_daily_series_agrees_with_the_sales_report_for_returns_zero_sales_and_missing_days(): void
+    {
+        $sale = $this->sell();
+        $line = $sale->lines()->firstOrFail();
+        app(ReturnService::class)->create($this->stall, $this->staff, $sale->id, [['sale_line_id' => $line->id, 'quantity' => 1]]);
+        $this->extraShift();
+        $this->extraShift(0);
+        $today = MarketTime::today();
+        $reports = app(StallReportService::class);
+        $shifts = $reports->shifts($this->admin, $today->subDays(2), $today);
+        $expected = $reports->summarize($shifts)['by_day'];
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $days = $reports->dailySales($shifts);
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+        $this->assertSame(2, $count);
+        $this->assertCount(2, $days);
+        $this->assertSame(0, $days[0]['revenue']);
+        $this->assertSame(1515000 - $line->unit_price, $days[1]['revenue']);
+        foreach (['date', 'orders_count', 'revenue'] as $field) {
+            $this->assertSame(array_column($expected, $field), array_column($days, $field));
+        }
+    }
+
+    public function test_evaluation_is_offline_by_default_and_does_not_dispatch_proposed_operations(): void
+    {
+        $this->assertSame(0, Artisan::call('mam:evaluate'));
+        $this->assertStringContainsString('100 câu', Artisan::output());
+        Http::assertNothingSent();
+        $before = DB::getDefaultConnection();
+        $products = DB::table('products')->count();
+        $this->reply(['name' => 'Hàng mẫu', 'base_unit' => 'kg'], 'product_create');
+        $this->assertSame(0, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '51']));
+        $this->assertStringContainsString('"passed":1', Artisan::output());
+        $this->assertSame($before, DB::getDefaultConnection());
+        $this->assertSame($products, DB::table('products')->count());
+        $this->reply(['mode' => 'new', 'period' => 'yesterday', 'metric' => 'revenue'], 'sales_summary');
+        $this->assertSame(1, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '11']));
+        $this->assertStringContainsString('"missing":["period"]', Artisan::output());
+        $this->assertSame(2, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '101']));
+        Http::assertSentCount(2);
     }
 }

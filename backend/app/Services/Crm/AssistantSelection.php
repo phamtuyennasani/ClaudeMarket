@@ -99,19 +99,28 @@ final readonly class AssistantSelection
         $skip = ($page - 1) * 20;
         $word = VietText::fold(trim($query));
         $place = VietText::fold(trim($stall));
-        foreach ($this->records()->orderByDesc('id')->lazy(100) as $record) {
-            $label = $this->label($record);
-            $location = match (true) {
-                $record instanceof ReceiptExpense,$record instanceof SupplierPayment => $record->receipt?->stall,
-                $record instanceof Stall => $record,
-                $record instanceof DebtCollection => $record->customer?->stall,
-                $record instanceof Sale => $record->stall,
-                in_array($this->kind, ['customer', 'staff', 'shift', 'receipt', 'payable', 'lot'], true) => $record->getRelation('stall'),
-                default => null,
-            };
-            if ($place !== '' && $location && ! in_array($place, [VietText::fold($location->code), VietText::fold($location->name), 'vua '.VietText::fold($location->code), 'sap '.VietText::fold($location->code)], true)) {
-                continue;
+        $records = $this->records();
+        // Lọc theo vựa trước khi tải các quan hệ và dựng nhãn từng ứng viên.
+        if ($place !== '' && in_array($this->kind, ['sale','collection','stall','customer','staff','shift','receipt','payable','lot','expense','payment'], true)) {
+            $ids = [];
+            foreach (CrmAccess::stalls($this->user) as $row) {
+                $code = VietText::fold($row['code']);
+                if (in_array($place, [$code, VietText::fold($row['name']), 'vua '.$code, 'sap '.$code], true)) {
+                    $ids[] = $row['id'];
+                }
             }
+            if (! $ids) {
+                return ['candidates'=>[], 'more'=>false];
+            }
+            match ($this->kind) {
+                'stall' => $records->whereKey($ids),
+                'expense', 'payment' => $records->whereHas('receipt', fn ($q) => $q->whereIn('stall_id', $ids)),
+                'collection' => $records->whereHas('customer', fn ($q) => $q->whereIn('stall_id', $ids)),
+                default => $records->whereIn('stall_id', $ids),
+            };
+        }
+        foreach ($records->orderByDesc('id')->lazy(100) as $record) {
+            $label = $this->label($record);
             if (! str_contains(VietText::fold($label), $word)) {
                 continue;
             }

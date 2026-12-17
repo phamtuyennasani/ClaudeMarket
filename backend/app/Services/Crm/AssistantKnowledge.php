@@ -153,14 +153,15 @@ final class AssistantKnowledge
         $sources = [];
         foreach ($documents as $doc) {
             $heading = $doc['title'];
+            $keys = self::terms($heading);
             foreach (preg_split('/\R+/u', $doc['body'], -1, PREG_SPLIT_NO_EMPTY) ?: [] as $para) {
                 if (preg_match('/^#{1,6}\s+(.+)$/u', $para, $match)) {
                     $heading = $match[1];
+                    $keys = self::terms($heading.' '.$doc['title']);
 
                     continue;
                 }
                 foreach (mb_str_split(trim($para), 850) as $part) {
-                    $keys = self::terms($heading.' '.$doc['title']);
                     $tokens = array_unique([...$keys, ...self::terms($part)]);
                     $score = 0;
                     foreach ($queries as $index => $words) {

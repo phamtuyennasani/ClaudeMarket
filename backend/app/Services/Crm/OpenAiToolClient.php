@@ -251,7 +251,13 @@ final class OpenAiToolClient
         }
 
         $result = $plan->result();
-        MamUsage::current()?->selected($result[0]);
+        $usage = MamUsage::current();
+        $usage?->selected($result[0]);
+        if ($usage && $result[0] === 'crm_read_plan') {
+            foreach ($result[1]['steps'] as [$name]) {
+                $usage->selected($name);
+            }
+        }
 
         return $result;
     }

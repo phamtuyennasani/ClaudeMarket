@@ -1127,7 +1127,12 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] **17/12/2026 · Mầm 4.2.** Thẻ chỉ số, bảng và biểu đồ trong chat. Tải Excel theo quyền trong 10 phút, in hoặc lưu PDF.
 - [x] **17/12/2026 · Mầm 4.3.** Thư viện quy trình có phân quyền, dẫn đoạn gốc và phiên bản tài liệu. Chủ CRM duyệt thay đổi trước khi lưu.
 - [x] **17/12/2026 · Mầm 4.4.** Bản tin ngày, tuần và cảnh báo theo ngưỡng đã duyệt, chỉ gửi chủ CRM. Thống kê 30 ngày về lượt dùng, lỗi, thời gian và chi phí khi đủ dữ liệu.
-- [ ] Hướng phát hiện bất thường theo lịch sử dài hạn trong [đề xuất AI](ClaudeMarket-thiet-ke-081226/DE_XUAT_NANG_CAP_AI.md) còn chờ quyết định riêng.
+- [x] **17/12/2026 · Mầm 4.5.** Bản soạn đơn bán, sửa đơn, hàng trả và thu, sửa, đảo thu nợ theo vựa. Chủ CRM xem lại và xác nhận từng giao dịch.
+- [x] **17/12/2026 · Mầm 4.6.** Xếp hạng người bán và dự báo doanh thu, tồn dựa trên ngày đã chốt.
+- [x] **17/12/2026 · Mầm 4.7.** Phát hiện bất thường theo lịch sử tám tuần. Chia sẻ bản tin theo danh sách và quyền của người nhận đã duyệt.
+- [x] **17/12/2026 · Mầm 4.8.** Nhập thêm PDF có lớp chữ và DOCX. Tìm quy trình và ghi chú đã duyệt theo các cách diễn đạt tương đương.
+- [x] **17/12/2026 · Mầm 4.9.** Quản lý phê duyệt, hủy yêu cầu, xem chuỗi công cụ và nhận phản hồi.
+- [x] **17/12/2026 · [Mầm 5.0](backend/docs/mam-v2.md).** 100 câu đánh giá công cụ và tham số. Đối chiếu số liệu bằng bộ kiểm thử CRM, tối ưu lọc vựa và chuỗi doanh thu ngày.
 - [ ] **Bán 2 ca mỗi ngày** (đã duyệt 15/12/2026, tài liệu `ClaudeMarket-thiet-ke-081226/KE_HOACH_2_CA_MOI_NGAY.md`). Bước 1 máy chủ (mục 2.52), bước 2 CRM (mục 2.53) và bước 3 app (mục 2.54) xong. Còn bước 4 tài liệu và bật thử một vựa. **Chưa bật 2 ca cho vựa nào khi các máy của vựa đó chưa cài app mới.**
 - [ ] Khi bắt đầu dùng nhân viên đầu mối: đặt `MARKET_WHOLESALE_STAFF=true` trong `.env` của VPS rồi chạy `php artisan config:cache` (mục 2.43).
 

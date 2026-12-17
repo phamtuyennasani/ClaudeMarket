@@ -11,7 +11,7 @@ Hệ thống quản lý cho một đầu mối rau củ và các sạp đại l�
 
 ## Triển khai
 
-[Mầm 4.4 và hướng dẫn chuyển VPS](backend/docs/mam-v2.md) dùng Laravel AI SDK với OpenAI Compatible ngay trong CRM. Dùng `php artisan mam:check` để kiểm tra sau khi khôi phục máy chủ.
+[Mầm 5.0 và hướng dẫn chuyển VPS](backend/docs/mam-v2.md) dùng Laravel AI SDK với OpenAI Compatible ngay trong CRM. Dùng `php artisan mam:check` để kiểm tra sau khi khôi phục máy chủ.
 
 Push lên `main` có đổi mã trong `backend/` thì GitHub Actions (`.github/workflows/deploy-crm.yml`) dựng giao diện và đẩy CRM lên https://app.clawfree.io.vn. Cần secret `VPS_SSH_KEY` trong repo. Khóa này chỉ chạy được các lệnh trong `deploy/vps/` trên VPS; cách cài ghi ở đầu `deploy/vps/app-clawfree-deploy`.
 

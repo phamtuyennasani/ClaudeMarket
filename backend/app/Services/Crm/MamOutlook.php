@@ -137,7 +137,7 @@ final class MamOutlook
                     $columns[] = ['key' => $key, 'label' => $label, 'format' => $key === 'days' ? 'days' : 'quantity'];
                 }
             } else {
-                $daily = $this->reports->summarize($closed)['by_day'];
+                $daily = $this->reports->dailySales($closed);
                 $series = array_column($daily, 'revenue', 'date');
                 $estimates = self::forecast($series, $start, $days);
                 $columns = [['key' => 'estimate', 'label' => 'Doanh thu ước tính', 'format' => 'money']];

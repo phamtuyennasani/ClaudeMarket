@@ -58,6 +58,36 @@ class StallReportService
     }
 
     /**
+     * Chuỗi doanh thu cho dự báo và cảnh báo. Chỉ đọc đơn và hàng trả của các ca
+     * đã giới hạn quyền. Giữ ngày có ca bán 0 đồng, bỏ ngày không có ca.
+     *
+     * @param Collection<int, Shift> $shifts
+     * @return list<array{date:string,revenue:int,orders_count:int}>
+     */
+    public function dailySales(Collection $shifts): array
+    {
+        if ($shifts->isEmpty()) {
+            return [];
+        }
+        $ids = $shifts->modelKeys();
+        $sales = Sale::query()->toBase()->whereIntegerInRaw('shift_id', $ids)
+            ->groupBy('shift_id')->selectRaw('shift_id, COUNT(*) as orders_count, SUM(total_amount) as gross')->get()->keyBy('shift_id');
+        $returns = SaleReturn::query()->toBase()->whereIntegerInRaw('shift_id', $ids)
+            ->groupBy('shift_id')->selectRaw('shift_id, SUM(total_amount) as returned')->get()->keyBy('shift_id');
+        $daily = [];
+        foreach ($shifts as $shift) {
+            $date = $shift->work_date->toDateString();
+            $sale = $sales->get($shift->id);
+            $daily[$date] ??= ['date' => $date, 'revenue' => 0, 'orders_count' => 0];
+            $daily[$date]['revenue'] += (int) ($sale->gross ?? 0) - (int) ($returns->get($shift->id)->returned ?? 0);
+            $daily[$date]['orders_count'] += (int) ($sale->orders_count ?? 0);
+        }
+        ksort($daily);
+
+        return array_values($daily);
+    }
+
+    /**
      * Tổng của kỳ và các bảng chia theo ngày, theo vựa, theo loại ca (cả ngày, sáng, tối), theo ca.
      * Có $from và $to thì bảng theo ngày đủ mọi ngày trong kỳ, ngày không bán mang số 0.
      *

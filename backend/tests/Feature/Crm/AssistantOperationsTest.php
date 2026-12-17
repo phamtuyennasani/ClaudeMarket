@@ -438,4 +438,15 @@ class AssistantOperationsTest extends CrmWebTestCase
         $this->postJson('/reports/assistant/form',['tool'=>'sale_create'])->assertForbidden();
         $this->assertDatabaseCount('debt_collections',0);
     }
+
+    public function test_trade_picker_matches_authorized_stalls_before_paginating(): void
+    {
+        $sale = $this->sell();
+        $candidate = fn (string $tool, string $stall) => array_column(AssistantOperations::form($this->admin, $tool, null, '', $stall)['candidates'], 'id');
+        $this->assertSame([(string)$sale->id], $candidate('sale_update', 'Vựa A1'));
+        $this->assertSame([], $candidate('sale_update', 'A2'));
+        $this->assertSame([(string)$this->stall->id], $candidate('sale_create', 'sạp A1'));
+        $this->assertContains((string)$this->customer->id, $candidate('collection_create', 'a1'));
+        $this->assertSame([], $candidate('collection_create', 'vựa-ngoài-danh-mục'));
+    }
 }
