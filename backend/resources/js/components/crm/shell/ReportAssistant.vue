@@ -3,6 +3,8 @@ import { usePage } from '@inertiajs/vue3';
 import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
+import MamControlPanel from './MamControlPanel.vue';
+import MamRating from './MamRating.vue';
 import MamSchedules, { type ScheduleDraft } from './MamSchedules.vue';
 import MamLibrary from './MamLibrary.vue';
 import MamReportPanel, { type Presentation } from './MamReportPanel.vue';
@@ -21,7 +23,7 @@ import AssistantHistory, { type ReopenedThread } from './AssistantHistory.vue';
 import { mamPage } from './mamPage';
 import AssistantFace from './AssistantFace.vue';
 import AssistantMemory from './AssistantMemory.vue';
-import { assistantRequest, titles } from './assistantDraft';
+import { activeReviews, assistantRequest, titles } from './assistantDraft';
 import { fold } from '@/lib/format';
 import AssistantOperation from './AssistantOperation.vue';
 import type { Task } from './assistantOperation';
@@ -76,6 +78,7 @@ type ReadResult = (Lookup | Analysis | ({ kind: 'report' } & SalesAnswer)) & {
     presentation?: Presentation;
 };
 type Turn = {
+    rating?: string;
     at?: string;
     historyError?: boolean;
     schedule?: ScheduleDraft | null;
@@ -115,6 +118,7 @@ type Turn = {
     needsPeriod?: boolean;
 };
 const page = usePage();
+const controlPanel = ref<InstanceType<typeof MamControlPanel>>();
 const schedules = ref<InstanceType<typeof MamSchedules>>();
 const canSchedule = computed(
     () =>
@@ -568,6 +572,7 @@ function newPrivateChat() {
 }
 
 function reset() {
+    activeReviews.clear();
     historyOpen.value = false;
     privateChat.value = false;
     thread.value = undefined;
@@ -792,6 +797,7 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             : null;
         if (request.signal.aborted) return;
         if (response.ok && data?.thread) thread.value = data.thread;
+        if (data?.rating_ticket) turn.value.rating = data.rating_ticket;
         if (data?.history_error) turn.value.historyError = true;
         if (response.ok && data?.applied?.length)
             turn.value.applied = data.applied;
@@ -952,7 +958,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.8'
+                                ? ' 4.9'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''
@@ -1711,6 +1717,11 @@ onBeforeUnmount(() => {
                             ></span>
                         </span>
                     </p>
+                    <MamRating
+                        v-if="turn.rating"
+                        :key="turn.rating"
+                        :token="turn.rating"
+                    />
                 </div>
             </div>
             <form
@@ -1843,6 +1854,21 @@ onBeforeUnmount(() => {
                     <div
                         class="grid max-h-[min(29dvh,250px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain"
                     >
+                        <button
+                            v-if="
+                                page.props.auth.features.mam_v4 &&
+                                page.props.auth.user?.is_owner &&
+                                fold(
+                                    'Quản trị Mầm duyệt lịch sử hoạt động phản hồi công cụ',
+                                ).includes(fold(search))
+                            "
+                            type="button"
+                            class="min-h-10 rounded-lg border border-brand-line bg-brand-tint p-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft"
+                            :disabled="loading"
+                            @click="controlPanel?.open()"
+                        >
+                            Quản trị Mầm
+                        </button>
                         <button
                             v-if="
                                 canSchedule &&
@@ -2078,6 +2104,13 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
             </form>
+            <MamControlPanel
+                v-if="
+                    page.props.auth.features.mam_v4 &&
+                    page.props.auth.user?.is_owner
+                "
+                ref="controlPanel"
+            />
             <MamSchedules
                 v-if="page.props.auth.features.mam_schedules"
                 ref="schedules"

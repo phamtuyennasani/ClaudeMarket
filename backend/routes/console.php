@@ -34,3 +34,6 @@ Schedule::call(static fn () => MamConversation::query()->where('updated_at', '<'
 Schedule::command('mam:deliver')->everyMinute()->withoutOverlapping(10);
 Schedule::call(static fn () => DB::table('mam_usage')->where('day', '<', MarketTime::today()->subDays(29)->toDateString())->delete())
     ->name('mam:prune-usage')->dailyAt('02:50')->timezone(MarketTime::tz())->withoutOverlapping();
+
+Schedule::call(static fn () => DB::table('mam_decisions')->where('created_at','<',now()->subDays(90))->delete())
+    ->name('mam:prune-decisions')->dailyAt('02:55')->timezone(MarketTime::tz())->withoutOverlapping();

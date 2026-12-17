@@ -251,9 +251,7 @@ final class OpenAiToolClient
         }
 
         $result = $plan->result();
-        if ($result[0] !== 'load_skills') {
-            MamUsage::current()?->selected($result[0]);
-        }
+        MamUsage::current()?->selected($result[0]);
 
         return $result;
     }

@@ -30,7 +30,7 @@ class ClearBusinessData extends Command
         'bank_transfers', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
         'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lots',
         'receipt_line_media', 'receipt_expenses', 'supplier_payments', 'receipt_lines', 'receipts',
-        'customers', 'shifts', 'assistant_receipt_memories', 'assistant_business_memories', 'mam_conversations', 'mam_documents', 'mam_schedules', 'mam_usage', 'product_packagings', 'products', 'suppliers',
+        'customers', 'shifts', 'assistant_receipt_memories', 'assistant_business_memories', 'mam_conversations', 'mam_documents', 'mam_schedules', 'mam_usage', 'mam_decisions', 'product_packagings', 'products', 'suppliers',
         'notifications', 'announcements', 'market_notification_dispatches', 'activity_logs', 'idempotency_keys',
     ];
 

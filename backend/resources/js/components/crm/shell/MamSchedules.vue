@@ -696,13 +696,6 @@ defineExpose({ open });
                                               ' lượt gọi.'
                                             : 'Chưa nhận được số token.'
                                     }}
-                                    {{
-                                        usage.estimate === null
-                                            ? 'Chưa đủ đơn giá hoặc dữ liệu để tính chi phí.'
-                                            : 'Chi phí ước tính ' +
-                                              count(usage.estimate) +
-                                              ' đ.'
-                                    }}
                                 </div>
                                 <p
                                     v-if="usage.tools.length"

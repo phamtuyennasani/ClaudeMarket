@@ -73,6 +73,14 @@ export type Saved = {
     drafts?: { id: number; code: string; source: string }[];
 };
 
+// Giữ mã xem lại trong RAM tối đa 10 phút, không lưu vào trình duyệt hay lịch sử.
+export type ReviewCopy = {
+    token: string;
+    summary: string[];
+    learning?: string[];
+    sample?: { title: string; lines: string[]; alerts: string[] };
+};
+export const activeReviews = new Map<string, ReviewCopy>();
 export async function assistantRequest<T>(
     path: string,
     input?: unknown,
@@ -109,6 +117,31 @@ export async function assistantRequest<T>(
             'Chưa nhận được kết quả từ CRM. Kiểm tra lại trước khi thử tiếp.',
         );
     }
+    if (
+        path === 'review' &&
+        input &&
+        typeof input === 'object' &&
+        'nonce' in input &&
+        'tool' in input &&
+        data?.token &&
+        !/password|account|settings|bank|team|staff|receipt_create/.test(
+            String(input.tool),
+        )
+    ) {
+        const nonce = String(input.nonce);
+        activeReviews.set(nonce, data);
+        window.setTimeout(() => {
+            if (activeReviews.get(nonce) === data) activeReviews.delete(nonce);
+        }, 600000);
+    }
+    if (
+        path === 'confirm' &&
+        input &&
+        typeof input === 'object' &&
+        'token' in input
+    )
+        for (const [id, v] of activeReviews)
+            if (v.token === input.token) activeReviews.delete(id);
     return data;
 }
 

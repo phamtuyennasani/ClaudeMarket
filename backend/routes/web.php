@@ -114,6 +114,9 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/hub-profit', [ReportController::class, 'hubProfit'])->middleware('crm.can:reports_hub')->name('hub-profit');
         Route::middleware('crm.can:reports_stall')->group(function () {
             Route::post('/ask', ReportAssistantController::class)->name('ask');
+            Route::get('/assistant/control', [ReportAssistantController::class, 'control'])->name('assistant.control');
+            Route::post('/assistant/rate', [ReportAssistantController::class, 'rate'])->name('assistant.rate');
+            Route::post('/assistant/reject', [ReportAssistantController::class, 'reject'])->name('assistant.reject');
             Route::get('/assistant/schedules', [ReportAssistantController::class, 'schedules'])->name('assistant.schedules');
             Route::get('/assistant/library', [ReportAssistantController::class, 'library'])->name('assistant.library');
             Route::post('/assistant/excel', [ReportAssistantController::class, 'excel'])->name('assistant.excel');

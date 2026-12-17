@@ -41,6 +41,7 @@ final class AssistantActions
                 static fn (User $actor) => app(MamDigest::class)->make($actor, $data['options'], \App\Support\MarketTime::now()));
         }
 
+        MamControl::register($user,$tool,$nonce,$token);
         return $review;
     }
 
@@ -56,12 +57,13 @@ final class AssistantActions
             self::invalid('Bản xem trước đã hết hạn hoặc không thuộc tài khoản này. Bạn xem lại giúp mình nhé.');
         }
 
-        return DB::transaction(function () use ($user, $state): array {
+        return DB::transaction(function () use ($user, $state, $token): array {
             $actor = User::query()->lockForUpdate()->findOrFail($user->id);
             abort_unless($actor->isOwner() && ($state['owner_review'] ?? false) === true, 403, 'Chủ CRM cần xem lại và xác nhận trên tài khoản của mình.');
             $tool = $state['action'];
             abort_unless(CrmAccess::canView($actor, 'reports_stall'), 403);
             AssistantTools::authorize($actor, $tool);
+            MamControl::accept($actor,$state['nonce'],$token);
             $key = IdempotencyKey::query()->firstOrCreate(['user_id' => $actor->id, 'key' => 'assistant:'.$state['nonce']], [
                 'method' => 'POST', 'path' => 'crm/assistant/'.$tool, 'request_hash' => $state['digest'],
             ]);

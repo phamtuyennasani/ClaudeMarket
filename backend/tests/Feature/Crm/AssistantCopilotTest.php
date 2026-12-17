@@ -653,4 +653,29 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->postJson(self::ASK, ['question' => 'Cất bao bì ở đâu?'])->assertOk()->assertDontSee('671');
         Http::assertSentCount(2);
     }
+
+    public function test_owner_control_keeps_anonymous_feedback_and_can_invalidate_a_pending_review(): void
+    {
+        $panel = '/reports/assistant/control';
+        $this->reply(self::OPEN);
+        $ticket = $this->postJson(self::ASK, ['question' => 'Tên riêng không lưu trong nhật ký'])->assertOk()->json('rating_ticket');
+        $rate = '/reports/assistant/rate';
+        $rating = ['token' => $ticket, 'rating' => 'wrong_tool'];
+        $this->postJson($rate, $rating)->assertOk();
+        $this->postJson($rate, $rating)->assertUnprocessable();
+        $token = $this->preparePolicy(self::DAILY, 'mam_schedule');
+        $decision = $this->getJson($panel)->assertOk()->assertJsonPath('recent.0.rating', 'wrong_tool')->assertJsonPath('decisions.0.state', 'pending')
+            ->assertDontSee('Tên riêng')->assertDontSee($token)->json('decisions.0');
+        $payload = ['id' => $decision['id'], 'signature' => $decision['signature']];
+        $this->postJson('/reports/assistant/reject', $payload)->assertUnprocessable();
+        $this->postJson('/reports/assistant/reject', $payload + ['confirmed' => true])->assertOk();
+        $this->approve($token)->assertUnprocessable();
+        $this->assertDatabaseCount('mam_schedules', 0);
+        $next = $this->preparePolicy(self::DAILY, 'mam_schedule');
+        $this->approve($next)->assertOk();
+        $this->getJson($panel)->assertOk()->assertJsonPath('decisions.0.state', 'approved')->assertJsonPath('decisions.1.state', 'cancelled');
+        $this->signIn($this->makeWholesale('viewer', [$this->stall]));
+        $this->getJson($panel)->assertForbidden();
+        $this->postJson($rate, $rating)->assertUnprocessable();
+    }
 }

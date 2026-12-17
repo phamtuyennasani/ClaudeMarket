@@ -22,6 +22,7 @@ use App\Services\Crm\AssistantReceiptMemory;
 use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
+use App\Services\Crm\MamControl;
 use App\Services\Crm\MamUsage;
 use App\Services\Crm\MamWatch;
 use App\Services\Crm\ReportAiSettings;
@@ -64,7 +65,7 @@ final class ReportAssistantController extends CrmController
             throw ValidationException::withMessages(['question' => 'Có vẻ tin nhắn chứa thông tin bí mật. Bạn xóa phần đó và nhập trong ô bảo mật ở Công cụ nhé. Mình chưa gửi tin này cho AI.']);
         }
         if (isset($input['clarify'])) {
-            return $this->result($assistant->clarifyReceipt($user, $input['clarify'], $input['question']));
+            return $this->result(MamUsage::measure(static fn () => $assistant->clarifyReceipt($user, $input['clarify'], $input['question']), $user->id));
         }
         $receipt = isset($input['image']) || isset($input['intent']);
         if ($receipt) {
@@ -79,7 +80,7 @@ final class ReportAssistantController extends CrmController
             $question = $input['question'] ?? 'Lập phiếu nhập từ ảnh này.';
             $result = MamUsage::measure(static fn () => $assistant->answer(
                 $user, $question, $input['context'] ?? null, $image, $receipt, $progress, $brief, $input['page'] ?? [],
-            ));
+            ), $user->id);
 
             $result = ReportPresentation::attach($user, $result);
 
@@ -101,6 +102,26 @@ final class ReportAssistantController extends CrmController
             'Content-Disposition' => 'attachment; filename="Mam-'.MarketTime::now()->format('Ymd-Hi').'.xlsx"',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    public function control(Request $request): JsonResponse
+    {
+        return $this->result(MamControl::dashboard($this->user($request)));
+    }
+
+    public function rate(Request $request): JsonResponse
+    {
+        $v = $request->validate(['token' => 'required|string|max:4096', 'rating' => 'required|string|max:24']);
+
+        return $this->result(MamControl::rate($this->user($request), $v['token'], $v['rating']));
+    }
+
+    public function reject(Request $request): JsonResponse
+    {
+        $v = $request->validate(['id' => 'required|integer|min:1', 'signature' => 'required|string|size:64', 'confirmed' => 'required|accepted']);
+        abort_unless($v['confirmed'] === true, 422);
+
+        return $this->result(MamControl::reject($this->user($request), (int) $v['id'], $v['signature']));
     }
 
     public function schedules(Request $request): JsonResponse

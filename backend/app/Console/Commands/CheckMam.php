@@ -41,7 +41,7 @@ final class CheckMam extends Command
 
             return self::FAILURE;
         }
-        $this->info((AssistantAgentTools::copilot() ? 'Mầm 4.8' : 'Mầm 3.0').' · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
+        $this->info((AssistantAgentTools::copilot() ? 'Mầm 4.9' : 'Mầm 3.0').' · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
             .(config('market.mam_stream') ? 'stream' : 'JSON'));
         $this->line(AssistantAgentTools::enabled() && config('market.mam_brief')
             ? 'Nhận xét AI đang bật. AI nhận các chỉ số chọn lọc đã ẩn tên khi trả lời báo cáo trong chat.'
@@ -85,6 +85,10 @@ final class CheckMam extends Command
 
                 return self::FAILURE;
             }
+        }
+        if (! Schema::hasTable('mam_decisions') || ! Schema::hasColumn('mam_usage','trace')) {
+            $this->error('Kiểm tra migration add_mam_controls.');
+            return self::FAILURE;
         }
         if (AssistantHistory::enabled()) {
             if (! Schema::hasTable('mam_conversations')) {
