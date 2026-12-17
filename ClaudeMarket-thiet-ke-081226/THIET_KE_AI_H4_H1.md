@@ -1,6 +1,6 @@
 # Mầm, trợ lý AI của Nông Sản Số
 
-**Ngày 17/12/2026 · Đã tích hợp API tương thích OpenAI trong CRM cục bộ. Chưa triển khai lên VPS.**
+**Ngày 17/12/2026 · [Mầm 2.0](../backend/docs/mam-v2.md) dùng API tương thích OpenAI và truy vấn chỉ đọc trong CRM.**
 
 ## Cấu hình trợ lý AI
 
@@ -10,9 +10,9 @@
 - **Kiểm tra và lưu** cũng chạy phép thử. Nếu thành công, CRM lưu cấu hình đã mã hóa và kích hoạt bong bóng. Nếu lỗi, cấu hình đang dùng được giữ nguyên. Cả hai nút có thể phát sinh phí của nhà cung cấp.
 - **Ngắt kết nối** xóa khóa đã lưu, giữ tên model và địa chỉ để cấu hình lại sau.
 - Mặc định `MARKET_REPORT_ASSISTANT` chỉ bật tại `APP_ENV=local`. Khi chưa có cấu hình lưu trong CRM, máy chủ đọc `AI_BASE_URL`, `AI_API_KEY` và `AI_MODEL`. Cấu hình lưu từ giao diện được ưu tiên và được mã hóa bằng `APP_KEY` tại `storage/app/private/crm/assistant.enc`. Cần giữ tệp và khóa ứng dụng khi di chuyển máy chủ.
-- Dịch vụ từ xa cần HTTPS và địa chỉ IPv4 công khai. Trong môi trường local có thể dùng HTTP với `localhost` hoặc `127.0.0.1`. API nhận [lời gọi công cụ theo chuẩn Chat Completions](https://developers.openai.com/api/docs/guides/function-calling/), với `tool_choice=required`. Mỗi lượt chỉ chấp nhận một hàm. Mô hình cần hỗ trợ ảnh trong tin nhắn cùng với gọi công cụ để đọc phiếu chụp.
+- Dịch vụ từ xa cần HTTPS và địa chỉ IPv4 công khai. Trong môi trường local có thể dùng HTTP với `localhost` hoặc `127.0.0.1`. API nhận [lời gọi công cụ theo chuẩn Chat Completions](https://developers.openai.com/api/docs/guides/function-calling/), với `tool_choice=required`. Mầm 2.0 nhận tối đa bốn công cụ đọc trong một lượt. Mỗi thay đổi cần bản xem trước riêng và xác nhận của chủ CRM. Mô hình cần hỗ trợ ảnh trong tin nhắn cùng với gọi công cụ để đọc phiếu chụp.
 
-## Dùng trợ lý trong CRM cục bộ
+## Dùng trợ lý trong CRM
 
 Mở bong bóng **Mầm** bằng tài khoản có quyền **Doanh thu vựa**. Mầm xưng “mình”, gọi bạn là “bạn” và gợi ý một bước tiếp theo khi cần. [Lời nhắc cho mô hình](../backend/app/Services/Crm/AssistantVoice.php) tách chế độ trò chuyện, trích phiếu và thử kết nối. [Danh sách nút gợi ý](../backend/app/Services/Crm/AssistantTools.php) do CRM giới hạn theo quyền. Nút chỉ mở danh sách hoặc bản soạn để bạn kiểm tra. Mô hình chọn chủ đề cho `crm_reply`. Với chủ đề ngoài CRM, máy chủ bỏ câu trả lời do mô hình đề xuất, nhắc phạm vi hỗ trợ và không đưa nội dung đó vào lịch sử. Mô hình vẫn có thể phân loại sai.
 
@@ -95,12 +95,14 @@ Mỗi cặp sản phẩm và nhà cung cấp chỉ được xuất hiện một 
 
 **Nguồn gửi cho AI.** Tin nhắn tối đa 6.000 ký tự. Ảnh JPG, PNG, WebP tối đa 8 MB, 20 megapixel và 8.000 pixel mỗi cạnh. Máy chủ dùng GD thu nhỏ cạnh dài tối đa 2.400 pixel, mã hóa JPEG bỏ siêu dữ liệu. Ảnh chỉ gửi khi người dùng bấm gửi, không lưu làm tệp đính kèm. Chế độ lập phiếu chỉ cung cấp công cụ soạn phiếu và nguồn hiện tại. Chỉ gửi thông tin được phép chia sẻ cho nhà cung cấp đã cấu hình.
 
-## Hỏi báo cáo trên CRM cục bộ
+## Hỏi báo cáo trên CRM
 
 Đăng nhập CRM bằng tài khoản có quyền **Doanh thu vựa**, mở bong bóng ở góc dưới bên phải. Mỗi lần hỏi báo cáo bán hàng, máy chủ đọc lại số liệu của các ca được phép xem. Mỗi câu trả lời ghi rõ ngày bán, vựa, loại ca và giờ tra cứu. Nút **Xem báo cáo gốc** giữ kỳ, vựa và ca. Phần xếp hạng, lọc tên hàng và giới hạn số dòng nằm trong chat.
 
 | Gõ trong cùng cuộc trò chuyện | Cách CRM tính |
 | --- | --- |
+| 7 ngày qua mặt hàng nào ở A1 bán tăng trên 30% so với 7 ngày trước và tồn dưới 2 ngày? | So sánh lượng bán hai kỳ, ghép tồn hiện tại theo mã sản phẩm và lọc trên kết quả đầy đủ. |
+| Soạn phiếu nhập cho những hàng đó, đủ bán 5 ngày | Đọc lại lượng bán và tồn kho, kiểm tra quy cách gốc và mở bản nháp. Chủ CRM xem lại và xác nhận trước khi lưu. |
 | Thống kê các sản phẩm đc mua nhiều nhất trong tuần | Từ thứ Hai đến hôm nay theo ngày bán của ca. Trừ lượng trả, quy về đơn vị gốc và xếp riêng từng đơn vị. |
 | Còn tuần trước? | Giữ chỉ số và phạm vi, lấy đủ thứ Hai đến Chủ nhật tuần trước. |
 | Theo số đơn | Đếm số đơn có mặt hàng đó. Cùng đơn mua nhiều lô của một sản phẩm chỉ tính một lần. Phiếu trả giảm lượng bán và doanh thu, đơn gốc vẫn được tính. |

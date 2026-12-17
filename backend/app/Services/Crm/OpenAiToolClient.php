@@ -10,7 +10,7 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
-/** Mỗi lượt nhận một tin nhắn hoặc một lời gọi hàm. Kết quả nghiệp vụ luôn ở CRM. */
+/** Nhận một thao tác riêng hoặc nhiều lời gọi chỉ đọc. Kết quả nghiệp vụ luôn ở CRM. */
 final class OpenAiToolClient
 {
     /** @param array{base_url:string,model:string,key:string} $candidate */
@@ -71,15 +71,20 @@ final class OpenAiToolClient
             }
         }
 
+        if (isset($previous['analysis']) && config('market.mam_v2')) {
+            $context['analysis'] = array_intersect_key($previous['analysis'], array_flip([
+                'group', 'metrics', 'period', 'from', 'to', 'days', 'compare', 'target_days', 'limit',
+            ]));
+        }
         $admin = AssistantTools::available($user);
         if ($receipt || $image !== null) {
             AssistantTools::authorize($user, 'receipt_create');
 
             return $this->call($config, $question, [], ['receipt_create' => $admin['receipt_create']], [], $image);
         }
-        $tools = $admin + ReportTools::available($user, ($previous['group'] ?? null) === 'product');
+        $tools = $admin + ReportTools::available($user, config('market.mam_v2') || ($previous['group'] ?? null) === 'product');
 
-        return $this->call($config, $question, $context, $tools, $conversation->messages);
+        return $this->call($config, $question, $context, AssistantAgentTools::extend($user, $tools, $previous), $conversation->messages);
     }
 
     /**
@@ -139,12 +144,61 @@ final class OpenAiToolClient
         }
         $calls = $message['tool_calls'] ?? [];
         // Nếu đồng thời có lời gọi hàm và văn bản, chỉ sử dụng lời gọi đã kiểm tra.
-        if (! is_array($calls) || count($calls) !== 1 || ($calls[0]['type'] ?? '') !== 'function'
+        $allowPlan = isset($tools['crm_read_plan']);
+        if (! is_array($calls) || ! array_is_list($calls) || ! $calls || count($calls) > ($allowPlan ? AssistantAgentTools::MAX_READS : 1)
             || ! in_array($choice['finish_reason'] ?? 'tool_calls', ['tool_calls', 'stop'], true)) {
-            self::fail('AI chưa trả lời đầy đủ hoặc yêu cầu nhiều công cụ cùng lúc. Bạn thử hỏi lại từng việc nhé.');
+            self::fail('Mình chưa nhận được kế hoạch hợp lệ. Bạn thử chia yêu cầu thành các nhóm nhỏ hơn nhé.');
         }
-        $name = $calls[0]['function']['name'] ?? null;
-        $json = $calls[0]['function']['arguments'] ?? null;
+
+        $steps = [];
+        foreach ($calls as $call) {
+            if (! is_array($call) || ($call['type'] ?? '') !== 'function') {
+                ReportTools::invalid();
+            }
+            [$name, $args] = self::parse($call, $tools);
+            if ($name === 'crm_read_plan') {
+                if (count($calls) !== 1) {
+                    ReportTools::invalid();
+                }
+                foreach ($args['steps'] as $step) {
+                    $tool = $step['tool'];
+                    unset($step['tool']);
+                    self::check($tools, $tool, $step);
+                    $steps[] = [$tool, $step];
+                }
+            } else {
+                $steps[] = [$name, $args];
+            }
+        }
+        if (count($steps) === 1) {
+            return $steps[0];
+        }
+
+        // Xác minh toàn bộ kế hoạch trước truy vấn đầu tiên. Không nhận cả lệnh ghi lẫn đọc.
+        $seen = [];
+        foreach ($steps as [$tool, $params]) {
+            if (! $allowPlan || ! AssistantAgentTools::readable($tool)) {
+                self::fail('Mình chỉ ghép các lượt tra cứu. Bạn tách thao tác cần duyệt thành một tin riêng nhé.');
+            }
+            ksort($params);
+            $key = $tool.json_encode($params, JSON_THROW_ON_ERROR);
+            if (isset($seen[$key])) {
+                self::fail('Mình nhận được truy vấn trùng lặp. Bạn thử nhắn lại nhé.');
+            }
+            $seen[$key] = true;
+        }
+
+        return ['crm_read_plan', ['steps' => $steps]];
+    }
+
+    /** @param array<string,mixed> $call
+     * @param array<string,array<string,mixed>> $tools
+     * @return array{string,array<string,mixed>}
+     */
+    private static function parse(array $call, array $tools): array
+    {
+        $name = $call['function']['name'] ?? null;
+        $json = $call['function']['arguments'] ?? null;
         if (! is_string($name)) {
             ReportTools::invalid('Thiếu tên công cụ.');
         }
@@ -152,20 +206,28 @@ final class OpenAiToolClient
             ReportTools::invalid(is_array($json) ? 'Tham số được trả về dưới dạng đối tượng.' : 'Thiếu tham số hoặc vượt giới hạn kích thước.');
         }
         try {
-            $args = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
+            $args = json_decode($json, true, 12, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             ReportTools::invalid('Chuỗi tham số không phải JSON hợp lệ.');
         }
         if (! is_array($args)) {
             ReportTools::invalid('Tham số phải là một đối tượng JSON.');
         }
+        self::check($tools, $name, $args);
+
+        return [$name, $args];
+    }
+
+    /** @param array<string,array<string,mixed>> $tools
+     * @param array<string,mixed> $args
+     */
+    private static function check(array $tools, string $name, array $args): void
+    {
         if (isset($tools[$name]) && ! isset(ReportTools::GROUPS[$name])) {
             AssistantTools::check($tools[$name]['function']['parameters'], $args);
         } else {
             ReportTools::validate($tools, $name, $args);
         }
-
-        return [$name, $args];
     }
 
     private static function fail(string $message, int $status = 502): never

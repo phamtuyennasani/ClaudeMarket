@@ -22,6 +22,7 @@ final class ReportAssistant
         private readonly StallReportService $reports,
         private readonly OpenAiToolClient $ai,
         private readonly ReportAiSettings $settings,
+        private readonly AssistantAnalysis $analysis,
     ) {}
 
     /** @return array{kind:string,fields:array<string,mixed>} */
@@ -67,16 +68,64 @@ final class ReportAssistant
         if (isset(AssistantTools::ACTIONS[$tool])) {
             AssistantTools::authorize($user, $tool);
             if ($tool === 'receipt_create') {
-                $args = AssistantReceiptSource::check($args, $image === null ? $question : null);
-                $args = AssistantReceiptMemory::recall($user, $args);
+                $text = $image === null ? $question : null;
+                $match = static function (User $actor) use ($args, $text) {
+                    AssistantTools::authorize($actor, 'receipt_create');
+
+                    return AssistantReceiptMemory::recall($actor, AssistantReceiptSource::check($args, $text));
+                };
+                $args = config('market.mam_v2') ? AssistantReadSession::run($user, ['receipt_match'], $match) : $match($user);
             }
 
             return ['kind' => 'draft', 'tool' => $tool, 'fields' => $args, 'context' => $conversation->reportContext([])];
         }
+        if (! config('market.mam_v2')) {
+            return $this->read($user, $question, $tool, $args, $conversation);
+        }
+        $steps = $tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]];
+
+        return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps) {
+            $results = [];
+            $cursor = $conversation;
+            foreach ($steps as [$name, $params]) {
+                if (count($steps) > 1 && ! AssistantAgentTools::readable($name)) {
+                    ReportTools::invalid();
+                }
+                $answer = $this->read($actor, $question, $name, $params, $cursor);
+                if (count($steps) === 1 || $answer['kind'] === 'chat') {
+                    return $answer;
+                }
+                // Mỗi bước refine tham chiếu bảng gần nhất, không chuyển các dòng cho nhà cung cấp.
+                if ($answer['kind'] !== 'lookup') {
+                    $cursor = AssistantConversation::resume($actor, $config, $answer['context']);
+                }
+                unset($answer['context']);
+                $results[] = $answer;
+            }
+
+            return ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters)];
+        });
+    }
+
+    /**
+     * @param array<string,mixed> $args
+     * @return array<string,mixed>
+     */
+    private function read(User $user, string $question, string $tool, array $args, AssistantConversation $conversation): array
+    {
         if ($tool === 'open_crm' || $tool === 'crm_lookup') {
             return AssistantDirectory::answer($user, $tool, $args) + ['context' => $conversation->reportContext([])];
         }
         try {
+            if ($tool === 'crm_analyze') {
+                return $this->analysis->answer($user, $args, $conversation);
+            }
+            if ($tool === 'restock_draft') {
+                return $this->analysis->restock($user, $args['target_days'], $conversation);
+            }
+            if (($args['mode'] ?? '') === 'refine' && isset($conversation->filters['analysis'])) {
+                SalesReportQuestion::ask('Bạn muốn giữ điều kiện nào của bảng phân tích vừa rồi?');
+            }
             $q = SalesReportQuestion::fromTool($user, $tool, $args, $conversation->filters);
         } catch (ValidationException $exception) {
             $errors = $exception->errors();

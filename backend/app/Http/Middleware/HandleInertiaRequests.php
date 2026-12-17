@@ -64,6 +64,7 @@ class HandleInertiaRequests extends Middleware
                     'wholesale_staff' => CrmAccess::staffEnabled(),
                     'assistant_name' => AssistantVoice::NAME,
                     'report_assistant' => (bool) config('market.report_assistant'),
+                    'mam_v2' => (bool) config('market.report_assistant') && (bool) config('market.mam_v2'),
                     'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')
                         && CrmAccess::canView($user, 'reports_stall') && app(ReportAiSettings::class)->status()['configured'],
                 ],

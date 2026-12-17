@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Services\Crm;
+
+use App\Models\User;
+
+/** AI chỉ chọn tham số nghiệp vụ. Không có trường nhận biểu thức SQL. */
+final class AssistantAgentTools
+{
+    public const MAX_READS = 4;
+
+    public static function readable(string $name): bool
+    {
+        return isset(ReportTools::GROUPS[$name]) || in_array($name, ['crm_lookup', 'crm_analyze'], true);
+    }
+
+    /**
+     * @param  array<string,array<string,mixed>>  $tools
+     * @param  array<string,mixed>  $previous
+     * @return array<string,array<string,mixed>>
+     */
+    public static function extend(User $user, array $tools, array $previous): array
+    {
+        if (! config('market.mam_v2')) {
+            return $tools;
+        }
+
+        $tools['crm_analyze'] = self::analysis($user, $tools);
+        // Một số cổng tương thích chỉ trả được một tool_call. Kiểm tra lại từng bước theo đúng schema gốc.
+        $names = [];
+        $fields = [];
+        foreach ($tools as $name => $tool) {
+            if (! self::readable($name)) {
+                continue;
+            }
+            $names[] = $name;
+            $fields += $tool['function']['parameters']['properties'];
+        }
+        $fields['metric'] = self::choice(array_keys(SalesReportQuestion::METRICS));
+        $fields['tool'] = self::choice($names);
+        $tools['crm_read_plan'] = self::tool('crm_read_plan',
+            'Thực hiện từ 2 đến 4 truy vấn khác nhau trong một lượt. Mỗi bước gồm tool và tham số trực tiếp như khi gọi tool đó. mode=new cho câu độc lập. Dùng crm_analyze khi cần ghép dữ liệu theo từng dòng.',
+            ['steps' => ['type' => 'array', 'minItems' => 2, 'maxItems' => self::MAX_READS, 'items' => self::object($fields, ['tool'])]],
+            ['steps']);
+        if (($previous['analysis']['group'] ?? $previous['group'] ?? '') === 'product' && CrmAccess::canView($user, 'stock') && CrmAccess::canAct($user, 'receipts')) {
+            $tools['restock_draft'] = self::tool('restock_draft',
+                'Soạn phiếu nhập cho các sản phẩm trong phân tích vừa xem. CRM đọc lại tồn và tính lượng cần nhập. Chỉ dùng khi người dùng yêu cầu lập phiếu. Hỏi lại số ngày nếu chưa rõ.',
+                ['target_days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 90]], ['target_days']);
+        }
+
+        return $tools;
+    }
+
+    /**
+     * @param  array<string,array<string,mixed>>  $tools
+     * @return array<string,mixed>
+     */
+    private static function analysis(User $user, array $tools): array
+    {
+        $fields = $tools['product_sales']['function']['parameters']['properties'];
+        unset($fields['previous_position'], $fields['metric']);
+        $metrics = array_keys(SalesReportQuestion::METRICS);
+        if (CrmAccess::canView($user, 'stock')) {
+            array_push($metrics, 'stock_qty', 'days_left', 'reorder_qty');
+            $fields['target_days'] = ['type' => 'integer', 'minimum' => 1, 'maximum' => 90, 'description' => 'Số ngày muốn đủ hàng để tính lượng cần nhập.'];
+        }
+        if (CrmAccess::canView($user, 'customers')) {
+            $metrics[] = 'debt_balance';
+        }
+        $values = [...$metrics, 'previous', 'change', 'growth_pct'];
+        $fields += [
+            'group' => self::choice(['product', 'customer', 'stall', 'slot', 'summary', 'day']),
+            'metrics' => ['type' => 'array', 'items' => self::choice($metrics), 'minItems' => 1, 'maxItems' => 6,
+                'description' => 'Các chỉ số cần hiển thị. Chỉ số đầu là chỉ số so sánh. Sản phẩm: base_qty, orders_count, revenue, profit và tồn, ngày đủ bán, lượng cần nhập nếu có quyền. Khách: revenue, orders_count, new_debt và dư nợ nếu có quyền.'],
+            'customer' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 100, 'description' => 'Tên đầy đủ khi nhóm theo khách.'],
+            'compare' => self::choice(['previous_period', 'last_week', 'last_month', 'range', 'none']) + [
+                'description' => 'previous_period là kỳ liền trước cùng số ngày, last_week và last_month là tuần và tháng trước trọn kỳ. range cần compare_from và compare_to.'],
+            'compare_from' => ['type' => 'string', 'maxLength' => 10],
+            'compare_to' => ['type' => 'string', 'maxLength' => 10],
+            'sort' => self::choice($values),
+            'conditions' => ['type' => 'array', 'maxItems' => 5, 'description' => 'Tất cả điều kiện đều phải đúng. Tăng trên 30% dùng growth_pct gt 30, giảm từ 10% dùng lte -10. Tồn dưới 2 ngày dùng days_left lt 2.',
+                'items' => self::object(['field' => self::choice($values), 'op' => self::choice(['gt', 'gte', 'lt', 'lte', 'eq']),
+                    'value' => ['type' => 'number', 'minimum' => -1e15, 'maximum' => 1e15]], ['field', 'op', 'value'])],
+        ];
+
+        return self::tool('crm_analyze', 'Phân tích dữ liệu CRM. So sánh hai kỳ, ghép bán hàng với tồn kho hoặc công nợ, nhiều chỉ số, lọc ngưỡng, xếp hạng, dự kiến nhập thêm. CRM tính trên toàn bộ kết quả trước khi giới hạn. Câu mới gửi group, metrics, period. Hỏi tiếp dùng mode=refine.', $fields, ['mode']);
+    }
+
+    /** @param list<string> $values
+     * @return array<string,mixed>
+     */
+    private static function choice(array $values): array
+    {
+        return ['type' => 'string', 'enum' => $values];
+    }
+
+    /** @param array<string,mixed> $fields
+     * @param  list<string>  $required
+     * @return array<string,mixed>
+     */
+    private static function object(array $fields, array $required): array
+    {
+        return ['type' => 'object', 'properties' => $fields, 'required' => $required, 'additionalProperties' => false];
+    }
+
+    /** @param array<string,mixed> $fields
+     * @param  list<string>  $required
+     * @return array<string,mixed>
+     */
+    private static function tool(string $name, string $description, array $fields, array $required): array
+    {
+        return ['type' => 'function', 'function' => [
+            'name' => $name, 'description' => $description, 'parameters' => self::object($fields, $required),
+        ]];
+    }
+}

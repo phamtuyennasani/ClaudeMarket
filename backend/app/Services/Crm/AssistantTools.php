@@ -245,8 +245,8 @@ final class AssistantTools
     {
         $valid = match ($spec['type']) {
             'object' => is_array($value) && array_diff($spec['required'], array_keys($value)) === [] && array_diff(array_keys($value), array_keys($spec['properties'])) === [],
-            'array' => is_array($value) && array_is_list($value) && count($value) <= $spec['maxItems'],
-            'string' => is_string($value) && mb_strlen($value) <= ($spec['maxLength'] ?? 100) && (! isset($spec['enum']) || in_array($value, $spec['enum'], true)),
+            'array' => is_array($value) && array_is_list($value) && count($value) >= ($spec['minItems'] ?? 0) && count($value) <= $spec['maxItems'],
+            'string' => is_string($value) && mb_strlen(trim($value)) >= ($spec['minLength'] ?? 0) && mb_strlen($value) <= ($spec['maxLength'] ?? 100) && (! isset($spec['enum']) || in_array($value, $spec['enum'], true)),
             'boolean' => is_bool($value),
             'integer','number' => (is_int($value) || ($spec['type'] === 'number' && is_float($value))) && $value >= $spec['minimum'] && $value <= $spec['maximum'],
             default => false,

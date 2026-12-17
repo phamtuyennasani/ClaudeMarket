@@ -29,6 +29,7 @@ export type Auth = {
         wholesale_staff: boolean;
         assistant_name: string;
         report_assistant: boolean;
+        mam_v2: boolean;
         report_ai_ready: boolean;
     };
 };

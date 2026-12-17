@@ -27,8 +27,11 @@ return [
     // tài khoản và bảng quyền cũ vẫn giữ nguyên.
     'wholesale_staff' => (bool) env('MARKET_WHOLESALE_STAFF', false),
 
-    // Trợ lý báo cáo chỉ đọc, tự bật trong môi trường phát triển trên máy.
+    // Mầm 2.0 dùng chung công tắc trợ lý, có thể tắt riêng phần phân tích.
     'report_assistant' => (bool) env('MARKET_REPORT_ASSISTANT', env('APP_ENV') === 'local'),
+    'mam_v2' => (bool) env('MARKET_MAM_V2', true),
+    'mam_db_username' => env('MAM_DB_USERNAME'),
+    'mam_db_password' => env('MAM_DB_PASSWORD'),
 
     // Mật khẩu của các tài khoản mẫu do MarketDemoSeeder tạo, chỉ dùng ở máy phát triển.
     'demo_password' => env('MARKET_DEMO_PASSWORD'),

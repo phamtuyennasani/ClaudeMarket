@@ -8,6 +8,7 @@ use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantDirectory;
 use App\Services\Crm\AssistantInsights;
 use App\Services\Crm\AssistantOperations;
+use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReceiptMemory;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
@@ -106,7 +107,10 @@ final class ReportAssistantController extends CrmController
         abort_unless(config('market.report_assistant'), 404);
         $args = $request->validate(['resource' => ['required', 'string'], 'query' => ['nullable', 'string', 'max:120'], 'stall' => ['nullable', 'string', 'max:100'], 'period' => ['nullable', 'string', 'in:today,yesterday,this_week,last_week,this_month,last_month,range'], 'from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d']]);
 
-        return $this->result(AssistantDirectory::answer($this->user($request), 'crm_lookup', array_filter($args, fn ($v) => $v !== null)));
+        $user = $this->user($request);
+        $lookup = fn ($actor) => AssistantDirectory::answer($actor, 'crm_lookup', array_filter($args, fn ($v) => $v !== null));
+
+        return $this->result(config('market.mam_v2') ? AssistantReadSession::run($user, ['crm_lookup'], $lookup) : $lookup($user));
     }
 
     public function form(Request $request): JsonResponse

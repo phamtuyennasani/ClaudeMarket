@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import { IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '@/lib/icons';
 import { assistantRequest } from './assistantDraft';
@@ -7,6 +8,7 @@ import AssistantInput from './AssistantInput.vue';
 import { suggest } from './assistantOperation';
 import type { Task, Form, List, Row, Field, Done } from './assistantOperation';
 
+const crm = usePage();
 const props = defineProps<{ task: Task; title: string }>();
 const emit = defineEmits<{ saved: []; run: [tool: string, target: string] }>();
 const task = props.task;
@@ -480,8 +482,19 @@ onMounted(() => void show());
                 >
                     {{ review ? 'Sửa lại' : secret ? 'Đóng' : 'Để sau' }}
                 </button>
+                <p
+                    v-if="
+                        review &&
+                        crm.props.auth.features.mam_v2 &&
+                        !crm.props.auth.user?.is_owner
+                    "
+                    class="text-sm text-ink-3"
+                >
+                    Đây là bản xem trước. Chỉ chủ CRM có thể soát và xác nhận
+                    trong cuộc trò chuyện của mình.
+                </p>
                 <button
-                    v-if="review"
+                    v-else-if="review"
                     type="button"
                     :disabled="busy"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-brand-strong px-4 py-3 font-semibold text-white disabled:opacity-60"

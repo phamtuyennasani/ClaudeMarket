@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import {
     IconCheck,
@@ -39,6 +40,7 @@ import type {
     Saved,
 } from './assistantDraft';
 
+const page = usePage();
 const props = defineProps<{
     draft: Draft;
     original?: string;
@@ -1468,8 +1470,19 @@ onMounted(async () => {
                     >
                         {{ review ? 'Sửa lại' : nested ? 'Hủy' : 'Để sau' }}
                     </button>
+                    <p
+                        v-if="
+                            review &&
+                            page.props.auth.features.mam_v2 &&
+                            !page.props.auth.user?.is_owner
+                        "
+                        class="text-sm text-ink-3"
+                    >
+                        Đây là bản xem trước. Chỉ chủ CRM có thể soát và xác
+                        nhận trong cuộc trò chuyện của mình.
+                    </p>
                     <button
-                        v-if="review"
+                        v-else-if="review"
                         class="crm-btn crm-btn-primary"
                         type="button"
                         :disabled="busy"

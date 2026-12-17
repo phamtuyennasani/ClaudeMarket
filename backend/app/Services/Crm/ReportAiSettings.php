@@ -16,20 +16,53 @@ final class ReportAiSettings
         return Storage::disk('local')->path('crm/assistant.enc');
     }
 
+    /** @return array{base_url:string,model:string,key:string}|null */
+    private function decode(#[\SensitiveParameter] string $encrypted): ?array
+    {
+        try {
+            $saved = json_decode(Crypt::decryptString($encrypted), true, 4, JSON_THROW_ON_ERROR);
+            if (is_string($saved['base_url'] ?? null) && is_string($saved['model'] ?? null) && is_string($saved['key'] ?? null)) {
+                return ['base_url' => $saved['base_url'], 'model' => $saved['model'], 'key' => $saved['key']];
+            }
+        } catch (DecryptException|\JsonException) {
+            // Khi APP_KEY sai, không tự chuyển sang dịch vụ khác.
+        }
+
+        return null;
+    }
+
+    /** Khôi phục trên máy mới. Chỉ công bố tệp hoàn chỉnh, không thay thế cấu hình khác. */
+    public function restore(string $source): bool
+    {
+        if (! is_file($source) || ! is_readable($source) || filesize($source) > 1048576) {
+            return false;
+        }
+        $encrypted = File::get($source);
+        $config = $this->decode($encrypted);
+        if (! $config || trim($config['key']) === '' || trim($config['model']) === '') {
+            return false;
+        }
+        self::normalize($config['base_url']);
+        $path = $this->path();
+        if (is_file($path)) {
+            return hash_equals(File::get($path), $encrypted);
+        }
+        File::ensureDirectoryExists(dirname($path), 0700);
+        $temporary = $path.'.'.bin2hex(random_bytes(16));
+        try {
+            File::replace($temporary, $encrypted, 0600);
+
+            return hash_equals($encrypted, File::get($temporary)) && link($temporary, $path);
+        } finally {
+            File::delete($temporary);
+        }
+    }
+
     /** @return array{base_url:string, model:string, key:string} */
     public function current(): array
     {
         if (is_file($this->path())) {
-            try {
-                $saved = json_decode(Crypt::decryptString(File::get($this->path())), true, 4, JSON_THROW_ON_ERROR);
-                if (is_string($saved['base_url'] ?? null) && is_string($saved['model'] ?? null) && is_string($saved['key'] ?? null)) {
-                    return $saved;
-                }
-            } catch (DecryptException|\JsonException) {
-                // APP_KEY đã đổi. Không tự gửi dữ liệu tới một nhà cung cấp khác.
-            }
-
-            return ['base_url' => '', 'model' => '', 'key' => ''];
+            return $this->decode(File::get($this->path())) ?? ['base_url' => '', 'model' => '', 'key' => ''];
         }
 
         return [

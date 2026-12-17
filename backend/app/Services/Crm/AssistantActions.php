@@ -26,7 +26,7 @@ final class AssistantActions
     {
         [$data,$summary,$versions] = $this->prepare($user, $tool, $values, false);
         $token = Crypt::encryptString(json_encode([
-            'action' => $tool, 'actor' => $user->id, 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp,
+            'action' => $tool, 'actor' => $user->id, 'owner_review' => $user->isOwner(), 'nonce' => $nonce, 'expires' => now()->addMinutes(10)->timestamp,
             'values' => $values, 'digest' => self::digest([$data, $summary, $versions]),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 
@@ -53,6 +53,9 @@ final class AssistantActions
 
         return DB::transaction(function () use ($user, $state): array {
             $actor = User::query()->lockForUpdate()->findOrFail($user->id);
+            if (config('market.mam_v2')) {
+                abort_unless($actor->isOwner() && ($state['owner_review'] ?? false) === true, 403, 'Chủ CRM cần xem lại và xác nhận trên tài khoản của mình.');
+            }
             $tool = $state['action'];
             abort_unless(CrmAccess::canView($actor, 'reports_stall'), 403);
             AssistantTools::authorize($actor, $tool);

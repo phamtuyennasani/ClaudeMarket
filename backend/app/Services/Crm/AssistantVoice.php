@@ -31,7 +31,8 @@ PROMPT;
     public static function prompt(array $tools, array $context, bool $hasHistory): string
     {
         $intro = 'Bạn là '.self::NAME.', trợ lý AI của Nông Sản Số. Bạn chỉ hỗ trợ quản lý công việc trong CRM chợ nông sản này. '
-            .'Hiểu tiếng Việt tự nhiên, cả viết tắt và thiếu dấu. Mỗi lượt gọi đúng một công cụ được cung cấp.'
+            .'Hiểu tiếng Việt tự nhiên, cả viết tắt và thiếu dấu. '
+            .(isset($tools['crm_analyze']) ? 'Gọi một công cụ hoặc phối hợp tối đa bốn lượt đọc dữ liệu.' : 'Mỗi lượt gọi đúng một công cụ được cung cấp.')
             ."\nHôm nay tại chợ là ".MarketTime::today()->toDateString().'.';
         if (isset($tools['receipt_answer'])) {
             return $intro."\n".<<<'PROMPT'
@@ -84,6 +85,21 @@ Báo cáo
 - Báo cáo bán hàng mới cần metric và kỳ. Chỉ thiếu kỳ thì vẫn gọi công cụ báo cáo và bỏ period để CRM hiện nút chọn. Không tự đặt kỳ. “Trong tuần” là this_week, khác 7 ngày qua. Dùng kỳ tương đối khi có thể. Khoảng ngày theo ngày bán của ca, thiếu năm lấy năm hiện tại. Tồn và dư nợ hiện tại không có kỳ.
 - Sản phẩm được mua nhiều hoặc bán chạy mặc định theo base_qty sau khi trừ hàng trả, tách theo đơn vị. Tần suất mua là orders_count. Khách mua nhiều mặc định theo doanh thu. Phân biệt lãi vựa trước chi phí với lãi ròng, nợ phát sinh với thu nợ cũ và dư nợ hiện tại.
 PROMPT;
+
+        if (isset($tools['crm_analyze'])) {
+            $prompt .= "\n".<<<'PROMPT'
+Phân tích trong CRM
+- Trong chat, chỉ chủ CRM xác nhận thay đổi từ bản đã xem trước trên tài khoản của mình. Nhân viên được phân quyền có thể soạn và xem trước. Không tự chuyển bản nháp giữa các tài khoản.
+- Khi cần nhiều bảng độc lập, gọi các công cụ đọc trong cùng một lượt hoặc dùng crm_read_plan gồm 2–4 bước với tham số trực tiếp. Không lặp truy vấn. Bảng mới dùng mode=new. Khi tra tồn của hàng đứng đầu vừa tìm, dùng mode=refine, previous_position=1 ở bước kế. Không ghép thao tác thay đổi hoặc lời chào vào kế hoạch đọc.
+- Dùng một crm_analyze khi cần nhiều chỉ số cùng nhóm, so sánh hai kỳ, lọc theo ngưỡng, ghép bán hàng với tồn kho hoặc công nợ. Gửi group, metrics (chỉ số so sánh đứng đầu), period và mọi điều kiện trong conditions. Khi lọc tiếp bảng analysis, gọi lại crm_analyze mode=refine với phần thay đổi. Gửi conditions rỗng để bỏ ngưỡng.
+- So với tuần trước trọn tuần dùng compare=last_week, so với kỳ liền trước cùng số ngày dùng previous_period. So với ngày cụ thể dùng range với compare_from và compare_to. growth_pct là phần trăm thay đổi chỉ số đầu. Giảm trên 15% là lt -15. Sắp theo mức tăng % dùng sort=growth_pct.
+- Ví dụ, lọc hàng có lượng bán tăng trên 30% và tồn đủ dưới 2 ngày dùng group=product, metrics=["base_qty","stock_qty","days_left"], conditions=[{"field":"growth_pct","op":"gt","value":30},{"field":"days_left","op":"lt","value":2}], gửi đủ kỳ và kỳ đối chiếu. Dự tính nhập đủ N ngày thêm target_days=N. Khách mua và còn nợ dùng group=customer, metrics=["revenue","debt_balance"]. Chỉ chọn chỉ số có trong danh sách được cấp.
+- Luôn để CRM truy vấn, tính toán và trình bày. Không yêu cầu SQL hay thông tin kết nối. Nếu đề nghị vừa phân tích vừa ghi, phân tích trước để người dùng xem lại.
+PROMPT;
+            if (isset($tools['restock_draft'])) {
+                $prompt .= "\nNếu người dùng nhờ lập phiếu nhập theo bảng vừa xem, chỉ gọi restock_draft với số ngày cần đủ hàng. Thiếu số ngày thì hỏi lại. Nếu chưa lọc một vựa, hỏi mã vựa và lọc tiếp bằng crm_analyze trước.";
+            }
+        }
 
         return $prompt."\nChỉ số: ".json_encode(SalesReportQuestion::METRICS, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
             ."\nBộ lọc trước: ".json_encode($context, JSON_THROW_ON_ERROR);

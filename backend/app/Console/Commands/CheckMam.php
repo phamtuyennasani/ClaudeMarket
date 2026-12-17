@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Enums\UserRole;
+use App\Models\User;
+use App\Services\Crm\AssistantConversation;
+use App\Services\Crm\AssistantReadSession;
+use App\Services\Crm\OpenAiToolClient;
+use App\Services\Crm\ReportAiSettings;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
+
+/** Kiểm tra sau khi khôi phục VPS. Mặc định không gọi nhà cung cấp hoặc ghi dữ liệu CRM. */
+final class CheckMam extends Command
+{
+    protected $signature = 'mam:check
+        {--test-ai : Gửi một câu hỏi mẫu để kiểm tra model chọn công cụ phân tích, có thể phát sinh phí}';
+
+    protected $description = 'Kiểm tra cấu hình Mầm 2.0, quyền đọc dữ liệu và cấu hình AI sau khi chuyển máy chủ';
+
+    public function handle(ReportAiSettings $settings, OpenAiToolClient $client): int
+    {
+        if (! config('market.report_assistant') || ! config('market.mam_v2')) {
+            $this->error('Mầm 2.0 đang tắt. Kiểm tra MARKET_REPORT_ASSISTANT, MARKET_MAM_V2 và dựng lại config:cache.');
+
+            return self::FAILURE;
+        }
+        if (! config('app.key')) {
+            $this->error('Cần khôi phục APP_KEY gốc của CRM.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            $owner = AssistantReadSession::readOnly(function () {
+                foreach (['stalls', 'shifts', 'sales', 'sale_lines', 'sale_returns', 'sale_return_lines', 'lots', 'products',
+                    'product_packagings', 'customers', 'receipts', 'settings', 'assistant_receipt_memories'] as $table) {
+                    DB::table($table)->limit(1)->exists();
+                }
+
+                return User::query()->where('role', UserRole::Admin)->where('is_active', true)->first(['id', 'role', 'is_active']);
+            });
+        } catch (Throwable) {
+            $this->error('Không đọc được cơ sở dữ liệu. Kiểm tra quyền SELECT, kết nối và php artisan migrate:status.');
+
+            return self::FAILURE;
+        }
+        if (! $owner) {
+            $this->error('Chưa tìm thấy tài khoản chủ CRM đang hoạt động trên cơ sở dữ liệu này.');
+
+            return self::FAILURE;
+        }
+        $this->info('Đọc được các bảng chính và trí nhớ của Mầm trong giao dịch chỉ đọc.');
+        $this->line(config('market.mam_db_username') ? 'Đang dùng tài khoản đọc riêng.' : 'Đang dùng tài khoản CRM cho kết nối đọc.');
+        try {
+            $config = $settings->current();
+            if ($config['key'] === '' || $config['model'] === '') {
+                $this->error(Storage::disk('local')->exists('crm/assistant.enc')
+                    ? 'Thiếu cấu hình đã lưu. Kiểm tra APP_KEY cũ, quyền đọc assistant.enc hoặc kết nối lại trong Cài đặt.'
+                    : 'Khôi phục assistant.enc hoặc nhập Base URL, API key và model trong Cài đặt.');
+
+                return self::FAILURE;
+            }
+            ReportAiSettings::normalize($config['base_url']);
+            $this->info('Đọc được cấu hình AI. Chỉ --test-ai mới gửi câu hỏi mẫu.');
+        } catch (Throwable) {
+            $this->error('Kiểm tra APP_KEY, quyền đọc storage và Base URL của dịch vụ AI.');
+
+            return self::FAILURE;
+        }
+        if ($this->option('test-ai')) {
+            try {
+                [$tool, $args] = $client->respond($owner, $config,
+                    'So sánh doanh thu từng vựa tuần này với cả tuần trước, tính cả phần trăm thay đổi.',
+                    AssistantConversation::resume($owner, $config, null));
+                if ($tool !== 'crm_analyze' || ($args['group'] ?? null) !== 'stall' || ($args['metrics'][0] ?? null) !== 'revenue'
+                    || ($args['period'] ?? null) !== 'this_week' || ($args['compare'] ?? null) !== 'last_week') {
+                    $this->error('Model phản hồi nhưng chưa chọn đúng công cụ so sánh hai tuần.');
+
+                    return self::FAILURE;
+                }
+            } catch (Throwable) {
+                $this->error('Chưa kiểm tra được model. Dùng Thử kết nối trong Cài đặt để kiểm tra nhà cung cấp.');
+
+                return self::FAILURE;
+            }
+            $this->info('Model đã chọn đúng công cụ và hai kỳ. Không gửi kết quả báo cáo.');
+        }
+
+        return self::SUCCESS;
+    }
+}

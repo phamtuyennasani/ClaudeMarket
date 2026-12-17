@@ -4,6 +4,7 @@ import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
+import AnalysisAnswer, { type Analysis } from './AnalysisAnswer.vue';
 import AssistantDraft from './AssistantDraft.vue';
 import AssistantFace from './AssistantFace.vue';
 import AssistantMemory from './AssistantMemory.vue';
@@ -33,10 +34,28 @@ import { xsrfToken } from '@/lib/push';
 type Suggestion =
     | { kind: 'lookup' | 'operation'; key: string; label: string }
     | { kind: 'draft'; key: Action; label: string };
+type Lookup = {
+    kind: 'lookup';
+    open: boolean;
+    resource: string;
+    title: string;
+    source: string;
+    rows: [
+        string,
+        string,
+        (string | null)?,
+        ({
+            target?: string;
+            tools?: Record<string, string>;
+            read?: string;
+        } | null)?,
+    ][];
+};
+type ReadResult = Lookup | Analysis | ({ kind: 'report' } & SalesAnswer);
 type Turn = {
     question: string;
     activity?: 'reply' | 'search';
-    answer?: SalesAnswer;
+    results?: ReadResult[];
     message?: string;
     suggestion?: Suggestion;
     copyable?: boolean;
@@ -47,22 +66,6 @@ type Turn = {
     operation?: { task: Task; title: string };
     picture?: string;
     file?: File;
-    lookup?: {
-        open: boolean;
-        resource: string;
-        title: string;
-        source: string;
-        rows: [
-            string,
-            string,
-            (string | null)?,
-            ({
-                target?: string;
-                tools?: Record<string, string>;
-                read?: string;
-            } | null)?,
-        ][];
-    };
     error?: string;
     needsPeriod?: boolean;
 };
@@ -117,10 +120,13 @@ async function lookup(
     turns.value.push(turn.value);
     void showLatest();
     try {
-        turn.value.lookup = await assistantRequest<NonNullable<Turn['lookup']>>(
-            'lookup',
-            { resource, query, period },
-        );
+        turn.value.results = [
+            await assistantRequest<Lookup>('lookup', {
+                resource,
+                query,
+                period,
+            }),
+        ];
     } catch (e) {
         turn.value.error =
             e instanceof Error ? e.message : 'Chưa tra được dữ liệu.';
@@ -232,6 +238,9 @@ const examples = computed(() => {
     const tasks = can?.receipts || can?.shifts;
     const top = 'Hàng nào bán chạy nhất tuần này?';
     const revenue = 'Doanh thu từng vựa hôm nay thế nào?';
+    const analysis = can?.stock
+        ? 'So sánh lượng bán 7 ngày qua với 7 ngày trước và tính tồn kho đủ bán bao lâu cho từng sản phẩm'
+        : 'So sánh doanh thu từng vựa 7 ngày qua với 7 ngày trước';
     return [
         ...(tasks
             ? [
@@ -245,6 +254,17 @@ const examples = computed(() => {
                               undefined,
                               'Việc cần xử lý',
                           ),
+                  },
+              ]
+            : []),
+        ...(page.props.auth.features.mam_v2
+            ? [
+                  {
+                      icon: IconLayers,
+                      text: can?.stock
+                          ? 'Tồn kho còn đủ bán mấy ngày?'
+                          : 'So sánh doanh thu hai kỳ theo vựa',
+                      start: () => send(analysis, 'search'),
                   },
               ]
             : []),
@@ -278,7 +298,7 @@ const examples = computed(() => {
             text: revenue,
             start: () => send(revenue, 'search'),
         },
-    ].slice(0, 4);
+    ].slice(0, page.props.auth.features.mam_v2 ? 5 : 4);
 });
 
 function startSuggestion(item: Suggestion) {
@@ -317,11 +337,30 @@ const periods = [
 const followUps = computed(() => {
     const last = turns.value.at(-1);
     if (last?.needsPeriod) return periods;
-    if (!last?.answer) return [];
-    const { filters, sections } = last.answer;
+    const answer = last?.results?.findLast(
+        (result) => result.kind !== 'lookup',
+    );
+    if (answer?.kind === 'analysis') {
+        const prompts = [];
+        if (answer.can_restock)
+            prompts.push(
+                'Soạn phiếu nhập đủ bán ' + (answer.target_days ?? 5) + ' ngày',
+            );
+        if (answer.rows.length > 5) prompts.push('Chỉ lấy 5 kết quả đầu');
+        if (
+            !answer.compare_from &&
+            !['stock_qty', 'debt_balance', 'days_left', 'reorder_qty'].includes(
+                answer.columns[0].key,
+            )
+        )
+            prompts.push('So với kỳ liền trước thì sao?');
+        return prompts;
+    }
+    if (answer?.kind !== 'report') return [];
+    const { filters, sections } = answer;
     const snapshot = ['debt', 'stock'].includes(filters.group);
     if (filters.group === 'debt' && filters.customer) {
-        return (last.answer.summary.debt_balance ?? 0) > 0
+        return (answer.summary.debt_balance ?? 0) > 0
             ? ['Soạn lời nhắc thanh toán nhẹ nhàng để mình sao chép sang Zalo']
             : [];
     }
@@ -471,6 +510,15 @@ async function showLatest() {
             : last.offsetTop - 12;
 }
 
+function goToResult(turn: number, index: number) {
+    const result = history.value?.querySelector<HTMLElement>(
+        '#mam-result-' + turn + '-' + index,
+    );
+    if (!result || !history.value) return;
+    history.value.scrollTop = result.offsetTop - 12;
+    result.focus({ preventScroll: true });
+}
+
 function clarify(turn: Turn, reply?: ReceiptReply) {
     turn.clarification = reply;
     if (turn === lastTurn.value) void showLatest();
@@ -557,9 +605,13 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
         ) {
             context = data.context;
             turn.value.operation = { title: data.title, task: data.task };
-        } else if (response.ok && data?.kind === 'lookup' && data.context) {
+        } else if (
+            response.ok &&
+            data?.context &&
+            ['lookup', 'report', 'analysis', 'batch'].includes(data.kind)
+        ) {
             context = data.context;
-            turn.value.lookup = data;
+            turn.value.results = data.kind === 'batch' ? data.results : [data];
         } else if (
             response.ok &&
             data?.kind === 'chat' &&
@@ -571,9 +623,6 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             turn.value.suggestion = data.suggestion;
             turn.value.copyable = data.copyable;
             turn.value.needsPeriod = data.needs_period;
-        } else if (response.ok && data?.filters && data.context) {
-            context = data.context;
-            turn.value.answer = data;
         } else if (response.status === 422) {
             turn.value.error =
                 data?.errors?.image?.[0] ??
@@ -662,7 +711,10 @@ onBeforeUnmount(() => {
             >
                 <AssistantFace :mood="open ? mood : undefined" />
                 <div class="grow">
-                    <h2 class="text-base font-semibold">{{ assistantName }}</h2>
+                    <h2 class="text-base font-semibold">
+                        {{ assistantName
+                        }}{{ page.props.auth.features.mam_v2 ? ' 2.0' : '' }}
+                    </h2>
                     <p class="text-xs text-emerald-50">
                         {{
                             ready
@@ -730,7 +782,16 @@ onBeforeUnmount(() => {
                         </h3>
                         <p class="leading-relaxed text-ink-3">
                             Bạn muốn làm gì hôm nay?
-                            <template v-if="actions.length"
+                            <template
+                                v-if="
+                                    actions.length &&
+                                    page.props.auth.features.mam_v2 &&
+                                    !page.props.auth.user?.is_owner
+                                "
+                                >Bạn có thể soạn và xem trước. Chỉ chủ CRM được
+                                xác nhận thay đổi trong chat.</template
+                            >
+                            <template v-else-if="actions.length"
                                 >Mình chỉ lưu hoặc gửi sau khi bạn xem lại và
                                 xác nhận.</template
                             >
@@ -772,9 +833,8 @@ onBeforeUnmount(() => {
                     >
                         {{ turn.question }}
                     </p>
-                    <ReportAnswer v-if="turn.answer" :answer="turn.answer" />
                     <AssistantDraft
-                        v-else-if="turn.draft"
+                        v-if="turn.draft"
                         :draft="turn.draft"
                         :active="
                             i === turns.length - 1 &&
@@ -795,146 +855,193 @@ onBeforeUnmount(() => {
                         @run="run"
                         @saved="saved(turn.operation.task.operation)"
                     />
-                    <div
-                        v-else-if="turn.lookup"
-                        class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
-                    >
-                        <h3
-                            class="flex items-center gap-2.5 font-semibold wrap-anywhere"
-                        >
-                            <AssistantFace avatar />
-                            {{ turn.lookup.title }}
-                        </h3>
-                        <p
-                            v-if="turn.lookup.resource === 'tasks'"
-                            class="leading-relaxed text-ink-3"
-                        >
-                            {{
-                                turn.lookup.rows.some((row) => row[3]?.read)
-                                    ? 'Bạn chọn nhóm bên dưới để mình mở danh sách cần xử lý nhé.'
-                                    : 'Hiện mình chưa thấy việc nào đang chờ trong các nhóm bên dưới.'
-                            }}
-                        </p>
-                        <p
-                            v-else-if="
-                                !turn.lookup.open && !turn.lookup.rows.length
-                            "
-                        >
-                            Mình chưa tìm thấy kết quả phù hợp trong phạm vi bạn
-                            được xem.
-                        </p>
-                        <div
-                            v-for="(row, j) in turn.lookup.rows"
-                            :key="j"
-                            class="border-t border-border pt-2 text-[13px] wrap-anywhere"
+                    <template v-else-if="turn.results">
+                        <nav
+                            v-if="turn.results.length > 1"
+                            aria-label="Chuyển đến kết quả"
+                            class="flex flex-wrap gap-1.5"
                         >
                             <button
-                                v-if="row[3]?.read"
+                                v-for="(result, n) in turn.results"
+                                :key="n"
                                 type="button"
-                                class="-my-2 flex min-h-10 w-full items-center justify-between gap-2 text-left font-semibold text-brand-strong hover:underline"
-                                :disabled="loading"
-                                @click="
-                                    lookup(
-                                        row[3].read,
-                                        undefined,
-                                        undefined,
-                                        row[0],
-                                    )
-                                "
+                                class="rounded-lg border border-brand-line bg-brand-tint px-2.5 py-1.5 text-left text-xs font-medium text-brand-strong"
+                                @click="goToResult(i, n)"
                             >
-                                {{ row[0] }}
-                                <span class="flex items-center gap-1"
-                                    >{{ row[1] }} <IconArrow class="size-4"
-                                /></span>
+                                {{ n + 1 }} ·
+                                {{
+                                    result.kind === 'report'
+                                        ? result.metric
+                                        : result.title
+                                }}
                             </button>
-                            <a
-                                v-else-if="row[2]"
-                                :href="row[2]"
-                                target="_blank"
-                                rel="noopener"
-                                class="font-medium text-brand-strong"
-                                >{{ row[0] }} ↗</a
-                            >
-                            <span
-                                v-else-if="turn.lookup.resource === 'tasks'"
-                                class="flex justify-between text-ink-3"
-                            >
-                                {{ row[0] }} <span>{{ row[1] }}</span>
-                            </span>
-                            <span v-else class="font-medium">{{ row[0] }}</span>
-                            <p
-                                v-if="turn.lookup.resource !== 'tasks'"
-                                class="mt-0.5 text-pretty whitespace-pre-line text-ink-3"
-                            >
-                                {{ row[1] }}
-                            </p>
+                        </nav>
+                        <div
+                            v-for="(result, n) in turn.results"
+                            :id="'mam-result-' + i + '-' + n"
+                            :key="n"
+                            tabindex="-1"
+                            class="rounded-2xl focus-visible:outline-brand"
+                        >
+                            <ReportAnswer
+                                v-if="result.kind === 'report'"
+                                :answer="result"
+                            />
+                            <AnalysisAnswer
+                                v-else-if="result.kind === 'analysis'"
+                                :answer="result"
+                            />
                             <div
-                                v-if="turn.lookup.resource !== 'tasks'"
-                                class="mt-1.5 flex flex-wrap gap-1.5"
+                                v-else
+                                class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
                             >
-                                <button
-                                    v-if="
-                                        turn.lookup.resource === 'receipts' ||
-                                        turn.lookup.resource.startsWith(
-                                            'receipts_',
-                                        )
-                                    "
-                                    type="button"
-                                    :disabled="loading"
-                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                    @click="
-                                        lookup(
-                                            'receipt_detail',
-                                            row[0].split(' · ')[0],
-                                            undefined,
-                                            'Chi tiết phiếu',
-                                        )
-                                    "
+                                <h3
+                                    class="flex items-center gap-2.5 font-semibold wrap-anywhere"
                                 >
-                                    Xem chi tiết
-                                </button>
-                                <button
-                                    v-if="turn.lookup.resource === 'customers'"
-                                    type="button"
-                                    :disabled="loading"
-                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                    @click="
-                                        lookup(
-                                            'customer_ledger',
-                                            row[0].split(' · ')[0],
-                                            undefined,
-                                            'Sổ công nợ',
-                                        )
+                                    <AssistantFace avatar />
+                                    {{ result.title }}
+                                </h3>
+                                <p
+                                    v-if="result.resource === 'tasks'"
+                                    class="leading-relaxed text-ink-3"
+                                >
+                                    {{
+                                        result.rows.some((row) => row[3]?.read)
+                                            ? 'Bạn chọn nhóm bên dưới để mình mở danh sách cần xử lý nhé.'
+                                            : 'Hiện mình chưa thấy việc nào đang chờ trong các nhóm bên dưới.'
+                                    }}
+                                </p>
+                                <p
+                                    v-else-if="
+                                        !result.open && !result.rows.length
                                     "
                                 >
-                                    Xem sổ nợ
-                                </button>
-                                <button
-                                    v-for="(label, tool) in row[3]?.tools"
-                                    :key="tool"
-                                    type="button"
-                                    :disabled="loading"
-                                    class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                    @click="run(tool, row[3]?.target, label)"
+                                    Mình chưa tìm thấy kết quả phù hợp trong
+                                    phạm vi bạn được xem.
+                                </p>
+                                <div
+                                    v-for="(row, j) in result.rows"
+                                    :key="j"
+                                    class="border-t border-border pt-2 text-[13px] wrap-anywhere"
                                 >
-                                    {{ label }}
-                                </button>
+                                    <button
+                                        v-if="row[3]?.read"
+                                        type="button"
+                                        class="-my-2 flex min-h-10 w-full items-center justify-between gap-2 text-left font-semibold text-brand-strong hover:underline"
+                                        :disabled="loading"
+                                        @click="
+                                            lookup(
+                                                row[3].read,
+                                                undefined,
+                                                undefined,
+                                                row[0],
+                                            )
+                                        "
+                                    >
+                                        {{ row[0] }}
+                                        <span class="flex items-center gap-1"
+                                            >{{ row[1] }}
+                                            <IconArrow class="size-4"
+                                        /></span>
+                                    </button>
+                                    <a
+                                        v-else-if="row[2]"
+                                        :href="row[2]"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="font-medium text-brand-strong"
+                                        >{{ row[0] }} ↗</a
+                                    >
+                                    <span
+                                        v-else-if="result.resource === 'tasks'"
+                                        class="flex justify-between text-ink-3"
+                                    >
+                                        {{ row[0] }} <span>{{ row[1] }}</span>
+                                    </span>
+                                    <span v-else class="font-medium">{{
+                                        row[0]
+                                    }}</span>
+                                    <p
+                                        v-if="result.resource !== 'tasks'"
+                                        class="mt-0.5 text-pretty whitespace-pre-line text-ink-3"
+                                    >
+                                        {{ row[1] }}
+                                    </p>
+                                    <div
+                                        v-if="result.resource !== 'tasks'"
+                                        class="mt-1.5 flex flex-wrap gap-1.5"
+                                    >
+                                        <button
+                                            v-if="
+                                                result.resource ===
+                                                    'receipts' ||
+                                                result.resource.startsWith(
+                                                    'receipts_',
+                                                )
+                                            "
+                                            type="button"
+                                            :disabled="loading"
+                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                            @click="
+                                                lookup(
+                                                    'receipt_detail',
+                                                    row[0].split(' · ')[0],
+                                                    undefined,
+                                                    'Chi tiết phiếu',
+                                                )
+                                            "
+                                        >
+                                            Xem chi tiết
+                                        </button>
+                                        <button
+                                            v-if="
+                                                result.resource === 'customers'
+                                            "
+                                            type="button"
+                                            :disabled="loading"
+                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                            @click="
+                                                lookup(
+                                                    'customer_ledger',
+                                                    row[0].split(' · ')[0],
+                                                    undefined,
+                                                    'Sổ công nợ',
+                                                )
+                                            "
+                                        >
+                                            Xem sổ nợ
+                                        </button>
+                                        <button
+                                            v-for="(label, tool) in row[3]
+                                                ?.tools"
+                                            :key="tool"
+                                            type="button"
+                                            :disabled="loading"
+                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                            @click="
+                                                run(tool, row[3]?.target, label)
+                                            "
+                                        >
+                                            {{ label }}
+                                        </button>
+                                    </div>
+                                </div>
+                                <p
+                                    v-if="result.rows.length === 20"
+                                    class="text-xs text-ink-3"
+                                >
+                                    Đang xem tối đa 20 dòng.
+                                </p>
+                                <a
+                                    class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
+                                    :href="result.source"
+                                    target="_blank"
+                                    rel="noopener"
+                                    >Mở trong CRM <IconArrow
+                                /></a>
                             </div>
                         </div>
-                        <p
-                            v-if="turn.lookup.rows.length === 20"
-                            class="text-xs text-ink-3"
-                        >
-                            Đang xem tối đa 20 dòng.
-                        </p>
-                        <a
-                            class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
-                            :href="turn.lookup.source"
-                            target="_blank"
-                            rel="noopener"
-                            >Mở trong CRM <IconArrow
-                        /></a>
-                    </div>
+                    </template>
                     <div
                         v-else-if="turn.message"
                         class="flex items-start gap-2"
