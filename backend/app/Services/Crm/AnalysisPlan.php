@@ -8,6 +8,8 @@ use Carbon\CarbonImmutable;
 /** Các chiều và chỉ số hữu hạn. Không dùng tên cột do AI cấp để tạo SQL. */
 final readonly class AnalysisPlan
 {
+    public const CALENDAR = ['period', 'from', 'to', 'days', 'compare', 'compare_from', 'compare_to'];
+
     public const STOCK = ['stock_qty', 'days_left', 'reorder_qty'];
 
     public const COMPARE = ['previous', 'change', 'growth_pct'];
@@ -149,15 +151,14 @@ final readonly class AnalysisPlan
      * @param  array<string,mixed>  $previous
      * @return array<string,mixed>|null
      */
-    private static function fromReport(User $user, array $previous): ?array
+    public static function fromReport(User $user, array $previous): ?array
     {
         if (! isset(self::GROUPS[$previous['group'] ?? ''], $previous['metric'], $previous['from'], $previous['to'])) {
             return null;
         }
-        $args = [
-            'group' => $previous['group'], 'metrics' => [$previous['metric']], 'period' => 'range',
-            'from' => $previous['from'], 'to' => $previous['to'],
-        ];
+        $args = ['group' => $previous['group'], 'metrics' => [$previous['metric']]] + ($previous['report_period'] ?? [
+            'period' => 'range', 'from' => $previous['from'], 'to' => $previous['to'],
+        ]);
         foreach (['slot', 'limit', 'unit', 'customer', 'product'] as $key) {
             if (isset($previous[$key])) {
                 $args[$key] = $previous[$key];

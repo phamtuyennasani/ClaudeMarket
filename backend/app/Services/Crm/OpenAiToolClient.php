@@ -55,9 +55,10 @@ final class OpenAiToolClient
 
     /**
      * @param  array{base_url:string,model:string,key:string}  $config
+     * @param list<string> $ruleKinds
      * @return array{string, array<string, mixed>}
      */
-    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false): array
+    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = []): array
     {
         // Chỉ mô tả bộ lọc của báo cáo trước, không kèm tên hàng, tên khách, mã vựa hay kết quả.
         $previous = $conversation->filters;
@@ -76,6 +77,9 @@ final class OpenAiToolClient
                 'group', 'metrics', 'period', 'from', 'to', 'days', 'compare', 'target_days', 'limit',
             ]));
         }
+        if ($ruleKinds) {
+            $context['saved_rules'] = $ruleKinds;
+        }
         $admin = AssistantTools::available($user);
         if ($receipt || $image !== null) {
             AssistantTools::authorize($user, 'receipt_create');
@@ -84,7 +88,24 @@ final class OpenAiToolClient
         }
         $tools = $admin + ReportTools::available($user, config('market.mam_v2') || ($previous['group'] ?? null) === 'product');
 
-        return $this->call($config, $question, $context, AssistantAgentTools::extend($user, $tools, $previous), $conversation->messages);
+        $tools = AssistantAgentTools::extend($user, $tools, $previous);
+        if (isset($tools['restock_draft']) && in_array('restock_days', $ruleKinds, true)) {
+            $tools['restock_draft']['function']['parameters']['required'] = [];
+        }
+
+        return $this->call($config, $question, $context, $tools, $conversation->messages);
+    }
+
+    /**
+     * @param array{base_url:string,model:string,key:string} $config
+     * @param list<array<string,mixed>> $signals
+     * @param array<string,array<string,mixed>> $tools
+     * @return array{string,array<string,mixed>}
+     */
+    public function nextRead(#[\SensitiveParameter] array $config, array $signals, array $tools, int $timeout): array
+    {
+        return $this->call($config, json_encode(['observations' => $signals], JSON_THROW_ON_ERROR), [], $tools,
+            instruction: AssistantVoice::INVESTIGATE, timeout: $timeout);
     }
 
     /**
@@ -101,20 +122,22 @@ final class OpenAiToolClient
         array $tools,
         array $history = [],
         #[\SensitiveParameter] ?string $image = null,
+        ?string $instruction = null,
+        ?int $timeout = null,
     ): array {
         if ($config['key'] === '' || $config['model'] === '') {
             self::fail('Chủ CRM cần kết nối dịch vụ AI trong Cài đặt trước khi tra cứu.', 503);
         }
         $baseUrl = ReportAiSettings::normalize($config['base_url']);
         $options = ReportAiSettings::transport($baseUrl);
-        $system = AssistantVoice::prompt($tools, $context, $history !== []);
+        $system = $instruction ?? AssistantVoice::prompt($tools, $context, $history !== []);
         $content = $image === null ? $question : [
             ['type' => 'text', 'text' => $question],
             ['type' => 'image_url', 'image_url' => ['url' => $image]],
         ];
         try {
             $response = Http::acceptJson()->asJson()->withToken($config['key'])->withOptions($options)
-                ->connectTimeout(5)->timeout($image === null ? 42 : 85)->post($baseUrl.'/chat/completions', [
+                ->connectTimeout(5)->timeout($timeout ?? ($image === null ? 42 : 85))->post($baseUrl.'/chat/completions', [
                     'model' => $config['model'],
                     'messages' => [
                         ['role' => 'system', 'content' => $system],

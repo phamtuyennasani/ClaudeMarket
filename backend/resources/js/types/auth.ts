@@ -30,6 +30,7 @@ export type Auth = {
         assistant_name: string;
         report_assistant: boolean;
         mam_v2: boolean;
+        mam_v21: boolean;
         report_ai_ready: boolean;
     };
 };

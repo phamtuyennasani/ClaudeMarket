@@ -2,6 +2,7 @@
 
 namespace App\Services\Crm;
 
+use App\Models\BusinessMemory;
 use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Shift;
@@ -23,6 +24,7 @@ final class ReportAssistant
         private readonly OpenAiToolClient $ai,
         private readonly ReportAiSettings $settings,
         private readonly AssistantAnalysis $analysis,
+        private readonly AssistantInvestigation $investigation,
     ) {}
 
     /** @return array{kind:string,fields:array<string,mixed>} */
@@ -41,7 +43,29 @@ final class ReportAssistant
         abort_unless(CrmAccess::canView($user, 'reports_stall'), 403);
         $config = $this->settings->current();
         $conversation = AssistantConversation::resume($user, $config, $context);
-        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt);
+        $started = hrtime(true) / 1e9;
+        $kinds = [];
+        if (AssistantAgentTools::enabled() && !$receipt && $image === null && $user->isOwner()) {
+            $kinds = AssistantReadSession::run($user, ['memory_types'], static function (User $actor) {
+                AssistantTools::authorize($actor, 'business_memory');
+
+                return ['keys' => BusinessMemory::query()->where('user_id', $actor->id)->distinct()->pluck('kind')->all()];
+            })['keys'];
+        }
+        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds);
+        if ($tool === 'crm_investigate') {
+            try {
+                return $this->investigation->run($user, $args, $conversation, $config, $started);
+            } catch (ValidationException $error) {
+                if (isset($error->errors()['period'])) {
+                    return $conversation->chat($question, $error->errors()['question'][0], true);
+                }
+                throw $error;
+            }
+        }
+        if ($tool === 'crm_memory') {
+            return AssistantReadSession::run($user, ['crm_memory'], fn (User $actor) => AssistantBusinessMemory::answer($actor, $args, $conversation, $this->analysis));
+        }
         if ($tool === 'crm_reply') {
             if ($args['topic'] === 'outside_crm') {
                 return ['kind' => 'chat', 'message' => 'Mình chỉ hỗ trợ công việc trong CRM thôi nhé. Mình có thể giúp bạn xem doanh số hoặc tìm mặt hàng bán chạy.', 'context' => $conversation->reportContext($conversation->filters)];
@@ -85,15 +109,19 @@ final class ReportAssistant
         $steps = $tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]];
 
         return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps) {
-            $results = [];
+            $results = $applied = [];
             $cursor = $conversation;
             foreach ($steps as [$name, $params]) {
                 if (count($steps) > 1 && ! AssistantAgentTools::readable($name)) {
                     ReportTools::invalid();
                 }
+                if (AssistantAgentTools::enabled() && !in_array($name, ['open_crm', 'crm_lookup'], true)) {
+                    [$params, $used] = AssistantBusinessMemory::apply($actor, $name, $params);
+                    array_push($applied, ...$used);
+                }
                 $answer = $this->read($actor, $question, $name, $params, $cursor);
                 if (count($steps) === 1 || $answer['kind'] === 'chat') {
-                    return $answer;
+                    return $answer + ['applied' => $applied];
                 }
                 // Mỗi bước refine tham chiếu bảng gần nhất, không chuyển các dòng cho nhà cung cấp.
                 if ($answer['kind'] !== 'lookup') {
@@ -103,7 +131,7 @@ final class ReportAssistant
                 $results[] = $answer;
             }
 
-            return ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters)];
+            return ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters), 'applied' => array_values(array_unique($applied))];
         });
     }
 
@@ -278,7 +306,9 @@ final class ReportAssistant
         }
 
         // Chỉ CRM giải mã vị trí đã hiển thị. Không gửi mã sản phẩm hoặc thứ hạng sang dịch vụ AI.
-        $result['context'] = $conversation->reportContext($plan + ['product_id' => $q->productId, 'positions' => $positions]);
+        $period = isset($args['period']) ? array_intersect_key($args, array_flip(['period', 'days', 'from', 'to']))
+            : ($conversation->filters['report_period'] ?? null);
+        $result['context'] = $conversation->reportContext($plan + ['product_id' => $q->productId, 'positions' => $positions, 'report_period' => $period]);
 
         return $result + ['summary' => $summary, 'sections' => $sections, 'warnings' => $warnings];
     }

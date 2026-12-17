@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Models\BusinessMemory;
 use App\Models\ReceiptMemory;
 use App\Services\Crm\AssistantActions;
+use App\Services\Crm\AssistantAnalysis;
+use App\Services\Crm\AssistantBusinessMemory;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantDirectory;
 use App\Services\Crm\AssistantInsights;
@@ -12,6 +15,7 @@ use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReceiptMemory;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
+use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\ReportAssistant;
 use App\Services\ProductImage;
 use App\Support\MarketTime;
@@ -73,6 +77,32 @@ final class ReportAssistantController extends CrmController
         $user = $this->user($request);
 
         return $this->result(['operations' => AssistantOperations::menu($user), 'reads' => AssistantDirectory::menu($user), 'dated' => AssistantInsights::DATED]);
+    }
+
+    public function businessMemories(Request $request): JsonResponse
+    {
+        $user = $this->user($request);
+        AssistantTools::authorize($user, 'business_memory');
+
+        return $this->result(AssistantReadSession::run($user, ['memory_list'], AssistantBusinessMemory::listing(...)));
+    }
+
+    public function savedReport(Request $request, AssistantAnalysis $analysis, ReportAiSettings $settings): JsonResponse
+    {
+        $user = $this->user($request);
+        AssistantTools::authorize($user, 'business_memory');
+        $data = $request->validate(['id' => ['required', 'integer'], 'revision' => ['required', 'integer']]);
+
+        return $this->result(AssistantReadSession::run($user, ['saved_report'], function ($actor) use ($analysis, $settings, $data) {
+            AssistantTools::authorize($actor, 'business_memory');
+            $item = BusinessMemory::query()->where('user_id', $actor->id)->where('kind', 'report')
+                ->where('revision', $data['revision'])->whereKey($data['id'])->first();
+            if (!$item) {
+                throw ValidationException::withMessages(['report' => 'Báo cáo đã thay đổi. Bạn mở lại danh sách nhé.']);
+            }
+
+            return AssistantBusinessMemory::runReport($actor, $item, AssistantConversation::resume($actor, $settings->current(), null), $analysis);
+        }));
     }
 
     public function memories(Request $request): JsonResponse

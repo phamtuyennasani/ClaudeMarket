@@ -30,6 +30,7 @@ return [
     // Mầm 2.0 dùng chung công tắc trợ lý, có thể tắt riêng phần phân tích.
     'report_assistant' => (bool) env('MARKET_REPORT_ASSISTANT', env('APP_ENV') === 'local'),
     'mam_v2' => (bool) env('MARKET_MAM_V2', true),
+    'mam_v21' => (bool) env('MARKET_MAM_V21', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),
     'mam_db_password' => env('MAM_DB_PASSWORD'),
 

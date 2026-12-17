@@ -15,13 +15,15 @@ final class AssistantAnalysis
 
     /**
      * @param  array<string,mixed>  $args
+     * @param  array<string,mixed>|null  $investigationCalendar  Kỳ gốc để có thể lưu bộ lọc tương đối sau khi khoá ngày truy vấn.
      * @return array<string,mixed>
      */
-    public function answer(User $user, array $args, AssistantConversation $conversation): array
+    public function answer(User $user, array $args, AssistantConversation $conversation, ?array $investigationCalendar = null): array
     {
+        $investigate = $investigationCalendar !== null;
         $plan = AnalysisPlan::make($user, $args, $conversation->filters);
         $q = $plan->query;
-        [$rows, $total, $warnings, $sources] = $this->calculate($user, $plan);
+        [$rows, $total, $warnings, $sources] = $this->calculate($user, $plan, $investigate);
         $products = $q->group === 'product' ? array_keys($rows) : [];
         $columns = [];
         foreach ($plan->columns as $field) {
@@ -29,7 +31,7 @@ final class AssistantAnalysis
         }
         $filters = ['from' => $q->from->toDateString(), 'to' => $q->to->toDateString(), 'stall_id' => $q->stallId, 'slot' => $q->slot?->value];
 
-        return [
+        $answer = [
             'kind' => 'analysis', 'title' => AnalysisPlan::GROUPS[$q->group], 'group' => $q->group,
             'scope' => $q->scope, 'slot' => $q->slot?->label() ?? 'Tất cả ca',
             'from' => $filters['from'], 'to' => $filters['to'], 'days' => $plan->days,
@@ -46,10 +48,23 @@ final class AssistantAnalysis
             'warnings' => array_values(array_unique($warnings)),
             'can_restock' => $products && $q->stallId && CrmAccess::canView($user, 'stock') && CrmAccess::canAct($user, 'receipts'),
             'context' => $conversation->reportContext([
-                'analysis' => $plan->args, 'product_ids' => $products, 'stall_id' => $q->stallId,
+                'analysis' => $plan->args, 'report_calendar' => $investigationCalendar, 'product_ids' => $products, 'stall_id' => $q->stallId,
                 'analysis_from' => $filters['from'], 'analysis_to' => $filters['to'],
             ]),
         ];
+        if ($answer['can_restock'] && ! isset($plan->args['target_days']) && $user->isOwner()) {
+            $days = AssistantBusinessMemory::profile($user)['restock_days']['value'] ?? null;
+            if ($days !== null) {
+                $answer['suggested_days'] = (int) $days;
+            }
+        }
+        if ($investigate) {
+            // Dữ liệu trung gian chỉ dùng trên máy chủ, không trả cho trình duyệt hay nhà cung cấp.
+            $answer['_evidence'] = array_map(static fn (array $row) => $row['_previous'], $rows);
+            $answer['_stall'] = $q->stallId;
+        }
+
+        return $answer;
     }
 
     private static function format(AnalysisPlan $plan, string $field): string
@@ -62,7 +77,7 @@ final class AssistantAnalysis
     }
 
     /** @return array{array<int|string,array<string,mixed>>,int,list<string>,list<string>} */
-    private function calculate(User $user, AnalysisPlan $plan): array
+    private function calculate(User $user, AnalysisPlan $plan, bool $investigate = false): array
     {
         $q = $plan->query;
         [$current, $open] = $this->data->sales($user, $plan, $q->from, $q->to);
@@ -105,6 +120,9 @@ final class AssistantAnalysis
             $row = ($current[$id] ?? []) + ($snapshot[$id] ?? []) + ['label' => $item['label'], 'unit' => $item['unit'] ?? null]
                 + array_fill_keys(array_keys(SalesReportQuestion::METRICS), 0) + ['stock_qty' => 0, 'debt_balance' => null];
             if ($plan->compareFrom) {
+                if ($investigate) {
+                    $row['_previous'] = array_intersect_key($before[$id] ?? [], SalesReportQuestion::METRICS);
+                }
                 $prior = isset($before[$id]) ? $before[$id][$primary] : 0;
                 $row['previous'] = $prior;
                 $row['change'] = $prior !== null && $row[$primary] !== null ? $row[$primary] - $prior : null;

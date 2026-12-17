@@ -1,6 +1,6 @@
 # Mầm, trợ lý AI của Nông Sản Số
 
-**Ngày 17/12/2026 · [Mầm 2.0](../backend/docs/mam-v2.md) dùng API tương thích OpenAI và truy vấn chỉ đọc trong CRM.**
+**Ngày 17/12/2026 · [Mầm 2.1](../backend/docs/mam-v2.md) dùng API tương thích OpenAI và truy vấn chỉ đọc trong CRM.**
 
 ## Cấu hình trợ lý AI
 
@@ -10,7 +10,7 @@
 - **Kiểm tra và lưu** cũng chạy phép thử. Nếu thành công, CRM lưu cấu hình đã mã hóa và kích hoạt bong bóng. Nếu lỗi, cấu hình đang dùng được giữ nguyên. Cả hai nút có thể phát sinh phí của nhà cung cấp.
 - **Ngắt kết nối** xóa khóa đã lưu, giữ tên model và địa chỉ để cấu hình lại sau.
 - Mặc định `MARKET_REPORT_ASSISTANT` chỉ bật tại `APP_ENV=local`. Khi chưa có cấu hình lưu trong CRM, máy chủ đọc `AI_BASE_URL`, `AI_API_KEY` và `AI_MODEL`. Cấu hình lưu từ giao diện được ưu tiên và được mã hóa bằng `APP_KEY` tại `storage/app/private/crm/assistant.enc`. Cần giữ tệp và khóa ứng dụng khi di chuyển máy chủ.
-- Dịch vụ từ xa cần HTTPS và địa chỉ IPv4 công khai. Trong môi trường local có thể dùng HTTP với `localhost` hoặc `127.0.0.1`. API nhận [lời gọi công cụ theo chuẩn Chat Completions](https://developers.openai.com/api/docs/guides/function-calling/), với `tool_choice=required`. Mầm 2.0 nhận tối đa bốn công cụ đọc trong một lượt. Mỗi thay đổi cần bản xem trước riêng và xác nhận của chủ CRM. Mô hình cần hỗ trợ ảnh trong tin nhắn cùng với gọi công cụ để đọc phiếu chụp.
+- Dịch vụ từ xa cần HTTPS và địa chỉ IPv4 công khai. Trong môi trường local có thể dùng HTTP với `localhost` hoặc `127.0.0.1`. API nhận [lời gọi công cụ theo chuẩn Chat Completions](https://developers.openai.com/api/docs/guides/function-calling/), với `tool_choice=required`. Mầm 2.1 có thể đọc tối đa bốn bảng độc lập trong một lượt hoặc phân tích nguyên nhân qua tối đa năm lượt. Mỗi thay đổi cần bản xem trước riêng và xác nhận của chủ CRM. Mô hình cần hỗ trợ ảnh trong tin nhắn cùng với gọi công cụ để đọc phiếu chụp.
 
 ## Dùng trợ lý trong CRM
 
@@ -95,6 +95,12 @@ Mỗi cặp sản phẩm và nhà cung cấp chỉ được xuất hiện một 
 
 **Nguồn gửi cho AI.** Tin nhắn tối đa 6.000 ký tự. Ảnh JPG, PNG, WebP tối đa 8 MB, 20 megapixel và 8.000 pixel mỗi cạnh. Máy chủ dùng GD thu nhỏ cạnh dài tối đa 2.400 pixel, mã hóa JPEG bỏ siêu dữ liệu. Ảnh chỉ gửi khi người dùng bấm gửi, không lưu làm tệp đính kèm. Chế độ lập phiếu chỉ cung cấp công cụ soạn phiếu và nguồn hiện tại. Chỉ gửi thông tin được phép chia sẻ cho nhà cung cấp đã cấu hình.
 
+## Phân tích nguyên nhân và ghi nhớ nghiệp vụ
+
+Hỏi “Vì sao doanh thu hôm nay giảm? Xem theo vựa, sản phẩm và tồn kho”. Mầm so sánh hai kỳ, dùng tín hiệu từ kết quả thật để chọn bước tiếp theo, đưa ra nhận xét kèm số liệu. Bấm từng dòng để xem bảng gốc. [Hướng dẫn Mầm 2.1](../backend/docs/mam-v2.md) mô tả giới hạn và cách chuyển máy chủ.
+
+Chủ CRM chọn **Công cụ → Trí nhớ nghiệp vụ** hoặc nhắn yêu cầu ghi nhớ vựa, kỳ báo cáo, ngưỡng tồn thấp, mức nợ cao, số ngày nhập đủ và ghi chú. **Nhớ bộ lọc này** lưu cách truy vấn bảng vừa xem để chạy lại với dữ liệu mới. Mỗi thay đổi cần chủ CRM xem trước và xác nhận. Khi bấm dấu **+**, trí nhớ đã lưu vẫn còn.
+
 ## Hỏi báo cáo trên CRM
 
 Đăng nhập CRM bằng tài khoản có quyền **Doanh thu vựa**, mở bong bóng ở góc dưới bên phải. Mỗi lần hỏi báo cáo bán hàng, máy chủ đọc lại số liệu của các ca được phép xem. Mỗi câu trả lời ghi rõ ngày bán, vựa, loại ca và giờ tra cứu. Nút **Xem báo cáo gốc** giữ kỳ, vựa và ca. Phần xếp hạng, lọc tên hàng và giới hạn số dòng nằm trong chat.
@@ -116,7 +122,7 @@ Mỗi cặp sản phẩm và nhà cung cấp chỉ được xuất hiện một 
 
 Khi thiếu kỳ, chọn ngay trong chat hoặc sửa câu hỏi. Dấu **+** xóa hội thoại và bộ lọc. Các điều kiện chưa hỗ trợ có thể cần diễn đạt lại. Nếu thiếu giá cho lái, trợ lý báo thiếu dữ liệu và không xếp hạng lợi nhuận của dòng đó.
 
-Mỗi lượt, `POST /reports/ask` kiểm tra phiên và quyền. Khi trò chuyện, nhà cung cấp nhận câu mới, ngày hiện tại, mô tả công cụ được phép, phần bộ lọc cần thiết và tối đa 3 lượt trò chuyện gần nhất, tối đa 900 ký tự mỗi tin trước đó. CRM giữ ngữ cảnh đã mã hóa tại tab, gắn với tài khoản và cấu hình AI, hết hiệu lực sau 30 phút không hoạt động. Sau khi trả báo cáo, CRM thay lịch sử bằng bộ lọc và tham chiếu nội bộ. CRM không gửi bảng kết quả, mã tham chiếu, danh mục hay mã xác nhận cho mô hình.
+Mỗi lượt, `POST /reports/ask` kiểm tra phiên và quyền. Khi trò chuyện, nhà cung cấp nhận câu mới, ngày hiện tại, mô tả công cụ được phép, phần bộ lọc cần thiết và tối đa 3 lượt trò chuyện gần nhất, tối đa 900 ký tự mỗi tin trước đó. CRM giữ ngữ cảnh đã mã hóa tại tab, gắn với tài khoản và cấu hình AI, hết hiệu lực sau 30 phút không hoạt động. Sau khi trả báo cáo, CRM thay lịch sử bằng bộ lọc và tham chiếu nội bộ. CRM không gửi bảng kết quả chi tiết, mã nội bộ, danh mục hay mã xác nhận cho mô hình. Khi tìm nguyên nhân, mô hình nhận xu hướng, mức biến động, tình trạng tồn và nợ cùng mã vựa tạm để chọn bước tiếp theo. Mô hình biết loại quy tắc đã lưu. CRM tự áp dụng giá trị. [Kiểm thử Mầm 2.1](../backend/tests/Feature/Crm/AssistantInvestigationTest.php) bao gồm phạm vi đọc, quyền bị thu hồi giữa các bước và duyệt thay đổi trí nhớ.
 
 Số liệu dựa trên các công cụ đọc đã phân quyền. CRM dùng `StallReportService` cho bán hàng, kiểm quyền `stock` khi xem tồn, `customers` khi tra dư nợ và `payables` khi xem nợ nhà cung cấp. CRM tự tính phần tóm tắt và hiển thị nhãn **Dữ liệu CRM**. Mô hình không có công cụ chạy SQL, gọi URL tùy ý hoặc tự ghi dữ liệu.
 

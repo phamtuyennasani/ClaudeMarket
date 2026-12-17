@@ -19,6 +19,7 @@ export type Analysis = {
     to: string;
     days: number;
     target_days: number | null;
+    suggested_days?: number;
     compare_from: string | null;
     compare_to: string | null;
     source: string;

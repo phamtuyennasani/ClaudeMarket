@@ -121,8 +121,13 @@ async function submit(mode: 'test' | 'save' | 'disconnect') {
                 Dùng dịch vụ tương thích OpenAI Chat Completions có hỗ trợ gọi
                 công cụ. Để đọc phiếu, model cần hỗ trợ cả ảnh. Nhà cung cấp
                 nhận tin nhắn, ảnh bạn chọn gửi, tối đa 3 lượt chat gần nhất và
-                bộ lọc cần thiết. CRM giữ kết quả tra cứu tại chỗ và chỉ ghi dữ
-                liệu khi bạn xác nhận.
+                bộ lọc cần thiết.
+                <template v-if="page.props.auth.features.mam_v21"
+                    >Khi tìm nguyên nhân, AI nhận thêm xu hướng, mức biến động,
+                    tình trạng tồn và nợ cùng mã vựa tạm để chọn bước tiếp theo.
+                    Tên và số liệu chi tiết của bảng kết quả ở lại CRM. AI chỉ
+                    biết loại quy tắc đã lưu. </template
+                >CRM chỉ ghi dữ liệu sau khi bạn xem lại và xác nhận.
             </p>
             <fieldset
                 :disabled="!!busy"

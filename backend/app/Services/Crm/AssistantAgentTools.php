@@ -9,6 +9,11 @@ final class AssistantAgentTools
 {
     public const MAX_READS = 4;
 
+    public static function enabled(): bool
+    {
+        return config('market.report_assistant') && config('market.mam_v2') && config('market.mam_v21');
+    }
+
     public static function readable(string $name): bool
     {
         return isset(ReportTools::GROUPS[$name]) || in_array($name, ['crm_lookup', 'crm_analyze'], true);
@@ -26,6 +31,12 @@ final class AssistantAgentTools
         }
 
         $tools['crm_analyze'] = self::analysis($user, $tools);
+        if (self::enabled() && $user->isOwner()) {
+            $tools['crm_analyze']['function']['parameters']['properties']['use_rules'] = [
+                'type' => 'array', 'items' => self::choice(['low_stock_days', 'restock_days', 'debt_limit']), 'minItems' => 1, 'maxItems' => 3,
+                'description' => 'Khi yêu cầu dùng quy tắc đã nhớ, CRM áp dụng ngưỡng hàng sắp hết, số ngày nhập đủ hoặc ngưỡng nợ cao. Bỏ ngưỡng người dùng chưa cho.',
+            ];
+        }
         // Một số cổng tương thích chỉ trả được một tool_call. Kiểm tra lại từng bước theo đúng schema gốc.
         $names = [];
         $fields = [];
@@ -46,6 +57,32 @@ final class AssistantAgentTools
             $tools['restock_draft'] = self::tool('restock_draft',
                 'Soạn phiếu nhập cho các sản phẩm trong phân tích vừa xem. CRM đọc lại tồn và tính lượng cần nhập. Chỉ dùng khi người dùng yêu cầu lập phiếu. Hỏi lại số ngày nếu chưa rõ.',
                 ['target_days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 90]], ['target_days']);
+        }
+
+        if (self::enabled()) {
+            $fields = array_intersect_key($tools['crm_analyze']['function']['parameters']['properties'], array_flip([
+                'mode', 'period', 'days', 'from', 'to', 'compare', 'compare_from', 'compare_to', 'slot', 'stall',
+                'product', 'unit', 'customer',
+            ]));
+            $fields['metric'] = self::choice(array_keys(SalesReportQuestion::METRICS));
+            $fields['direction'] = self::choice(['down', 'up', 'auto']);
+            $fields['targets'] = [
+                'type' => 'array', 'minItems' => 1, 'maxItems' => 8,
+                'items' => self::choice(array_keys(AssistantInvestigation::TARGETS)),
+                'description' => 'Chỉ những góc nhìn người dùng yêu cầu đích danh. Bỏ khi cần tự khám phá.',
+            ];
+            $tools['crm_investigate'] = self::tool('crm_investigate',
+                'Dùng riêng khi cần tìm nguyên nhân, chẩn đoán biến động hay giải thích vì sao. CRM sẽ lần lượt so sánh, xem kết quả rồi điều tra sâu hơn. Nêu metric, kỳ, chiều biến động nếu biết. Mặc định so với kỳ liền trước bằng số ngày.', $fields, ['mode']);
+            if ($user->isOwner()) {
+                $tools['crm_memory'] = self::tool('crm_memory',
+                    'Quản lý quy tắc nghiệp vụ lâu dài của chủ CRM. remember và forget chỉ đề xuất để xem trước. recall để xem lại. run để chạy lại báo cáo có tên bằng dữ liệu mới.',
+                    [
+                        'action' => self::choice(['remember', 'forget', 'recall', 'run']),
+                        'key' => self::choice(array_keys(AssistantBusinessMemory::LABELS)),
+                        'name' => ['type' => 'string', 'maxLength' => 80, 'minLength' => 1, 'description' => 'Tên gọi ngắn, dùng cho ghi chú note hoặc báo cáo report.'],
+                        'value' => ['type' => 'string', 'maxLength' => 500, 'minLength' => 1, 'description' => 'Nội dung ghi chú, mã vựa hoặc số nguyên dạng chuỗi. Đổi triệu thành đồng. report dùng bảng vừa xem, bỏ value.'],
+                    ], ['action']);
+            }
         }
 
         return $tools;
@@ -107,7 +144,7 @@ final class AssistantAgentTools
      * @param  list<string>  $required
      * @return array<string,mixed>
      */
-    private static function tool(string $name, string $description, array $fields, array $required): array
+    public static function tool(string $name, string $description, array $fields, array $required): array
     {
         return ['type' => 'function', 'function' => [
             'name' => $name, 'description' => $description, 'parameters' => self::object($fields, $required),

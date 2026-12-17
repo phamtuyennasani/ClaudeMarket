@@ -5,6 +5,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
 import AnalysisAnswer, { type Analysis } from './AnalysisAnswer.vue';
+import AssistantBusinessMemory, {
+    type MemoryDraft,
+    type MemoryReply,
+    type SavedReport,
+} from './AssistantBusinessMemory.vue';
+import InvestigationAnswer, {
+    type Investigation,
+} from './InvestigationAnswer.vue';
 import AssistantDraft from './AssistantDraft.vue';
 import AssistantFace from './AssistantFace.vue';
 import AssistantMemory from './AssistantMemory.vue';
@@ -54,7 +62,10 @@ type Lookup = {
 type ReadResult = Lookup | Analysis | ({ kind: 'report' } & SalesAnswer);
 type Turn = {
     question: string;
-    activity?: 'reply' | 'search';
+    activity?: 'reply' | 'search' | 'analyze';
+    applied?: string[];
+    investigation?: Investigation;
+    memory?: MemoryReply;
     results?: ReadResult[];
     message?: string;
     suggestion?: Suggestion;
@@ -75,6 +86,9 @@ const configured = ref<boolean>();
 const ready = computed(
     () => configured.value ?? page.props.auth.features.report_ai_ready,
 );
+const v21 = computed(() => page.props.auth.features.mam_v21);
+const canRemember = computed(() => v21.value && page.props.auth.user?.is_owner);
+const businessMemory = ref<InstanceType<typeof AssistantBusinessMemory>>();
 const open = ref(false);
 const loading = ref(false);
 const trigger = ref<HTMLButtonElement>();
@@ -236,12 +250,22 @@ let pending: AbortController | undefined;
 const examples = computed(() => {
     const can = page.props.auth.can;
     const tasks = can?.receipts || can?.shifts;
+    const reason = 'Vì sao doanh thu 7 ngày qua thay đổi?';
     const top = 'Hàng nào bán chạy nhất tuần này?';
     const revenue = 'Doanh thu từng vựa hôm nay thế nào?';
     const analysis = can?.stock
         ? 'So sánh lượng bán 7 ngày qua với 7 ngày trước và tính tồn kho đủ bán bao lâu cho từng sản phẩm'
         : 'So sánh doanh thu từng vựa 7 ngày qua với 7 ngày trước';
     return [
+        ...(v21.value
+            ? [
+                  {
+                      icon: IconStore,
+                      text: reason,
+                      start: () => send(reason, 'analyze'),
+                  },
+              ]
+            : []),
         ...(tasks
             ? [
                   {
@@ -298,7 +322,7 @@ const examples = computed(() => {
             text: revenue,
             start: () => send(revenue, 'search'),
         },
-    ].slice(0, page.props.auth.features.mam_v2 ? 5 : 4);
+    ].slice(0, v21.value ? 6 : page.props.auth.features.mam_v2 ? 5 : 4);
 });
 
 function startSuggestion(item: Suggestion) {
@@ -344,8 +368,23 @@ const followUps = computed(() => {
         const prompts = [];
         if (answer.can_restock)
             prompts.push(
-                'Soạn phiếu nhập đủ bán ' + (answer.target_days ?? 5) + ' ngày',
+                'Soạn phiếu nhập đủ bán ' +
+                    (answer.target_days ?? answer.suggested_days ?? 5) +
+                    ' ngày',
             );
+        if (
+            v21.value &&
+            !last?.investigation &&
+            !answer.conditions.length &&
+            [
+                'revenue',
+                'profit',
+                'orders_count',
+                'net_profit',
+                'new_debt',
+            ].includes(answer.columns[0].key)
+        )
+            prompts.push('Vì sao chỉ số này thay đổi?');
         if (answer.rows.length > 5) prompts.push('Chỉ lấy 5 kết quả đầu');
         if (
             !answer.compare_from &&
@@ -380,6 +419,7 @@ const followUps = computed(() => {
         }
     } else if (filters.group === 'summary') prompts.push('Theo từng ngày');
     else if (!snapshot) prompts.push('Còn 7 ngày qua?');
+    if (v21.value && !snapshot) prompts.unshift('Vì sao chỉ số này thay đổi?');
     if (filters.stall_id) prompts.push('Tất cả vựa');
     else {
         const stall = page.props.auth.stalls?.[0];
@@ -510,6 +550,49 @@ async function showLatest() {
             : last.offsetTop - 12;
 }
 
+const canSaveReport = computed(() => {
+    const result = lastTurn.value?.results?.findLast(
+        (r) => r.kind !== 'lookup',
+    );
+    return (
+        canRemember.value &&
+        (result?.kind === 'analysis' ||
+            (result?.kind === 'report' &&
+                !['stock', 'debt'].includes(result.filters.group)))
+    );
+});
+function saveReport() {
+    if (canSaveReport.value && context)
+        showMemory({
+            key: 'report',
+            name: '',
+            value: '',
+            revision: 0,
+            id: null,
+            remove: false,
+            context,
+        });
+}
+let proposedTurn: Turn | undefined;
+function showMemory(data?: MemoryDraft, turn?: Turn) {
+    if (loading.value || !canRemember.value) return;
+    proposedTurn = turn;
+    businessMemory.value?.open(context, data);
+}
+function savedReport(result: SavedReport) {
+    context = result.context;
+    toolsOpen.value = false;
+    turns.value.push({ question: result.applied[0], results: [result] });
+    void showLatest();
+}
+function memorySaved(message: string) {
+    if (proposedTurn?.memory?.draft) {
+        proposedTurn.memory = undefined;
+        proposedTurn.message = message;
+        if (proposedTurn === lastTurn.value) void showLatest();
+        proposedTurn = undefined;
+    }
+}
 function goToResult(turn: number, index: number) {
     const result = history.value?.querySelector<HTMLElement>(
         '#mam-result-' + turn + '-' + index,
@@ -589,7 +672,17 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             ? await response.json()
             : null;
         if (request.signal.aborted) return;
+        if (response.ok && data?.applied?.length)
+            turn.value.applied = data.applied;
         if (
+            response.ok &&
+            canRemember.value &&
+            data?.kind === 'memory' &&
+            data.context
+        ) {
+            context = data.context;
+            turn.value.memory = { items: data.items, draft: data.draft };
+        } else if (
             response.ok &&
             data?.kind === 'draft' &&
             data.context &&
@@ -611,6 +704,7 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             ['lookup', 'report', 'analysis', 'batch'].includes(data.kind)
         ) {
             context = data.context;
+            turn.value.investigation = data.investigation;
             turn.value.results = data.kind === 'batch' ? data.results : [data];
         } else if (
             response.ok &&
@@ -713,7 +807,13 @@ onBeforeUnmount(() => {
                 <div class="grow">
                     <h2 class="text-base font-semibold">
                         {{ assistantName
-                        }}{{ page.props.auth.features.mam_v2 ? ' 2.0' : '' }}
+                        }}{{
+                            v21
+                                ? ' 2.1'
+                                : page.props.auth.features.mam_v2
+                                  ? ' 2.0'
+                                  : ''
+                        }}
                     </h2>
                     <p class="text-xs text-emerald-50">
                         {{
@@ -833,8 +933,64 @@ onBeforeUnmount(() => {
                     >
                         {{ turn.question }}
                     </p>
+                    <p
+                        v-if="turn.applied?.length"
+                        class="rounded-lg bg-brand-soft px-3 py-2 text-xs leading-relaxed wrap-anywhere text-brand-strong"
+                    >
+                        Mầm đã áp dụng · {{ turn.applied.join(' · ') }}
+                    </p>
+                    <div v-if="turn.memory" class="flex items-start gap-2">
+                        <AssistantFace avatar />
+                        <div
+                            class="min-w-0 grow space-y-2.5 rounded-2xl rounded-tl-sm border border-border bg-card p-3.5 leading-relaxed wrap-anywhere"
+                        >
+                            <template v-if="turn.memory.draft">
+                                <p>
+                                    {{
+                                        turn.memory.draft.remove
+                                            ? 'Bạn xem lại mục cần quên trước khi xác nhận nhé.'
+                                            : 'Mình đã soạn xong. Bạn xem lại trước khi cho mình ghi nhớ nhé.'
+                                    }}
+                                </p>
+                                <button
+                                    type="button"
+                                    class="rounded-lg bg-brand px-3 py-2 text-[13px] font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+                                    :disabled="loading"
+                                    @click="showMemory(turn.memory.draft, turn)"
+                                >
+                                    Xem đề xuất
+                                </button>
+                            </template>
+                            <template v-else>
+                                <strong class="font-semibold"
+                                    >Trí nhớ nghiệp vụ</strong
+                                >
+                                <p v-if="!turn.memory.items?.length">
+                                    Mình chưa thấy mục nào phù hợp.
+                                </p>
+                                <p
+                                    v-for="item in turn.memory.items?.slice(
+                                        0,
+                                        5,
+                                    )"
+                                    :key="item.id"
+                                    class="border-t border-border pt-2 text-[13px] whitespace-pre-wrap"
+                                >
+                                    {{ item.description }}
+                                </p>
+                                <button
+                                    type="button"
+                                    class="py-1 font-medium text-brand-strong"
+                                    :disabled="loading"
+                                    @click="showMemory()"
+                                >
+                                    Quản lý trí nhớ
+                                </button>
+                            </template>
+                        </div>
+                    </div>
                     <AssistantDraft
-                        v-if="turn.draft"
+                        v-else-if="turn.draft"
                         :draft="turn.draft"
                         :active="
                             i === turns.length - 1 &&
@@ -856,8 +1012,17 @@ onBeforeUnmount(() => {
                         @saved="saved(turn.operation.task.operation)"
                     />
                     <template v-else-if="turn.results">
+                        <InvestigationAnswer
+                            v-if="
+                                turn.investigation &&
+                                turn.results[0]?.kind === 'analysis'
+                            "
+                            :first="turn.results[0]"
+                            :report="turn.investigation"
+                            @jump="goToResult(i, $event)"
+                        />
                         <nav
-                            v-if="turn.results.length > 1"
+                            v-else-if="turn.results.length > 1"
                             aria-label="Chuyển đến kết quả"
                             class="flex flex-wrap gap-1.5"
                         >
@@ -1125,9 +1290,11 @@ onBeforeUnmount(() => {
                         <span class="wrap-anywhere">
                             {{ assistantName }}
                             {{
-                                turn.activity === 'search'
-                                    ? 'đang tìm kiếm cho bạn'
-                                    : 'đang trả lời'
+                                turn.activity === 'analyze'
+                                    ? 'đang đối chiếu số liệu'
+                                    : turn.activity === 'search'
+                                      ? 'đang tìm kiếm cho bạn'
+                                      : 'đang trả lời'
                             }}
                         </span>
                         <span aria-hidden="true" class="mam-dots flex gap-1">
@@ -1148,11 +1315,18 @@ onBeforeUnmount(() => {
                     v-if="ready && !turns.length && !receipt && !toolsOpen"
                     class="px-1 text-xs text-ink-3"
                 >
-                    AI nhận tin nhắn và tối đa 3 lượt chat gần nhất. Nhập mật
-                    khẩu và khóa riêng trong Công cụ.
+                    AI nhận tin nhắn và tối đa 3 lượt chat gần nhất.
+                    <template v-if="v21"
+                        >Khi tìm nguyên nhân, AI nhận thêm xu hướng ẩn danh.
+                    </template>
+                    Nhập mật khẩu và khóa riêng trong Công cụ.
                 </p>
                 <div
-                    v-if="followUps.length && !receipt && !toolsOpen"
+                    v-if="
+                        (followUps.length || canSaveReport) &&
+                        !receipt &&
+                        !toolsOpen
+                    "
                     class="flex max-h-20 flex-wrap gap-1.5 overflow-auto"
                 >
                     <button
@@ -1164,6 +1338,19 @@ onBeforeUnmount(() => {
                         @click="send(next)"
                     >
                         {{ next }}
+                    </button>
+                    <button
+                        v-if="canSaveReport"
+                        type="button"
+                        class="rounded-full border border-border px-2.5 py-1.5 text-xs font-medium text-brand-strong hover:bg-brand-tint"
+                        :disabled="loading || !!draft.trim()"
+                        @click="saveReport"
+                    >
+                        {{
+                            (lastTurn?.results?.length ?? 0) > 1
+                                ? 'Nhớ bộ lọc bảng cuối'
+                                : 'Nhớ bộ lọc này'
+                        }}
                     </button>
                 </div>
                 <input
@@ -1234,6 +1421,18 @@ onBeforeUnmount(() => {
                     <div
                         class="grid max-h-[min(29dvh,250px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain"
                     >
+                        <button
+                            v-if="
+                                canRemember &&
+                                fold('Trí nhớ nghiệp vụ').includes(fold(search))
+                            "
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg border border-brand-line bg-brand-tint p-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft"
+                            :disabled="loading"
+                            @click="showMemory()"
+                        >
+                            Trí nhớ nghiệp vụ
+                        </button>
                         <AssistantMemory
                             v-if="
                                 canReceive &&
@@ -1429,6 +1628,12 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
             </form>
+            <AssistantBusinessMemory
+                v-if="canRemember"
+                ref="businessMemory"
+                @report="savedReport"
+                @saved="memorySaved"
+            />
         </section>
     </Teleport>
 </template>

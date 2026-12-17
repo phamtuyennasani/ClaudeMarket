@@ -3,7 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Enums\UserRole;
+use App\Models\BusinessMemory;
 use App\Models\User;
+use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\OpenAiToolClient;
@@ -19,7 +21,7 @@ final class CheckMam extends Command
     protected $signature = 'mam:check
         {--test-ai : Gửi một câu hỏi mẫu để kiểm tra model chọn công cụ phân tích, có thể phát sinh phí}';
 
-    protected $description = 'Kiểm tra cấu hình Mầm 2.0, quyền đọc dữ liệu và cấu hình AI sau khi chuyển máy chủ';
+    protected $description = 'Kiểm tra cấu hình Mầm, quyền đọc dữ liệu và cấu hình AI sau khi chuyển máy chủ';
 
     public function handle(ReportAiSettings $settings, OpenAiToolClient $client): int
     {
@@ -52,6 +54,21 @@ final class CheckMam extends Command
             $this->error('Chưa tìm thấy tài khoản chủ CRM đang hoạt động trên cơ sở dữ liệu này.');
 
             return self::FAILURE;
+        }
+        if (AssistantAgentTools::enabled()) {
+            try {
+                AssistantReadSession::readOnly(function () {
+                    $sample = BusinessMemory::query()->latest('id')->first();
+                    if ($sample && !isset($sample->payload['description'])) {
+                        throw new \UnexpectedValueException;
+                    }
+                });
+                $this->info('Mầm 2.1 đã bật. Đọc được bảng trí nhớ nghiệp vụ.');
+            } catch (Throwable) {
+                $this->error('Kiểm tra migration assistant_business_memories, quyền SELECT và APP_KEY gốc để giải mã trí nhớ.');
+
+                return self::FAILURE;
+            }
         }
         $this->info('Đọc được các bảng chính và trí nhớ của Mầm trong giao dịch chỉ đọc.');
         $this->line(config('market.mam_db_username') ? 'Đang dùng tài khoản đọc riêng.' : 'Đang dùng tài khoản CRM cho kết nối đọc.');
