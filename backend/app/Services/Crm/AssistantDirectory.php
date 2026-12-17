@@ -2,6 +2,8 @@
 
 namespace App\Services\Crm;
 
+use App\Enums\ShiftSlot;
+use App\Enums\ShiftStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Product;
@@ -9,6 +11,7 @@ use App\Models\ProductPackaging;
 use App\Models\Receipt;
 use App\Models\Sale;
 use App\Models\SaleReturn;
+use App\Models\Shift;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\Qty;
@@ -24,7 +27,9 @@ final class AssistantDirectory
         'receipts_missing_cost' => ['missing_cost', 'Phiếu thiếu giá vốn'],
     ];
 
-    private const SHIFT_TASKS = [
+    // Ca đang mở chưa chắc đã đến hạn chốt, nên không cộng vào nhóm việc cần xử lý.
+    private const SHIFT_LISTS = [
+        'shifts_open' => [null, 'Ca đang mở'],
         'shifts_due' => ['unclosed_shifts', 'Ca đến hạn chưa chốt'],
         'shifts_pending' => ['unconfirmed_shifts', 'Ca chờ xác nhận'],
     ];
@@ -83,7 +88,7 @@ final class AssistantDirectory
     {
         $resources = array_values(array_intersect(['products', 'suppliers', 'customers', 'receipts', 'sales', 'returns', 'stalls', 'staff', 'payables', 'notifications'], array_keys(self::pages($user))));
         if (CrmAccess::canView($user, 'shifts')) {
-            array_push($resources, ...array_keys(self::SHIFT_TASKS));
+            array_push($resources, ...array_keys(self::SHIFT_LISTS));
         }
         $groups = app(TodoService::class)->groupsFor($user);
         foreach (self::RECEIPT_TASKS as $key => [$group]) {
@@ -109,7 +114,7 @@ final class AssistantDirectory
     public static function menu(User $user): array
     {
         $titles = ['tasks' => 'Việc cần xử lý'];
-        foreach (self::RECEIPT_TASKS + self::SHIFT_TASKS as $key => [, $title]) {
+        foreach (self::RECEIPT_TASKS + self::SHIFT_LISTS as $key => [, $title]) {
             $titles[$key] = $title;
         }
         $pages = self::pages($user);
@@ -147,6 +152,63 @@ final class AssistantDirectory
         });
     }
 
+    /**
+     * Đếm tất cả ca khớp bộ lọc trước khi giới hạn phần chi tiết trong chat.
+     *
+     * @param  key-of<self::SHIFT_LISTS>  $key
+     * @param  array<string,mixed>  $args
+     * @return array<string,mixed>
+     */
+    private static function shifts(User $user, string $key, array $args): array
+    {
+        $query = trim($args['query'] ?? '');
+        if (isset($args['status']) || ($query !== '' && isset($args['stall']))) {
+            SalesReportQuestion::ask('Bạn chọn một vựa, loại ca hoặc ngày bán để mình lọc danh sách ca nhé.');
+        }
+        $name = trim($args['stall'] ?? $query);
+        $stall = $name !== '' ? self::stallId($user, $name) : null;
+        if ($name !== '' && ! $stall) {
+            SalesReportQuestion::ask('Mình chưa xác định được vựa cần xem ca. Bạn kiểm tra lại tên hoặc mã vựa nhé.');
+        }
+        $slot = ($args['slot'] ?? 'all') === 'all' ? null : ShiftSlot::from($args['slot']);
+        [$from, $to] = isset($args['period']) ? ReportPeriod::resolve($args, []) : [null, null];
+
+        // Cùng phạm vi với summary.open_count của trang Ca và chốt ca, kể cả ca cũ chưa có đơn.
+        [$builder, $state] = match ($key) {
+            'shifts_open' => [CrmAccess::scope(Shift::query(), $user)->where('status', ShiftStatus::Open), 'đang mở'],
+            'shifts_due' => [app(TodoService::class)->dueShifts('close_alert_time', $user), 'đến hạn mà chưa chốt'],
+            'shifts_pending' => [app(TodoService::class)->unconfirmedShifts($user), 'đã chốt và đang chờ xác nhận'],
+        };
+        $builder->when($stall, fn ($b, $id) => $b->where('stall_id', $id))
+            ->when($slot, fn ($b) => $b->where('slot', $slot))
+            ->when($from, fn ($b) => $b->whereDate('work_date', '>=', $from->toDateString()))
+            ->when($to, fn ($b) => $b->whereDate('work_date', '<=', $to->toDateString()));
+        $count = (clone $builder)->count();
+        $shifts = $builder->orderBy('work_date')->orderBy('stall_id')->orderBy('id')->with('stall')->limit(20)->get();
+        $rows = [];
+        foreach ($shifts as $shift) {
+            $rows[] = [
+                $shift->label(), $shift->stall->code.' · '.$shift->stall->name,
+                route('crm.shifts.show', $shift, false),
+                self::links($user, $shift->id, $key === 'shifts_pending' ? 'shift_confirm' : 'shift_close'),
+            ];
+        }
+        $days = $from ? $from->format('d/m/Y').($from->eq($to) ? '' : ' – '.$to->format('d/m/Y')) : null;
+        $scope = implode(' · ', array_filter([$name, $slot?->label(), $days]));
+
+        return [
+            'kind' => 'lookup', 'resource' => $key, 'open' => false,
+            'title' => self::SHIFT_LISTS[$key][1].($scope ? ' · '.$scope : ''),
+            'scope' => $scope, 'count' => $count, 'rows' => $rows,
+            'message' => $count ? "Hiện có {$count} ca {$state}." : "Hiện không có ca nào {$state}.",
+            'source' => route('crm.shifts.index', array_filter([
+                'status' => $key === 'shifts_pending' ? 'pending' : 'open',
+                'stall_id' => $stall, 'slot' => $slot?->value,
+                'from' => $from?->toDateString(), 'to' => $to?->toDateString(),
+            ]), false),
+        ];
+    }
+
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */
@@ -156,6 +218,10 @@ final class AssistantDirectory
         $key = $open ? $args['page'] : $args['resource'];
         $pages = self::pages($user);
         abort_unless($open ? isset($pages[$key]) : in_array($key, self::resources($user), true), 403);
+        $shiftList = isset(self::SHIFT_LISTS[$key]);
+        if (isset($args['slot']) && ! $shiftList) {
+            SalesReportQuestion::ask('Bạn chọn loại ca khi xem ca đang mở, ca đến hạn hoặc ca chờ xác nhận nhé.');
+        }
         if (isset(AssistantInsights::SECTIONS[$key])) {
             return AssistantInsights::answer($user, $key, $args, $brief);
         }
@@ -163,11 +229,12 @@ final class AssistantDirectory
         if (array_intersect(['period', 'days', 'from', 'to'], array_keys($args)) && (! $dated || ! in_array($key, AssistantInsights::OPTIONAL_PERIOD, true))) {
             SalesReportQuestion::ask('Danh sách này chưa hỗ trợ lọc theo thời gian. Bạn có thể dùng báo cáo theo kỳ nhé.');
         }
+        if ($shiftList) {
+            return self::shifts($user, $key, $args);
+        }
         $receiptGroup = self::RECEIPT_TASKS[$key][0] ?? null;
-        $shiftGroup = self::SHIFT_TASKS[$key][0] ?? null;
         [$title,$route] = match (true) {
             $key === 'tasks' => ['Việc cần xử lý', 'dashboard'],
-            $shiftGroup !== null => [self::SHIFT_TASKS[$key][1], 'shifts.index'],
             $receiptGroup !== null => [self::RECEIPT_TASKS[$key][1], 'receipts.index'],
             default => $pages[$key],
         };
@@ -181,11 +248,10 @@ final class AssistantDirectory
         $rows = [];
         $q = trim($args['query'] ?? '');
         $stall = isset($args['stall']) ? self::stallId($user, $args['stall']) : null;
-        $taskList = $receiptGroup !== null || $shiftGroup !== null;
-        if (isset($args['stall']) && (! $stall || (! $taskList && ! in_array($key, ['customers', 'receipts', 'sales', 'returns', 'staff', 'payables'], true)))) {
+        if (isset($args['stall']) && (! $stall || ($receiptGroup === null && ! in_array($key, ['customers', 'receipts', 'sales', 'returns', 'staff', 'payables'], true)))) {
             SalesReportQuestion::ask('Bạn kiểm tra lại vựa cần tìm nhé. Mình chưa áp dụng được bộ lọc này.');
         }
-        if ((isset($args['status']) && $key !== 'receipts') || (($key === 'tasks' || $taskList) && $q !== '')) {
+        if ((isset($args['status']) && $key !== 'receipts') || (($key === 'tasks' || $receiptGroup !== null) && $q !== '')) {
             SalesReportQuestion::ask('Bộ lọc này chưa dùng được cho danh sách bạn đang xem.');
         }
         if ($key === 'payables') {
@@ -215,18 +281,11 @@ final class AssistantDirectory
             foreach ($returns as $return) {
                 $rows[] = [$return->sale?->code.' · '.$return->stall->code, number_format($return->total_amount, 0, ',', '.').'đ'."\n".$return->lines->map(fn ($l) => $l->saleLine?->product?->name.' · '.Qty::num($l->base_qty).' '.$l->saleLine?->product?->base_unit)->implode("\n")];
             }
-        } elseif ($shiftGroup !== null) {
-            $todo = app(TodoService::class);
-            $builder = $key === 'shifts_due' ? $todo->dueShifts('close_alert_time', $user) : $todo->unconfirmedShifts($user);
-            $shifts = $builder->when($stall, fn ($b, $id) => $b->where('stall_id', $id))->orderBy('work_date')->with('stall')->limit(20)->get();
-            foreach ($shifts as $shift) {
-                $rows[] = [$shift->label(), $shift->stall->code.' · '.$shift->stall->name, route('crm.shifts.show', $shift, false), self::links($user, $shift->id, $key === 'shifts_due' ? 'shift_close' : 'shift_confirm')];
-            }
         } elseif ($key === 'tasks') {
             $counts = app(TodoService::class)->counts($user);
             $pending = [];
-            foreach (self::RECEIPT_TASKS + self::SHIFT_TASKS as $resource => [$group, $label]) {
-                if (isset($counts[$group])) {
+            foreach (self::RECEIPT_TASKS + self::SHIFT_LISTS as $resource => [$group, $label]) {
+                if ($group !== null && isset($counts[$group])) {
                     if ($counts[$group] > 0) {
                         $pending[] = ['label' => $label, 'tasks_count' => (int) $counts[$group]];
                     }

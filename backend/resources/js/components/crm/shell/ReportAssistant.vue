@@ -46,6 +46,9 @@ type Suggestion =
 type Lookup = {
     kind: 'lookup';
     open: boolean;
+    count?: number;
+    message?: string;
+    scope?: string;
     resource: string;
     title: string;
     source: string;
@@ -167,6 +170,7 @@ function chooseRead(key: string) {
         !dated.value.includes(key) &&
         [
             'tasks',
+            'shifts_open',
             'shifts_due',
             'shifts_pending',
             'receipts_overdue',
@@ -1184,10 +1188,16 @@ onBeforeUnmount(() => {
                                         class="flex items-center gap-2.5 font-semibold wrap-anywhere"
                                     >
                                         <AssistantFace avatar />
-                                        {{ result.title }}
+                                        {{ result.message ?? result.title }}
                                     </h3>
                                     <p
-                                        v-if="result.resource === 'tasks'"
+                                        v-if="result.scope"
+                                        class="text-[13px] text-ink-3"
+                                    >
+                                        {{ result.scope }}
+                                    </p>
+                                    <p
+                                        v-else-if="result.resource === 'tasks'"
                                         class="leading-relaxed text-ink-3"
                                     >
                                         {{
@@ -1200,7 +1210,9 @@ onBeforeUnmount(() => {
                                     </p>
                                     <p
                                         v-else-if="
-                                            !result.open && !result.rows.length
+                                            !result.message &&
+                                            !result.open &&
+                                            !result.rows.length
                                         "
                                     >
                                         Mình chưa tìm thấy kết quả phù hợp trong
@@ -1323,7 +1335,21 @@ onBeforeUnmount(() => {
                                         </div>
                                     </div>
                                     <p
-                                        v-if="result.rows.length === 20"
+                                        v-if="
+                                            result.count !== undefined &&
+                                            result.count > result.rows.length
+                                        "
+                                        class="text-xs text-ink-3"
+                                    >
+                                        Đang hiển thị
+                                        {{ result.rows.length }} trong số
+                                        {{ result.count }} ca.
+                                    </p>
+                                    <p
+                                        v-else-if="
+                                            result.count === undefined &&
+                                            result.rows.length === 20
+                                        "
                                         class="text-xs text-ink-3"
                                     >
                                         Đang xem tối đa 20 dòng.

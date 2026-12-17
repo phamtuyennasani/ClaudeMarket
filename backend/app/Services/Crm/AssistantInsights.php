@@ -51,7 +51,7 @@ final class AssistantInsights
 
     public const DATED = ['shifts', 'closed_lots', 'adjustments', 'lot_profit', 'shrinkage', 'hub_profit', 'dashboard', 'stall_revenue', 'overview_hub', 'supplier_overview', 'activity', 'transfers'];
 
-    public const OPTIONAL_PERIOD = ['receipts', 'sales', 'returns', 'receipt_detail', 'customer_ledger'];
+    public const OPTIONAL_PERIOD = ['receipts', 'sales', 'returns', 'receipt_detail', 'customer_ledger', 'shifts_open', 'shifts_due', 'shifts_pending'];
 
     public const SCOPED = ['receipt_detail', 'customer_ledger', 'stock', 'stock_aging', ...self::DATED];
 

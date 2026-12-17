@@ -142,7 +142,19 @@ final class ReportAssistantController extends CrmController
     public function lookup(Request $request): JsonResponse
     {
         abort_unless(config('market.report_assistant'), 404);
-        $args = $request->validate(['resource' => ['required', 'string'], 'query' => ['nullable', 'string', 'max:120'], 'stall' => ['nullable', 'string', 'max:100'], 'period' => ['nullable', 'string', 'in:today,yesterday,this_week,last_week,this_month,last_month,range'], 'from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d']]);
+        $args = $request->validate([
+            'resource' => ['required', 'string'],
+            'query' => ['nullable', 'string', 'max:120'],
+            'stall' => ['nullable', 'string', 'max:100'],
+            'slot' => ['nullable', 'string', 'in:morning,night,full,all'],
+            'period' => ['nullable', 'string', 'in:today,yesterday,day_before_yesterday,this_week,last_week,this_month,last_month,range,last_days'],
+            'days' => ['nullable', 'integer', 'min:1', 'max:366'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        if (isset($args['days'])) {
+            $args['days'] = (int) $args['days'];
+        }
 
         $user = $this->user($request);
         $lookup = fn ($actor) => AssistantDirectory::answer($actor, 'crm_lookup', array_filter($args, fn ($v) => $v !== null));

@@ -22,6 +22,8 @@ Khi hỏi trong chat, bạn nhận được câu trả lời ngắn trước b�
 
 | Yêu cầu | Kết quả cần kiểm tra |
 | --- | --- |
+| Có bao nhiêu ca đang mở? | Đối chiếu với tổng ca đang mở ở **Ca và chốt ca**. Mặc định tính cả ca từ ngày trước và ca chưa có đơn trong các vựa được xem. Có thể hỏi riêng theo vựa, ngày bán, ca sáng hoặc ca tối. Mầm đếm đủ rồi hiển thị tối đa 20 ca, không gửi kết quả cho AI. Mở nhanh bằng **Công cụ → Ca đang mở**. |
+| Có mấy ca trễ hạn và mấy ca chờ xác nhận? | Hai số riêng. Ca trễ theo điều kiện nhắc chốt của CRM. Ca chờ xác nhận đã chốt. |
 | Vì sao doanh thu 7 ngày qua giảm? Kiểm tra theo vựa, sản phẩm và tồn kho. | Mầm đọc biến động tổng, chọn các bảng tiếp theo và giải thích bằng số liệu CRM. Bấm từng dòng trong **Phân tích nguyên nhân** để xem bảng tương ứng. |
 | Mầm nhớ giúp mình hàng sắp hết khi còn dưới 3 ngày. | Bấm **Xem đề xuất**, kiểm tra con số, chọn **Xem trước** và **Xác nhận ghi nhớ**. Sau khi bắt đầu chat mới, hỏi “Ở A1, hàng nào sắp hết theo lượng bán tuần này?”. |
 | Nhớ báo cáo này với tên Hàng cần nhập. | Mở bảng phân tích, lưu bộ lọc và xác nhận. Lần sau nhắn “Mở báo cáo Hàng cần nhập” hoặc bấm **Xem báo cáo** trong trí nhớ. |
