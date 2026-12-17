@@ -90,14 +90,21 @@ final class ReportAssistant
             })['keys'];
         }
         // Tên hàng và vựa thật để AI hiểu cách gõ tắt, gõ liền, thiếu dấu. Lượt đọc ảnh và lập phiếu không dùng.
-        $known = AssistantVocabulary::enabled() && AssistantAgentTools::enabled() && ! $receipt && $image === null
-            ? AssistantReadSession::run($user, ['vocabulary'], static function (User $actor) use ($question, $conversation): array {
+        $aware = AssistantVocabulary::enabled() && AssistantAgentTools::enabled() && ! $receipt && $image === null;
+        // Vector của câu hỏi được lấy trước khi mở phiên đọc, để không giữ giao dịch trong lúc chờ dịch vụ.
+        $vector = $aware ? MamVectors::query($question) : null;
+        $known = $aware
+            ? AssistantReadSession::run($user, ['vocabulary'], static function (User $actor) use ($question, $conversation, $vector): array {
                 // Thẻ hiểu biết khớp câu hỏi, hoặc khớp câu ngay trước khi đây là câu hỏi nối tiếp.
                 $asked = array_column(array_filter($conversation->messages, static fn (array $m): bool => $m['role'] === 'user'), 'content');
 
-                return AssistantVocabulary::for($actor) + ['cards' => MamCards::recall($actor, $question, end($asked) ?: null)];
+                return AssistantVocabulary::for($actor) + [
+                    'cards' => MamCards::recall($actor, $question, end($asked) ?: null, $vector),
+                    'examples' => MamExamples::recall($actor, $question, $vector),
+                    'handbook' => AssistantKnowledge::handbook($actor, $question, $vector),
+                ];
             }) : [];
-        $mind?->frame(MamCards::frame($known['cards'] ?? []));
+        $mind?->frame(MamCards::frame($known['cards'] ?? []) + AssistantKnowledge::frame($known['handbook'] ?? []));
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page, $mind !== null, $known);
         if ($tool === 'crm_outlook') {
             // Dự báo cũng là một bảng đọc: AI được xem ước tính của CRM rồi mới trả lời, và có thể tra thêm.
@@ -322,6 +329,10 @@ final class ReportAssistant
                     $results[] = $answer;
                 }
             }
+            if ($round === 1 && $steps && ! $unmatched && count($results) === count($steps)) {
+                // Lượt đầu tra được ngay: giữ lại cách tra để làm câu hỏi mẫu nếu người dùng đánh giá là hữu ích.
+                MamUsage::current()?->remember($question, $steps);
+            }
             $left = (int) floor(AssistantReasoning::DEADLINE - (hrtime(true) / 1e9 - $started));
             if ($left < AssistantReasoning::MIN_SECONDS) {
                 break;
@@ -388,7 +399,7 @@ final class ReportAssistant
         if ($text !== null) {
             if ($learned) {
                 // Mầm đã dò ra đúng đối tượng và trả lời được: nhớ cách gọi này cho lần sau.
-                MamCards::learn($question, ...$learned);
+                MamUsage::current()?->learned(MamCards::learn($question, ...$learned));
             }
             $answer['brief'] = ['source' => 'ai', 'text' => $text, 'next' => $next, 'notes' => $mind->notes($text), 'reasoned' => true];
         } else {

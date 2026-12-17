@@ -94,7 +94,8 @@ final class OpenAiToolClient
         }
 
         $start = hrtime(true);
-        $names = AssistantVocabulary::describe($known).MamCards::describe($known['cards'] ?? []);
+        $names = AssistantVocabulary::describe($known).MamCards::describe($known['cards'] ?? []).AssistantKnowledge::describe($known['handbook'] ?? [])
+            .MamExamples::describe($known['examples'] ?? [], array_keys($tools));
         $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress, reasons: $reasons, appendix: $names);
         if ($choice[0] !== 'load_skills') {
             return $choice;

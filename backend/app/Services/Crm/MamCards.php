@@ -258,9 +258,10 @@ final class MamCards
     /**
      * Các thẻ khớp câu hỏi, đã lọc theo quyền và vựa của người hỏi. Câu hỏi nối tiếp không nhắc tên thì thử câu ngay trước.
      *
+     * @param  list<float>|null  $query  Vector của câu hỏi, khi đã bật tìm theo ngữ nghĩa.
      * @return list<array{kind:string,title:string,as_of:string,aliases:list<string>,facts:list<string>}>
      */
-    public static function recall(User $actor, string $question, ?string $previous = null): array
+    public static function recall(User $actor, string $question, ?string $previous = null, ?array $query = null): array
     {
         if (! self::enabled()) {
             return [];
@@ -310,6 +311,20 @@ final class MamCards
                 if ($picked) {
                     break;
                 }
+            }
+            // Thẻ gần nghĩa với câu hỏi mà không trùng từ nào, ví dụ người dùng mô tả thay vì gọi tên. Vẫn chỉ xét thẻ trong phạm vi được xem.
+            $used = array_count_values(array_map(static fn (int $id): string => $index[$id][0], $picked));
+            foreach (MamVectors::rank('card', array_keys($index), $query) as $ref => $score) {
+                $id = (int) $ref;
+                if ($score < MamVectors::threshold() || count($picked) >= self::TOTAL) {
+                    break;
+                }
+                $kind = $index[$id][0] ?? null;
+                if ($kind === null || in_array($id, $picked, true) || ($used[$kind] ?? 0) >= self::PER_KIND) {
+                    continue;
+                }
+                $used[$kind] = ($used[$kind] ?? 0) + 1;
+                $picked[] = $id;
             }
             if (! $picked) {
                 return [];
@@ -416,28 +431,31 @@ final class MamCards
 
     /**
      * Ghi nhớ một cách gọi sau khi Mầm đã dò ra đúng đối tượng và trả lời được. Cách gọi phải có trong chính câu hỏi.
-     * Cùng một cách gọi mà lần này ra đối tượng khác thì lần mới thay lần cũ.
+     * Cùng một cách gọi mà lần này ra đối tượng khác thì lần mới thay lần cũ. Trả về mã cách gọi để lượt đánh giá xấu có thể bỏ nó.
      */
-    public static function learn(string $question, string $kind, string $typed, int $subject): void
+    public static function learn(string $question, string $kind, string $typed, int $subject): ?int
     {
         $key = NameMatch::plain($typed);
         if (! self::enabled() || ! in_array($kind, ['customer', 'product'], true) || strlen($key) < 2 || strlen($key) > 100
             || ! str_contains(' '.NameMatch::plain($question).' ', ' '.$key.' ') || ! array_diff(explode(' ', $key), self::STOP)) {
-            return;
+            return null;
         }
         try {
             $card = DB::table('mam_cards')->where('kind', $kind)->where('subject_id', $subject)->first(['keys']);
             $card ??= self::stub($kind, $subject);
             // Tên thật không phải là cách gọi khác.
             if (! $card || in_array($key, explode('|', $card->keys), true)) {
-                return;
+                return null;
             }
             DB::table('mam_aliases')->where('kind', $kind)->where('alias_key', $key)->where('subject_id', '!=', $subject)->delete();
             $known = DB::table('mam_aliases')->where('kind', $kind)->where('alias_key', $key)->where('subject_id', $subject);
-            if ($known->exists()) {
+            if ($id = $known->value('id')) {
                 $known->update(['hits' => DB::raw('hits + 1'), 'last_used_at' => now(), 'updated_at' => now()]);
-            } elseif (DB::table('mam_aliases')->count() < self::ALIASES) {
-                DB::table('mam_aliases')->insert([
+
+                return (int) $id;
+            }
+            if (DB::table('mam_aliases')->count() < self::ALIASES) {
+                return DB::table('mam_aliases')->insertGetId([
                     'kind' => $kind, 'subject_id' => $subject, 'alias' => self::clean($typed, 120), 'alias_key' => $key,
                     'hits' => 1, 'last_used_at' => now(), 'created_at' => now(), 'updated_at' => now(),
                 ]);
@@ -446,6 +464,30 @@ final class MamCards
             // Việc ghi nhớ không được làm hỏng câu trả lời.
             logger()->warning('mam.cards.learn_failed', ['type' => $error::class]);
         }
+
+        return null;
+    }
+
+    /**
+     * Văn bản của mọi thẻ, để lần tính đêm tạo vector ngữ nghĩa. Thẻ khách thuộc hẳn một vựa nên lấy trọn thẻ.
+     * Thẻ mặt hàng và nhà cung cấp chỉ lấy phần chung, để ý riêng của một vựa không kéo thẻ ra cho người ở vựa khác.
+     *
+     * @return array<int,string>
+     */
+    public static function texts(): array
+    {
+        $called = [];
+        foreach (DB::table('mam_aliases')->get(['kind', 'subject_id', 'alias']) as $row) {
+            $called[$row->kind.':'.$row->subject_id][] = $row->alias;
+        }
+        $texts = [];
+        foreach (DB::table('mam_cards')->get(['id', 'kind', 'subject_id', 'title', 'facts']) as $card) {
+            $texts[(int) $card->id] = self::LABELS[$card->kind].' '.$card->title.'. '.implode('; ', $called[$card->kind.':'.$card->subject_id] ?? [])
+                .' '.implode(' ', array_column(array_filter(json_decode((string) $card->facts, true) ?: [],
+                    static fn (array $fact): bool => $card->kind === 'customer' || $fact['stall'] === null), 'text'));
+        }
+
+        return $texts;
     }
 
     /**

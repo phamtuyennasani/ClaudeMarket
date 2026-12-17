@@ -11,6 +11,7 @@ use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\MamCards;
 use App\Services\Crm\MamUsage;
+use App\Services\Crm\MamVectors;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\ReportAssistant;
@@ -34,7 +35,8 @@ final class EvaluateMam extends Command
     protected $signature = 'mam:evaluate {--live : Gửi câu hỏi giả lập tới AI, chỉ đọc lựa chọn công cụ}
         {--answers : Hỏi đầu-cuối trên dữ liệu mẫu trong bộ nhớ rồi so lời đáp với số chuẩn. Luôn gọi AI}
         {--refs : Với --answers, chỉ in đáp án chuẩn của từng tình huống, không gọi AI}
-        {--compare-cards : Với --answers, chạy các tình huống hai lần, không có rồi có thẻ hiểu biết, để so trước và sau}
+        {--compare-cards : Với --answers, chạy các tình huống hai lần, không có rồi có kho hiểu biết (thẻ, sổ tay, câu hỏi mẫu), để so trước và sau}
+        {--probe-embeddings : Như --compare-cards, và dò mô hình embedding của dịch vụ AI. Có mô hình dùng được thì chạy thêm lượt thứ ba với tìm theo ngữ nghĩa}
         {--from=1} {--to= : Mặc định là câu cuối}
         {--ids= : Chọn các số thứ tự cách nhau bằng dấu phẩy. Với --answers là tên tình huống. Chạy cả hai bộ thì ghi cả số lẫn tên}';
 
@@ -232,19 +234,29 @@ final class EvaluateMam extends Command
      */
     private function answers(#[\SensitiveParameter] array $config, ReportAiSettings $settings, ?string $pick = null): int
     {
-        if (! $this->option('compare-cards') || $config['key'] === '') {
+        if ((! $this->option('compare-cards') && ! $this->option('probe-embeddings')) || $config['key'] === '') {
             return $this->exam($config, $settings, $pick);
         }
-        $before = config('market.mam_cards');
+        $before = ['market.mam_cards' => config('market.mam_cards'), 'market.mam_embed_model' => config('market.mam_embed_model')];
+        $passes = [[false, '', '--- Không có kho hiểu biết'], [true, '', '--- Có kho hiểu biết, so tên và từ khóa']];
+        if ($this->option('probe-embeddings')) {
+            $found = MamVectors::probe($config);
+            $this->line($found ? 'Mô hình embedding dùng được: '.implode(', ', array_map(static fn (array $item): string => $item['model'].' ('.$item['dimensions'].' chiều)', $found))
+                : 'Dịch vụ AI này không có mô hình embedding nào dùng được.');
+            $this->keep(['suite' => 'embeddings', 'found' => $found]);
+            if ($found) {
+                $passes[] = [true, $found[0]['model'], '--- Có kho hiểu biết, thêm tìm theo ngữ nghĩa bằng '.$found[0]['model']];
+            }
+        }
         $code = self::SUCCESS;
         try {
-            foreach ([false, true] as $cards) {
-                config(['market.mam_cards' => $cards]);
-                $this->line($cards ? '--- Có thẻ hiểu biết' : '--- Không có thẻ hiểu biết');
+            foreach ($passes as [$cards, $model, $title]) {
+                config(['market.mam_cards' => $cards, 'market.mam_embed_model' => $model]);
+                $this->line($title);
                 $code = max($code, $this->exam($config, $settings, $pick));
             }
         } finally {
-            config(['market.mam_cards' => $before]);
+            config($before);
         }
 
         return $code;
@@ -365,7 +377,7 @@ final class EvaluateMam extends Command
             }
             $this->line(json_encode(['id' => $id, 'ok' => $ok, 'kind' => $kind, 'said' => $said.'/'.count($want), 'data' => $data.'/'.count($want),
                 'problems' => $problems, 'steps' => implode(' | ', $steps), 'ms' => $ms] + $used, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            $this->note(['id' => $id, 'cards' => MamCards::enabled(), 'ok' => $ok, 'as' => $case['as'], 'ask' => $case['ask'], 'kind' => $kind, 'problems' => $problems,
+            $this->note(['id' => $id, 'cards' => MamCards::enabled(), 'embed' => MamVectors::enabled(), 'ok' => $ok, 'as' => $case['as'], 'ask' => $case['ask'], 'kind' => $kind, 'problems' => $problems,
                 'want' => $want, 'leak' => $leak, 'steps' => $steps, 'text' => $text, 'ms' => $ms] + $used);
             if ($this->output->isVerbose() || ! $ok) {
                 // Dữ liệu mẫu, không phải dữ liệu thật của CRM.
@@ -378,7 +390,7 @@ final class EvaluateMam extends Command
         $reason = AssistantReasoning::enabled();
         $cards = MamCards::enabled();
         $this->line(json_encode(compact('total', 'passed', 'calls', 'tokens', 'derived', 'p95', 'reason', 'cards') + ['leaks' => count($leaks)], JSON_THROW_ON_ERROR));
-        $this->keep(['suite' => 'answers', 'model' => $config['model'], 'reason' => $reason, 'cards' => $cards]
+        $this->keep(['suite' => 'answers', 'model' => $config['model'], 'reason' => $reason, 'cards' => $cards, 'embed' => MamVectors::enabled() ? MamVectors::model() : null]
             + compact('total', 'passed', 'calls', 'tokens', 'derived', 'p95', 'failed', 'leaks'));
 
         return $total === $passed ? self::SUCCESS : self::FAILURE;

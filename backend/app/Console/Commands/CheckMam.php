@@ -14,6 +14,8 @@ use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\MamCards;
 use App\Services\Crm\MamDigestInsight;
+use App\Services\Crm\MamExamples;
+use App\Services\Crm\MamVectors;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
 use Composer\InstalledVersions;
@@ -130,6 +132,11 @@ final class CheckMam extends Command
             $this->line($cards > 0
                 ? 'Thẻ hiểu biết: '.$cards.' thẻ, tính đến '.substr((string) $day, 0, 10).', '.$aliases.' cách gọi đã học. Vài thẻ khớp câu hỏi được kèm cho AI. Tắt bằng MARKET_MAM_CARDS=false.'
                 : 'Thẻ hiểu biết đang bật nhưng chưa có thẻ nào. Chạy php artisan mam:cards, sau đó lịch tự tính lại mỗi đêm.');
+            $this->line('Sổ tay của vựa '.(config('market.mam_handbook') ? 'được kèm cho AI khi liên quan câu hỏi' : 'không gửi cho AI').'. Câu hỏi mẫu '
+                .(MamExamples::enabled() ? 'đang bật: '.DB::table('mam_examples')->count().' câu đã được đánh giá hữu ích.' : 'đang tắt.'));
+            $this->line(MamVectors::enabled()
+                ? 'Tìm theo ngữ nghĩa đang bật ('.MamVectors::model().'): '.DB::table('mam_vectors')->where('model', MamVectors::model())->count().' vector.'
+                : 'Tìm theo ngữ nghĩa đang tắt (chưa đặt MAM_EMBED_MODEL). Mầm so tên và từ khóa.');
         }
         try {
             AssistantReadSession::readOnly(static function () {

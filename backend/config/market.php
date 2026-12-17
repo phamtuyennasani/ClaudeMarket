@@ -49,6 +49,14 @@ return [
     // Thẻ hiểu biết về mặt hàng, khách, nhà cung cấp do CRM tổng hợp mỗi đêm, và cách gọi Mầm đã học.
     // Vài thẻ liên quan nhất được kèm vào câu hỏi gửi AI. Chỉ chạy khi mam_reason bật.
     'mam_cards' => (bool) env('MARKET_MAM_CARDS', true),
+    // Sổ tay của vựa: đoạn tài liệu nội bộ và ghi nhớ của chủ CRM liên quan tới câu hỏi được kèm cho AI, kể cả câu hỏi số liệu.
+    'mam_handbook' => (bool) env('MARKET_MAM_HANDBOOK', true),
+    // Câu hỏi mẫu: câu người dùng bấm "Hữu ích" được giữ cùng cách tra, chỉ dùng lại cho chính người đó.
+    'mam_examples' => (bool) env('MARKET_MAM_EXAMPLES', true),
+    // Tìm theo ngữ nghĩa. Để trống thì chỉ so tên và từ khóa. Điền tên mô hình embedding của dịch vụ AI đang kết nối.
+    'mam_embed_model' => env('MAM_EMBED_MODEL', ''),
+    // Độ giống nhau tối thiểu (0 đến 1) để coi một mục là liên quan. Tùy mô hình.
+    'mam_embed_min' => (float) env('MAM_EMBED_MIN', 0.45),
     // Ghi lại câu Mầm chưa trả lời được: không gắn tài khoản, mã hóa, tự xóa sau 30 ngày.
     'mam_misses' => (bool) env('MARKET_MAM_MISSES', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),

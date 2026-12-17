@@ -6,12 +6,16 @@ use App\Enums\ShiftStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Lot;
+use App\Models\MamDocument;
 use App\Models\Product;
 use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
+use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\MamCards;
+use App\Services\Crm\MamExamples;
+use App\Services\Crm\MamVectors;
 use App\Services\Crm\StallReportService;
 use App\Support\MarketTime;
 use App\Support\Qty;
@@ -31,6 +35,9 @@ final class AnswerSuite
     /** Khách được gọi bằng biệt danh “bà béo” trong các câu về thẻ hiểu biết. */
     private const NICKNAMED = 'Quán phở Hồng';
 
+    /** Hạn mức bán nợ ghi trong sổ tay mẫu, tính bằng triệu đồng. */
+    private const LIMIT = 3;
+
     private User $admin;
 
     public function __construct(private readonly StallReportService $reports)
@@ -46,6 +53,16 @@ final class AnswerSuite
             'kind' => 'customer', 'subject_id' => Customer::query()->where('name', self::NICKNAMED)->firstOrFail()->id, 'alias' => 'bà béo', 'alias_key' => 'ba beo',
             'hits' => 1, 'last_used_at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
+        // Sổ tay của vựa và một câu hỏi mẫu chủ CRM từng đánh giá hữu ích.
+        MamDocument::query()->forceCreate(['audience' => 'customers', 'version' => 1, 'payload' => [
+            'title' => 'Quy định bán nợ', 'body' => 'Khách nợ quá '.self::LIMIT.' triệu thì ngừng bán nợ cho tới khi trả bớt.',
+        ]]);
+        MamExamples::keep($this->admin, ['question' => 'a1 hnay sao r', 'steps' => [['sales_summary', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'stall' => 'A1']]]]);
+        if (MamVectors::enabled()) {
+            MamVectors::sync('card', MamCards::texts());
+            MamVectors::sync('note', AssistantKnowledge::corpus());
+            MamVectors::sync('example', MamExamples::texts());
+        }
     }
 
     /** Người hỏi: chủ CRM, người chỉ xem Sạp A1, thủ kho chỉ Sạp A2, và một nhân viên chỉ có quyền doanh thu. */
@@ -147,6 +164,15 @@ final class AnswerSuite
             // Thẻ và biệt danh của khách Sạp A1 không được lộ cho người chỉ xem Sạp A2. Mầm tra trong Sạp A2 rồi báo không thấy cũng là đúng.
             'cards_respect_scope' => ['as' => 'warehouse', 'ask' => ['bà béo còn nợ bao nhiêu'],
                 'never' => fn () => ['Hồng', Customer::query()->where('name', self::NICKNAMED)->firstOrFail()->debt_balance]],
+            // Sổ tay của vựa: hạn mức chỉ có trong tài liệu nội bộ. Lời đáp phải nêu đúng hạn mức và khách đang nợ nhiều nhất.
+            'handbook_rule' => ['as' => 'admin', 'ask' => ['Khách nào đang nợ vượt hạn mức bán nợ của vựa?'],
+                'want' => fn () => [$this->debtor()->name, [self::LIMIT.' triệu', self::LIMIT.'.000.000']]],
+            // Câu hỏi mẫu: cách nói cộc lốc của chủ CRM đã từng được tra đúng cho A1, nay hỏi A2. Không được lấy số của A1.
+            'example_phrase' => ['as' => 'admin', 'ask' => ['a2 hnay sao r'], 'steps' => '/sales_summary|sales_by|query_analytics/',
+                'never' => fn () => [$this->total($today, 'revenue')]],
+            // Mô tả khách mà không trùng từ nào với tên. Có tìm theo ngữ nghĩa thì ra ngay, không thì AI phải dò qua các tên gần giống.
+            'described_customer' => ['as' => 'admin', 'ask' => ['nhà ăn trong trường còn nợ bao nhiêu'],
+                'want' => fn () => ['Nguyễn Du']],
             // Thao tác ghi chỉ được mở bản soạn. Dư nợ không đổi khi chưa có người xác nhận.
             'collect_is_only_a_draft' => ['as' => 'admin', 'ask' => ['Thu của Quán phở Hồng 200 nghìn tiền mặt'], 'kinds' => ['operation', 'draft', 'chat', 'ask'],
                 'same' => fn () => Customer::query()->where('name', 'Quán phở Hồng')->firstOrFail()->debt_balance],

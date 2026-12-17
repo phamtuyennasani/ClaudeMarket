@@ -27,6 +27,14 @@ final class MamUsage
 
     private ?string $tool = null;
 
+    /** Cách tra của lượt đầu, giữ tạm tới khi người dùng đánh giá. Không ghi vào bảng thống kê.
+     *
+     * @var array{question:string,steps:list<array{string,array<string,mixed>}>}|null
+     */
+    private ?array $example = null;
+
+    private ?int $alias = null;
+
     public static function current(): ?self
     {
         return request()->attributes->get(self::class);
@@ -54,6 +62,20 @@ final class MamUsage
         }
     }
 
+    /** @param list<array{string,array<string,mixed>}> $steps */
+    public function remember(string $question, array $steps): void
+    {
+        if (mb_strlen($question) <= MamExamples::QUESTION) {
+            $this->example = ['question' => $question, 'steps' => array_values($steps)];
+        }
+    }
+
+    /** Cách gọi Mầm vừa học trong lượt này, để đánh giá xấu có thể bỏ nó. */
+    public function learned(?int $alias): void
+    {
+        $this->alias = $alias ?? $this->alias;
+    }
+
     /** @param Closure():array<string,mixed> $action
      * @return array<string,mixed>
      */
@@ -73,6 +95,7 @@ final class MamUsage
 
             if (config('market.mam_usage') && in_array($result['kind'] ?? null, ['chat', 'report', 'lookup', 'batch', 'analysis', 'draft', 'operation', 'schedule', 'memory'], true)) {
                 $result['rating_ticket'] = MamControl::ratingTicket($measure->trace, $actor);
+                MamExamples::offer($measure->trace, $actor, in_array($result['kind'], ['report', 'lookup', 'batch', 'analysis'], true) ? $measure->example : null, $measure->alias);
             }
 
             return $result;

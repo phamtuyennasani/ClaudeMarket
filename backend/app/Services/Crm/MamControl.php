@@ -77,6 +77,8 @@ final class MamControl
         if (! DB::table('mam_usage')->where('trace', $parts[0])->whereNull('rating')->update(['rating' => $rating])) {
             AssistantOperations::invalid('Lượt này đã nhận phản hồi.');
         }
+        // "Hữu ích" giữ câu hỏi làm mẫu cho chính người này. Đánh giá sai thì bỏ cách gọi Mầm vừa học ở lượt đó.
+        MamExamples::rated($parts[0], $actor, $rating);
 
         return ['message' => 'Cảm ơn bạn đã góp ý cho Mầm.'];
     }
