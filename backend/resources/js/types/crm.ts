@@ -195,6 +195,10 @@ export type CustomerRow = {
     phone: string | null;
     note: string | null;
     debt_balance: number;
+    /** Nợ trước khi dùng CRM, nhập lúc thêm khách; 0 khi không nhập. */
+    opening_debt: number;
+    /** Khách đã có đơn hoặc lần thu: nợ ban đầu không sửa được nữa. */
+    opening_locked?: boolean;
     last_collected_at: string | null;
     is_active: boolean;
     stall: StallRef | null;

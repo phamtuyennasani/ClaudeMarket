@@ -38,6 +38,32 @@ class DebtTest extends MarketTestCase
             ->assertStatus(422)->assertJsonPath('code', 'CUSTOMER_PHONE_TAKEN');
     }
 
+    public function test_adding_a_customer_with_an_opening_debt_starts_the_ledger_at_that_amount(): void
+    {
+        $id = $this->postJson('/api/v1/customers', ['name' => 'Chị Hạnh', 'opening_debt' => 2750000])
+            ->assertCreated()
+            ->assertJsonPath('data.debt_balance', 2750000)
+            ->assertJsonPath('data.opening_debt', 2750000)
+            ->json('data.id');
+
+        $this->getJson('/api/v1/customers/'.$id)
+            ->assertOk()
+            ->assertJsonPath('ledger.0.type', 'opening')
+            ->assertJsonPath('ledger.0.label', 'Nợ ban đầu')
+            ->assertJsonPath('ledger.0.amount', 2750000)
+            ->assertJsonPath('ledger.0.in_open_shift', false)
+            // Nợ ban đầu không phải nợ phát sinh trong ca.
+            ->assertJsonPath('shift.new_debt', 0);
+
+        $this->postJson('/api/v1/customers/'.$id.'/collections', ['amount' => 750000])
+            ->assertCreated()->assertJsonPath('customer.debt_balance', 2000000);
+
+        $this->postJson('/api/v1/customers', ['name' => 'Không nhập', 'opening_debt' => null])
+            ->assertCreated()->assertJsonPath('data.debt_balance', 0)->assertJsonPath('data.opening_debt', 0);
+        $this->postJson('/api/v1/customers', ['name' => 'Số âm', 'opening_debt' => -5])
+            ->assertStatus(422)->assertJsonValidationErrors('opening_debt');
+    }
+
     public function test_a_customer_with_debt_cannot_be_stopped(): void
     {
         $this->patchJson('/api/v1/customers/'.$this->customer->id, ['is_active' => false])

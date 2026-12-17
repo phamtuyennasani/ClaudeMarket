@@ -29,6 +29,7 @@ class WholesaleCustomer {
     this.lastDebtSale,
     this.lastCollection,
     this.isActive = true,
+    this.openingDebt = 0,
   });
 
   factory WholesaleCustomer.fromJson(Json j) => WholesaleCustomer(
@@ -58,6 +59,7 @@ class WholesaleCustomer {
       null => null,
     },
     isActive: j['is_active'] != false,
+    openingDebt: j.integerOrNull('opening_debt') ?? 0,
   );
 
   final int id;
@@ -87,6 +89,9 @@ class WholesaleCustomer {
   final ({int id, DateTime at, int amount})? lastCollection;
   final bool isActive;
 
+  /// Nợ ban đầu (`opening_debt`): số khách đã nợ trước khi dùng CRM, nhập lúc thêm khách.
+  final int openingDebt;
+
   /// "0908 555 214".
   String? get phoneLabel => phone == null ? null : formatPhone(phone!);
 
@@ -107,6 +112,7 @@ class WholesaleCustomer {
     lastDebtSale: lastDebtSale,
     lastCollection: lastCollection,
     isActive: isActive,
+    openingDebt: openingDebt,
   );
 
   /// Tìm tại chỗ như máy chủ: tên không dấu, hoặc số điện thoại khi gõ toàn chữ số.
@@ -188,7 +194,7 @@ class CustomerList implements PagedData<CustomerList> {
 
 /// Loại dòng sổ nợ (`type`). Nhãn ngắn và màu theo Figma E02.
 enum LedgerKind {
-  opening('Nợ đầu kỳ'),
+  opening('Nợ ban đầu'),
   sale('Đơn ghi nợ'),
   collection('Thu nợ'),
   reversal('Đảo thu nợ'),
@@ -574,16 +580,23 @@ Future<Json> fetchLedgerJson(int customerId, {int page = 1}) => _api.get(
   wait: customerWait,
 );
 
-/// `POST /customers`. Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`.
+/// `POST /customers`. [openingDebt] là nợ ban đầu (số khách đã nợ trước khi dùng CRM), 0 thì
+/// không gửi. Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`, `opening_debt`.
 Future<WholesaleCustomer> createCustomer({
   required String name,
   String? phone,
   String? note,
+  int openingDebt = 0,
   required String idempotencyKey,
 }) async {
   final res = await _api.post(
     ApiPaths.customers,
-    body: _customerBody(name: name, phone: phone, note: note),
+    body: _customerBody(
+      name: name,
+      phone: phone,
+      note: note,
+      openingDebt: openingDebt,
+    ),
     idempotencyKey: idempotencyKey,
     wait: customerWait,
   );
@@ -696,13 +709,19 @@ OutboxOp customerOp({
   required String name,
   String? phone,
   String? note,
+  int openingDebt = 0,
   required int userId,
   String? userName,
   required int? stallId,
   bool tried = false,
   DateTime? now,
 }) {
-  final body = _customerBody(name: name, phone: phone, note: note);
+  final body = _customerBody(
+    name: name,
+    phone: phone,
+    note: note,
+    openingDebt: openingDebt,
+  );
   return OutboxOp(
     id: id,
     kind: OutboxKind.customer,
@@ -723,7 +742,9 @@ OutboxOp customerOp({
         'initials': InitialsAvatar.initialsOf(body['name']! as String),
         'phone': body['phone'],
         'note': body['note'],
-        'debt_balance': 0,
+        // Nợ của khách bắt đầu từ nợ ban đầu; đơn, lần thu đang chờ cộng thêm ([pendingCustomers]).
+        'debt_balance': openingDebt,
+        'opening_debt': openingDebt,
         'last_collected_at': null,
         'is_active': true,
       },
@@ -750,7 +771,12 @@ void checkPhoneFree(Iterable<Json> customers, String? phone, {int? except}) {
 
 /// Kiểm tại máy như máy chủ trước khi ghi khách vào hàng chờ, để lỗi gõ sai hiện ngay chứ
 /// không đợi tới lúc có mạng. Ném [ApiException] cùng dạng với máy chủ.
-void checkCustomerInput({required String name, String? phone, String? note}) {
+void checkCustomerInput({
+  required String name,
+  String? phone,
+  String? note,
+  int openingDebt = 0,
+}) {
   final body = _customerBody(name: name, phone: phone, note: note);
   final n = (body['name']! as String).replaceAll(RegExp(r'\s+'), ' ');
   final p = body['phone'] as String?;
@@ -761,6 +787,8 @@ void checkCustomerInput({required String name, String? phone, String? note}) {
       'phone': ['Số điện thoại chưa đúng định dạng.'],
     if ((body['note'] as String? ?? '').length > 500)
       'note': ['Ghi chú không dài quá 500 ký tự.'],
+    if (openingDebt < 0 || openingDebt > kOpeningDebtMax)
+      'opening_debt': ['Nợ ban đầu tối đa ${money(kOpeningDebtMax)}.'],
   };
   if (errors.isEmpty) return;
   throw ApiException(
@@ -809,14 +837,20 @@ bool isStaleLedgerError(ApiException e) =>
     e.code == 'COLLECTION_EXCEEDS_DEBT' ||
     e.code == 'IDEMPOTENCY_KEY_REUSED';
 
+/// Nợ ban đầu nhập tay tối đa 12 chữ số, như máy chủ nhận.
+const kOpeningDebtMax = 999999999999;
+
+/// Nợ ban đầu chỉ gửi khi lớn hơn 0 (bỏ trống là 0), nên lệnh sửa khách không đụng tới nó.
 Map<String, Object?> _customerBody({
   required String name,
   String? phone,
   String? note,
+  int openingDebt = 0,
 }) => {
   'name': name.trim(),
   'phone': _blankToNull(phone?.replaceAll(RegExp(r'\s'), '')),
   'note': _blankToNull(note?.trim()),
+  if (openingDebt > 0) 'opening_debt': openingDebt,
 };
 
 String? _blankToNull(String? s) => (s == null || s.trim().isEmpty) ? null : s;

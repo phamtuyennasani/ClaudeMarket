@@ -552,7 +552,7 @@ void main() {
       expect(find.text('Thêm khách'), findsOneWidget);
       final fields = find.byType(TextField);
       await tester.enterText(
-        fields.at(fields.evaluate().length - 3),
+        fields.at(fields.evaluate().length - 4),
         'Quán bún Cô Ba',
       );
       await tester.tap(find.text('Thêm khách'));
@@ -590,7 +590,7 @@ void main() {
     await _settle(tester);
     final fields = find.byType(TextField);
     await tester.enterText(
-      fields.at(fields.evaluate().length - 3),
+      fields.at(fields.evaluate().length - 4),
       'Quán bún Cô Ba',
     );
     await tester.tap(find.text('Thêm khách'));

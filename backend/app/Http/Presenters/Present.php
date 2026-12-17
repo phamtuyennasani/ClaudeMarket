@@ -230,6 +230,7 @@ final class Present
             'note' => $customer->note,
             'image_url' => CustomerImage::urlFor($customer),
             'debt_balance' => $customer->debt_balance,
+            'opening_debt' => $customer->opening_debt,
             'last_collected_at' => MarketTime::iso($customer->last_collected_at),
             'is_active' => $customer->is_active,
             ...self::customerRecent($customer),

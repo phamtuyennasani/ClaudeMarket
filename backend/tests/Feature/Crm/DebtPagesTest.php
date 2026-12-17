@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Enums\DebtEntryType;
 use App\Enums\PaymentMethod;
 use App\Models\Customer;
+use App\Models\DebtEntry;
 use App\Models\SupplierPayment;
 use App\Services\CustomerImage;
 use App\Services\DebtService;
 use App\Services\ProductImage;
+use App\Services\SaleService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
@@ -86,6 +89,62 @@ class DebtPagesTest extends CrmWebTestCase
         $this->assertTrue($this->customer->refresh()->is_active);
 
         $this->act('post', '/customers', ['stall_id' => $this->stall->id, 'name' => 'A'])->assertSessionHasErrors('name');
+    }
+
+    public function test_customer_is_created_with_an_opening_debt_that_locks_after_the_first_order(): void
+    {
+        // Bỏ trống nợ ban đầu là 0, không có dòng sổ nào.
+        $this->signIn($this->admin)->act('post', '/customers', ['stall_id' => $this->stall->id, 'name' => 'Chị Lan', 'opening_debt' => null])
+            ->assertSessionHas('success');
+        $lan = Customer::query()->where('name', 'Chị Lan')->firstOrFail();
+        $this->assertSame(0, $lan->debt_balance);
+        $this->assertSame(0, $lan->opening_debt);
+        $this->assertSame(0, DebtEntry::query()->where('customer_id', $lan->id)->count());
+
+        $this->act('post', '/customers', ['stall_id' => $this->stall->id, 'name' => 'Quán phở Hồng', 'opening_debt' => 4500000])
+            ->assertSessionHas('success', 'Đã thêm khách Quán phở Hồng cho Sạp A1.');
+        $hong = Customer::query()->where('name', 'Quán phở Hồng')->firstOrFail();
+        $this->assertSame(4500000, $hong->debt_balance);
+        $this->assertSame(4500000, $hong->opening_debt);
+
+        // Nợ ban đầu là dòng sổ đầu tiên, không thuộc ca nào.
+        $entry = DebtEntry::query()->where('customer_id', $hong->id)->sole();
+        $this->assertSame(DebtEntryType::Opening, $entry->type);
+        $this->assertSame(4500000, $entry->amount);
+        $this->assertSame(4500000, $entry->balance_after);
+        $this->assertNull($entry->shift_id);
+
+        $this->get('/customers?q=pho hong')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('customers.data.0.opening_debt', 4500000)
+            ->where('customers.data.0.opening_locked', false));
+
+        // Chưa có giao dịch: sửa được, sổ vẫn chỉ một dòng nợ ban đầu.
+        $this->act('put', '/customers/'.$hong->id, ['name' => 'Quán phở Hồng', 'opening_debt' => 4000000])
+            ->assertSessionHas('success', 'Đã lưu khách Quán phở Hồng.');
+        $this->assertSame(4000000, $hong->refresh()->debt_balance);
+        $this->assertSame(4000000, $hong->opening_debt);
+        $this->assertSame(4000000, DebtEntry::query()->where('customer_id', $hong->id)->sole()->amount);
+
+        $this->act('post', '/customers', ['stall_id' => $this->stall->id, 'name' => 'Âm', 'opening_debt' => -1])
+            ->assertSessionHasErrors('opening_debt');
+
+        // Có đơn ghi nợ rồi thì nợ ban đầu khóa, gửi lại đúng số cũ vẫn lưu được.
+        app(SaleService::class)->create($this->stall, $this->staff, $this->designOrder(1000000, $hong->id));
+        $this->assertSame(4515000, $hong->refresh()->debt_balance);
+
+        $this->get('/customers/'.$hong->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('customer.opening_debt', 4000000)
+            ->where('customer.opening_locked', true)
+            ->where('ledger.data.1.type', 'opening')
+            ->where('ledger.data.1.label', 'Nợ ban đầu'));
+
+        $this->act('put', '/customers/'.$hong->id, ['name' => 'Quán phở Hồng', 'opening_debt' => 0])
+            ->assertSessionHas('error', 'Khách đã có đơn hoặc lần thu nên không sửa nợ ban đầu được nữa.');
+        $this->assertSame(4515000, $hong->refresh()->debt_balance);
+
+        $this->act('put', '/customers/'.$hong->id, ['name' => 'Phở Hồng', 'opening_debt' => 4000000])
+            ->assertSessionHas('success', 'Đã lưu khách Phở Hồng.');
+        $this->assertSame(4515000, $hong->refresh()->debt_balance);
     }
 
     public function test_customer_ledger_is_read_only(): void

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\DebtEntryType;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
 use App\Models\Customer;
@@ -48,6 +49,7 @@ class CustomerController extends CrmController
                 }
             }))
             ->with('stall')
+            ->withExists(['debtEntries as has_transactions' => fn ($b) => $b->where('type', '!=', DebtEntryType::Opening->value)])
             ->orderByDesc('debt_balance')
             ->orderBy('name')
             ->paginate($this->perPage($request))
@@ -59,7 +61,10 @@ class CustomerController extends CrmController
             ->get()->keyBy('stall_id');
 
         return Inertia::render('crm/customers/Index', [
-            'customers' => $this->paged($page, fn (Customer $c): array => Present::customer($c) + ['stall' => CrmPresent::stallRef($c->stall)]),
+            'customers' => $this->paged($page, fn (Customer $c): array => Present::customer($c) + [
+                'stall' => CrmPresent::stallRef($c->stall),
+                'opening_locked' => (bool) $c->getAttribute('has_transactions'),
+            ]),
             'stall_totals' => collect(CrmAccess::stalls($user))->map(fn (array $stall): array => $stall + [
                 'customers_count' => (int) ($totals->get($stall['id'])->c ?? 0),
                 'owing_count' => (int) ($totals->get($stall['id'])->o ?? 0),
@@ -70,7 +75,7 @@ class CustomerController extends CrmController
         ]);
     }
 
-    /** Tạo khách sỉ thay vựa: khách hiện ngay trên app của vựa đó. */
+    /** Tạo khách sỉ thay vựa, kèm nợ ban đầu nếu có: khách hiện ngay trên app của vựa đó. */
     public function store(Request $request): RedirectResponse
     {
         $request->validate(['stall_id' => ['required', 'integer']]);
@@ -144,7 +149,10 @@ class CustomerController extends CrmController
                 'returns_count' => $sum('sale_return', 'entries'),
                 'last_return_at' => $lastReturn === null ? null : MarketTime::iso(new \DateTimeImmutable($lastReturn.' UTC')),
             ],
-            'customer' => Present::customer($customer) + ['stall' => CrmPresent::stallRef($customer->stall)],
+            'customer' => Present::customer($customer) + [
+                'stall' => CrmPresent::stallRef($customer->stall),
+                'opening_locked' => CustomerService::hasTransactions($customer),
+            ],
             'ledger' => $this->paged($page, function (DebtEntry $entry): array {
                 $row = Present::debtEntry($entry);
                 // Sửa và đảo phiếu thu là việc của app vựa, CRM không có hai nút này.

@@ -266,7 +266,7 @@ final offlineViewProvider = Provider<OfflineView?>((ref) {
 });
 
 /// Khách sỉ thêm lúc mất mạng còn nằm trên máy (mã tạm, số âm), mỗi khách như một dòng
-/// `GET /customers`, nợ theo các đơn và lần thu đang chờ họ. Lúc có mạng máy chủ chưa biết
+/// `GET /customers`, nợ là nợ ban đầu cộng các đơn và lần thu đang chờ họ. Lúc có mạng máy chủ chưa biết
 /// các khách này, nên danh sách khách và màn Chọn khách ghép thêm từ đây.
 List<Json> pendingCustomers(Iterable<OutboxOp> ops) {
   final debts = <int, int>{};
@@ -279,7 +279,12 @@ List<Json> pendingCustomers(Iterable<OutboxOp> ops) {
     for (final o in ops)
       if (o.isCustomer && o.isOpen)
         if (o.info.objOrNull('customer') case final c?)
-          {...c, 'debt_balance': debts[o.tempCustomerId] ?? 0},
+          {
+            ...c,
+            'debt_balance':
+                ((c['debt_balance'] as num?)?.toInt() ?? 0) +
+                (debts[o.tempCustomerId] ?? 0),
+          },
   ];
 }
 
@@ -303,7 +308,7 @@ class OfflineView {
   /// Nợ đổi theo khách, chưa có trong bản chụp.
   final Map<int, int> debtDelta;
 
-  /// Khách thêm trên máy mà bản chụp chưa có (nợ 0, cộng [debtDelta] như khách khác).
+  /// Khách thêm trên máy mà bản chụp chưa có (nợ ban đầu, cộng [debtDelta] như khách khác).
   final List<Json> added;
 
   /// Lô của các phiếu nhận trên máy mà bản chụp chưa có: mỗi mục `{product, lot}`, `lot` cùng

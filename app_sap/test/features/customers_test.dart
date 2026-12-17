@@ -490,8 +490,8 @@ void main() {
       final router = await pumpApp(tester, '/khach/them', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(2), 'Quán bún Cô Ba');
-      await tester.enterText(_field(1), '0907555318');
+      await tester.enterText(_field(3), 'Quán bún Cô Ba');
+      await tester.enterText(_field(2), '0907555318');
       await tester.enterText(_field(0), 'Giao cổng sau');
       await tester.tap(find.text('Thêm khách'));
       await _settle(tester);
@@ -512,6 +512,51 @@ void main() {
       await unmountApp(tester);
     });
 
+    testWidgets('nợ ban đầu: gõ có dấu chấm, gửi kèm opening_debt', (
+      tester,
+    ) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach/them', routes: _routes);
+      await _settle(tester);
+      expect(
+        find.text('Số khách đã nợ trước khi dùng app. Bỏ trống là 0.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(_field(3), 'Quán bún Cô Ba');
+      final opening = find.descendant(
+        of: find.byKey(const ValueKey('customer-opening-debt')),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(opening, '4500000');
+      await _settle(tester);
+      expect(find.text('4.500.000'), findsOneWidget);
+      await tester.tap(find.text('Thêm khách'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /customers'], {
+        'name': 'Quán bún Cô Ba',
+        'phone': null,
+        'note': null,
+        'opening_debt': 4500000,
+      });
+      await unmountApp(tester);
+    });
+
+    testWidgets('sửa khách đã lên máy chủ: không có ô nợ ban đầu', (
+      tester,
+    ) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+
+      await tester.tap(find.text('Sửa khách'));
+      await _settle(tester);
+      expect(find.text('Sửa thông tin khách'), findsOneWidget);
+      expect(find.text('Nợ ban đầu'), findsNothing);
+      await unmountApp(tester);
+    });
+
     testWidgets('số điện thoại trùng: báo dưới ô điện thoại, giữ hộp', (
       tester,
     ) async {
@@ -524,8 +569,8 @@ void main() {
       await pumpApp(tester, '/khach/them', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(2), 'Trùng số');
-      await tester.enterText(_field(1), '0908555214');
+      await tester.enterText(_field(3), 'Trùng số');
+      await tester.enterText(_field(2), '0908555214');
       await tester.tap(find.text('Thêm khách'));
       await _settle(tester);
 
@@ -549,8 +594,8 @@ void main() {
       await pumpApp(tester, '/khach/them', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(2), 'A');
-      await tester.enterText(_field(1), '12');
+      await tester.enterText(_field(3), 'A');
+      await tester.enterText(_field(2), '12');
       await tester.tap(find.text('Thêm khách'));
       await _settle(tester);
 
@@ -609,7 +654,7 @@ void main() {
       expect(find.text('Chọn ảnh khác'), findsOneWidget);
       expect(find.text('Bỏ ảnh'), findsOneWidget);
 
-      await tester.enterText(_field(2), 'Quán bún Cô Ba');
+      await tester.enterText(_field(3), 'Quán bún Cô Ba');
       await tester.tap(find.text('Thêm khách'));
       await _settle(tester);
 
@@ -643,7 +688,7 @@ void main() {
 
         await tester.tap(find.text('Chọn ảnh'));
         await _settle(tester);
-        await tester.enterText(_field(2), 'Quán bún Cô Ba');
+        await tester.enterText(_field(3), 'Quán bún Cô Ba');
         await tester.tap(find.text('Thêm khách'));
         await _settle(tester);
 

@@ -67,6 +67,7 @@ return [
         'phone' => 'số điện thoại',
         'address' => 'địa chỉ',
         'note' => 'ghi chú',
+        'opening_debt' => 'nợ ban đầu',
         'received_amount' => 'tiền thực nhận',
         'reason' => 'lý do',
         'password' => 'mật khẩu',

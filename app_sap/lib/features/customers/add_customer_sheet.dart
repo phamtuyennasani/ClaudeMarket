@@ -48,6 +48,9 @@ class CustomerPhotoPicker extends Notifier<PickPhoto> {
 
 /// E05 Thêm khách sỉ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 600 (tablet).
 /// Gửi `POST /customers`; truyền [edit] để sửa tên, điện thoại, ghi chú (`PATCH /customers/{id}`).
+///
+/// Ô "Nợ ban đầu" (chỉ khi thêm khách): số khách đã nợ trước khi dùng app, bỏ trống là 0. Sửa
+/// khách đã lên máy chủ thì không có ô này: nợ ban đầu sửa ở CRM khi khách chưa có giao dịch.
 /// Hộp sửa còn có nút ngừng khách, hoặc mở lại khách đã ngừng (`is_active`).
 ///
 /// Ô "Ảnh khách" (không bắt buộc): chụp hoặc chọn một ảnh, lưu khách xong thì app gửi ảnh
@@ -56,7 +59,7 @@ class CustomerPhotoPicker extends Notifier<PickPhoto> {
 ///
 /// Mất mạng thì khách mới được ghi trên máy với mã tạm ([WholesaleCustomer.isLocal]), có mạng
 /// app tự gửi. [pending] là giao dịch thêm khách còn trên máy mà chưa tới máy chủ: hộp mở sẵn
-/// tên, điện thoại, ghi chú của khách đó để sửa trước khi gửi (màn Chờ gửi).
+/// tên, điện thoại, ghi chú, nợ ban đầu của khách đó để sửa trước khi gửi (màn Chờ gửi).
 /// Trả về khách vừa lưu, hoặc null nếu hủy.
 Future<WholesaleCustomer?> showAddCustomer(
   BuildContext context, {
@@ -130,9 +133,13 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
   late final _name = TextEditingController(text: _initial?.name ?? '');
   late final _phone = TextEditingController(text: _initial?.phoneLabel ?? '');
   late final _note = TextEditingController(text: _initial?.note ?? '');
+  late final _opening = TextEditingController(
+    text: (_initial?.openingDebt ?? 0) > 0 ? number(_initial!.openingDebt) : '',
+  );
   String? _nameError;
   String? _phoneError;
   String? _noteError;
+  String? _openingError;
 
   /// Lỗi không gắn với ô nào (mất mạng...).
   String? _formError;
@@ -159,6 +166,9 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
   /// Khách đã thêm ở lần bấm trước mà ảnh chưa gửi được: bấm lại thì sửa khách này và gửi lại ảnh,
   /// không thêm khách thứ hai.
   WholesaleCustomer? _created;
+
+  /// Hộp có ô nợ ban đầu: thêm khách mới, hoặc sửa khách thêm lúc mất mạng chưa gửi.
+  bool get _openingShown => widget.edit == null;
 
   /// Hộp có ô ảnh: thêm khách mới hoặc sửa khách đã lên máy chủ (khách chờ gửi chưa có mã thật).
   bool get _photoAllowed =>
@@ -249,6 +259,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     _name.dispose();
     _phone.dispose();
     _note.dispose();
+    _opening.dispose();
     super.dispose();
   }
 
@@ -330,9 +341,11 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
     }
     widget.saving.value = true;
     setState(() {
-      _nameError = _phoneError = _noteError = _formError = _photoError = null;
+      _nameError = _phoneError = _noteError = _openingError = _formError =
+          _photoError = null;
     });
     final actions = ref.read(customerActionsProvider);
+    final opening = _openingShown ? parseMoney(_opening.text) : 0;
     try {
       final edit = widget.edit ?? _created;
       final pending = widget.pending;
@@ -342,12 +355,14 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
               name: name,
               phone: _phone.text,
               note: _note.text,
+              openingDebt: opening,
             )
           : edit == null
           ? await actions.createCustomer(
               name: name,
               phone: _phone.text,
               note: _note.text,
+              openingDebt: opening,
               idempotencyKey: _idempotencyKey ??= ApiClient.newIdempotencyKey(),
             )
           : await actions.updateCustomer(
@@ -381,7 +396,11 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
           _nameError = e.fieldError('name');
           _phoneError = e.fieldError('phone');
           _noteError = e.fieldError('note');
-          if (_nameError == null && _phoneError == null && _noteError == null) {
+          _openingError = e.fieldError('opening_debt');
+          if (_nameError == null &&
+              _phoneError == null &&
+              _noteError == null &&
+              _openingError == null) {
             _formError = e.message;
           }
         } else {
@@ -532,6 +551,42 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
         if (_phoneError != null) FieldHint(_phoneError!, error: true),
       ],
     );
+    // Khách đã thêm ở lần bấm trước (ảnh chưa gửi được): nợ ban đầu đã lên máy chủ, khóa lại.
+    final openingLocked = _created != null;
+    final openingField = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const FieldLabel('Nợ ban đầu'),
+        AppTextField(
+          key: const ValueKey('customer-opening-debt'),
+          controller: _opening,
+          height: 48,
+          hint: '0',
+          textAlign: TextAlign.right,
+          suffix: Text('đ', style: AppText.s(14, c: AppColors.textMuted)),
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            LengthLimitingTextInputFormatter(15),
+            MoneyInputFormatter(),
+          ],
+          enabled: !openingLocked,
+          error: _openingError != null,
+          textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_openingError != null || _formError != null) {
+              setState(() => _openingError = _formError = null);
+            }
+          },
+        ),
+        FieldHint(
+          _openingError ??
+              (openingLocked
+                  ? 'Đã lưu cùng khách, sửa ở CRM nếu cần.'
+                  : 'Số khách đã nợ trước khi dùng app. Bỏ trống là 0.'),
+          error: _openingError != null,
+        ),
+      ],
+    );
     final noteField = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -557,7 +612,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
       widget.pending != null
           ? 'Khách này thêm lúc mất mạng, chưa gửi lên máy chủ. Sửa xong app gửi bản mới; các đơn, lần thu đang chờ vẫn theo khách này.'
           : widget.edit == null
-          ? 'Khách mới bắt đầu với nợ bằng 0. Khách đã có giao dịch thì chỉ ngừng, không xóa.'
+          ? 'Nợ của khách bắt đầu từ nợ ban đầu. Khách đã có giao dịch thì chỉ ngừng, không xóa.'
           : 'Sửa tên, điện thoại hoặc ghi chú. Nợ và sổ nợ của khách giữ nguyên.',
     );
     final edit = widget.edit;
@@ -586,7 +641,17 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
             ],
           ),
           const SizedBox(height: 13.5),
-          noteField,
+          if (_openingShown)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: openingField),
+                const SizedBox(width: 14),
+                Expanded(child: noteField),
+              ],
+            )
+          else
+            noteField,
           const SizedBox(height: 14),
           callout,
           ...activeBlock,
@@ -601,6 +666,7 @@ class _AddCustomerBodyState extends ConsumerState<_AddCustomerBody> {
         const SizedBox(height: 11.5),
         phoneField,
         const SizedBox(height: 11.5),
+        if (_openingShown) ...[openingField, const SizedBox(height: 11.5)],
         noteField,
         const SizedBox(height: 12),
         callout,

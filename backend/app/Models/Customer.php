@@ -17,6 +17,7 @@ class Customer extends Model
     {
         return [
             'debt_balance' => 'integer',
+            'opening_debt' => 'integer',
             'is_active' => 'boolean',
             'last_collected_at' => 'datetime',
         ];

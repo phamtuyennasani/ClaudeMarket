@@ -3,6 +3,7 @@ import { reactive, watch } from 'vue';
 import DetailList from '@/components/crm/DetailList.vue';
 import Field from '@/components/crm/Field.vue';
 import Modal from '@/components/crm/Modal.vue';
+import MoneyInput from '@/components/crm/MoneyInput.vue';
 import StallCode from '@/components/crm/StallCode.vue';
 import StallSelect from '@/components/crm/StallSelect.vue';
 import { Spinner } from '@/components/ui/spinner';
@@ -13,6 +14,8 @@ import { IconAlert, IconEdit, IconInfo } from '@/lib/icons';
 import type { CustomerRow } from '@/types';
 
 // H18 Thêm và sửa khách sỉ thay vựa. Thêm mới không hỏi lại; sửa, ngừng thì hỏi lại (X19, X20).
+// Nợ ban đầu là số khách đã nợ trước khi dùng CRM, bỏ trống là 0. Khách đã có đơn hoặc lần thu
+// thì nợ ban đầu khóa lại, chỉ xem.
 const props = defineProps<{
     open: boolean;
     /** Bỏ trống là thêm khách mới. */
@@ -29,6 +32,7 @@ const form = reactive({
     name: '',
     phone: '',
     note: '',
+    opening_debt: null as number | null,
 });
 
 watch(
@@ -43,6 +47,7 @@ watch(
         form.name = props.customer?.name ?? '';
         form.phone = props.customer?.phone ?? '';
         form.note = props.customer?.note ?? '';
+        form.opening_debt = props.customer?.opening_debt || null;
     },
     { immediate: true },
 );
@@ -51,10 +56,13 @@ const done = () => emit('close');
 
 async function save() {
     const customer = props.customer;
+    const opening = form.opening_debt ?? 0;
     const data = {
         name: form.name.trim(),
         phone: form.phone.trim() === '' ? null : form.phone.trim(),
         note: form.note.trim() === '' ? null : form.note.trim(),
+        // Khách đã có giao dịch: không gửi nợ ban đầu, máy chủ giữ nguyên số cũ.
+        ...(customer?.opening_locked ? {} : { opening_debt: opening }),
     };
 
     if (!customer) {
@@ -80,6 +88,14 @@ async function save() {
                       {
                           label: 'Điện thoại',
                           value: `${customer.phone ?? 'chưa có'} thành ${data.phone ?? 'bỏ trống'}`,
+                      },
+                  ]
+                : []),
+            ...(!customer.opening_locked && opening !== customer.opening_debt
+                ? [
+                      {
+                          label: 'Nợ ban đầu',
+                          value: `${money(customer.opening_debt)} thành ${money(opening)}`,
                       },
                   ]
                 : []),
@@ -139,7 +155,7 @@ async function setActive(active: boolean) {
         :description="
             customer
                 ? `Khách của ${customer.stall?.name ?? 'vựa'}`
-                : 'Khách hiện ngay trên ứng dụng của vựa và bắt đầu với nợ bằng 0'
+                : 'Khách hiện ngay trên ứng dụng của vựa, nợ bắt đầu từ nợ ban đầu'
         "
         :width="520"
         :busy="action.busy.value"
@@ -220,17 +236,29 @@ async function setActive(active: boolean) {
                 </Field>
                 <Field
                     class="flex-[1_1_220px]"
-                    label="Ghi chú"
-                    :error="action.errors.value.note"
+                    label="Nợ ban đầu"
+                    :error="action.errors.value.opening_debt"
+                    :hint="
+                        customer?.opening_locked
+                            ? 'Khách đã có đơn hoặc lần thu nên không sửa được'
+                            : 'Số khách đã nợ trước khi dùng CRM, bỏ trống là 0'
+                    "
                 >
-                    <input
-                        v-model="form.note"
-                        type="text"
-                        maxlength="500"
-                        class="crm-input"
+                    <MoneyInput
+                        v-model="form.opening_debt"
+                        :disabled="customer?.opening_locked"
+                        :invalid="!!action.errors.value.opening_debt"
                     />
                 </Field>
             </div>
+            <Field label="Ghi chú" :error="action.errors.value.note">
+                <input
+                    v-model="form.note"
+                    type="text"
+                    maxlength="500"
+                    class="crm-input"
+                />
+            </Field>
 
             <DetailList
                 v-if="customer"

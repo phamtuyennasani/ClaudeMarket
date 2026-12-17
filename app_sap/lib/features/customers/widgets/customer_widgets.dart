@@ -338,7 +338,7 @@ class CustomerEmptyState extends StatelessWidget {
 }
 
 /// Nhãn loại dòng sổ nợ: Đơn ghi nợ cam, Thu nợ xanh, Đảo thu nợ tím, Trả hàng xanh ngọc,
-/// Nợ đầu kỳ xám.
+/// Nợ ban đầu xám.
 class LedgerTag extends StatelessWidget {
   const LedgerTag(this.entry, {super.key});
   final LedgerEntry entry;

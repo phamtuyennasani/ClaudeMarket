@@ -272,12 +272,16 @@ class CustomerActions {
   /// bán nợ, thu nợ cho khách này xếp hàng sau lệnh thêm khách. Lần gửi bù dùng lại
   /// [idempotencyKey] và đúng nội dung, nên máy chủ chỉ có một khách.
   ///
-  /// Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note` (mất mạng thì kiểm
-  /// tại máy theo bản chụp); máy chưa có bản chụp thì báo lỗi mạng như trước.
+  /// [openingDebt] là nợ ban đầu: số khách đã nợ trước khi dùng CRM, bỏ trống là 0. Khách thêm
+  /// lúc mất mạng cũng bắt đầu từ số này.
+  ///
+  /// Lỗi: `CUSTOMER_PHONE_TAKEN`, lỗi nhập liệu `name`, `phone`, `note`, `opening_debt` (mất
+  /// mạng thì kiểm tại máy theo bản chụp); máy chưa có bản chụp thì báo lỗi mạng như trước.
   Future<WholesaleCustomer> createCustomer({
     required String name,
     String? phone,
     String? note,
+    int openingDebt = 0,
     required String idempotencyKey,
   }) async {
     ApiException? lost;
@@ -287,6 +291,7 @@ class CustomerActions {
           name: name,
           phone: phone,
           note: note,
+          openingDebt: openingDebt,
           idempotencyKey: idempotencyKey,
         );
         _afterWrite();
@@ -309,7 +314,12 @@ class CustomerActions {
     final outbox = _ref.read(outboxProvider.notifier);
     final sync = _ref.read(syncProvider.notifier);
     final revision = _ref.read(customersRevisionProvider.notifier);
-    checkCustomerInput(name: name, phone: phone, note: note);
+    checkCustomerInput(
+      name: name,
+      phone: phone,
+      note: note,
+      openingDebt: openingDebt,
+    );
     await outbox.ready;
     // Bấm lại cùng một lần thêm (lần trước đã ghi xuống máy): trả đúng khách đó.
     var op = outbox.byId(idempotencyKey);
@@ -321,6 +331,7 @@ class CustomerActions {
         name: name,
         phone: phone,
         note: note,
+        openingDebt: openingDebt,
         userId: who.userId ?? 0,
         userName: who.staffName,
         stallId: who.stallId,
@@ -343,20 +354,45 @@ class CustomerActions {
     });
   }
 
-  /// Sửa tên, điện thoại, ghi chú của một khách thêm lúc mất mạng mà chắc chắn chưa tới máy
-  /// chủ ([op]: chưa gửi lần nào, hoặc máy chủ đã từ chối). Giao dịch thêm khách được thay
-  /// bằng bản mới (mã mới), khách giữ mã tạm nên các đơn, lần thu đang chờ vẫn theo đúng khách.
+  /// Sửa tên, điện thoại, ghi chú, nợ ban đầu của một khách thêm lúc mất mạng mà chắc chắn
+  /// chưa tới máy chủ ([op]: chưa gửi lần nào, hoặc máy chủ đã từ chối). Giao dịch thêm khách
+  /// được thay bằng bản mới (mã mới), khách giữ mã tạm nên các đơn, lần thu đang chờ vẫn theo
+  /// đúng khách.
   Future<WholesaleCustomer> updatePendingCustomer(
     OutboxOp op, {
     required String name,
     String? phone,
     String? note,
+    int openingDebt = 0,
   }) async {
     final temp = op.tempCustomerId;
     final outbox = _ref.read(outboxProvider.notifier);
     final sync = _ref.read(syncProvider.notifier);
     final revision = _ref.read(customersRevisionProvider.notifier);
-    checkCustomerInput(name: name, phone: phone, note: note);
+    checkCustomerInput(
+      name: name,
+      phone: phone,
+      note: note,
+      openingDebt: openingDebt,
+    );
+    // Lần thu đang chờ của khách này phải còn nằm trong số nợ, kẻo lúc gửi máy chủ từ chối.
+    if (temp != null) {
+      var waiting = 0;
+      for (final o in _ref.read(outboxProvider)) {
+        if (o.waitsCustomer == temp) waiting += o.debtDelta[temp] ?? 0;
+      }
+      if (openingDebt + waiting < 0) {
+        const message =
+            'Nợ ban đầu nhỏ hơn số đã thu đang chờ gửi của khách này.';
+        throw ApiException(
+          status: 422,
+          message: message,
+          errors: {
+            'opening_debt': [message],
+          },
+        );
+      }
+    }
     checkPhoneFree(
       _ref.read(offlineViewProvider)?.customers ??
           pendingCustomers(_ref.read(outboxProvider)),
@@ -378,6 +414,7 @@ class CustomerActions {
       name: name,
       phone: phone,
       note: note,
+      openingDebt: openingDebt,
       userId: op.userId,
       userName: op.userName,
       stallId: op.stallId,

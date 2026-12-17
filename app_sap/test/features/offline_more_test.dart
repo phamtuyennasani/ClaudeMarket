@@ -170,6 +170,49 @@ void main() {
     );
 
     test(
+      'nợ ban đầu lúc mất mạng: khách bắt đầu từ số đó, gửi bù kèm opening_debt',
+      () async {
+        _goOffline();
+        final added = await _actions.createCustomer(
+          name: 'Quán bún Cô Ba',
+          openingDebt: 2750000,
+          idempotencyKey: 'co-ba-no-cu',
+        );
+        expect(added.debt, 2750000);
+        expect(added.openingDebt, 2750000);
+        expect(_ops.single.body['opening_debt'], 2750000);
+        expect(
+          FakeApi.container.read(offlineViewProvider)!.customerDebt(added.id),
+          2750000,
+        );
+
+        await _sync.submit((_) => _debtSale(added));
+        expect(
+          FakeApi.container.read(offlineViewProvider)!.customerDebt(added.id),
+          3090000,
+        );
+        final pending = pendingCustomers(_ops).single;
+        expect(pending['debt_balance'], 3090000);
+
+        // Sửa khách chưa gửi: đổi nợ ban đầu thì nợ trên máy đổi theo.
+        await _actions.updatePendingCustomer(
+          _ops.first,
+          name: 'Quán bún Cô Ba',
+          openingDebt: 1000000,
+        );
+        expect(_ops.first.body['opening_debt'], 1000000);
+        expect(pendingCustomers(_ops).single['debt_balance'], 1340000);
+
+        _goOnline();
+        await _drain();
+        expect(
+          (FakeApi.bodies['POST /customers']! as Json)['opening_debt'],
+          1000000,
+        );
+      },
+    );
+
+    test(
       'kiểm tại máy: tên quá ngắn, số điện thoại đã có ở khách khác',
       () async {
         _goOffline();
@@ -716,11 +759,11 @@ void main() {
       await _settle(tester);
       final fields = find.byType(TextField);
       await tester.enterText(
-        fields.at(fields.evaluate().length - 3),
+        fields.at(fields.evaluate().length - 4),
         'Quán bún Cô Ba',
       );
       await tester.enterText(
-        fields.at(fields.evaluate().length - 2),
+        fields.at(fields.evaluate().length - 3),
         '0907555318',
       );
       await tester.tap(find.text('Thêm khách'));

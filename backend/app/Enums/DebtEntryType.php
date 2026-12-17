@@ -13,7 +13,7 @@ enum DebtEntryType: string
     public function label(): string
     {
         return match ($this) {
-            self::Opening => 'Nợ đầu kỳ',
+            self::Opening => 'Nợ ban đầu',
             self::Sale => 'Đơn ghi nợ',
             self::Collection => 'Thu nợ',
             self::CollectionReversal => 'Đảo thu nợ',
