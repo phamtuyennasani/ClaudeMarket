@@ -3,6 +3,7 @@ import { usePage } from '@inertiajs/vue3';
 import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
+import MamLibrary from './MamLibrary.vue';
 import MamReportPanel, { type Presentation } from './MamReportPanel.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
 import AnalysisAnswer, { type Analysis } from './AnalysisAnswer.vue';
@@ -76,6 +77,13 @@ type ReadResult = (Lookup | Analysis | ({ kind: 'report' } & SalesAnswer)) & {
 type Turn = {
     at?: string;
     historyError?: boolean;
+    references?: {
+        title: string;
+        heading: string;
+        version: number;
+        excerpt: string;
+        internal: boolean;
+    }[];
     question: string;
     activity?: 'reply' | 'search' | 'analyze';
     progress?: string;
@@ -105,6 +113,7 @@ type Turn = {
     needsPeriod?: boolean;
 };
 const page = usePage();
+const library = ref<InstanceType<typeof MamLibrary>>();
 const historyOpen = ref(false);
 const privateChat = ref(false);
 const thread = ref<string>();
@@ -808,6 +817,7 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
         ) {
             context = data.context;
             turn.value.message = data.message;
+            turn.value.references = data.references;
             turn.value.suggestion = data.suggestion;
             turn.value.copyable = data.copyable;
             turn.value.needsPeriod = data.needs_period;
@@ -903,7 +913,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.2'
+                                ? ' 4.3'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''
@@ -1541,6 +1551,32 @@ onBeforeUnmount(() => {
                                     }}</template></template
                                 >
                             </p>
+                            <details
+                                v-for="(source, j) in turn.references"
+                                :key="j"
+                                class="mt-2 border-t border-border pt-2 text-xs leading-relaxed"
+                            >
+                                <summary
+                                    class="cursor-pointer font-semibold text-brand-strong"
+                                >
+                                    {{
+                                        source.internal
+                                            ? 'Nguồn nội bộ'
+                                            : 'Nguồn CRM'
+                                    }}
+                                    · {{ source.title }} · Bản
+                                    {{ source.version }}
+                                </summary>
+                                <p
+                                    class="mt-2 font-medium"
+                                    v-if="source.heading !== source.title"
+                                >
+                                    {{ source.heading }}
+                                </p>
+                                <p class="mt-1 whitespace-pre-wrap text-ink-2">
+                                    {{ source.excerpt }}
+                                </p>
+                            </details>
                             <button
                                 v-if="turn.suggestion"
                                 type="button"
@@ -1756,6 +1792,20 @@ onBeforeUnmount(() => {
                     >
                         <button
                             v-if="
+                                page.props.auth.features.mam_knowledge &&
+                                fold('Thư viện tài liệu hướng dẫn').includes(
+                                    fold(search),
+                                )
+                            "
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg border border-brand-line bg-brand-tint p-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft"
+                            :disabled="loading"
+                            @click="library?.open()"
+                        >
+                            Tài liệu của Mầm
+                        </button>
+                        <button
+                            v-if="
                                 canRemember &&
                                 fold('Trí nhớ nghiệp vụ').includes(fold(search))
                             "
@@ -1961,6 +2011,11 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
             </form>
+            <MamLibrary
+                v-if="page.props.auth.features.mam_knowledge"
+                ref="library"
+                :owner="!!page.props.auth.user?.is_owner"
+            />
             <AssistantBusinessMemory
                 v-if="canRemember"
                 ref="businessMemory"

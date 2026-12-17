@@ -67,8 +67,8 @@ final class AssistantActions
             if (! hash_equals($state['digest'], self::digest([$data, $summary, $versions]))) {
                 self::invalid('Dữ liệu hoặc người nhận đã thay đổi. Bạn kiểm tra lại bản xem trước nhé.');
             }
-            if ($tool === 'business_memory') {
-                $result = AssistantBusinessMemory::save($actor, $data);
+            if (in_array($tool,['business_memory','mam_document'],true)) {
+                $result = $tool==='mam_document'?AssistantKnowledge::save($actor,$data):AssistantBusinessMemory::save($actor, $data);
                 $key->update(['response_status' => 200, 'response_body' => json_encode(['tool' => $tool], JSON_THROW_ON_ERROR)]);
 
                 return $result;
@@ -134,6 +134,9 @@ final class AssistantActions
     private function prepare(User $user, string $tool, array $values, bool $lock): array
     {
         AssistantTools::authorize($user, $tool);
+        if ($tool==='mam_document') {
+            return AssistantKnowledge::prepare($user,$values,$lock);
+        }
         if ($tool === 'business_memory') {
             return AssistantBusinessMemory::prepare($user, $values, $lock);
         }

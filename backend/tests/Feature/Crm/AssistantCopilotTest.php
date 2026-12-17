@@ -4,6 +4,7 @@ namespace Tests\Feature\Crm;
 
 use App\Enums\ShiftStatus;
 use App\Models\MamConversation;
+use App\Models\MamDocument;
 use App\Models\Shift;
 use App\Services\Crm\Analytics\DatasetRegistry;
 use App\Services\Crm\Analytics\MamWorkbook;
@@ -15,6 +16,9 @@ use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
 
 final class AssistantCopilotTest extends CrmWebTestCase
 {
@@ -349,7 +353,88 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->assertNotNull($sheet);
         $xlsx = MamWorkbook::make($sheet);
         $this->assertStringContainsString('=1+2 &amp; &lt;X&gt;', $xlsx);
-        $this->assertStringContainsString('<v>2.75</v>',$xlsx);
-        $this->assertStringNotContainsString('<f>',$xlsx);
+        $this->assertStringContainsString('<v>2.75</v>', $xlsx);
+        $this->assertStringNotContainsString('<f>', $xlsx);
+    }
+
+    /** @param array<string,mixed> $values */
+    private function preparePolicy(array $values, string $tool = 'mam_document'): string
+    {
+        return $this->postJson('/reports/assistant/review', ['tool' => $tool, 'values' => $values, 'nonce' => (string) Str::uuid()])->assertOk()->json('token');
+    }
+
+    /** @return TestResponse<Response> */
+    private function approve(string $token): TestResponse
+    {
+        return $this->postJson('/reports/assistant/confirm', ['token' => $token, 'confirmed' => true]);
+    }
+
+    public function test_document_approval_revision_scope_and_removal_refresh_retrieval(): void
+    {
+        $values = ['title' => 'Quy trình Đăng Long', 'body' => "## Kiểm hàng\nĐăng Long phải dán tem bạc trước khi giao.", 'audience' => 'owner'];
+        $token = $this->preparePolicy($values);
+        $this->assertDatabaseCount('mam_documents', 0);
+        $staff = $this->makeWholesale('viewer', [$this->stall]);
+        $this->signIn($staff);
+        $this->approve($token)->assertUnprocessable();
+        $this->signIn($this->admin);
+        $this->approve($token)->assertOk();
+        $this->approve($token)->assertUnprocessable();
+        $record = MamDocument::query()->sole();
+        $this->assertStringNotContainsString('Long', DB::table('mam_documents')->value('payload'));
+        $this->signIn($staff);
+        $this->getJson('/reports/assistant/library')->assertOk()->assertDontSee('Long');
+        $this->reply(['query' => 'dang long tem bac'], 'crm_guide');
+        $this->postJson(self::ASK, ['question' => 'Hướng dẫn đóng hàng Đăng Long'])->assertOk()->assertJsonCount(0, 'references');
+        $this->signIn($this->admin);
+        $this->reply(['query' => 'dang long tem bac'], 'crm_guide');
+        $this->postJson(self::ASK, ['question' => 'Dán tem ở Đăng Long thế nào?'], self::SAVE)
+            ->assertOk()->assertJsonPath('references.0.internal', true)->assertJsonPath('generated', false)
+            ->assertJsonPath('message', 'Đăng Long phải dán tem bạc trước khi giao.')->assertJsonMissingPath('thread');
+        foreach (Http::recorded() as [$call]) {
+            $this->assertStringNotContainsString('dán tem bạc', $call->body());
+        }
+        Http::assertSentCount(2);
+        $values += ['id' => $record->id, 'version' => 1];
+        $values['audience'] = 'reports_stall';
+        $first = $this->preparePolicy($values);
+        $stale = $this->preparePolicy($values);
+        $this->approve($first)->assertOk();
+        $this->approve($stale)->assertUnprocessable();
+        $this->signIn($staff);
+        $this->getJson('/reports/assistant/library')->assertOk()->assertJsonPath('documents.0.version', 2);
+        $this->postJson('/reports/assistant/review', ['tool' => 'mam_document', 'nonce' => (string) Str::uuid(), 'values' => $values])->assertForbidden();
+        $this->signIn($this->admin);
+        $delete = $this->preparePolicy(['id' => $record->id, 'version' => 2, 'remove' => true]);
+        $this->assertDatabaseCount('mam_documents', 1);
+        $this->approve($delete)->assertOk();
+        $this->assertDatabaseCount('mam_documents', 0);
+        $this->getJson('/reports/assistant/library')->assertOk()->assertDontSee('Long');
+    }
+
+    public function test_guide_answers_are_cited_read_only_and_fall_back_to_the_original_passage(): void
+    {
+        $this->reply(['query' => 'chốt ca thay vựa'], 'crm_guide');
+        $this->reply(['reference' => 1, 'text' => 'Chọn đúng ca, kiểm kê từng lô rồi kiểm tra lại trước khi chốt.'], 'cite_guide');
+        $answer = $this->postJson(self::ASK, ['question' => 'Hướng dẫn chốt ca thay vựa'], self::SAVE)->assertOk()
+            ->assertJsonPath('references.0.title', 'Quản lý ca bán')->assertJsonPath('references.0.version', 1)
+            ->assertJsonPath('generated', true)->assertJsonMissingPath('thread');
+        $this->assertStringContainsString('Chốt thay', $answer->json('references.0.excerpt'));
+        $this->assertSame(['cite_guide'], array_column(array_column(Http::recorded()[1][0]->data()['tools'], 'function'), 'name'));
+        $this->reply(['query' => 'chốt ca thay vựa'], 'crm_guide');
+        $this->reply(['reference' => 1, 'text' => 'Phải nộp 100 đồng mới cho chốt ca.'], 'cite_guide');
+        $this->postJson(self::ASK, ['question' => 'Chốt ca thay'])->assertOk()->assertJsonPath('generated', false)
+            ->assertJsonPath('message', $answer->json('references.0.excerpt'));
+        $this->reply(['query' => 'Kiểm kê và chốt ca thay vựa; khi nào xác nhận tiền bàn giao ca'], 'crm_guide');
+        $both = $this->postJson(self::ASK, ['question' => 'Chốt ca và khi nào xác nhận?'])->assertOk()->json('message');
+        $this->assertStringContainsString('Chốt thay', $both);
+        $this->assertStringContainsString('nhận đủ tiền', $both);
+        $this->reply(['query' => 'chốt ca thay vựa'], 'crm_guide');
+        $this->responses->pushStatus(503);
+        $this->postJson(self::ASK, ['question' => 'Chốt ca thay'])->assertOk()->assertJsonPath('generated', false)
+            ->assertJsonPath('message', $answer->json('references.0.excerpt'));
+        $this->signIn($this->makeWholesale('viewer', [$this->stall], ['shifts' => 0]));
+        $this->reply(['query' => 'kiểm kê chốt ca thay vựa'], 'crm_guide');
+        $this->postJson(self::ASK, ['question' => 'Hướng dẫn chốt ca thay'])->assertOk()->assertJsonCount(0, 'references');
     }
 }

@@ -107,6 +107,11 @@ final class AssistantAgentTools
         }
 
         if (self::copilot()) {
+            if (AssistantKnowledge::enabled()) {
+                $tools['crm_guide'] = self::tool('crm_guide', 'Tìm quy trình hoặc tài liệu hướng dẫn trong CRM và dẫn nguồn. Không dùng để lấy số liệu, sửa dữ liệu hay thực hiện giao dịch.', [
+                    'query' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 150, 'description' => 'Từ khóa nghiệp vụ chính, ví dụ kiểm kê chốt ca hoặc xử lý phiếu thiếu.'],
+                ], ['query']);
+            }
             $tools['load_skills'] = SkillRegistry::tool($user);
         }
 

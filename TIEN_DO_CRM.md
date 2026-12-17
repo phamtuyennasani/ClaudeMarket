@@ -1125,6 +1125,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] **17/12/2026 · [Đếm ca trong chat](backend/docs/mam-v2.md).** Mầm đếm ca đang mở theo quyền xem vựa và tách riêng ca đến hạn chưa chốt, ca đã chốt chờ xác nhận. Có thể giới hạn theo ngày bán hoặc loại ca. Tổng số tính trên tất cả ca khớp bộ lọc.
 - [x] **17/12/2026 · [Mầm 4.0 và 4.1](backend/docs/mam-v2.md).** Thống kê linh hoạt trên năm nhóm dữ liệu, 11 hướng dẫn nghiệp vụ, lọc tiếp theo hội thoại, tra cứu theo trang, lịch sử cá nhân mã hóa và chat riêng tư. Giữ Laravel AI SDK, OpenAI Compatible, công cụ, trí nhớ cũ và bước chủ CRM xem lại rồi xác nhận thay đổi.
 - [x] **17/12/2026 · Mầm 4.2.** Thẻ chỉ số, bảng và biểu đồ trong chat. Tải Excel theo quyền trong 10 phút, in hoặc lưu PDF.
+- [x] **17/12/2026 · Mầm 4.3.** Thư viện quy trình có phân quyền, dẫn đoạn gốc và phiên bản tài liệu. Chủ CRM duyệt thay đổi trước khi lưu.
 - [ ] Các hướng AI còn lại, gồm cảnh báo bất thường và bản tóm tắt hằng ngày, chờ quyết định riêng theo [đề xuất AI](ClaudeMarket-thiet-ke-081226/DE_XUAT_NANG_CAP_AI.md).
 - [ ] **Bán 2 ca mỗi ngày** (đã duyệt 15/12/2026, tài liệu `ClaudeMarket-thiet-ke-081226/KE_HOACH_2_CA_MOI_NGAY.md`). Bước 1 máy chủ (mục 2.52), bước 2 CRM (mục 2.53) và bước 3 app (mục 2.54) xong. Còn bước 4 tài liệu và bật thử một vựa. **Chưa bật 2 ca cho vựa nào khi các máy của vựa đó chưa cài app mới.**
 - [ ] Khi bắt đầu dùng nhân viên đầu mối: đặt `MARKET_WHOLESALE_STAFF=true` trong `.env` của VPS rồi chạy `php artisan config:cache` (mục 2.43).

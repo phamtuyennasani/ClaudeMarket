@@ -34,6 +34,7 @@ export type Auth = {
         mam_v3: boolean;
         mam_v4: boolean;
         mam_history: boolean;
+        mam_knowledge: boolean;
         mam_brief: boolean;
         report_ai_ready: boolean;
     };

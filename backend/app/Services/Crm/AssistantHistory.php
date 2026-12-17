@@ -65,7 +65,7 @@ final class AssistantHistory
      */
     public static function append(User $user, ?string $id, string $access, string $question, array $answer): array
     {
-        if (! empty($answer['copyable']) || ! in_array($answer['kind'], ['chat', 'report', 'analysis', 'batch', 'lookup'], true)) {
+        if (isset($answer['references']) || ! empty($answer['copyable']) || ! in_array($answer['kind'], ['chat', 'report', 'analysis', 'batch', 'lookup'], true)) {
             return $answer;
         }
         $actor = User::query()->findOrFail($user->id);

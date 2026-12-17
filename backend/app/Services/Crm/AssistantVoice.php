@@ -139,6 +139,9 @@ Trí nhớ nghiệp vụ của chủ CRM
 PROMPT;
         }
 
+        if (isset($tools['crm_guide'])) {
+            $prompt .= "\nVới câu hỏi về cách làm, quy trình, tài liệu hoặc hướng dẫn cụ thể trong CRM, ưu tiên crm_guide cùng từ khóa ngắn. Câu hỏi số liệu dùng các công cụ dữ liệu, không tìm số liệu trong tài liệu. Ngoài CRM vẫn từ chối.";
+        }
         if (isset($tools['query_analytics'])) {
             $prompt .= "\n".<<<'PROMPT'
 Tra cứu theo nghiệp vụ

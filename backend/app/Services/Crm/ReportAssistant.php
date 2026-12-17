@@ -74,6 +74,9 @@ final class ReportAssistant
             })['keys'];
         }
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page);
+        if ($tool === 'crm_guide' && AssistantKnowledge::enabled()) {
+            return AssistantKnowledge::answer($user, $conversation, $args['query'], $question, $this->ai, $config, $started, $progress);
+        }
         if ($tool === 'crm_investigate') {
             try {
                 return $this->investigation->run($user, $args, $conversation, $config, $started, $progress, $brief);

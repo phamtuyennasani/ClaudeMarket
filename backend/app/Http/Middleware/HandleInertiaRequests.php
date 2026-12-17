@@ -70,6 +70,7 @@ class HandleInertiaRequests extends Middleware
                     'mam_v21' => AssistantAgentTools::enabled(),
                     'mam_brief' => AssistantAgentTools::enabled() && (bool) config('market.mam_brief'),
                     'mam_v4' => AssistantAgentTools::copilot(),
+                    'mam_knowledge' => \App\Services\Crm\AssistantKnowledge::enabled(),
                     'mam_history' => AssistantHistory::enabled(),
                     'mam_v3' => (bool) config('market.report_assistant'),
                     'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')

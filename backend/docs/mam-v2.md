@@ -1,6 +1,14 @@
-# Mầm 4.2 trong CRM
+# Mầm 4.3 trong CRM
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
+
+## Mầm 4.3 · Tài liệu có dẫn nguồn
+
+Trong **Công cụ → Tài liệu của Mầm**, người dùng có thể tìm hướng dẫn và xem nội dung theo quyền. Chủ CRM có thể thêm, sửa hoặc xóa sau khi xem lại và xác nhận. Nhập văn bản hoặc đọc tệp Markdown, TXT mã hóa UTF-8. Giới hạn 60 tài liệu nội bộ, 16.000 ký tự mỗi tài liệu. Đặt tiêu đề bằng dấu # và tách các đoạn bằng dòng mới. Mỗi lần thay đổi tăng số phiên bản, chỉ giữ nội dung hiện hành. Mặc định chỉ chủ CRM thấy tài liệu. Khi chia sẻ theo chức năng, mọi tài khoản có quyền đó và quyền xem Doanh thu vựa đều có thể đọc toàn văn. Chỉ chia sẻ quy trình chung.
+
+Khi có câu hỏi hướng dẫn, AI chọn công cụ `crm_guide` và từ khóa. [Bộ tra cứu](../app/Services/Crm/AssistantKnowledge.php) lọc quyền, tìm trong tiêu đề và nội dung không phân biệt dấu, xếp hạng và trả tối đa ba đoạn. Nguồn hiển thị tên tài liệu, phiên bản, đề mục và đoạn gốc. Không đủ căn cứ thì Mầm hỏi thêm. Với hướng dẫn chuẩn đi cùng mã nguồn, Mầm có thể dùng thêm một lượt AI chỉ để diễn giải. Nếu lượt này lỗi, CRM hiển thị đoạn gốc. Với tài liệu nội bộ, CRM trích trực tiếp, không gửi đoạn trích sang AI hay lưu vào lịch sử trò chuyện. Câu hỏi do bạn nhập vẫn được gửi đến nhà cung cấp AI.
+
+Bảng `mam_documents` mã hóa tên và nội dung bằng APP_KEY. CRM đọc phiên bản đang hiệu lực mỗi lần tra, không phải chạy dịch vụ lập chỉ mục khác. Nếu có tài khoản chỉ đọc theo bảng, cấp thêm SELECT trên bảng này. Tắt thư viện bằng `MARKET_MAM_KNOWLEDGE=false`.
 
 ## Mầm 4.2 · Xem bảng và tải báo cáo
 

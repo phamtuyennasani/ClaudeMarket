@@ -18,6 +18,11 @@ final class AssistantTools
 
     public static function authorize(User $user, string $tool): void
     {
+        if ($tool==='mam_document') {
+            abort_unless(AssistantKnowledge::enabled() && $user->isOwner() && CrmAccess::canView($user,'reports_stall'),403);
+
+            return;
+        }
         if ($tool === 'business_memory') {
             abort_unless(AssistantAgentTools::enabled() && $user->isOwner() && CrmAccess::canView($user, 'reports_stall'), 403);
 

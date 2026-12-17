@@ -14,6 +14,7 @@ use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantDirectory;
 use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\AssistantInsights;
+use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantOperations;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReceiptMemory;
@@ -96,6 +97,11 @@ final class ReportAssistantController extends CrmController
             'Content-Disposition' => 'attachment; filename="Mam-'.MarketTime::now()->format('Ymd-Hi').'.xlsx"',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    public function library(Request $request): JsonResponse
+    {
+        return $this->result(AssistantReadSession::run($this->user($request), ['library'], AssistantKnowledge::library(...)));
     }
 
     public function history(Request $request): JsonResponse
