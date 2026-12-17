@@ -104,7 +104,7 @@ final class MamPlan
     private function check(string $name, array $args): void
     {
         if (isset($this->definitions[$name]) && ! isset(ReportTools::GROUPS[$name])) {
-            AssistantTools::check($this->definitions[$name]['function']['parameters'], $args);
+            AssistantTools::check($this->definitions[$name]['function']['parameters'], $args, $name);
         } else {
             ReportTools::validate($this->definitions, $name, $args);
         }

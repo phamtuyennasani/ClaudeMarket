@@ -17,9 +17,9 @@ final class AssistantReasoning
     public const MAX_TABLES = 8;
 
     /** Hạn chót của cả câu hỏi và của từng lượt gọi AI, tính bằng giây. */
-    public const DEADLINE = 70;
+    public const DEADLINE = 85;
 
-    public const CALL_SECONDS = 24;
+    public const CALL_SECONDS = 36;
 
     public const MIN_SECONDS = 5;
 
@@ -48,6 +48,12 @@ final class AssistantReasoning
     private ?array $stalls = null;
 
     private string $question = '';
+
+    /** Thông tin kèm theo ngoài các bảng, ví dụ trạng thái của lượt điều tra.
+     *
+     * @var array<string,mixed>
+     */
+    private array $frame = [];
 
     public static function enabled(): bool
     {
@@ -126,11 +132,33 @@ final class AssistantReasoning
         $this->tables[] = ['id' => 'T'.(count($this->tables) + 1), 'tool' => $tool, 'asked' => $params] + $table;
     }
 
-    /** @param array<string,mixed> $params */
-    public function failed(string $tool, array $params, string $message): void
+    /**
+     * Nguồn CRM đã dựng sẵn thay cho bảng tra cứu, ví dụ bản tin định kỳ.
+     *
+     * @param  array<string,mixed>  $data
+     */
+    public function source(string $tool, array $data): void
+    {
+        array_walk_recursive($data, static function (mixed &$value): void {
+            $value = is_string($value) ? self::mask($value) : $value;
+        });
+        $this->tables[] = ['id' => 'T'.(count($this->tables) + 1), 'tool' => $tool] + $data;
+    }
+
+    /** @param array<string,mixed> $extra */
+    public function frame(array $extra): void
+    {
+        $this->frame = $extra + $this->frame;
+    }
+
+    /**
+     * @param  array<string,mixed>  $params
+     * @param  list<string>  $candidates  Tên gần giống trong phạm vi người hỏi được xem, khi lỗi là tên chưa khớp.
+     */
+    public function failed(string $tool, array $params, string $message, array $candidates = []): void
     {
         $this->tables[] = ['id' => 'T'.(count($this->tables) + 1), 'tool' => $tool, 'asked' => $params,
-            'error' => mb_substr(self::mask($message), 0, 300)];
+            'error' => mb_substr(self::mask($message), 0, 300)] + ($candidates ? ['candidates' => array_map(self::mask(...), $candidates)] : []);
     }
 
     /** Tin nhắn của lượt đọc kết quả. Bảng dài được cắt bớt dòng cuối và đánh dấu truncated. */
@@ -139,7 +167,7 @@ final class AssistantReasoning
         $this->question = $question;
         for ($pass = 0; ; $pass++) {
             $json = json_encode(['question' => mb_substr($question, 0, 900), 'reads_left' => $readsLeft]
-                + ($this->stalls === null ? [] : ['visible_stalls' => $this->stalls]) + ['results' => $this->tables],
+                + ($this->stalls === null ? [] : ['visible_stalls' => $this->stalls]) + $this->frame + ['results' => $this->tables],
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if (strlen($json) <= self::BYTES || $pass >= 16 || ! $this->shrink()) {
                 return $json;
@@ -329,6 +357,8 @@ final class AssistantReasoning
             'title' => self::mask((string) ($answer['title'] ?? '')), 'resource' => $resource,
             'scope' => ($answer['scope'] ?? '') === '' ? null : $answer['scope'],
             'as_of' => $answer['as_of'] ?? null, 'count' => $answer['count'] ?? null,
+            // Bảng có cột riêng như dự báo thì kèm nhãn cột để AI hiểu từng số.
+            'columns' => empty($answer['columns']) ? null : array_column($answer['columns'], 'label', 'key'),
         ]);
         if (in_array($resource, self::WITHHELD, true)) {
             return $base + ['withheld' => true, 'rows_shown' => $shown];

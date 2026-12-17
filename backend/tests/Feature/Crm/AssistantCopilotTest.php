@@ -709,7 +709,7 @@ final class AssistantCopilotTest extends CrmWebTestCase
     public function test_evaluation_is_offline_by_default_and_does_not_dispatch_proposed_operations(): void
     {
         $this->assertSame(0, Artisan::call('mam:evaluate'));
-        $this->assertStringContainsString('138 câu', Artisan::output());
+        $this->assertStringContainsString('140 câu', Artisan::output());
         Http::assertNothingSent();
         $before = DB::getDefaultConnection();
         $products = DB::table('products')->count();
@@ -721,7 +721,7 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->reply(['mode' => 'new', 'period' => 'yesterday', 'metric' => 'revenue'], 'sales_summary');
         $this->assertSame(1, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '11']));
         $this->assertStringContainsString('"missing":["period"]', Artisan::output());
-        $this->assertSame(2, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '139']));
+        $this->assertSame(2, Artisan::call('mam:evaluate', ['--live' => true, '--ids' => '141']));
         Http::assertSentCount(2);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Models\Product;
 use App\Services\Crm\CrmAccess;
 use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\Http;
@@ -111,6 +112,30 @@ class MamSmarterTest extends CrmWebTestCase
         $this->assertNotContains('current_stock', array_column(array_column($request['tools'], 'function'), 'name'));
     }
 
+    public function test_the_catalog_lists_and_counts_every_kind_of_a_product(): void
+    {
+        foreach (['Su Su ( Su Báo)', 'Su Su (Dây - Xí Nghiệp)', 'Su Su (Đẹp)', 'Su Su (Tơ)', 'Su Su (VIP)', 'Su Su (Xấu)', 'Súp lơ'] as $name) {
+            $this->makeProduct($name, 'kg', ['Ký' => ['kg', 1]]);
+        }
+        Product::query()->where('name', 'Su Su (Xấu)')->update(['is_active' => false]);
+
+        // Bảy mặt hàng su su: sáu loại mới và "Su su" có sẵn. "Súp lơ" không bị kéo theo.
+        foreach (['su su', 'susu', 'Su Su', 'su'] as $typed) {
+            $found = $this->ask('crm_lookup', ['resource' => 'products', 'query' => $typed], 'Có bao nhiêu loại su su?')->assertOk()
+                ->assertJsonPath('kind', 'lookup')->assertJsonPath('count', 7)->assertJsonCount(7, 'rows')
+                ->assertJsonPath('message', 'Có 7 sản phẩm khớp tên “'.$typed.'”, trong đó 1 đã ngừng bán.')->json('rows');
+            $this->assertEqualsCanonicalizing(['Su su', 'Su Su ( Su Báo)', 'Su Su (Dây - Xí Nghiệp)', 'Su Su (Tơ)', 'Su Su (VIP)', 'Su Su (Xấu)', 'Su Su (Đẹp)'],
+                array_column($found, 0), $typed);
+        }
+        // Không nêu tên thì đếm cả danh mục.
+        $total = Product::query()->count();
+        $this->ask('crm_lookup', ['resource' => 'products'], 'Trong CRM có những sản phẩm nào?')->assertOk()
+            ->assertJsonPath('count', $total)->assertJsonPath('message', 'Danh mục có '.$total.' sản phẩm, trong đó 1 đã ngừng bán.');
+        // Tên không có trong danh mục thì báo không tìm thấy, không liệt kê bừa.
+        $this->ask('crm_lookup', ['resource' => 'products', 'query' => 'xoài'])->assertOk()->assertJsonPath('count', 0)->assertJsonCount(0, 'rows');
+        $this->assertStringContainsString('resource=products nếu được cấp', Http::recorded()[0][0]->data()['messages'][0]['content']);
+    }
+
     public function test_customers_sharing_a_name_are_listed_with_stall_and_debt_instead_of_guessed(): void
     {
         $this->makeCustomer($this->stall, 'Chị Ba', null, 200000);
@@ -178,6 +203,20 @@ class MamSmarterTest extends CrmWebTestCase
         $this->assertStringNotContainsString('select 1', json_encode($second['messages'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         $this->assertSame($first['tools'], $second['tools']);
         $this->assertSame('Doanh thu hôm nay', end($second['messages'])['content']);
+
+        // Công cụ tra cứu cũng được báo sai ở tham số nào, chỉ bằng tên trong khuôn CRM cấp, không chép giá trị AI gửi.
+        $this->reply('crm_lookup', ['resource' => 'khach_hang_bi_mat', 'query' => 'Út Mười']);
+        $this->reply('crm_lookup', ['resource' => 'customers', 'query' => 'Út Mười', 'ghi_chu_rieng' => 'x']);
+        $this->postJson('/reports/ask', ['question' => 'Tìm khách Út Mười'])->assertUnprocessable();
+        $retry = Http::recorded()[3][0]->data()['messages'][0]['content'];
+        $this->assertStringContainsString('Lý do: Phần crm_lookup.resource cần là chuỗi thuộc các giá trị: ', $retry);
+        $this->assertStringNotContainsString('khach_hang_bi_mat', $retry);
+        $this->reply('crm_lookup', ['resource' => 'customers', 'query' => 'Út Mười', 'ghi_chu_rieng' => 'x']);
+        $this->reply('crm_lookup', ['resource' => 'customers', 'query' => 'Út Mười']);
+        $this->postJson('/reports/ask', ['question' => 'Tìm khách Út Mười'])->assertOk()->assertJsonPath('kind', 'lookup');
+        $retry = Http::recorded()[5][0]->data()['messages'][0]['content'];
+        $this->assertStringContainsString('Lý do: Phần crm_lookup có trường ngoài danh sách. Chỉ dùng: resource, ', $retry);
+        $this->assertStringNotContainsString('ghi_chu_rieng', $retry);
     }
 
     public function test_a_second_rejection_is_final_and_unknown_tools_never_run(): void

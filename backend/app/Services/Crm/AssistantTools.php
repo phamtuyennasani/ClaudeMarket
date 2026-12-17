@@ -271,8 +271,11 @@ final class AssistantTools
         return ['type' => 'string', 'enum' => $values];
     }
 
-    /** @param array<string,mixed> $spec */
-    public static function check(array $spec, mixed $value): void
+    /**
+     * @param  array<string,mixed>  $spec
+     * @param  string  $path  Tên công cụ rồi tên tham số, để lượt gọi lại biết sai ở đâu. Chỉ gồm tên có trong danh sách CRM cấp.
+     */
+    public static function check(array $spec, mixed $value, string $path = ''): void
     {
         $valid = match ($spec['type']) {
             'object' => is_array($value) && array_diff($spec['required'], array_keys($value)) === [] && array_diff(array_keys($value), array_keys($spec['properties'])) === [],
@@ -283,12 +286,42 @@ final class AssistantTools
             default => false,
         };
         if (! $valid) {
-            ReportTools::invalid('Dữ liệu soạn không đúng định dạng.');
+            ReportTools::invalid(self::reason($spec, $value, $path));
         }
         if (is_array($value)) {
             foreach ($value as $key => $part) {
-                self::check($spec['type'] === 'object' ? $spec['properties'][$key] : $spec['items'], $part);
+                self::check($spec['type'] === 'object' ? $spec['properties'][$key] : $spec['items'], $part,
+                    $spec['type'] === 'object' ? ltrim($path.'.'.$key, '.') : $path.'[]');
             }
         }
+    }
+
+    /**
+     * Lý do CRM từ chối, viết từ khuôn tham số. Không chép giá trị hay tên trường AI tự đặt.
+     *
+     * @param  array<string,mixed>  $spec
+     */
+    private static function reason(array $spec, mixed $value, string $path): string
+    {
+        $where = $path === '' ? 'Tham số' : 'Phần '.$path;
+        if ($spec['type'] === 'object' && is_array($value)) {
+            $missing = array_diff($spec['required'], array_keys($value));
+            if ($missing) {
+                return $where.' thiếu '.implode(', ', $missing).'.';
+            }
+
+            return $where.' có trường ngoài danh sách. Chỉ dùng: '.implode(', ', array_slice(array_keys($spec['properties']), 0, 30)).'.';
+        }
+
+        return $where.' '.match ($spec['type']) {
+            'object' => 'cần là một đối tượng.',
+            'array' => 'cần là danh sách có từ '.($spec['minItems'] ?? 0).' đến '.$spec['maxItems'].' phần tử.',
+            'string' => 'cần là chuỗi'.(isset($spec['enum'])
+                ? ' thuộc các giá trị: '.implode(', ', array_slice($spec['enum'], 0, 30)).'.'
+                : ' dài từ '.($spec['minLength'] ?? 0).' đến '.($spec['maxLength'] ?? 100).' ký tự.'),
+            'boolean' => 'cần là true hoặc false.',
+            'integer', 'number' => 'cần là số'.($spec['type'] === 'integer' ? ' nguyên' : '').' từ '.$spec['minimum'].' đến '.$spec['maximum'].'.',
+            default => 'không đúng định dạng.',
+        };
     }
 }

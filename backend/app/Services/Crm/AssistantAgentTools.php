@@ -26,6 +26,12 @@ final class AssistantAgentTools
         return isset(ReportTools::GROUPS[$name]) || in_array($name, ['crm_lookup', 'crm_analyze', 'query_analytics', 'current_record'], true);
     }
 
+    /** Công cụ AI được gọi ở lượt đọc kết quả: mọi công cụ đọc, thêm dự báo. Dự báo không nằm trong crm_read_plan. */
+    public static function reads(string $name): bool
+    {
+        return self::readable($name) || ($name === 'crm_outlook' && self::copilot());
+    }
+
     /**
      * @param  array<string,array<string,mixed>>  $tools
      * @param  array<string,mixed>  $previous

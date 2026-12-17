@@ -53,15 +53,38 @@ class NameMatchTest extends TestCase
     public function test_a_stall_is_found_by_code_or_name_whatever_place_word_comes_first(): void
     {
         $stalls = [1 => ['A1', 'Sạp A1'], 2 => ['A2', 'Sạp A2'], 3 => ['KL', 'Kho lạnh'], 4 => ['SL', 'Sạp lạnh']];
-        foreach (['A1', 'a1', 'sạp A1', 'vựa a1', 'Kho A1', 'quầy hàng A1'] as $said) {
+        // "A1 (Sạp A1)" là cách danh mục gửi AI ghi vựa, AI có thể gửi lại nguyên như vậy.
+        foreach (['A1', 'a1', 'sạp A1', 'vựa a1', 'Kho A1', 'quầy hàng A1', 'A1 (Sạp A1)', 'Sạp A1 - A1'] as $said) {
             $this->assertSame([1], NameMatch::places($said, $stalls), $said);
         }
         // Tên khớp nguyên văn thắng tên chỉ khớp sau khi bỏ từ "kho", "sạp".
         $this->assertSame([3], NameMatch::places('kho lạnh', $stalls));
         $this->assertSame([3, 4], NameMatch::places('lạnh', $stalls));
-        foreach (['A3', 'kho', 'sạp', '  ', 'A'] as $said) {
+        foreach (['A3', 'kho', 'sạp', '  ', 'A', 'A1 (Sạp A2)'] as $said) {
             $this->assertSame([], NameMatch::places($said, $stalls), $said);
         }
+    }
+
+    public function test_names_typed_without_spaces_and_whole_product_families_are_found(): void
+    {
+        $catalog = [1 => 'Su Su ( Su Báo)', 2 => 'Su Su (Dây - Xí Nghiệp)', 3 => 'Su Su (VIP)', 4 => 'Súp lơ', 5 => 'Cà chua (bi)', 6 => 'Cam', 7 => 'Su su'];
+        // Gõ liền "susu", "cachua" vẫn ra, nhưng chỉ khi không có tên nào khớp chặt hơn.
+        $this->assertSame([1, 2, 3, 7], NameMatch::pick('susu', $catalog)['keys']);
+        $this->assertSame([5], NameMatch::pick('cachua', $catalog)['keys']);
+        $this->assertSame([7], NameMatch::pick('su su', $catalog)['keys']);
+        // Liệt kê cả nhóm: mọi tên chứa trọn cụm, kể cả tên khớp nguyên văn. "su" không kéo theo "Súp lơ".
+        $this->assertSame([1, 2, 3, 7], NameMatch::containing('su su', $catalog));
+        $this->assertSame([1, 2, 3, 7], NameMatch::containing('Su', $catalog));
+        $this->assertSame([1, 2, 3, 7], NameMatch::containing('susu', $catalog));
+        $this->assertSame([5], NameMatch::containing('cà chua', $catalog));
+        $this->assertSame([], NameMatch::containing('xoài', $catalog));
+        // Đủ các từ nhưng thiếu từ ở giữa hoặc đảo thứ tự.
+        $this->assertSame([5], NameMatch::pick('cà bi', $catalog)['keys']);
+        $this->assertSame([2], NameMatch::pick('su xí nghiệp', $catalog)['keys']);
+        $this->assertSame([4], NameMatch::pick('mười quán cơm', self::PEOPLE, true)['keys']);
+        $this->assertSame([], NameMatch::pick('bà Mười bán cơm', self::PEOPLE, true)['keys']);
+        // Cụm ngắn không ghép liền: "cam" không thành "ca m...".
+        $this->assertSame([6], NameMatch::containing('cam', $catalog));
     }
 
     public function test_typos_are_tolerated_only_for_longer_names_and_as_a_last_resort(): void

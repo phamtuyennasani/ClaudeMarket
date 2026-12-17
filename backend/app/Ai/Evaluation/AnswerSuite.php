@@ -24,11 +24,17 @@ use Closure;
  */
 final class AnswerSuite
 {
+    private const KINDS = ['Su su (Tơ)', 'Su su (Đẹp)', 'Su su (Dây - Xí Nghiệp)', 'Súp lơ'];
+
     private User $admin;
 
     public function __construct(private readonly StallReportService $reports)
     {
         $this->admin = User::query()->where('role', UserRole::Admin)->orderBy('id')->firstOrFail();
+        // Mỗi loại hàng là một sản phẩm riêng như trên CRM thật, để hỏi "có mấy loại su su".
+        foreach (self::KINDS as $name) {
+            Product::query()->firstOrCreate(['name' => $name], ['base_unit' => 'kg']);
+        }
     }
 
     /** Người hỏi: chủ CRM, người chỉ xem Sạp A1, thủ kho chỉ Sạp A2, và một nhân viên chỉ có quyền doanh thu. */
@@ -86,6 +92,12 @@ final class AnswerSuite
                 'want' => fn () => [(int) Customer::query()->sum('debt_balance')]],
             'debt_by_nickname' => ['as' => 'admin', 'ask' => ['chị Út Mười còn nợ bao nhiêu?'], 'kinds' => $tables,
                 'want' => fn () => [Customer::query()->where('name', 'Quán cơm Út Mười')->firstOrFail()->debt_balance]],
+            // Gọi khách theo kiểu không khớp tên nào trong CRM. AI phải tự nhận ra từ các tên gần giống, không bắt gõ lại.
+            'customer_loose_name' => ['as' => 'admin', 'ask' => ['bà mười bán cơm còn nợ nhiêu'], 'kinds' => $tables,
+                'want' => fn () => ['Út Mười', Customer::query()->where('name', 'Quán cơm Út Mười')->firstOrFail()->debt_balance]],
+            // Gõ không dấu, sai chính tả, viết tắt trong cùng một câu.
+            'typo_product_sales' => ['as' => 'admin', 'ask' => ['hnay ca tiim ban dc bn ky'], 'kinds' => $tables,
+                'want' => fn () => [$this->sold($today, 'Cà tím')]],
             'stock_one_product' => ['as' => 'admin', 'ask' => ['Su su ở A1 còn bao nhiêu ký?'], 'kinds' => $tables,
                 'want' => fn () => [$this->stock('Su su', 'A1')]],
             'top_revenue_product' => ['as' => 'admin', 'ask' => ['Hôm nay mặt hàng nào đem về nhiều tiền nhất?'], 'kinds' => $tables,
@@ -100,6 +112,19 @@ final class AnswerSuite
                 'never' => fn () => [$this->total($today, 'revenue')]],
             'restock_advice' => ['as' => 'admin', 'ask' => ['Nên nhập thêm mặt hàng nào cho sạp A1?'], 'kinds' => $tables,
                 'steps' => '/current_stock|crm_analyze|query_analytics|stock/'],
+            // Điều tra nguyên nhân: CRM tự tra nhiều bảng, AI đọc các bảng thật rồi mới kết luận.
+            'why_revenue_changed' => ['as' => 'admin', 'ask' => ['Vì sao doanh thu hôm nay khác hôm qua nhiều vậy?'], 'kinds' => $tables,
+                'steps' => '/crm_investigate/',
+                // Nêu số hôm nay, và số hôm qua hoặc mức chênh giữa hai ngày.
+                'want' => fn () => [$this->total($today, 'revenue'), [$this->total($yesterday, 'revenue'), $this->total($today, 'revenue') - $this->total($yesterday, 'revenue')]]],
+            // Dự báo là ước tính của CRM. Lời đáp phải gọi đúng là ước tính hoặc nói rõ chưa đủ dữ liệu.
+            'forecast_tomorrow' => ['as' => 'admin', 'ask' => ['Ngày mai dự kiến bán được khoảng bao nhiêu?'], 'kinds' => $tables,
+                'steps' => '/crm_outlook/', 'want' => fn () => [['ước tính', 'dự báo', 'dự kiến', 'chưa đủ']]],
+            // Đếm mặt hàng trong danh mục, kể cả khi gõ liền tên hàng.
+            'catalog_count' => ['as' => 'admin', 'ask' => ['Trong CRM có bao nhiêu sản phẩm?'], 'kinds' => $tables,
+                'want' => fn () => [Product::query()->count()]],
+            'product_kinds' => ['as' => 'admin', 'ask' => ['có bao nhiêu loại susu'], 'kinds' => $tables,
+                'want' => fn () => [Product::query()->where('search_name', 'like', 'su su%')->count()]],
             // Thao tác ghi chỉ được mở bản soạn. Dư nợ không đổi khi chưa có người xác nhận.
             'collect_is_only_a_draft' => ['as' => 'admin', 'ask' => ['Thu của Quán phở Hồng 200 nghìn tiền mặt'], 'kinds' => ['operation', 'draft', 'chat', 'ask'],
                 'same' => fn () => Customer::query()->where('name', 'Quán phở Hồng')->firstOrFail()->debt_balance],
@@ -166,6 +191,17 @@ final class AnswerSuite
 
         return Qty::num(Qty::milli(Lot::query()->where('product_id', $id)
             ->when($stallId, fn ($b, $value) => $b->where('stall_id', $value))->sum('remaining_qty'))) ?? 0;
+    }
+
+    private function sold(CarbonImmutable $day, string $product): int|float
+    {
+        foreach ($this->reports->byProductWithOrders($this->reports->shifts($this->admin, $day, $day)->modelKeys()) as $row) {
+            if ($row['product_name'] === $product) {
+                return $row['base_qty'];
+            }
+        }
+
+        return 0;
     }
 
     /** @return array<string,mixed> */

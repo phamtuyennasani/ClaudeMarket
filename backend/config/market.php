@@ -44,6 +44,8 @@ return [
     'mam_retry' => (bool) env('MARKET_MAM_RETRY', true),
     // Cho AI đọc bảng kết quả thật (tên, số liệu trong quyền người hỏi) rồi tra tiếp và tự viết câu trả lời.
     'mam_reason' => (bool) env('MARKET_MAM_REASON', true),
+    // Sau khi CRM dựng bản tin định kỳ, AI đọc đúng bản tin đó và viết thêm vài câu nhận định. Một lượt gọi AI cho mỗi bản tin được gửi.
+    'mam_digest_ai' => (bool) env('MARKET_MAM_DIGEST_AI', true),
     // Ghi lại câu Mầm chưa trả lời được: không gắn tài khoản, mã hóa, tự xóa sau 30 ngày.
     'mam_misses' => (bool) env('MARKET_MAM_MISSES', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),

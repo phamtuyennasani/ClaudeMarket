@@ -27,6 +27,7 @@ type Result = {
     source: string;
     as_of: string;
     notified: boolean;
+    insight?: string;
 };
 type Schedule = {
     id: number;
@@ -604,6 +605,21 @@ defineExpose({ open });
                                 <p v-else class="text-brand-strong">
                                     Chưa có cảnh báo.
                                 </p>
+                                <div
+                                    v-if="item.latest.insight"
+                                    class="space-y-1 border-l-2 border-brand-line pl-3"
+                                >
+                                    <p class="font-semibold">
+                                        Nhận định của Mầm
+                                    </p>
+                                    <p class="whitespace-pre-line">
+                                        {{ item.latest.insight }}
+                                    </p>
+                                    <p class="text-xs text-ink-3">
+                                        AI viết từ các số ở trên. Bạn đối
+                                        chiếu báo cáo gốc khi cần.
+                                    </p>
+                                </div>
                                 <a
                                     class="inline-flex items-center gap-1 font-semibold text-brand-strong"
                                     :href="item.latest.source"

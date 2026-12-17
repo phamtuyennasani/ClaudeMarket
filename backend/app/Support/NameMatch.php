@@ -51,6 +51,16 @@ final class NameMatch
         if ($core !== $q) {
             $tiers[] = static fn (string $n): bool => self::contains($n, $core);
         }
+        // Đủ mọi từ nhưng khác thứ tự hoặc thiếu từ ở giữa: "cà bi" ra "Cà chua (bi)", "mười quán cơm" ra "Quán cơm Út Mười".
+        $words = explode(' ', $core);
+        if (count($words) > 1) {
+            $tiers[] = static fn (string $n): bool => ! array_diff($words, explode(' ', $n));
+        }
+        // Gõ liền không cách: "susu" ra "su su", "cachua" ra "cà chua". Cụm dưới 4 chữ thì không đoán.
+        $tight = str_replace(' ', '', $core);
+        if (strlen($tight) >= 4) {
+            $tiers[] = static fn (string $n): bool => str_contains(str_replace(' ', '', $n), $tight);
+        }
         $tiers[] = static fn (string $n): bool => self::near($n, $q) || ($people && self::near(self::core($n), $core));
 
         foreach ($tiers as $index => $test) {
@@ -64,7 +74,27 @@ final class NameMatch
     }
 
     /**
-     * Vựa được gọi bằng mã hoặc tên, có hay không có từ chỉ nơi bán đứng trước: "A1", "sạp A1", "kho A1".
+     * Mọi tên chứa trọn cụm cần tìm, dùng khi liệt kê cả nhóm: "su su" ra cả "Su su" lẫn "Su su VIP".
+     * Không tên nào chứa cụm đó thì lùi về bậc gần đúng của pick.
+     *
+     * @template TKey of int|string
+     *
+     * @param  array<TKey,string>  $names
+     * @return list<TKey>
+     */
+    public static function containing(string $query, array $names): array
+    {
+        $q = self::plain($query);
+        if ($q === '') {
+            return [];
+        }
+        $keys = array_keys(array_filter(array_map(self::plain(...), $names), static fn (string $n): bool => self::contains($n, $q)));
+
+        return $keys ?: self::pick($query, $names)['keys'];
+    }
+
+    /**
+     * Vựa được gọi bằng mã hoặc tên, có hay không có từ chỉ nơi bán đứng trước: "A1", "sạp A1", "kho A1", "A1 (Sạp A1)".
      * Tên khớp nguyên văn thắng tên chỉ khớp sau khi bỏ từ đứng trước.
      *
      * @template TKey of int|string
@@ -83,7 +113,8 @@ final class NameMatch
         foreach ($places as $key => [$code, $name]) {
             $code = self::plain($code);
             $name = self::plain($name);
-            if ($q === $code || $q === $name) {
+            // "A1 (Sạp A1)" là cách CRM ghi vựa trong danh mục gửi AI, nên mã kèm tên cũng là khớp nguyên văn.
+            if ($q === $code || $q === $name || $q === $code.' '.$name || $q === $name.' '.$code) {
                 $exact[] = $key;
             } elseif ($bare === $code || $bare === self::bare($name)) {
                 $loose[] = $key;

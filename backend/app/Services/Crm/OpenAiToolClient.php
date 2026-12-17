@@ -77,7 +77,7 @@ final class OpenAiToolClient
      * @param  array<string,mixed>  $page
      * @return array{string, array<string, mixed>}
      */
-    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null, array $page = [], bool $reasons = false): array
+    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null, array $page = [], bool $reasons = false, array $known = []): array
     {
         $previous = $conversation->filters;
         $admin = AssistantTools::available($user);
@@ -94,7 +94,8 @@ final class OpenAiToolClient
         }
 
         $start = hrtime(true);
-        $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress, reasons: $reasons);
+        $names = AssistantVocabulary::describe($known);
+        $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress, reasons: $reasons, appendix: $names);
         if ($choice[0] !== 'load_skills') {
             return $choice;
         }
@@ -106,7 +107,7 @@ final class OpenAiToolClient
         if ($remaining < 3) {
             throw new MamUnavailable;
         }
-        $instructions = AssistantVoice::prompt($subset, $context, $conversation->messages !== [], $reasons, $tools)."\n".$guide;
+        $instructions = AssistantVoice::prompt($subset, $context, $conversation->messages !== [], $reasons, $tools).$names."\n".$guide;
 
         return $this->call($config, $question, $context, $subset, $conversation->messages, instruction: $instructions, timeout: min(28, $remaining), progress: $progress);
     }
@@ -120,7 +121,7 @@ final class OpenAiToolClient
      * @param  array<string,mixed>  $page
      * @return array{string, array<string, mixed>}
      */
-    public function reflect(User $user, #[\SensitiveParameter] array $config, #[\SensitiveParameter] string $payload, AssistantConversation $conversation, AssistantConversation $cursor, array $ruleKinds, array $page, bool $more, int $timeout, ?Closure $progress = null): array
+    public function reflect(User $user, #[\SensitiveParameter] array $config, #[\SensitiveParameter] string $payload, AssistantConversation $conversation, AssistantConversation $cursor, array $ruleKinds, array $page, bool $more, int $timeout, ?Closure $progress = null, array $known = []): array
     {
         $previous = $cursor->filters;
         [$context, $record] = $this->describe($user, $previous, $ruleKinds, $page);
@@ -128,7 +129,7 @@ final class OpenAiToolClient
         if ($more) {
             $all = AssistantAgentTools::extend($user, AssistantTools::available($user) + ReportTools::available($user, true), $previous, $record);
             foreach ($all as $name => $tool) {
-                if ($name === 'crm_read_plan' || AssistantAgentTools::readable($name)) {
+                if ($name === 'crm_read_plan' || AssistantAgentTools::reads($name)) {
                     $tools[$name] = $tool;
                 }
             }
@@ -137,7 +138,20 @@ final class OpenAiToolClient
         $history = $conversation->messages;
 
         return $this->call($config, $payload, $context, $tools, $history,
-            instruction: AssistantVoice::reasoning($tools, $context, $history !== []), timeout: $timeout, progress: $progress);
+            instruction: AssistantVoice::reasoning($tools, $context, $history !== []).($more ? AssistantVocabulary::describe($known) : ''), timeout: $timeout, progress: $progress);
+    }
+
+    /**
+     * Nhận định cho bản tin định kỳ. Không có người dùng, lịch sử hay công cụ đọc: AI chỉ viết lời từ bản tin CRM đã dựng.
+     *
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @return array<string,mixed>
+     */
+    public function comment(#[\SensitiveParameter] array $config, #[\SensitiveParameter] string $payload, int $timeout): array
+    {
+        [, $args] = $this->call($config, $payload, [], ['crm_answer' => AssistantReasoning::tool()], instruction: AssistantVoice::digest(), timeout: $timeout);
+
+        return $args;
     }
 
     /**
@@ -264,11 +278,12 @@ final class OpenAiToolClient
         ?int $timeout = null,
         ?Closure $progress = null,
         bool $reasons = false,
+        string $appendix = '',
     ): array {
         if ($config['key'] === '' || $config['model'] === '') {
             throw new MamUnavailable('Chủ CRM cần kết nối dịch vụ AI trong Cài đặt trước khi tra cứu.', 503);
         }
-        $rules = $instruction ?? AssistantVoice::prompt($tools, $context, $history !== [], $reasons);
+        $rules = $instruction ?? AssistantVoice::prompt($tools, $context, $history !== [], $reasons).$appendix;
         $budget = $timeout ?? ($image === null ? 42 : 85);
         $started = hrtime(true);
         try {
@@ -280,7 +295,7 @@ final class OpenAiToolClient
             if ($detail === null || $image !== null || $left < self::RETRY_SECONDS || ! config('market.mam_retry')) {
                 throw $error;
             }
-            logger()->info('mam.plan.retry', ['left' => $left]);
+            logger()->info('mam.plan.retry', ['left' => $left, 'why' => $detail]);
             // Lý do do CRM viết sẵn, không chứa dữ liệu CRM hay tham số AI đã gửi.
             $rules .= "\nLượt gọi công cụ ngay trước của bạn bị CRM từ chối. Lý do: ".$detail
                 .' Hãy gọi lại cho đúng yêu cầu này. Chỉ dùng tên công cụ, tên tham số và giá trị có trong danh sách được cấp, đúng kiểu dữ liệu, không thêm tham số ngoài danh sách.'

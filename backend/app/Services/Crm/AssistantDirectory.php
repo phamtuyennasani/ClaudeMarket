@@ -329,7 +329,15 @@ final class AssistantDirectory
                 }
             }
         } elseif ($key === 'products') {
-            $products = Product::query()->with('packagings')->where('search_name', 'like', '%'.VietText::fold($q).'%')->latest('id')->limit(20)->get();
+            // "su su" lấy mọi mặt hàng có trọn cụm đó, "susu" gõ liền hoặc sai một ký tự vẫn ra. Không khớp cách nào mới tìm theo chuỗi con.
+            $near = $q === '' ? [] : AssistantNames::catalog($q);
+            $found = Product::query()->when($near, fn ($b) => $b->whereKey($near), fn ($b) => $b->where('search_name', 'like', '%'.addcslashes(VietText::fold($q), '%_\\').'%'));
+            // Số đếm tính trên toàn bộ kết quả, không phải 20 dòng được hiện.
+            $count = (clone $found)->count();
+            $stopped = (clone $found)->where('is_active', false)->count();
+            $extra = ['count' => $count, 'message' => ($q === '' ? 'Danh mục có '.$count.' sản phẩm' : 'Có '.$count.' sản phẩm khớp tên “'.$q.'”')
+                .($stopped ? ', trong đó '.$stopped.' đã ngừng bán' : '').'.'.($count > 20 ? ' Mình hiện 20 sản phẩm đầu theo tên.' : '')];
+            $products = $found->with('packagings')->orderBy('name')->limit(20)->get();
             foreach ($products as $p) {
                 $packs = $p->packagings->where('is_active', true)->map(fn (ProductPackaging $k): string => $k->label.' ('.Qty::num($k->base_qty).' '.$p->base_unit.')');
                 $rows[] = [$p->name, ($p->is_active ? '' : 'Đã ngừng · ').$p->base_unit.' · '.$packs->implode(', '), null, self::links($user, $p->id, 'product_update', $p->is_active ? 'product_stop' : 'product_reopen')];
@@ -342,6 +350,8 @@ final class AssistantDirectory
             }
         } elseif ($key === 'customers') {
             // Giữ cách tìm chứa chuỗi, thêm các tên khớp sau khi bỏ từ xưng hô hoặc sai một ký tự.
+            [$q, $place] = AssistantNames::labelled($user, $q);
+            $stall ??= $place;
             $near = $q !== '' ? AssistantNames::customers($user, $stall, $q)['ids'] : [];
             $customers = CrmAccess::scope(Customer::query(), $user)
                 ->where(fn ($b) => $b->where('search_name', 'like', '%'.VietText::fold($q).'%')->orWhereIn('id', $near))
@@ -367,7 +377,7 @@ final class AssistantDirectory
             }
         }
 
-        return ['kind' => 'lookup', 'resource' => $key, 'title' => $title, 'source' => $source, 'rows' => array_slice($rows, 0, 20), 'open' => false];
+        return ['kind' => 'lookup', 'resource' => $key, 'title' => $title, 'source' => $source, 'rows' => array_slice($rows, 0, 20), 'open' => false] + ($extra ?? []);
     }
 
     /** @return list<array{string,string,string}> */

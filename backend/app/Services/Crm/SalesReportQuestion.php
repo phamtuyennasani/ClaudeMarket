@@ -93,13 +93,17 @@ final readonly class SalesReportQuestion
         [$from, $to] = $snapshot ? [MarketTime::today(), MarketTime::today()] : ReportPeriod::resolve($args, $previous);
         $stalls = CrmAccess::stalls($user);
         $stallId = $previous['stall_id'] ?? null;
+        if ($group === 'debt' && isset($args['customer'])) {
+            [$args['customer'], $place] = AssistantNames::labelled($user, $args['customer']);
+            $stallId = $place ?? $stallId;
+        }
         if (isset($args['stall'])) {
             $name = VietText::fold($args['stall']);
             $stallId = null;
             if ($name !== 'all') {
                 $matches = NameMatch::places($name, array_map(static fn (array $stall): array => [$stall['code'], $stall['name']], array_column($stalls, null, 'id')));
                 if (count($matches) !== 1) {
-                    self::ask('Mình chưa tìm được đúng vựa trong phạm vi bạn được xem. Bạn kiểm tra giúp mình mã vựa nhé.');
+                    self::ask('Mình chưa tìm được đúng vựa trong phạm vi bạn được xem. Bạn kiểm tra giúp mình mã vựa nhé.', 'stall');
                 }
                 $stallId = $matches[0];
             }
@@ -148,8 +152,9 @@ final readonly class SalesReportQuestion
         return $folded;
     }
 
-    public static function ask(string $message): never
+    /** @param  string|null  $unmatched  Loại tên chưa khớp (product, customer, stall). Lượt đọc kết quả cho AI xem tên gần giống rồi tra lại. */
+    public static function ask(string $message, ?string $unmatched = null): never
     {
-        throw ValidationException::withMessages(['question' => $message]);
+        throw ValidationException::withMessages(['question' => $message] + ($unmatched === null ? [] : ['unmatched' => $unmatched]));
     }
 }

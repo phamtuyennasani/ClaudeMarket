@@ -25,10 +25,38 @@ final class AssistantNames
         );
     }
 
+    /**
+     * Khách trong bảng và trong danh sách tên gần giống được ghi là "Tên · A1". AI có thể gửi lại nguyên nhãn đó,
+     * nên tách mã vựa khỏi tên. Phần sau dấu "·" không phải vựa người hỏi được xem thì giữ nguyên chuỗi.
+     *
+     * @return array{string,int|null}
+     */
+    public static function labelled(User $user, string $name): array
+    {
+        if (preg_match('/^(.+?)\s*·\s*([^·]+)$/u', trim($name), $part)) {
+            $stall = AssistantDirectory::stallId($user, trim($part[2]));
+            if ($stall !== null) {
+                return [trim($part[1]), $stall];
+            }
+        }
+
+        return [$name, null];
+    }
+
     /** @return array{ids:list<int>,exact:bool} */
     public static function products(string $name): array
     {
         return self::resolve(static fn (): Builder => Product::query(), $name, false);
+    }
+
+    /**
+     * Mọi mặt hàng thuộc nhóm tên này, để liệt kê và đếm trong danh mục. Khác products() ở chỗ không dừng lại ở tên khớp nguyên văn.
+     *
+     * @return list<int>
+     */
+    public static function catalog(string $name): array
+    {
+        return array_map(intval(...), NameMatch::containing($name, Product::query()->limit(5000)->pluck('search_name', 'id')->all()));
     }
 
     /** @return array{ids:list<int>,exact:bool} */

@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Models\MamSchedule;
 use App\Services\Crm\AssistantReasoning;
+use App\Support\MarketTime;
 use Illuminate\Http\Client\ResponseSequence;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 /** AI đọc bảng kết quả thật, tra tiếp khi còn thiếu, rồi tự viết câu trả lời. Mọi lượt đọc vẫn theo quyền người hỏi. */
@@ -230,6 +234,214 @@ class MamReasoningTest extends CrmWebTestCase
         $this->assertSame(['label' => 'Su su', 'growth_pct' => 72.2, 'share_pct' => 33.3, 'days_left' => 1.5, 'base_qty' => 12.346], $row);
     }
 
+    public function test_an_investigation_ends_with_the_ai_reading_the_tables_crm_gathered(): void
+    {
+        $this->sell();
+        $this->reply('crm_investigate', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today']);
+        $this->reply('finish', []);
+        $this->reply('crm_answer', ['text' => 'Hôm nay doanh thu đạt 1.515.000 đ, kỳ trước chưa có đơn nên chưa đủ căn cứ nói nguyên nhân.']);
+
+        $this->postJson(self::ASK, ['question' => 'Vì sao doanh thu hôm nay thay đổi?'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'batch')->assertJsonPath('investigation.stop', 'complete')
+            ->assertJsonPath('brief.source', 'ai')->assertJsonPath('brief.reasoned', true)
+            ->assertJsonPath('brief.text', 'Hôm nay doanh thu đạt 1.515.000 đ, kỳ trước chưa có đơn nên chưa đủ căn cứ nói nguyên nhân.');
+
+        Http::assertSentCount(3);
+        // Lượt chọn bước điều tra vẫn chỉ nhận tín hiệu đã mã hóa. Lượt kết luận mới nhận bảng thật và chỉ được trả lời.
+        $this->assertStringNotContainsString('1515000', $this->sent(1));
+        $this->assertSame(['crm_answer'], $this->tools(2));
+        $payload = $this->payload(2);
+        $this->assertSame(0, $payload['reads_left']);
+        $this->assertSame('complete', $payload['investigation']['stop']);
+        $this->assertSame(['T1', 'crm_investigate'], [$payload['results'][0]['id'], $payload['results'][0]['tool']]);
+        $this->assertStringContainsString('1515000', $this->sent(2));
+        $this->assertStringContainsString('investigation, nếu có', Http::recorded()[2][0]->data()['messages'][0]['content']);
+        foreach (['context', 'eyJ', '_evidence', 'stall_id'] as $private) {
+            $this->assertStringNotContainsString($private, $this->sent(2));
+        }
+
+        // Lượt kết luận hỏng thì vẫn có các bảng và lời tóm tắt của CRM như trước.
+        $this->reply('crm_investigate', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today']);
+        $this->reply('finish', []);
+        $this->responses->pushStatus(500)->pushStatus(500);
+        $this->postJson(self::ASK, ['question' => 'Vì sao doanh thu hôm nay thay đổi?'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'batch')->assertJsonMissingPath('brief.reasoned');
+    }
+
+    public function test_a_forecast_is_read_by_the_ai_and_can_follow_another_table(): void
+    {
+        $this->sell();
+        $this->reply('crm_outlook', ['topic' => 'revenue', 'window' => 'tomorrow']);
+        $this->reply('crm_answer', ['text' => 'Mình chưa đủ ngày đã chốt để ước tính doanh thu ngày mai.']);
+        $this->postJson(self::ASK, ['question' => 'Ngày mai bán được khoảng bao nhiêu?'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'lookup')->assertJsonPath('resource', 'crm_outlook')->assertJsonPath('brief.reasoned', true);
+        $table = $this->payload(1)['results'][0];
+        $this->assertSame(['crm_outlook', 'crm_outlook'], [$table['tool'], $table['resource']]);
+        $this->assertStringContainsString('cần ít nhất 7 ngày', $table['message']);
+        $this->assertContains('crm_outlook', $this->tools(1));
+        $this->assertNotContains('crm_schedule', $this->tools(1));
+        $this->assertStringContainsString('resource=crm_outlook', Http::recorded()[1][0]->data()['messages'][0]['content']);
+
+        // Ở vòng sau AI được gọi dự báo để bổ sung cho bảng vừa đọc.
+        $this->reply('sales_summary', self::TODAY);
+        $this->reply('crm_outlook', ['topic' => 'stock', 'horizon' => 7]);
+        $this->reply('crm_answer', ['text' => 'Hôm nay bán 1.515.000 đ. Chưa đủ ngày đã chốt để ước tính tồn cuối kỳ.']);
+        $this->postJson(self::ASK, ['question' => 'Hôm nay bán sao, tuần tới có thiếu hàng không?'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'batch')->assertJsonCount(2, 'results')->assertJsonPath('results.1.resource', 'crm_outlook')
+            ->assertJsonPath('brief.reasoned', true);
+        $this->assertSame(['sales_summary', 'crm_outlook'], array_column($this->payload(4)['results'], 'tool'));
+    }
+
+    public function test_a_scheduled_digest_gets_an_ai_insight_written_only_from_its_own_lines(): void
+    {
+        $this->at('2026-12-08 13:42');
+        $this->sell();
+        $item = new MamSchedule;
+        $item->user_id = $this->admin->id;
+        $item->version = 1;
+        $item->enabled = true;
+        $item->fingerprint = 'digest-test';
+        $item->options = ['frequency' => 'daily', 'weekday' => 1, 'time' => '07:00', 'mode' => 'digest', 'stall_id' => null, 'scope' => 'Tất cả vựa',
+            'sections' => ['sales', 'debts'], 'drop' => 20, 'expense' => 10, 'debt' => 5000000, 'history' => false, 'recipients' => []];
+        $item->save();
+        $latest = fn () => $this->getJson('/reports/assistant/schedules')->assertOk()->json('items.0.latest');
+
+        $this->at('2026-12-09 08:00');
+        $this->reply('crm_answer', ['text' => 'Hôm qua có 1 đơn với doanh thu 1.515.000 đ. Bạn nên xem các khách còn nợ trước.']);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $digest = $latest();
+        $this->assertSame('Hôm qua có 1 đơn với doanh thu 1.515.000 đ. Bạn nên xem các khách còn nợ trước.', $digest['insight']);
+        $this->assertStringContainsString('1.515.000', $digest['lines'][0]);
+        $this->assertDatabaseCount('notifications', 1);
+
+        Http::assertSentCount(1);
+        $request = Http::recorded()[0][0]->data();
+        // Chỉ có công cụ trả lời, không có lịch sử trò chuyện, và chỉ đúng bản tin CRM đã dựng được gửi đi.
+        $this->assertSame(['crm_answer'], $this->tools(0));
+        $this->assertCount(2, $request['messages']);
+        $this->assertStringContainsString('Bản tin định kỳ', $request['messages'][0]['content']);
+        $source = $this->payload(0)['results'][0];
+        $this->assertSame('crm_digest', $source['tool']);
+        $this->assertSame($digest['lines'], $source['lines']);
+        $this->assertSame(['Doanh thu', 'Công nợ'], $source['sections']);
+        $this->assertStringNotContainsString('Út Mười', $this->sent(0));
+        // Lời nhận định nằm trong cột đã mã hóa.
+        $this->assertStringNotContainsString('Bạn nên xem', DB::table('mam_schedules')->value('latest'));
+        // Gắn lời nhận định không làm lịch bị coi là vừa sửa.
+        $this->assertSame('2026-12-09 08:00', MarketTime::local($item->fresh()->updated_at)->format('Y-m-d H:i'));
+
+        // Có con số không nằm trong bản tin thì bỏ cả lời nhận định, bản tin vẫn được gửi.
+        $this->at('2026-12-10 08:00');
+        $this->reply('crm_answer', ['text' => 'Cả tuần ước đạt 9.999.000 đ.']);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertArrayNotHasKey('insight', $latest());
+        $this->assertDatabaseCount('notifications', 2);
+
+        // Dịch vụ AI lỗi cũng không cản bản tin.
+        $this->at('2026-12-11 08:00');
+        $this->responses->pushStatus(500);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertArrayNotHasKey('insight', $latest());
+        $this->assertDatabaseCount('notifications', 3);
+        Http::assertSentCount(3);
+
+        // Tắt công tắc thì không có lượt gọi AI nào.
+        config(['market.mam_digest_ai' => false]);
+        $this->at('2026-12-12 08:00');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 4);
+        Http::assertSentCount(3);
+    }
+
+    public function test_the_ai_is_told_the_real_names_and_gets_a_second_try_when_a_name_does_not_match(): void
+    {
+        $this->makeProduct('Cà chua (bi)', 'kg', ['Ký' => ['kg', 1]]);
+        $system = fn (int $i): string => Http::recorded()[$i][0]->data()['messages'][0]['content'];
+
+        // Người dùng gọi khách theo kiểu không khớp tên nào. AI được xem các tên gần giống rồi tự tra lại, không bắt gõ lại.
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'bà Mười bán cơm']);
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'Quán cơm Út Mười']);
+        $this->reply('crm_answer', ['text' => 'Quán cơm Út Mười còn nợ 18.400.000 đ.']);
+        $this->postJson(self::ASK, ['question' => 'bà mười bán cơm còn nợ nhiêu'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'report')->assertJsonPath('summary.debt_balance', 18400000)
+            ->assertJsonPath('brief.text', 'Quán cơm Út Mười còn nợ 18.400.000 đ.');
+        Http::assertSentCount(3);
+        // Lượt chọn công cụ biết tên hàng và vựa thật.
+        $this->assertStringContainsString('Mặt hàng đang bán: ', $system(0));
+        $this->assertStringContainsString('Cà chua (bi)', $system(0));
+        $this->assertStringContainsString('Su su', $system(0));
+        $this->assertStringContainsString('Vựa người dùng được xem: A1 (', $system(0));
+        $this->assertStringNotContainsString('Út Mười', $system(0));
+        $missed = $this->payload(1)['results'][0];
+        $this->assertStringContainsString('Mình chưa thấy khách nào có tên gần với', $missed['error']);
+        $this->assertContains('Quán cơm Út Mười · A1', $missed['candidates']);
+        $this->assertSame(2, $this->payload(1)['reads_left']);
+        $this->assertStringContainsString('error kèm candidates', $system(1));
+        $this->assertSame(['T1', 'T2'], array_column($this->payload(2)['results'], 'id'));
+
+        // AI không tìm ra tên nào hợp: trả lời bằng lời, không có bảng.
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'Tèo']);
+        $this->reply('crm_answer', ['text' => 'Mình chưa thấy khách nào tên Tèo trong phạm vi bạn được xem.']);
+        $this->postJson(self::ASK, ['question' => 'Tèo nợ bao nhiêu'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'chat')->assertJsonPath('message', 'Mình chưa thấy khách nào tên Tèo trong phạm vi bạn được xem.')
+            ->assertJsonMissingPath('miss');
+        $this->assertArrayNotHasKey('candidates', $this->payload(4)['results'][0]);
+
+        // Lượt dò lại hỏng thì vẫn hỏi lại người dùng như trước.
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'Tèo']);
+        $this->responses->pushStatus(500);
+        $this->postJson(self::ASK, ['question' => 'Tèo nợ bao nhiêu'], self::HEADERS)->assertUnprocessable()
+            ->assertJsonPath('errors.question.0', 'Mình chưa thấy khách nào có tên gần với “teo” trong phạm vi bạn được xem. Bạn kiểm tra lại tên hoặc mã vựa nhé.');
+
+        // Lượt tra lại bị CRM từ chối (thiếu mode): AI còn một lượt chỉ để trả lời bằng các tên gần giống đã xem.
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'bà Mười bán cơm']);
+        $this->reply('customer_debt', ['customer' => 'Quán cơm Út Mười']);
+        $this->reply('crm_answer', ['text' => 'Ý bạn là Quán cơm Út Mười ở A1 phải không?']);
+        $this->postJson(self::ASK, ['question' => 'bà mười bán cơm còn nợ nhiêu'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'chat')->assertJsonPath('message', 'Ý bạn là Quán cơm Út Mười ở A1 phải không?');
+        $last = count(Http::recorded()) - 1;
+        $this->assertSame(['crm_answer'], $this->tools($last));
+        $this->assertSame(0, $this->payload($last)['reads_left']);
+
+        // Cả lượt đó cũng hỏng thì CRM tự nêu tên gần giống, người dùng chỉ việc chọn.
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'bà Mười bán cơm']);
+        $this->responses->pushStatus(500);
+        $this->postJson(self::ASK, ['question' => 'bà mười bán cơm còn nợ nhiêu'], self::HEADERS)->assertUnprocessable()
+            ->assertJsonPath('errors.question.0', 'Mình chưa thấy khách nào có tên gần với “ba muoi ban com” trong phạm vi bạn được xem. Có thể bạn muốn nói: Quán cơm Út Mười · A1. Bạn nhắn lại đúng tên giúp mình nhé.');
+
+        // AI gửi lại nguyên nhãn trong danh mục và trong danh sách tên gần giống: "A1 (Sạp A1)", "Tên · A1".
+        $this->reply('current_stock', ['mode' => 'new', 'product' => 'Su su', 'stall' => 'A1 (Sạp A1)']);
+        $this->reply('crm_answer', ['text' => 'Su su ở A1 còn hàng.']);
+        $this->postJson(self::ASK, ['question' => 'su su ở a1 còn bao nhiêu'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'report')->assertJsonPath('scope', 'Vựa A1')->assertJsonPath('sections.0.rows.0.label', 'Su su');
+        $this->reply('customer_debt', ['mode' => 'new', 'customer' => 'Quán cơm Út Mười · A1']);
+        $this->reply('crm_answer', ['text' => 'Quán cơm Út Mười còn nợ 18.400.000 đ.']);
+        $this->postJson(self::ASK, ['question' => 'quán cơm út mười nợ bao nhiêu'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'report')->assertJsonPath('scope', 'Vựa A1')->assertJsonPath('summary.debt_balance', 18400000);
+        $this->assertStringContainsString('Tham số stall chỉ gửi mã vựa, ví dụ “A1”', $system(count(Http::recorded()) - 2));
+
+        // Gọi tên loại, thiếu từ ở giữa: CRM tự nhận ra. Hàng có trong danh mục mà chưa nhập thì trả lời tồn 0.
+        $this->reply('current_stock', ['mode' => 'new', 'product' => 'cà bi']);
+        $this->reply('crm_answer', ['text' => 'Cà chua (bi) hiện chưa có hàng tồn.']);
+        $this->postJson(self::ASK, ['question' => 'cà bi còn không'], self::HEADERS)->assertOk()
+            ->assertJsonPath('kind', 'report')->assertJsonPath('sections.0.rows.0.label', 'Cà chua (bi)')->assertJsonPath('sections.0.rows.0.stock_qty', 0);
+
+        // Người chỉ xem Sạp A2 chỉ được biết vựa của mình.
+        $this->signIn($this->makeWholesale('viewer', [$this->stallB]));
+        $this->reply('sales_summary', self::TODAY);
+        $this->reply('crm_answer', ['text' => 'Hôm nay Sạp A2 chưa có doanh thu.']);
+        $this->postJson(self::ASK, ['question' => 'Hôm nay bán sao?'], self::HEADERS)->assertOk();
+        $last = count(Http::recorded()) - 2;
+        $this->assertStringContainsString('Vựa người dùng được xem: A2 (', $system($last));
+        $this->assertStringNotContainsString('A1 (', $system($last));
+
+        // Tắt công tắc đọc số thật thì không gửi tên nào.
+        config(['market.mam_reason' => false]);
+        $this->reply('sales_summary', self::TODAY);
+        $this->postJson(self::ASK, ['question' => 'Hôm nay bán sao?'])->assertOk();
+        $this->assertStringNotContainsString('Danh mục thật', $system(count(Http::recorded()) - 1));
+    }
+
     public function test_the_answer_is_remembered_for_the_next_question(): void
     {
         $this->sell();
@@ -275,10 +487,10 @@ class MamReasoningTest extends CrmWebTestCase
         Http::assertSentCount(3);
         $this->assertSame(['write_brief'], $this->tools(2));
 
-        // AI gọi một công cụ ngoài danh sách ở lượt đọc kết quả thì không có gì được chạy.
+        // AI gọi một công cụ ngoài danh sách ở lượt đọc kết quả thì không có gì được chạy. CRM cho thêm một lượt chỉ để trả lời.
         $this->reply('sales_summary', self::TODAY);
         $this->reply('crm_operation', ['operation' => 'sale_create']);
-        $this->responses->pushStatus(500);
+        $this->responses->pushStatus(500)->pushStatus(500);
         $this->postJson(self::ASK, ['question' => 'Hôm nay bán được bao nhiêu?'], self::HEADERS)->assertOk()
             ->assertJsonPath('kind', 'report')->assertJsonPath('brief.source', 'crm');
     }

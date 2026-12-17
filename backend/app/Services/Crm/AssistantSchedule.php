@@ -239,18 +239,18 @@ final class AssistantSchedule
             return false;
         }
 
-        return DB::transaction(function () use ($candidate) {
+        $done = DB::transaction(function () use ($candidate) {
             $owner = User::query()->lockForUpdate()->find($candidate->user_id);
             if (! $owner || ! $owner->isOwner() || ! $owner->is_active || ! CrmAccess::canView($owner, 'reports_stall')) {
-                return false;
+                return null;
             }
             $item = MamSchedule::query()->where('user_id', $owner->id)->lockForUpdate()->find($candidate->id);
             if (! $item || ! self::due($item)) {
-                return false;
+                return null;
             }
             $options = $item->options;
             if ($options['stall_id'] && ! CrmAccess::scope(Stall::query(), $owner, 'id')->whereKey($options['stall_id'])->where('is_active', true)->exists()) {
-                return false;
+                return null;
             }
             $now = MarketTime::now();
             $summary = app(MamDigest::class)->make($owner, $options, $now);
@@ -267,7 +267,17 @@ final class AssistantSchedule
                 }
             }
 
-            return $notify;
+            return [$notify, $owner->id];
         });
+        if ($done === null) {
+            return false;
+        }
+        [$notify, $ownerId] = $done;
+        if ($notify) {
+            // Giao dịch và các khóa đã đóng trước khi chờ AI. Lời nhận định được gắn vào bản tin vừa lưu.
+            MamDigestInsight::attach($candidate->id, $ownerId);
+        }
+
+        return $notify;
     }
 }

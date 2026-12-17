@@ -12,6 +12,7 @@ use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantSchedule;
+use App\Services\Crm\MamDigestInsight;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
 use Composer\InstalledVersions;
@@ -50,6 +51,9 @@ final class CheckMam extends Command
         $this->line(AssistantReasoning::enabled()
             ? 'Đọc kết quả thật đang bật. AI nhận tên và số liệu trong quyền người hỏi, tra tiếp tối đa '.AssistantReasoning::READ_ROUNDS.' vòng rồi tự viết câu trả lời. Tắt bằng MARKET_MAM_REASON=false.'
             : 'Đọc kết quả thật đang tắt. AI không nhận tên và số liệu trong bảng.');
+        if (MamDigestInsight::enabled()) {
+            $this->line('Bản tin định kỳ có thêm lời nhận định AI viết từ các dòng CRM đã tính, một lượt gọi AI cho mỗi bản tin được gửi. Tắt bằng MARKET_MAM_DIGEST_AI=false.');
+        }
         if (! config('app.key')) {
             $this->error('Cần khôi phục APP_KEY gốc của CRM.');
 

@@ -136,3 +136,5 @@ Phiếu này có những mặt hàng nào?|current_record||receipt
 Ca này thu được bao nhiêu rồi?|current_record||shift
 Thu của khách đó 500 nghìn tiền mặt|crm_operation|operation=collection_create fields.amount=500000 query~=lan|after_debt
 Soạn tin nhắn nhắc khách này trả nợ giúp mình|crm_reply|topic=crm_draft|after_debt
+có bao nhiêu loại susu|crm_lookup|resource=products query~=su
+Trong CRM có những sản phẩm nào?|crm_lookup|resource=products
