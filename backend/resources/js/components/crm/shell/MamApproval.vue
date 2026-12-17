@@ -14,7 +14,16 @@ const emit = defineEmits<{
 }>();
 const pending = ref(false),
     error = ref('');
-const preview = ref<{ token: string; summary: string[] }>();
+const preview = ref<{
+    token: string;
+    summary: string[];
+    sample?: {
+        title: string;
+        lines: string[];
+        alerts: string[];
+        as_of: string;
+    };
+}>();
 const top = ref<HTMLElement>();
 async function submit() {
     if (pending.value) return;
@@ -66,6 +75,28 @@ function back() {
             >
                 {{ line }}
             </p>
+            <div
+                v-if="preview.sample"
+                class="space-y-1.5 rounded-lg border border-border bg-card p-3 text-[13px]"
+            >
+                <p class="font-semibold">
+                    Bản tin mẫu · {{ preview.sample.as_of }}
+                </p>
+                <p class="text-xs text-ink-3">{{ preview.sample.title }}</p>
+                <p v-for="line in preview.sample.lines" :key="line">
+                    {{ line }}
+                </p>
+                <p
+                    class="font-semibold text-amber-800"
+                    v-for="line in preview.sample.alerts"
+                    :key="line"
+                >
+                    {{ line }}
+                </p>
+                <p class="pt-1 text-xs text-ink-3">
+                    Số liệu được tính lại lúc chạy. Chưa gửi thông báo.
+                </p>
+            </div>
             <p class="text-xs text-ink-3">Bản xem trước có hiệu lực 10 phút.</p>
         </div>
         <fieldset v-else class="min-w-0 space-y-3" :disabled="pending">

@@ -6,6 +6,7 @@ use App\Ai\MamUnavailable;
 use App\Ai\Tools\CrmTool;
 use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantTools;
+use App\Services\Crm\MamUsage;
 use App\Services\Crm\ReportTools;
 use Closure;
 use Laravel\Ai\Gateway\StepResponse;
@@ -38,6 +39,7 @@ final class MamPlan
         }
 
         return $next($step)->then(function (StepResponse $response) {
+            MamUsage::current()?->observe($response->usage);
             $this->expected = count($response->toolCalls);
             $limit = isset($this->definitions['crm_read_plan']) ? AssistantAgentTools::MAX_READS : 1;
             if ($response->finishReason !== FinishReason::ToolCalls || $this->expected < 1 || $this->expected > $limit) {

@@ -74,6 +74,9 @@ final class WebPush
     {
         $id = fn (string $key): ?int => is_numeric($data[$key] ?? null) && (int) $data[$key] > 0 ? (int) $data[$key] : null;
 
+        if ($kind === 'mam.digest' && $id('schedule_id') !== null) {
+            return '/?mam_schedule='.$id('schedule_id');
+        }
         if ($id('receipt_id') !== null) {
             return '/receipts/'.$id('receipt_id');
         }

@@ -64,7 +64,7 @@ final class SkillRegistry
         if (! $names || count($names) > 3 || array_diff($names, array_keys(self::available($user)))) {
             ReportTools::invalid();
         }
-        $selected = ['crm_guide','crm_lookup', 'current_record', 'crm_reply', 'open_crm', 'crm_analyze', 'crm_investigate',
+        $selected = ['crm_schedule','crm_guide','crm_lookup', 'current_record', 'crm_reply', 'open_crm', 'crm_analyze', 'crm_investigate',
             'query_analytics', 'crm_operation', 'crm_memory'];
         $rules = ['Hướng dẫn nghiệp vụ CRM phiên bản '.self::VERSION.'.'];
         foreach ($names as $key) {

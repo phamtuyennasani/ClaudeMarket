@@ -11,8 +11,11 @@ use App\Services\Crm\Analytics\MamWorkbook;
 use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\StallReportService;
+use App\Services\SaleService;
 use App\Support\MarketTime;
+use App\Support\Push\WebPush;
 use Illuminate\Http\Client\ResponseSequence;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -436,5 +439,143 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->signIn($this->makeWholesale('viewer', [$this->stall], ['shifts' => 0]));
         $this->reply(['query' => 'kiểm kê chốt ca thay vựa'], 'crm_guide');
         $this->postJson(self::ASK, ['question' => 'Hướng dẫn chốt ca thay'])->assertOk()->assertJsonCount(0, 'references');
+    }
+
+    private const PANEL = '/reports/assistant/schedules';
+
+    private const DAILY = ['mode' => 'digest', 'time' => '07:00', 'weekday' => 1, 'frequency' => 'daily', 'enabled' => true,
+        'sections' => ['sales', 'debts', 'shifts', 'receipts', 'expenses'], 'drop' => 20, 'expense' => 10, 'debt' => 5000000];
+
+    public function test_schedule_needs_exact_approval_and_notifies_only_owner_once_with_current_data(): void
+    {
+        $this->at('2026-12-08 13:42');
+        $this->reply(['intent' => 'draft', 'time' => '07:00', 'stall' => 'A1', 'sections' => ['sales', 'debts']], 'crm_schedule');
+        $this->postJson(self::ASK, ['question' => 'Mỗi sáng báo tôi doanh thu và công nợ A1'], self::SAVE)
+            ->assertOk()->assertJsonPath('kind', 'schedule')->assertJsonPath('draft.stall_id', $this->stall->id)->assertJsonMissingPath('thread');
+        $values = self::DAILY + ['stall_id' => $this->stall->id];
+        $token = $this->postJson('/reports/assistant/review', ['tool' => 'mam_schedule', 'values' => $values, 'nonce' => (string) Str::uuid()])
+            ->assertOk()->assertJsonPath('sample.as_of', '13:42 08/12/2026')->json('token');
+        $this->assertDatabaseCount('mam_schedules', 0);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->approve($token)->assertOk();
+        $this->approve($token)->assertUnprocessable();
+        $this->assertDatabaseCount('mam_schedules', 1);
+        $this->sell();
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 0);
+        $this->at('2026-12-09 06:59');
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('running', false);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->at('2026-12-09 07:00');
+        $this->assertSame(0, Artisan::call('mam:deliver', ['--dry-run' => true]));
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('running', true);
+        $this->assertDatabaseCount('notifications', 0);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('running', true);
+        $this->at('2026-12-09 08:00');
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('running', false);
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $notification = $this->admin->notifications()->sole();
+        $this->assertSame('mam.digest', $notification->data['kind']);
+        $this->assertStringNotContainsString('1.515.000', $notification->data['body']);
+        $this->assertDatabaseCount('notifications', 1);
+        $data = $this->getJson(self::PANEL)->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.latest.notified', true)->json('items.0');
+        $this->assertStringContainsString('1.515.000', $data['latest']['lines'][0]);
+        $this->assertStringContainsString('A1', $data['latest']['title']);
+        $this->assertSame('/?mam_schedule='.$data['id'], WebPush::target('mam.digest', $notification->data['data']));
+        $this->assertStringNotContainsString('1.515.000', DB::table('mam_schedules')->value('latest'));
+        $disable = $this->preparePolicy(['id' => $data['id'], 'version' => 1, 'enabled' => false] + $values, 'mam_schedule');
+        $stale = $this->preparePolicy(['id' => $data['id'], 'version' => 1, 'remove' => true], 'mam_schedule');
+        $this->approve($disable)->assertOk();
+        $this->approve($stale)->assertUnprocessable();
+        $this->at('2026-12-10 08:05');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 1);
+        $delete = $this->preparePolicy(['id' => $data['id'], 'version' => 2, 'remove' => true], 'mam_schedule');
+        $this->approve($delete)->assertOk();
+        $this->assertDatabaseCount('mam_schedules', 0);
+        Http::assertSentCount(1);
+    }
+
+    public function test_revenue_alert_needs_closed_periods_and_expenses_include_the_exact_threshold(): void
+    {
+        $this->sell();
+        $this->at('2026-12-09 09:00');
+        $this->closeShift($this->stall);
+        app(SaleService::class)->create($this->stall, $this->staff, [
+            'cash_given' => 360000, 'customer_id' => $this->customer->id,
+            'lines' => [['lot_id' => $this->lots['Bắp cải']->id, 'quantity' => 30, 'unit_price' => 12000]],
+        ]);
+        $this->at('2026-12-10 09:00');
+        $values = ['mode' => 'alerts', 'sections' => ['sales', 'expenses'], 'stall_id' => $this->stall->id] + self::DAILY;
+        $preview = fn () => $this->postJson('/reports/assistant/review', ['tool' => 'mam_schedule', 'values' => $values, 'nonce' => (string) Str::uuid()])->assertOk();
+        $preview()->assertJsonCount(0, 'sample.alerts');
+        $this->closeShift($this->stall, [['kind' => 'loading', 'amount' => 36000]]);
+        $preview()->assertJsonPath('sample.alerts.0', 'Doanh thu giảm 76,2% so với ngày liền trước.')
+            ->assertJsonPath('sample.alerts.1', 'Chi phí bằng 10,0% doanh thu.');
+        $this->assertDatabaseCount('mam_schedules', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_an_inactive_stall_does_not_send_a_report_and_its_schedule_can_still_be_paused(): void
+    {
+        $values = self::DAILY + ['stall_id' => $this->stall->id];
+        $this->approve($this->preparePolicy($values, 'mam_schedule'))->assertOk();
+        $this->stall->forceFill(['is_active' => false])->save();
+        $this->at('2026-12-09 07:00');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 0);
+        $item = $this->getJson(self::PANEL)->assertOk()->assertJsonPath('items.0.available', false)->json('items.0');
+        $this->approve($this->preparePolicy(['id' => $item['id'], 'version' => 1, 'enabled' => false] + $values, 'mam_schedule'))->assertOk();
+        $this->assertDatabaseHas('mam_schedules', ['id' => $item['id'], 'enabled' => false]);
+    }
+
+    public function test_weekly_alerts_are_scoped_quiet_when_empty_and_stop_after_revocation(): void
+    {
+        $this->at('2026-12-08 13:42');
+        $values = ['frequency' => 'weekly', 'weekday' => 3, 'mode' => 'alerts', 'sections' => ['debts'], 'stall_id' => $this->stallB->id] + self::DAILY;
+        $this->approve($this->preparePolicy($values, 'mam_schedule'))->assertOk();
+        $this->postJson('/reports/assistant/review', ['tool' => 'mam_schedule', 'values' => $values, 'nonce' => (string) Str::uuid()])->assertUnprocessable();
+        $this->at('2026-12-09 08:00');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('items.0.latest.notified', false)->assertJsonCount(0, 'items.0.latest.alerts')
+            ->assertJsonPath('items.0.latest.source', route('crm.customers.index', ['stall_id' => $this->stallB->id, 'owing' => 1, 'include_inactive' => 1], false));
+        $this->assertDatabaseCount('notifications', 0);
+        $this->makeCustomer($this->stallB, 'Khách kiểm thử', null, 6000000);
+        $this->at('2026-12-10 09:30');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 0);
+        $this->at('2026-12-16 09:30');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('items.0.latest.notified', true)->assertJsonPath('items.0.latest.alerts.0', '1 khách nợ từ 5.000.000 đ.');
+        $this->assertDatabaseCount('notifications', 1);
+        $staff = $this->makeWholesale('viewer', [$this->stallB]);
+        $this->signIn($staff);
+        $this->getJson(self::PANEL)->assertForbidden();
+        $this->postJson('/reports/assistant/review', ['tool' => 'mam_schedule', 'values' => $values, 'nonce' => (string) Str::uuid()])->assertForbidden();
+        $this->admin->forceFill(['is_active' => false])->save();
+        $this->at('2026-12-23 09:00');
+        $this->assertSame(0, Artisan::call('mam:deliver'));
+        $this->assertDatabaseCount('notifications', 1);
+        Http::assertNothingSent();
+    }
+
+    public function test_dashboard_collects_only_usage_and_distinguishes_missing_tokens_from_free_requests(): void
+    {
+        config(['market.mam_input_rate' => 20000, 'market.mam_output_rate' => 80000]);
+        $this->responses->push(['usage' => ['prompt_tokens' => 150, 'completion_tokens' => 25, 'total_tokens' => 175],
+            'choices' => [['message' => ['tool_calls' => [['id' => 'test', 'type' => 'function', 'function' => ['name' => 'query_analytics', 'arguments' => json_encode(self::OPEN)]]]]]]]);
+        $this->postJson(self::ASK, ['question' => 'Tin nhắn riêng về ca'])->assertOk();
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('usage.questions', 1)->assertJsonPath('usage.calls', 1)
+            ->assertJsonPath('usage.tokens', 175)->assertJsonPath('usage.estimate', 5)->assertJsonPath('usage.tools.0.tool', 'query_analytics');
+        $this->assertStringNotContainsString('Tin nhắn riêng', json_encode(DB::table('mam_usage')->get(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $this->reply(self::OPEN);
+        $this->postJson(self::ASK, ['question' => 'Ca mở'])->assertOk();
+        $this->getJson(self::PANEL)->assertOk()->assertJsonPath('usage.estimate', null)->assertJsonPath('usage.metered', 1);
+        config(['market.mam_usage' => false, 'market.mam_schedules' => false]);
+        $this->getJson(self::PANEL)->assertForbidden();
+        $this->reply(self::OPEN);
+        $this->postJson(self::ASK, ['question' => 'Ca mở'])->assertOk();
+        $this->assertDatabaseCount('mam_usage', 2);
     }
 }

@@ -222,6 +222,7 @@ final class OpenAiToolClient
         if ($config['key'] === '' || $config['model'] === '') {
             throw new MamUnavailable('Chủ CRM cần kết nối dịch vụ AI trong Cài đặt trước khi tra cứu.', 503);
         }
+        MamUsage::current()?->start();
         $plan = new MamPlan($tools);
         $agent = new Mam($instruction ?? AssistantVoice::prompt($tools, $context, $history !== []), $plan, $history);
         // Mỗi lượt dùng cấu hình riêng, kể cả khi thử khóa chưa lưu. Không để lại khóa trong bộ nhớ đệm của SDK.
@@ -249,6 +250,11 @@ final class OpenAiToolClient
             throw new MamUnavailable;
         }
 
-        return $plan->result();
+        $result = $plan->result();
+        if ($result[0] !== 'load_skills') {
+            MamUsage::current()?->selected($result[0]);
+        }
+
+        return $result;
     }
 }

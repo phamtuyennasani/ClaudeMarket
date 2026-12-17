@@ -17,6 +17,7 @@ export type NotificationItem = {
     title: string;
     body: string;
     data: {
+        schedule_id?: number;
         stall_id?: number;
         receipt_id?: number;
         shift_id?: number;
@@ -29,6 +30,7 @@ export type NotificationItem = {
 
 /** Nhóm của thông báo, dùng để ghi dòng "Hôm nay 09:00 · Ca và chốt ca". */
 export function notificationGroup(item: NotificationItem): string {
+    if (item.kind === 'mam.digest') return 'Bản tin Mầm';
     if (item.kind.startsWith('shift.')) {
         return 'Ca và chốt ca';
     }
@@ -78,6 +80,8 @@ export function notificationLook(item: NotificationItem): {
 
 /** Đường dẫn của chứng từ mà thông báo nhắc tới; không có thì về trang Thông báo. */
 export function notificationTarget(item: NotificationItem): string {
+    if (item.kind === 'mam.digest' && item.data.schedule_id)
+        return '/?mam_schedule=' + item.data.schedule_id;
     if (item.data.receipt_id) {
         return `/receipts/${item.data.receipt_id}`;
     }

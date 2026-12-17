@@ -1,6 +1,22 @@
-# Mầm 4.3 trong CRM
+# Mầm 4.4 trong CRM
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
+
+## Mầm 4.4 · Bản tin và cảnh báo
+
+Chủ CRM có thể hỏi “Mỗi sáng lúc 7 giờ báo doanh thu hôm qua của vựa A1 và nhắc khi khách nợ từ 5 triệu” hoặc mở **Công cụ → Bản tin và cảnh báo**. Chọn giờ theo múi giờ của chợ, hằng ngày hoặc một thứ trong tuần, phạm vi vựa và nội dung. **Xem lại** hiển thị người nhận, điều kiện và bản tin mẫu khi bật lịch. Tạo, sửa, bật, tạm dừng hoặc xóa đều cần chủ CRM xác nhận trong 10 phút. Mặc định chưa có lịch. Mỗi chủ CRM có tối đa 12 lịch.
+
+- **Bản tin định kỳ** gửi cả khi không có cảnh báo. **Chỉ cảnh báo** gửi khi có ít nhất một điều kiện trong các mục đã chọn. Lịch chạy sau khi chủ CRM duyệt, sớm nhất vào giờ hẹn tiếp theo. Mỗi lịch chỉ gửi một lần trong ngày đến hạn. Nếu máy chủ chạy trễ, CRM có thể gửi bù trong cùng ngày.
+- [Bộ lập báo cáo](../app/Services/Crm/MamDigest.php) lấy doanh thu, tiền thu và chi trong ca theo ngày bán hôm qua hoặc bảy ngày đến hết hôm qua. So sánh khi hai kỳ có ca, các ca đều đã chốt và doanh thu kỳ trước dương. Cảnh báo mặc định khi giảm từ 20%, khi chi từ 10% doanh thu hoặc khi có chi nhưng doanh thu chưa dương. Có hao hụt cũng được nhắc. Có thể đổi hai ngưỡng phần trăm.
+- Dư nợ, ca mở và phiếu chờ lấy tại lúc chạy. Mặc định nhắc khi một khách nợ từ 5 triệu đồng, có thể đổi ngưỡng. Các điều kiện khác gồm đảo thu nợ trong kỳ, ca đến hạn, phiếu nhận thiếu chờ xác nhận và quá hạn báo giá. Cảnh báo dựa trên điều kiện đã duyệt.
+- [Lệnh gửi](../app/Console/Commands/DeliverMamReports.php) tự đọc lại quyền và số liệu trong CRM, không gọi AI. Chỉ tài khoản chủ đã tạo lịch nhận thông báo chung trong hộp thư và trên thiết bị đã bật thông báo. Mở thông báo để xem bản tin gần nhất của lịch. Cấu hình lịch và bản tin gần nhất được mã hóa bằng `APP_KEY`. Nếu tài khoản mất quyền hoặc vựa đã chọn ngừng hoạt động, lịch được bỏ qua.
+- Mở **Hoạt động của Mầm** để xem thống kê lượt hỏi toàn CRM trong 30 ngày, gồm các câu hỏi ở chế độ riêng tư. [Bộ đo](../app/Services/Crm/MamUsage.php) ghi ngày, công cụ, số lượt gọi AI, lỗi, thời gian, token và ước tính phí khi đủ dữ liệu. Không ghi tài khoản, nội dung hay kết quả. Nếu nhà cung cấp tính theo triệu token, đặt `MAM_INPUT_VND_PER_MILLION` và `MAM_OUTPUT_VND_PER_MILLION` bằng đơn giá VND tương ứng. Phí ước tính dùng đơn giá tại lúc hỏi. CRM không hiển thị tổng phí khi thiếu đơn giá hoặc số token. Scheduler dọn số liệu cũ lúc 02:50 giờ chợ.
+
+### Khi nâng cấp hoặc đổi VPS
+
+Giữ `APP_KEY`, cơ sở dữ liệu và tệp cấu hình AI như hướng dẫn bên dưới. Chạy `php artisan migrate --force` trong thư mục Laravel. Nếu phân quyền đọc theo bảng, cấp thêm SELECT cho `mam_documents`, `mam_schedules` và `mam_usage`. Dùng một lịch hệ thống gọi `php artisan schedule:run` mỗi phút tại thư mục Laravel bằng tài khoản chạy ứng dụng. Nếu CRM đã chạy Scheduler thì dùng lại. CLI và web cần dùng chung cache để hiển thị đúng trạng thái lịch.
+
+Chạy `php artisan mam:check` và `php artisan mam:deliver --dry-run` để kiểm tra. Chạy thử chỉ đếm lịch đến hạn. Nếu đã bật lịch nhưng không ghi nhận lần chạy thành công trong 5 phút, màn hình quản lý lịch nhắc kiểm tra máy chủ. Có thể tắt lịch bằng `MARKET_MAM_SCHEDULES=false` hoặc tắt thống kê bằng `MARKET_MAM_USAGE=false`. Dựng lại `php artisan config:cache` sau khi thay đổi.
 
 ## Mầm 4.3 · Tài liệu có dẫn nguồn
 

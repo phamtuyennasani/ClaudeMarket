@@ -36,6 +36,11 @@ final class AssistantActions
             $review['learning'] = array_column($data['learning'] ?? [], 'description');
         }
 
+        if ($tool === 'mam_schedule' && ! empty($data['enabled'])) {
+            $review['sample'] = AssistantReadSession::run($user, ['schedule_preview'],
+                static fn (User $actor) => app(MamDigest::class)->make($actor, $data['options'], \App\Support\MarketTime::now()));
+        }
+
         return $review;
     }
 
@@ -67,8 +72,12 @@ final class AssistantActions
             if (! hash_equals($state['digest'], self::digest([$data, $summary, $versions]))) {
                 self::invalid('Dữ liệu hoặc người nhận đã thay đổi. Bạn kiểm tra lại bản xem trước nhé.');
             }
-            if (in_array($tool,['business_memory','mam_document'],true)) {
-                $result = $tool==='mam_document'?AssistantKnowledge::save($actor,$data):AssistantBusinessMemory::save($actor, $data);
+            if (in_array($tool, ['business_memory', 'mam_document', 'mam_schedule'], true)) {
+                $result = match ($tool) {
+                    'mam_schedule' => AssistantSchedule::save($actor, $data),
+                    'mam_document' => AssistantKnowledge::save($actor, $data),
+                    default => AssistantBusinessMemory::save($actor, $data),
+                };
                 $key->update(['response_status' => 200, 'response_body' => json_encode(['tool' => $tool], JSON_THROW_ON_ERROR)]);
 
                 return $result;
@@ -134,6 +143,9 @@ final class AssistantActions
     private function prepare(User $user, string $tool, array $values, bool $lock): array
     {
         AssistantTools::authorize($user, $tool);
+        if ($tool === 'mam_schedule') {
+            return AssistantSchedule::prepare($user, $values, $lock);
+        }
         if ($tool==='mam_document') {
             return AssistantKnowledge::prepare($user,$values,$lock);
         }

@@ -130,8 +130,13 @@ async function submit(mode: 'test' | 'save' | 'disconnect') {
                     >Để viết nhận xét, AI nhận thêm số liệu chọn lọc từ tối đa 4
                     dòng mỗi bảng, như doanh thu, lượng bán, tồn và dư nợ. CRM
                     thay tên khách, nhà cung cấp, mặt hàng và vựa bằng mã tạm.
-                    Khi tra hướng dẫn nghiệp vụ hoặc viết nhận xét, Mầm có thể
-                    gọi AI thêm lượt. </template
+                    Mỗi nhận xét có thể thêm một lượt gọi AI. </template
+                ><template v-if="page.props.auth.features.mam_knowledge"
+                    >Mầm có thể gửi đoạn hướng dẫn chuẩn đi kèm CRM cho AI diễn
+                    giải. Nội dung thư viện bạn thêm được tra cứu tại CRM. </template
+                ><template v-if="page.props.auth.features.mam_schedules"
+                    >Bản tin và cảnh báo đã duyệt chạy tại CRM, không tốn lượt
+                    AI theo lịch. </template
                 ><template v-if="page.props.auth.features.mam_history"
                     >Lịch sử được mã hóa theo tài khoản, giữ 40 lượt gần nhất
                     trong mỗi cuộc trò chuyện trong 90 ngày kể từ lần cập nhật

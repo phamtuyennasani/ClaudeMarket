@@ -3,6 +3,7 @@ import { usePage } from '@inertiajs/vue3';
 import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
+import MamSchedules, { type ScheduleDraft } from './MamSchedules.vue';
 import MamLibrary from './MamLibrary.vue';
 import MamReportPanel, { type Presentation } from './MamReportPanel.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
@@ -77,6 +78,7 @@ type ReadResult = (Lookup | Analysis | ({ kind: 'report' } & SalesAnswer)) & {
 type Turn = {
     at?: string;
     historyError?: boolean;
+    schedule?: ScheduleDraft | null;
     references?: {
         title: string;
         heading: string;
@@ -113,6 +115,12 @@ type Turn = {
     needsPeriod?: boolean;
 };
 const page = usePage();
+const schedules = ref<InstanceType<typeof MamSchedules>>();
+const canSchedule = computed(
+    () =>
+        page.props.auth.features.mam_schedules &&
+        page.props.auth.user?.is_owner,
+);
 const library = ref<InstanceType<typeof MamLibrary>>();
 const historyOpen = ref(false);
 const privateChat = ref(false);
@@ -522,6 +530,21 @@ async function toggle() {
     else trigger.value?.focus({ preventScroll: true });
 }
 
+watch(
+    () => page.url,
+    async (url) => {
+        const key = new URL(url, 'https://crm.invalid').searchParams.get(
+            'mam_schedule',
+        );
+        if (!key || !/^\d+$/.test(key) || !canSchedule.value) return;
+        await nextTick();
+        open.value = true;
+        await nextTick();
+        void schedules.value?.open(null, Number(key));
+    },
+    { immediate: true },
+);
+
 function continueHistory(saved: ReopenedThread) {
     reset();
     thread.value = saved.thread;
@@ -769,6 +792,17 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             turn.value.applied = data.applied;
         if (
             response.ok &&
+            canSchedule.value &&
+            data?.kind === 'schedule' &&
+            data.context
+        ) {
+            context = data.context;
+            turn.value.schedule = data.draft;
+            turn.value.message = data.message;
+            await nextTick();
+            void schedules.value?.open(data.draft);
+        } else if (
+            response.ok &&
             canRemember.value &&
             data?.kind === 'memory' &&
             data.context
@@ -913,7 +947,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.3'
+                                ? ' 4.4'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''
@@ -1578,6 +1612,20 @@ onBeforeUnmount(() => {
                                 </p>
                             </details>
                             <button
+                                v-if="
+                                    turn.schedule !== undefined && canSchedule
+                                "
+                                type="button"
+                                class="mt-2 rounded-lg bg-brand-tint px-3 py-2 font-semibold text-brand-strong"
+                                @click="schedules?.open(turn.schedule)"
+                            >
+                                {{
+                                    turn.schedule
+                                        ? 'Xem lịch đề xuất'
+                                        : 'Xem bản tin và lịch'
+                                }}
+                            </button>
+                            <button
                                 v-if="turn.suggestion"
                                 type="button"
                                 class="mt-2 flex items-center gap-1.5 rounded-lg bg-brand-tint px-2.5 py-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft disabled:opacity-50"
@@ -1790,6 +1838,20 @@ onBeforeUnmount(() => {
                     <div
                         class="grid max-h-[min(29dvh,250px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain"
                     >
+                        <button
+                            v-if="
+                                canSchedule &&
+                                fold(
+                                    'Bản tin cảnh báo lịch báo cáo tự động hoạt động Mầm',
+                                ).includes(fold(search))
+                            "
+                            type="button"
+                            class="flex min-h-10 items-center gap-1 rounded-lg border border-brand-line bg-brand-tint p-2 text-left text-[13px] font-semibold text-brand-strong hover:bg-brand-soft"
+                            :disabled="loading"
+                            @click="schedules?.open()"
+                        >
+                            Bản tin và cảnh báo
+                        </button>
                         <button
                             v-if="
                                 page.props.auth.features.mam_knowledge &&
@@ -2011,6 +2073,7 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
             </form>
+            <MamSchedules v-if="canSchedule" ref="schedules" />
             <MamLibrary
                 v-if="page.props.auth.features.mam_knowledge"
                 ref="library"

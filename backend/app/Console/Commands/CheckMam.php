@@ -8,7 +8,9 @@ use App\Models\User;
 use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantHistory;
+use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantReadSession;
+use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
 use Composer\InstalledVersions;
@@ -39,7 +41,7 @@ final class CheckMam extends Command
 
             return self::FAILURE;
         }
-        $this->info((AssistantAgentTools::copilot() ? 'Mầm 4.3' : 'Mầm 3.0').' · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
+        $this->info((AssistantAgentTools::copilot() ? 'Mầm 4.4' : 'Mầm 3.0').' · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
             .(config('market.mam_stream') ? 'stream' : 'JSON'));
         $this->line(AssistantAgentTools::enabled() && config('market.mam_brief')
             ? 'Nhận xét AI đang bật. AI nhận các chỉ số chọn lọc đã ẩn tên khi trả lời báo cáo trong chat.'
@@ -91,6 +93,37 @@ final class CheckMam extends Command
                 return self::FAILURE;
             }
             $this->info('Lịch sử cá nhân đã sẵn sàng.');
+        }
+        if (AssistantKnowledge::enabled()) {
+            try {
+                AssistantReadSession::readOnly(static fn () => DB::table('mam_documents')->limit(1)->exists());
+            } catch (Throwable) {
+                $this->error('Không đọc được thư viện. Kiểm tra migration và quyền SELECT trên mam_documents.');
+
+                return self::FAILURE;
+            }
+            $this->info('Đọc được bảng tài liệu của Mầm.');
+        }
+        try {
+            AssistantReadSession::readOnly(static function () {
+                if (AssistantSchedule::enabled()) {
+                    DB::table('mam_schedules')->limit(1)->exists();
+                }
+                if (AssistantAgentTools::copilot() && config('market.mam_usage')) {
+                    DB::table('mam_usage')->limit(1)->exists();
+                }
+            });
+        } catch (Throwable) {
+            $this->error('Kiểm tra migration và quyền SELECT trên mam_schedules, mam_usage.');
+
+            return self::FAILURE;
+        }
+        if (AssistantSchedule::enabled()) {
+            if (cache()->has(AssistantSchedule::HEARTBEAT)) {
+                $this->info('Mầm đã chạy lịch thành công trong 5 phút qua.');
+            } else {
+                $this->warn('Chưa ghi nhận lần chạy lịch thành công trong 5 phút qua. Kiểm tra cron schedule:run mỗi phút.');
+            }
         }
         $this->info('Đọc được các bảng chính và trí nhớ của Mầm trong giao dịch chỉ đọc.');
         $this->line(config('market.mam_db_username') ? 'Đang dùng tài khoản đọc riêng.' : 'Đang dùng tài khoản CRM cho kết nối đọc.');

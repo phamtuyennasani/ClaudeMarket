@@ -18,8 +18,10 @@ use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantOperations;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReceiptMemory;
+use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
+use App\Services\Crm\MamUsage;
 use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\ReportAssistant;
 use App\Services\ProductImage;
@@ -73,9 +75,9 @@ final class ReportAssistantController extends CrmController
             ? AssistantHistory::start($user, $thread) : null;
         $answer = static function (?Closure $progress = null) use ($assistant, $user, $input, $image, $receipt, $brief, $access, $thread) {
             $question = $input['question'] ?? 'Lập phiếu nhập từ ảnh này.';
-            $result = $assistant->answer(
+            $result = MamUsage::measure(static fn () => $assistant->answer(
                 $user, $question, $input['context'] ?? null, $image, $receipt, $progress, $brief, $input['page'] ?? [],
-            );
+            ));
 
             $result = ReportPresentation::attach($user, $result);
 
@@ -97,6 +99,14 @@ final class ReportAssistantController extends CrmController
             'Content-Disposition' => 'attachment; filename="Mam-'.MarketTime::now()->format('Ymd-Hi').'.xlsx"',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    public function schedules(Request $request): JsonResponse
+    {
+        $dashboard = AssistantReadSession::run($this->user($request), ['schedules'], AssistantSchedule::dashboard(...));
+
+        // Đọc cache bên ngoài giao dịch chỉ đọc vì cache DB có thể dọn khóa hết hạn.
+        return $this->result($dashboard + ['running' => cache()->has(AssistantSchedule::HEARTBEAT)]);
     }
 
     public function library(Request $request): JsonResponse

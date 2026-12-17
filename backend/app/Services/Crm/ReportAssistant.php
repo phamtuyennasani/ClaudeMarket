@@ -74,6 +74,9 @@ final class ReportAssistant
             })['keys'];
         }
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page);
+        if ($tool === 'crm_schedule' && AssistantSchedule::enabled()) {
+            return AssistantReadSession::run($user, ['crm_schedule'], static fn (User $actor) => AssistantSchedule::suggest($actor, $args, $conversation));
+        }
         if ($tool === 'crm_guide' && AssistantKnowledge::enabled()) {
             return AssistantKnowledge::answer($user, $conversation, $args['query'], $question, $this->ai, $config, $started, $progress);
         }

@@ -6,6 +6,7 @@ use App\Services\Crm\AssistantHistory;
 use App\Support\MarketTime;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -29,3 +30,7 @@ Schedule::command('market:prune-sessions')->everyTenMinutes()->withoutOverlappin
 
 Schedule::call(static fn () => MamConversation::query()->where('updated_at', '<', now()->subDays(AssistantHistory::DAYS))->delete())
     ->name('mam:prune-history')->dailyAt('02:45')->timezone(MarketTime::tz())->withoutOverlapping();
+
+Schedule::command('mam:deliver')->everyMinute()->withoutOverlapping(10);
+Schedule::call(static fn () => DB::table('mam_usage')->where('day', '<', MarketTime::today()->subDays(29)->toDateString())->delete())
+    ->name('mam:prune-usage')->dailyAt('02:50')->timezone(MarketTime::tz())->withoutOverlapping();

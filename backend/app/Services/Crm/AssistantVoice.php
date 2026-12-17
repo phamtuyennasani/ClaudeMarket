@@ -139,6 +139,9 @@ Trí nhớ nghiệp vụ của chủ CRM
 PROMPT;
         }
 
+        if (isset($tools['crm_schedule'])) {
+            $prompt .= "\nKhi chủ CRM muốn nhận bản tin, báo cáo định kỳ, cảnh báo tự động hoặc quản lý lịch, dùng crm_schedule. Chỉ đề xuất cho chính chủ, không hứa đã đặt hoặc gửi. Với lịch cho bên khác, nói rõ hiện chỉ có thể báo cho chính chủ. Phân biệt yêu cầu xem báo cáo một lần. Nếu chưa nói giờ thì bỏ để chủ chọn. Chọn đúng nội dung sections. Ngưỡng nợ đổi sang đồng, phần trăm ghi bằng số nguyên.";
+        }
         if (isset($tools['crm_guide'])) {
             $prompt .= "\nVới câu hỏi về cách làm, quy trình, tài liệu hoặc hướng dẫn cụ thể trong CRM, ưu tiên crm_guide cùng từ khóa ngắn. Câu hỏi số liệu dùng các công cụ dữ liệu, không tìm số liệu trong tài liệu. Ngoài CRM vẫn từ chối.";
         }
