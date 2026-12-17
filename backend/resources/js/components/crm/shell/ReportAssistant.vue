@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
 import AssistantDraft from './AssistantDraft.vue';
+import AssistantMemory from './AssistantMemory.vue';
 import { assistantRequest, titles } from './assistantDraft';
 import { fold } from '@/lib/format';
 import AssistantOperation from './AssistantOperation.vue';
@@ -1093,6 +1094,13 @@ onBeforeUnmount(() => {
                     <div
                         class="grid max-h-[min(29dvh,250px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain"
                     >
+                        <AssistantMemory
+                            v-if="
+                                canReceive &&
+                                page.props.auth.user?.is_owner &&
+                                fold('Trí nhớ của Mầm').includes(fold(search))
+                            "
+                        />
                         <button
                             v-for="action in actions.filter((a) =>
                                 fold(titles[a]).includes(fold(search)),

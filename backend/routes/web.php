@@ -116,6 +116,8 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
             Route::post('/ask', ReportAssistantController::class)->name('ask');
             Route::get('/assistant/options', [ReportAssistantController::class, 'options'])->name('assistant.options');
             Route::get('/assistant/menu', [ReportAssistantController::class, 'menu'])->name('assistant.menu');
+            Route::get('/assistant/memories', [ReportAssistantController::class, 'memories'])->name('assistant.memories');
+            Route::post('/assistant/forget', [ReportAssistantController::class, 'forget'])->name('assistant.forget');
             Route::post('/assistant/lookup', [ReportAssistantController::class, 'lookup'])->name('assistant.lookup');
             Route::post('/assistant/form', [ReportAssistantController::class, 'form'])->name('assistant.form');
             Route::post('/assistant/review', [ReportAssistantController::class, 'review'])->name('assistant.review');

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Models\ReceiptMemory;
 use App\Services\Crm\AssistantActions;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantDirectory;
 use App\Services\Crm\AssistantInsights;
 use App\Services\Crm\AssistantOperations;
+use App\Services\Crm\AssistantReceiptMemory;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\ReportAssistant;
@@ -70,6 +72,33 @@ final class ReportAssistantController extends CrmController
         $user = $this->user($request);
 
         return $this->result(['operations' => AssistantOperations::menu($user), 'reads' => AssistantDirectory::menu($user), 'dated' => AssistantInsights::DATED]);
+    }
+
+    public function memories(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $user = $this->user($request);
+        AssistantTools::authorize($user, 'receipt_create');
+        $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000']]);
+
+        return $this->result(AssistantReceiptMemory::listing($user, $request->integer('page', 1)));
+    }
+
+    public function forget(Request $request): JsonResponse
+    {
+        abort_unless(config('market.report_assistant'), 404);
+        $user = $this->user($request);
+        abort_unless($user->isOwner(), 403);
+        AssistantTools::authorize($user, 'receipt_create');
+        abort_unless($request->isJson() && $request->expectsJson(), 406);
+        $data = $request->validate(['id' => ['required', 'integer'], 'revision' => ['required', 'integer'], 'confirmed' => ['required', 'accepted']]);
+        abort_unless($data['confirmed'] === true, 422);
+        $deleted = ReceiptMemory::query()->where('user_id', $user->id)->whereKey($data['id'])->where('revision', $data['revision'])->delete();
+        if (! $deleted) {
+            throw ValidationException::withMessages(['memory' => 'Mục này đã thay đổi. Bạn mở lại danh sách để kiểm tra nhé.']);
+        }
+
+        return $this->result(['forgotten' => true]);
     }
 
     public function lookup(Request $request): JsonResponse

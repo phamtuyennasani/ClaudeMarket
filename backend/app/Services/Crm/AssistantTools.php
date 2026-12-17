@@ -89,6 +89,12 @@ final class AssistantTools
             'duplicate_handling' => ['duplicate_handling' => self::options(['combine_equal', 'separate']) + ['description' => 'Gộp khi cùng quy cách và giá hoặc tách các phần trùng sang phiếu riêng.']],
             default => ReportTools::invalid(),
         };
+        if ($field === 'product' && CrmAccess::canAct($user, 'cat_products')) {
+            $properties['open_product_draft'] = [
+                'type' => 'boolean',
+                'description' => 'Chỉ trả true nếu người dùng muốn thêm mới sản phẩm đang hỏi mà không đưa tên khác. Chỉ mở bản soạn, không lưu.',
+            ];
+        }
 
         return ['receipt_answer' => ['type' => 'function', 'function' => [
             'name' => 'receipt_answer', 'description' => 'Chỉ điền một giá trị được hỏi. Bỏ trống nếu chưa rõ.',
@@ -179,12 +185,15 @@ final class AssistantTools
             'lines' => self::rows($line + ['received_qty' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000], 'counted_qty' => ['type' => 'number', 'minimum' => 0, 'maximum' => 1000000]], 200),
         ], ['operation']);
         $part = $line;
-        $part['product'] = self::text(120, 'Tên gốc của từng mặt hàng, ví dụ su su. Loại riêng ghi ở variant.');
+        $part['product'] = self::text(120, 'Tên hàng gốc, tách riêng tên nhà vườn và loại hàng. Nếu chưa rõ tên hàng, đánh dấu product trong unclear.');
         $part['variant'] = self::text(60, 'Loại sản phẩm trong nguồn, ví dụ VIP, tơ, bình, bói, cột dây. Mỗi loại là một sản phẩm riêng. Nếu không ghi loại thì bỏ trường.');
         $part['marking'] = self::text(100, 'Dấu sơn của riêng phần hàng này, ví dụ sơn trắng. Bỏ trường nếu không có.');
         $part['source'] = self::text(500, 'Trích nguyên văn riêng phần hàng này để đối chiếu. Giữ chữ viết tắt, lỗi chính tả, số lượng và tên xe. Bỏ tên người gửi và giờ gửi.');
         $part['note'] = self::text(500, 'Xe vận chuyển, mô tả vườn chưa rõ tên và ghi chú khác. Loại hàng và dấu sơn đã có trường riêng.');
-        $part['supplier'] = self::text(120, 'Tên nhà cung cấp của phần hàng này, bỏ qua nếu chỉ biết tên xe, người nhắn hoặc mô tả vườn mới.');
+        $part['supplier'] = self::text(120, 'Tên nhà cung cấp của phần hàng này. Giữ đầy đủ tên riêng sau mặt hàng kể cả nhiều từ. Bỏ qua nếu chỉ biết tên xe, người nhắn hoặc mô tả vườn mới.');
+        $part['wording'] = self::object(['product' => $name, 'supplier' => $name, 'packaging' => self::text(60)]) + [
+            'description' => 'Chỉ khi có chữ viết tắt lạ hoặc tên, quy cách chưa rõ nghĩa nhưng đọc được chữ gốc. Chép đúng cụm từ ngắn của từng mục, không chép nguyên dòng, số lượng, giá, tên xe hay người gửi.',
+        ];
         $part['unclear'] = ['type' => 'array', 'items' => self::options(['product', 'supplier', 'quantity', 'packaging', 'price']), 'maxItems' => 5,
             'description' => 'Chỉ liệt kê các mục đọc không chắc để hỏi lại riêng cho phần này. Thiếu giá thì bỏ qua, có giá mơ hồ mới đánh dấu price.'];
         $add('receipt_create', 'Soạn nháp phiếu nhập từ yêu cầu, ảnh hoặc đoạn chat Zalo, Telegram. Đọc đủ các tin, mỗi lượng hàng riêng là một dòng kể cả khi có dấu +. Không cộng gộp, không thêm dòng tổng, không tự điền dữ liệu thiếu. Không gửi phiếu.', [

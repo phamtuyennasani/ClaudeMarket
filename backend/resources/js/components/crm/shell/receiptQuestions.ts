@@ -1,9 +1,11 @@
 import { fold, money, qty } from '@/lib/format';
 import {
     assistantRequest,
+    linePack,
     matchedPack,
     receiptSupplier,
-    sameName,
+    sameProduct,
+    supplierMatches,
     stallId,
 } from './assistantDraft';
 import type { Form, Options, ReceiptLine } from './assistantDraft';
@@ -27,6 +29,7 @@ type Question = {
     placeholder: string;
     line?: ReceiptLine;
     index?: number;
+    missingProduct?: boolean;
 };
 type Choice = { label: string; value: number | string };
 const priceLabels = {
@@ -75,9 +78,26 @@ export function nextQuestion(
             return {
                 ...row,
                 field: 'product',
-                prompt: 'Phần này là sản phẩm nào, thuộc loại gì bạn nhỉ?',
+                prompt: source.unclear?.includes('supplier')
+                    ? 'Mình chưa tách rõ tên hàng và nhà vườn. Bạn chọn riêng sản phẩm trước nhé?'
+                    : 'Phần này là sản phẩm nào, thuộc loại gì bạn nhỉ?',
                 placeholder: 'Tên sản phẩm kèm loại…',
             };
+        if (!line.product_id) {
+            const missingProduct = !o.products.some((p) =>
+                sameProduct(p.name, product),
+            );
+            const canAdd = o.tools.includes('product_create');
+            return {
+                ...row,
+                field: 'product',
+                missingProduct,
+                prompt: missingProduct
+                    ? `Mình chưa thấy “${product}” trong danh mục đang dùng. ${canAdd ? 'Bạn muốn thêm mới hay chọn sản phẩm khác?' : 'Bạn chọn sản phẩm khác hoặc nhờ quản trị viên thêm giúp nhé.'}`
+                    : `Mình chưa xác định được đúng sản phẩm cho “${product}”. Bạn chọn giúp mình nhé?`,
+                placeholder: 'Tên sản phẩm trong danh mục…',
+            };
+        }
         if (!line.supplier_id && !source.supplier)
             return {
                 ...row,
@@ -99,20 +119,18 @@ export function nextQuestion(
                 prompt: `Với ${product}, bạn cho mình xin loại giá và số tiền mỗi ${source.packaging || 'đơn vị'} nhé?`,
                 placeholder: 'Ghi loại giá và số tiền…',
             };
-        if (!line.product_id)
-            pending.push({
-                ...row,
-                field: 'product',
-                prompt: `Mình chưa khớp được “${product}”. Bạn muốn chọn sản phẩm nào?`,
-                placeholder: 'Tên sản phẩm kèm loại…',
-            });
-        if (!line.supplier_id)
+        if (!line.supplier_id) {
+            const supplier = source.supplier;
+            const multiple = supplierMatches(o, supplier).length > 1;
             pending.push({
                 ...row,
                 field: 'supplier',
-                prompt: `“${source.supplier}” là nhà cung cấp nào trong danh mục của bạn?`,
+                prompt: multiple
+                    ? `Có nhiều nhà cung cấp tên “${supplier}”. Bạn chọn đúng vườn cho ${part} nhé?`
+                    : `Mình đọc được ${part} của “${supplier}”. Đây là nhà cung cấp nào trong danh mục của bạn?`,
                 placeholder: 'Tên hoặc mã nhà cung cấp…',
             });
+        }
         if (line.product_id && !line.packaging_id)
             pending.push({
                 ...row,
@@ -153,11 +171,20 @@ export function replyChoices(q: Question, o: Options): Choice[] {
         case 'packaging':
             return packs(o, q).map((k) => ({ label: k.label, value: k.id }));
         case 'supplier':
-        case 'stall':
-            return (q.field === 'stall' ? o.stalls : o.suppliers).map((s) => ({
+        case 'stall': {
+            const matches = supplierMatches(o, q.line?.source.supplier);
+            const list =
+                q.field === 'stall'
+                    ? o.stalls
+                    : [
+                          ...matches,
+                          ...o.suppliers.filter((s) => !matches.includes(s)),
+                      ];
+            return list.map((s) => ({
                 label: s.code + ' · ' + s.name,
                 value: s.id,
             }));
+        }
         case 'product':
             return o.products.map((p) => ({
                 label: p.name + ' · ' + p.base_unit,
@@ -196,7 +223,7 @@ function resolve(q: Question, o: Options, text: string) {
         case 'packaging':
             return matchedPack(packs(o, q), text);
         case 'product': {
-            const matches = o.products.filter((p) => sameName(p.name, text));
+            const matches = o.products.filter((p) => sameProduct(p.name, text));
             return matches.length === 1 ? matches[0].id : null;
         }
         case 'quantity':
@@ -216,12 +243,12 @@ export async function readReply(
     q: Question,
     o: Options,
     text: string,
-): Promise<Answer | { unmatched: string } | undefined> {
+): Promise<Answer | { unmatched: string } | { openProduct: true } | undefined> {
     let value = resolve(q, o, text);
     if (value == null) {
         const response = await assistantRequest<{
             kind: string;
-            fields: Record<string, string | number>;
+            fields: Record<string, string | number | boolean>;
         }>('ask', { question: text, clarify: q.field });
         if (
             response.kind !== 'receipt_answer' ||
@@ -229,6 +256,14 @@ export async function readReply(
         )
             return;
         const [key, field] = Object.entries(response.fields)[0];
+        if (
+            key === 'open_product_draft' &&
+            field === true &&
+            q.field === 'product' &&
+            o.tools.includes('product_create')
+        )
+            return { openProduct: true };
+        if (typeof field === 'boolean') return;
         if (
             q.field === 'price' &&
             Object.hasOwn(priceLabels, key) &&
@@ -256,10 +291,11 @@ export async function readReply(
                 (q.field === 'supplier' || q.field === 'product') &&
                 field.trim()
             ) {
-                const entries =
-                    q.field === 'supplier' ? o.suppliers : o.products;
-                if (!entries.some((s) => sameName(s.name, field)))
-                    return { unmatched: field.trim() };
+                const exists =
+                    q.field === 'supplier'
+                        ? supplierMatches(o, field).length > 0
+                        : o.products.some((p) => sameProduct(p.name, field));
+                if (!exists) return { unmatched: field.trim() };
             }
         }
     }
@@ -289,7 +325,7 @@ export function fillReply(form: Form, o: Options, q: Question, answer: Answer) {
     else if (line) {
         if (field === 'product') {
             line.product_id = Number(value);
-            line.packaging_id = matchedPack(packs(o, q), line.source.packaging);
+            line.packaging_id = linePack(o, line.product_id, line.source);
         } else if (field === 'supplier') line.supplier_id = Number(value);
         else if (field === 'packaging') line.packaging_id = Number(value);
         else if (field === 'quantity') line.expected_qty = Number(value);

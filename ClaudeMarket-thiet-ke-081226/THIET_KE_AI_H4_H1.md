@@ -38,6 +38,12 @@ Mở bong bóng **Mầm** bằng tài khoản có quyền **Doanh thu vựa**. M
 
 Chọn **Lập phiếu**, dán nội dung hoặc chọn ảnh chụp rồi gửi. Tên người nhắn và giờ trên bong bóng không dùng làm thông tin phiếu. Mầm đọc cả tin bổ sung và tách từng lượng đứng hai bên dấu cộng. Loại hàng là một phần của tên sản phẩm. Màu sơn và xe đi theo từng phần hàng. Tên sau mặt hàng được hiểu là nhà cung cấp nếu phù hợp với ngữ cảnh. Cách viết tắt đang dùng cho phiếu là “Su” cho su su và “b” cho bịch. Các dòng chưa xác định được nhà vườn, quy cách hoặc đơn vị cần được người lập phiếu bổ sung.
 
+**Tách tên hàng và nhà cung cấp**
+
+“Su”, “susu” và “su su” đều chỉ sản phẩm Su su. Với “Su Liên = 68b” và “Su Mai Cường = 76b”, Mầm lập hai dòng Su su với hai nhà cung cấp Liên và Mai Cường. “Su Liên = 12b VIP” là Su su VIP của Liên. “Su hào” vẫn là tên một sản phẩm khác.
+
+Mầm giữ dấu tiếng Việt và đối chiếu tên hoặc mã với nhà cung cấp đang hoạt động. Tên “Liên” có thể khớp “Nhà vườn Liên” khi chỉ có một kết quả. Nếu có nhiều vườn trùng tên, chọn theo mã. Nếu tên hàng và tên vườn dễ nhầm, Mầm hỏi từng mục trước khi cho xem trước. Tên vườn, dấu sơn và xe không tự trở thành loại hàng.
+
 **Khi Mầm cần hỏi lại**
 
 Nếu yêu cầu có nhiều cách hiểu, Mầm hỏi một câu để chọn đúng nghiệp vụ. Chẳng hạn, khi bạn nhắn “xem nợ”, Mầm sẽ hỏi bạn muốn xem tiền khách còn nợ hay khoản phải trả cho nhà cung cấp.
@@ -53,13 +59,26 @@ Với phiếu từ ảnh hoặc tin nhắn, Mầm giữ những dòng đã đọ
 
 Khi bạn chọn từ danh mục, CRM xử lý tại chỗ. Nếu cần AI hiểu câu trả lời tự nhiên, CRM chỉ gửi câu trả lời đó kèm hướng dẫn cho mục đang hỏi. Ảnh, các dòng còn lại và danh mục ở lại CRM. Nếu có nhiều khả năng hoặc chưa khớp, mục đó vẫn để trống. Tên mới có thể dùng để mở bản thêm sản phẩm hoặc nhà cung cấp nếu có quyền. Vẫn cần xem trước và xác nhận riêng.
 
+**Trí nhớ của Mầm**
+
+Khi lập phiếu nhập từ ảnh hoặc tin nhắn, chủ CRM có thể trả lời câu hỏi trong chat hoặc sửa trực tiếp trên bản soạn. Mặc định **Ghi nhớ cách gọi sau khi xác nhận lưu nháp** được bật. Bỏ chọn nếu chỉ muốn sửa cho phiếu này. Ở bước **Xem trước**, kiểm tra các mục Mầm sẽ ghi nhớ. Chỉ khi **Xác nhận lưu nháp** thành công, CRM mới lưu những lựa chọn đó cho riêng tài khoản của bạn. Hủy hoặc để sau không làm thay đổi trí nhớ.
+
+Ví dụ, lần đầu bạn chọn “CTĐ” là Cà chua đỏ, “An B” là Nhà vườn An Bình và “kế trung” là Kết trung. Lần sau, với tin “CTĐ An B = 17 kế trung”, Mầm điền lại ba mục, lấy số lượng 17 từ tin mới và chỉ rõ những gì đã điền. Bạn có thể sửa và xác nhận để cập nhật cách hiểu cho lần sau.
+
+- Mầm so khớp theo ngữ cảnh sản phẩm, nhà vườn và quy cách. Nếu tin bỏ trống quy cách, Mầm chỉ dùng quy cách đã xác nhận cho đúng cặp sản phẩm và nhà vườn. Cụm “vườn mới” cần khớp cả loại hàng và tên xe đã ghi nhận.
+- Mầm sẽ hỏi lại nếu cách gọi có nhiều nghĩa mà chưa đủ ngữ cảnh, hàng ngừng dùng hoặc hệ số quy cách đã đổi. Số lượng, giá và ngày lấy từ từng phiếu.
+- Vào **Công cụ → Trí nhớ của Mầm** trong chat để xem các cách gọi. Chọn **Quên → Xác nhận quên** để xóa riêng một mục. Phiếu đã lưu vẫn giữ nguyên.
+- [Bộ nhớ trong CRM](../backend/app/Services/Crm/AssistantReceiptMemory.php) lưu cách gọi, ngữ cảnh ngắn và liên kết danh mục trong bảng `assistant_receipt_memories`. Bộ nhớ không chứa ảnh hay toàn bộ đoạn chat. CRM không gửi danh sách đã học cho dịch vụ AI. Khi dọn dữ liệu chạy thử bằng `market:clear-data`, các cách gọi được xóa cùng danh mục sau khi sao lưu.
+
 **Loại hàng trong danh mục**
 
 “Su su VIP”, “Su su tơ”, “Su su bình”, “Su su bói” và “Su su cột dây” được đối chiếu theo từng tên sản phẩm riêng. Khi danh mục chỉ có “Su su”, các loại còn thiếu sẽ chờ bạn chọn sản phẩm hoặc thêm mới. Dấu sơn được giữ trong ghi chú. Nếu có sẵn sản phẩm khớp cả loại và dấu sơn, Mầm ưu tiên tên đầy đủ đó. Khi tạo mới, bạn có thể thêm dấu sơn vào tên.
 
-Trong mục **Loại chưa khớp danh mục**, bấm vào tên cần tạo. Nếu đơn vị và hệ số thực tế giống sản phẩm gốc, có thể bấm **Dùng quy cách của Su su**. Kiểm tra lại đơn vị, tên quy cách và hệ số rồi xem trước và xác nhận. Các phần hàng còn trống có cùng tên được điền bằng sản phẩm vừa tạo nếu khớp. Việc lưu sản phẩm và lưu phiếu là hai lần xác nhận riêng.
+Với bất kỳ sản phẩm nào chưa khớp danh mục, Mầm giữ nguyên dòng và hỏi ngay trong chat. Dùng **Chọn sản phẩm khác** để chọn hàng có sẵn. Nếu có quyền thêm sản phẩm, bấm **Thêm** kèm tên hàng hoặc nhắn “thêm mới” để mở bản soạn. Các dòng còn lại vẫn được giữ nguyên.
 
-Bảng đầu tiên cộng theo từng mặt hàng, dấu sơn và quy cách mà AI đọc được. Bảng này dựa trên bản trích ban đầu. Đối chiếu ảnh hoặc tin gốc nếu có cảnh báo. Khi sửa, số liệu dùng để lưu được tính lại ở **Xem trước** theo quy cách đã chọn trong danh mục. Nếu nguồn có dòng hàng nhưng thiếu ngày nhập, bạn chọn **Hôm nay** hoặc cho Mầm ngày cụ thể.
+Trong mục **Sản phẩm chưa khớp danh mục**, bấm vào tên cần tạo. Nếu đơn vị và hệ số thực tế giống sản phẩm gốc, có thể bấm **Dùng quy cách của Su su**. Kiểm tra lại đơn vị, tên quy cách và hệ số rồi xem trước và xác nhận. Các phần hàng còn trống có cùng tên được điền bằng sản phẩm vừa tạo nếu khớp. Việc lưu sản phẩm và lưu phiếu là hai lần xác nhận riêng.
+
+Bảng đầu phiếu cộng riêng theo từng nhà cung cấp, mặt hàng, dấu sơn và quy cách trên bản soạn. Bảng cập nhật khi Mầm điền theo trí nhớ hoặc bạn sửa từng dòng. Đối chiếu ảnh hoặc tin gốc nếu có cảnh báo. Khi sửa, số liệu dùng để lưu được tính lại ở **Xem trước** theo quy cách đã chọn trong danh mục. Nếu nguồn có dòng hàng nhưng thiếu ngày nhập, bạn chọn **Hôm nay** hoặc cho Mầm ngày cụ thể.
 
 Mỗi cặp sản phẩm và nhà cung cấp chỉ được xuất hiện một lần trên một phiếu. Khi có nhiều phần cùng cặp, người lập chọn một trong hai cách xử lý.
 

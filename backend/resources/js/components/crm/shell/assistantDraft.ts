@@ -10,7 +10,17 @@ export const titles = {
 };
 export type Action = keyof typeof titles;
 type Pack = { label: string; unit_name: string; base_qty: number | string };
+type Hint = { id: number | null; exact: boolean };
+type MemoryField = 'product' | 'supplier' | 'packaging';
+type LineMemory = {
+    ticket: string;
+    words: Partial<Record<MemoryField, string>>;
+    product?: Hint;
+    supplier?: Hint;
+    packaging?: Record<number, Hint>;
+};
 type RawItem = {
+    memory?: LineMemory;
     unclear?: ('supplier' | 'product' | 'packaging' | 'quantity' | 'price')[];
     base_product?: string;
     variant?: string;
@@ -129,58 +139,112 @@ export function sameName(name?: string, other?: string) {
     return !!key(name) && key(name) === key(other);
 }
 
+export function sameProduct(name?: string, other?: string) {
+    const canonical = (s?: string) =>
+        s?.trim().replace(/^su$|^susu(?=\s|$)/iu, 'Su su');
+    return sameName(canonical(name), canonical(other));
+}
+
+// Nếu trùng ngữ cảnh, ưu tiên lần sửa đã xác nhận. Không tự chọn khi một cách ghi có nhiều nghĩa.
+function recall<T extends { id: number }>(
+    items: T[],
+    current?: T,
+    hint?: Hint,
+) {
+    if (!hint) return current;
+    if (!hint.id) return undefined;
+    if (!hint.exact && current) return current;
+    return items.find((item) => item.id === hint.id);
+}
+
 export function matchedPack(
     packs: (Pack & { id: number })[],
     packaging?: string,
+    hint?: Hint,
 ) {
-    if (!packaging) return null;
-    return (
-        only(
-            packs.filter((k) =>
-                [norm(k.label), norm(k.unit_name)].includes(norm(packaging)),
-            ),
-        )?.id ?? null
-    );
+    const current = packaging
+        ? only(
+              packs.filter((k) =>
+                  [norm(k.label), norm(k.unit_name)].includes(norm(packaging)),
+              ),
+          )
+        : undefined;
+    return recall(packs, current, hint)?.id ?? null;
 }
 
 // Ưu tiên mã riêng có cả dấu sơn khi danh mục có đúng tên.
-export function receiptProduct(o: Options, item: RawItem) {
+function catalogProduct(o: Options, item: RawItem) {
     if (!item.product) return undefined;
     if (item.marking) {
         const marked = only(
             o.products.filter((p) =>
-                sameName(p.name, item.product + ' ' + item.marking),
+                sameProduct(p.name, item.product + ' ' + item.marking),
             ),
         );
         if (marked) return marked;
     }
-    return only(
-        o.products.filter((p) =>
-            item.variant
-                ? sameName(p.name, item.product)
-                : norm(p.name) === norm(item.product),
-        ),
+    return only(o.products.filter((p) => sameProduct(p.name, item.product)));
+}
+
+export function receiptProduct(o: Options, item: RawItem) {
+    return recall(o.products, catalogProduct(o, item), item.memory?.product);
+}
+
+export function linePack(
+    o: Options,
+    productId: number | null,
+    source: RawItem,
+) {
+    if (!productId) return null;
+    const packs = o.products.find((p) => p.id === productId)?.packagings ?? [];
+    return matchedPack(
+        packs,
+        source.packaging,
+        source.memory?.packaging?.[productId],
     );
 }
 
+export function supplierMatches(o: Options, name?: string) {
+    if (!name?.trim()) return [];
+    const code = o.suppliers.filter((s) => sameName(s.code, name));
+    if (code.length) return code;
+    // Chỉ bỏ tiền tố, không dùng một phần tên hoặc tên không dấu để tự chọn vườn.
+    const short = (s: string) =>
+        s
+            .normalize('NFC')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .replace(/^(?:nhà vườn|vườn|nhà cung cấp|ncc) /iu, '');
+    const exact = o.suppliers.filter((s) => sameName(s.name, name));
+    if (!sameName(short(name), name) && exact.length) return exact;
+    return o.suppliers.filter((s) => sameName(short(s.name), short(name)));
+}
+
 export function receiptSupplier(o: Options, name?: string) {
-    return only(
-        o.suppliers.filter(
-            (s) => sameName(s.name, name) || sameName(s.code, name),
-        ),
-    );
+    return only(supplierMatches(o, name));
 }
 
 export function receiptLine(o: Options, item: RawItem = {}, supplier?: string) {
     const source = { ...item, supplier: item.supplier || supplier };
     const product = receiptProduct(o, source);
-    const provider = receiptSupplier(o, source.supplier);
+    const matches = supplierMatches(o, source.supplier);
+    const hint = source.memory?.supplier;
+    const provider =
+        matches.length > 1 && !hint?.exact
+            ? undefined
+            : recall(o.suppliers, only(matches), hint);
+    const packaging = linePack(o, product?.id ?? null, source);
     return {
         key: crypto.randomUUID(),
         source,
         product_id: product?.id ?? null,
         supplier_id: provider?.id ?? null,
-        packaging_id: matchedPack(product?.packagings ?? [], source.packaging),
+        packaging_id: packaging,
+        initial: {
+            product: product?.id ?? null,
+            supplier: provider?.id ?? null,
+            packaging,
+        },
         expected_qty: item.quantity ?? '',
         note: item.note ?? '',
         deferPrice: false,
@@ -212,6 +276,7 @@ export function makeForm(o: Options, f: Fields) {
               ],
         stall_id: stallId(o, f.stall) ?? null,
         receipt_date: f.receipt_date || (f.lines?.length ? '' : o.today),
+        remember: true,
         duplicate_handling: '',
         lines: lines.map((item) => receiptLine(o, item, f.supplier)),
         title: f.title ?? '',
@@ -226,7 +291,7 @@ export function makeForm(o: Options, f: Fields) {
 }
 export type Form = ReturnType<typeof makeForm>;
 
-export function payload(tool: Action, form: Form, cost: boolean) {
+export function payload(tool: Action, form: Form, options: Options) {
     const {
         name,
         base_unit,
@@ -242,7 +307,10 @@ export function payload(tool: Action, form: Form, cost: boolean) {
         stall_ids,
     } = form;
     switch (tool) {
-        case 'receipt_create':
+        case 'receipt_create': {
+            const changes = form.remember
+                ? learningChoices(form, options)
+                : new Map();
             return {
                 stall_id,
                 receipt_date,
@@ -254,13 +322,17 @@ export function payload(tool: Action, form: Form, cost: boolean) {
                     product_id: l.product_id,
                     supplier_id: l.supplier_id,
                     packaging_id: l.packaging_id,
+                    ...(changes.has(l.key)
+                        ? { learn: changes.get(l.key) }
+                        : {}),
                     expected_qty: l.expected_qty,
                     default_sale_price: l.default_sale_price,
                     bao_price: l.bao_price,
-                    ...(cost ? { cost_price: l.cost_price } : {}),
+                    ...(options.cost ? { cost_price: l.cost_price } : {}),
                     note: l.note,
                 })),
             };
+        }
         case 'product_create':
             return { name, base_unit, note, packagings };
         case 'announcement_send':
@@ -270,4 +342,85 @@ export function payload(tool: Action, form: Form, cost: boolean) {
         case 'supplier_create':
             return { name, phone, address, note };
     }
+}
+
+type Learning = { ticket: string; fields: MemoryField[] };
+
+// Giữ các dòng cùng nhóm để phát hiện một cách gọi được sửa thành nhiều đích khác nhau.
+export function learningChoices(form: Form, o: Options) {
+    const groups = new Map<
+        string,
+        { changed: boolean; lines: ReceiptLine[]; field: MemoryField }
+    >();
+    for (const line of form.lines) {
+        const words = line.source.memory?.words;
+        if (!words) continue;
+        for (const field of ['product', 'supplier', 'packaging'] as const) {
+            if (!words[field] || !line[`${field}_id`]) continue;
+            const context =
+                field === 'supplier' ? words.product : words.supplier;
+            const key = JSON.stringify([
+                field,
+                words[field],
+                context,
+                field === 'packaging' ? line.product_id : null,
+            ])
+                .normalize('NFC')
+                .toLocaleLowerCase('vi');
+            const group = groups.get(key) ?? {
+                changed: false,
+                lines: [] as ReceiptLine[],
+                field,
+            };
+            const initial =
+                field === 'packaging' &&
+                line.product_id !== line.initial.product
+                    ? linePack(o, line.product_id, line.source)
+                    : line.initial[field];
+            if (line[`${field}_id`] !== initial) group.changed = true;
+            group.lines.push(line);
+            groups.set(key, group);
+        }
+    }
+    const changes = new Map<string, Learning>();
+    for (const group of groups.values()) {
+        if (!group.changed) continue;
+        for (const line of group.lines) {
+            const ticket = line.source.memory?.ticket;
+            if (!ticket) continue;
+            const change = changes.get(line.key) ?? {
+                ticket,
+                fields: [] as MemoryField[],
+            };
+            change.fields.push(group.field);
+            changes.set(line.key, change);
+        }
+    }
+    return changes;
+}
+
+export function recalledItems(form: Form, o: Options) {
+    const result: string[] = [];
+    form.lines.forEach((line, i) => {
+        const memory = line.source.memory;
+        if (!memory) return;
+        const product = o.products.find((p) => p.id === line.product_id);
+        const supplier = o.suppliers.find((s) => s.id === line.supplier_id);
+        const pack = product?.packagings.find(
+            (p) => p.id === line.packaging_id,
+        );
+        const add = (field: MemoryField, label?: string) => {
+            if (label)
+                result.push(
+                    `Dòng ${i + 1} · “${memory.words[field]}” → ${label}`,
+                );
+        };
+        if (product && memory.product?.id === product.id)
+            add('product', product.name);
+        if (supplier && memory.supplier?.id === supplier.id)
+            add('supplier', supplier.code + ' · ' + supplier.name);
+        if (pack && product && memory.packaging?.[product.id]?.id === pack.id)
+            add('packaging', pack.label + ' · ' + product.name);
+    });
+    return result;
 }

@@ -22,7 +22,11 @@ final class AssistantReceiptPlan
             'stall_id' => ['required', 'integer'], 'note' => ['nullable', 'string', 'max:500'],
             'duplicate_handling' => ['sometimes', 'string', 'in:combine_equal,separate'],
             'lines' => ['required', 'array', 'list', 'min:1', 'max:200'],
-            'lines.*' => ['array:product_id,supplier_id,packaging_id,expected_qty,default_sale_price,bao_price,cost_price,note'],
+            'lines.*' => ['array:product_id,supplier_id,packaging_id,expected_qty,default_sale_price,bao_price,cost_price,note,learn'],
+            'lines.*.learn' => ['sometimes', 'array:ticket,fields', 'required_array_keys:ticket,fields'],
+            'lines.*.learn.ticket' => ['sometimes', 'required', 'string', 'max:5000'],
+            'lines.*.learn.fields' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:3'],
+            'lines.*.learn.fields.*' => ['required', 'string', 'in:product,supplier,packaging'],
             'lines.*.product_id' => ['required', 'integer'], 'lines.*.supplier_id' => ['required', 'integer'],
             'lines.*.packaging_id' => ['required', 'integer'], 'lines.*.expected_qty' => ['required', 'numeric', 'min:0.001', 'max:1000000', 'decimal:0,3'],
             'lines.*.default_sale_price' => $price, 'lines.*.bao_price' => $price,
@@ -34,13 +38,17 @@ final class AssistantReceiptPlan
         $suppliers = Supplier::query()->whereKey(array_column($lines, 'supplier_id'))->where('is_active', true)->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
         $packs = ProductPackaging::query()->whereKey(array_column($lines, 'packaging_id'))->where('is_active', true)->when($lock, fn ($query) => $query->lockForUpdate())->get()->keyBy('id');
         $mode = $data['duplicate_handling'] ?? null;
-        $batches = $slots = [];
+        $batches = $slots = $choices = [];
         foreach ($lines as $i => $line) {
             $p = $products->get((int) $line['product_id']);
             $s = $suppliers->get((int) $line['supplier_id']);
             $k = $packs->get((int) $line['packaging_id']);
             if (! $p || ! $s || ! $k || $k->product_id !== $p->id || $k->base_qty <= 0) {
                 self::invalid('Dòng '.($i + 1).' cần sản phẩm, nhà cung cấp và quy cách hợp lệ.');
+            }
+            if (isset($line['learn'])) {
+                array_push($choices, ...AssistantReceiptMemory::choices($user, $line['learn'], $p, $s, $k));
+                unset($line['learn']);
             }
             $pair = $p->id.'-'.$s->id;
             if (isset($slots[$pair]) && $mode === null) {
@@ -87,6 +95,9 @@ final class AssistantReceiptPlan
         }
         unset($data['lines']);
         $data['drafts'] = $drafts;
+        if ($choices) {
+            $data['learning'] = AssistantReceiptMemory::plan($user, $choices, $lock);
+        }
 
         return [$data, $summary, []];
     }

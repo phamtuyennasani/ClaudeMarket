@@ -30,7 +30,7 @@ class ClearBusinessData extends Command
         'bank_transfers', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
         'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lots',
         'receipt_line_media', 'receipt_expenses', 'supplier_payments', 'receipt_lines', 'receipts',
-        'customers', 'shifts', 'product_packagings', 'products', 'suppliers',
+        'customers', 'shifts', 'assistant_receipt_memories', 'product_packagings', 'products', 'suppliers',
         'notifications', 'announcements', 'market_notification_dispatches', 'activity_logs', 'idempotency_keys',
     ];
 
@@ -114,6 +114,7 @@ class ClearBusinessData extends Command
         $rows = [
             ['Sản phẩm', DB::table('products')->count(), $this->names(DB::table('products')->orderBy('id')->pluck('name'))],
             ['Nhà cung cấp', DB::table('suppliers')->count(), $this->names(DB::table('suppliers')->orderBy('id')->pluck('name'))],
+            ['Cách gọi Mầm đã ghi nhớ', DB::table('assistant_receipt_memories')->count(), ''],
             ['Phiếu nhập', DB::table('receipts')->count(), $this->latest('receipts')],
             ['Ca bán', DB::table('shifts')->count(), $this->latest('shifts')],
             ['Đơn bán', DB::table('sales')->count(), $this->latest('sales')],

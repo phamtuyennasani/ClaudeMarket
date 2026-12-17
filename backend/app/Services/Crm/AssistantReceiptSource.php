@@ -2,6 +2,8 @@
 
 namespace App\Services\Crm;
 
+use App\Models\Product;
+use App\Models\Supplier;
 use App\Support\Qty;
 use Illuminate\Support\Str;
 
@@ -28,6 +30,7 @@ final class AssistantReceiptSource
         }
         $common = trim($fields['supplier'] ?? '');
         unset($fields['supplier']);
+        $catalog = null;
         foreach ($lines as $i => &$line) {
             $index = $i + 1;
             $source = trim($line['source'] ?? '');
@@ -42,7 +45,8 @@ final class AssistantReceiptSource
                     unset($line[$field]);
                 }
             }
-            $supplier = in_array('supplier', $unclear, true) ? '' : trim($line['supplier'] ?? $common);
+            $line = self::separateGarden($line, $catalog);
+            $supplier = in_array('supplier', $line['unclear'] ?? [], true) ? '' : trim($line['supplier'] ?? $common);
             if (preg_match('/\bvườn mới\b/iu', $source.' '.($line['note'] ?? '')) || preg_match('/^(?:vườn mới|nhà vườn mới|xe .+|nhà xe .+)$/iu', $supplier)) {
                 unset($line['supplier']);
                 if (! str_contains(mb_strtolower($fields['warnings'] ?? ''), 'nhà cung cấp')) {
@@ -56,6 +60,7 @@ final class AssistantReceiptSource
                 $line['packaging'] = 'bịch';
             }
             if (preg_match('/\bkế\s+(lớn|trung|nhỏ)\b/iu', $source.' '.($line['packaging'] ?? ''), $m)) {
+                $line['wording']['packaging'] = $m[0];
                 unset($line['packaging']);
                 if (! str_contains(mb_strtolower($fields['warnings'] ?? ''), mb_strtolower($m[0]))) {
                     $warnings[] = 'Dòng '.$index.' có chữ “'.$m[0].'”. Bạn kiểm tra và chọn lại quy cách nhé.';
@@ -86,6 +91,74 @@ final class AssistantReceiptSource
     }
 
     /**
+     * Có lúc model ghép tên nhà vườn vào tên hàng hoặc loại. Chỉ tách nếu có căn cứ
+     * từ tên vườn được trích riêng hoặc danh mục. Kiểm tra tại CRM trước khi tra trí nhớ.
+     *
+     * @param  array<string,mixed>  $line
+     * @param  array<string,array<string,bool>>|null  $catalog
+     * @return array<string,mixed>
+     */
+    private static function separateGarden(array $line, ?array &$catalog): array
+    {
+        $product = Str::squish($line['product'] ?? '');
+        if (! preg_match('/^(?:su su|susu|su)(?: (.+))?$/iu', $product, $parts)) {
+            return $line;
+        }
+        $tail = $parts[1] ?? '';
+        $variant = Str::squish($line['variant'] ?? '');
+        $name = $tail !== '' ? $tail : $variant;
+        if ($name === '' || mb_strtolower($name) === 'hào') {
+            return $line;
+        }
+        // Giữ các loại hàng có tên dễ trùng tên người, kể cả khi có nhà vườn tên Bình.
+        if (preg_match('/^(?:vip|bình|tơ|bói|bối|cột dây)$/iu', $name)) {
+            if ($tail !== '' && ($variant === '' || mb_strtolower($variant) === mb_strtolower($tail))) {
+                $line['product'] = 'Su su';
+                $line['variant'] = $tail;
+            }
+
+            return $line;
+        }
+        if (preg_match('/^sơn .+$/iu', $name)) {
+            $line['marking'] ??= $name;
+            $line['product'] = 'Su su';
+            if ($tail === '' || $variant === $name) {
+                unset($line['variant']);
+            }
+
+            return $line;
+        }
+        $key = static fn (string $s): string => mb_strtolower(Str::squish($s));
+        $garden = static fn (string $s): string => (string) preg_replace('/^(?:nhà vườn|vườn|nhà cung cấp|ncc) /u', '', $key($s));
+        $supplier = trim($line['supplier'] ?? '');
+        if ($supplier === '' || $garden($name) !== $garden($supplier)) {
+            $catalog ??= [
+                'gardens' => array_fill_keys(Supplier::where('is_active', true)->pluck('name')->map($garden)->all(), true),
+                'products' => array_fill_keys(Product::where('is_active', true)->pluck('name')->map($key)->all(), true),
+            ];
+            $known = isset($catalog['gardens'][$garden($name)]);
+            $full = isset($catalog['products'][$key('Su su '.$name)]) || isset($catalog['products'][$key('Su '.$name)]) || isset($catalog['products'][$key('Susu '.$name)]);
+            if (! $known && ($full || $supplier !== '')) {
+                return $line;
+            }
+            if (! $known || $full || $supplier !== '' || in_array('supplier', $line['unclear'] ?? [], true)) {
+                $line['source'] ??= $tail !== '' ? $product : $product.' '.$variant;
+                $line['unclear'] = array_values(array_unique([...($line['unclear'] ?? []), 'product', 'supplier']));
+                unset($line['product'], $line['variant'], $line['supplier'], $line['wording']['product'], $line['wording']['supplier']);
+
+                return $line;
+            }
+            $line['supplier'] = $name;
+        }
+        $line['product'] = 'Su su';
+        if ($garden($variant) === $garden($name)) {
+            unset($line['variant']);
+        }
+
+        return $line;
+    }
+
+    /**
      * Tên đối chiếu là tên của loại hàng. Không quy về sản phẩm gốc nếu thiếu loại đó trong danh mục.
      *
      * @param  array<string,mixed>  $line
@@ -94,7 +167,7 @@ final class AssistantReceiptSource
     private static function identifyProduct(array $line): array
     {
         $product = Str::ucfirst(Str::squish($line['product'] ?? ''));
-        if (in_array(mb_strtolower($product), ['su', 'su su'], true)) {
+        if (in_array(mb_strtolower($product), ['su', 'susu', 'su su'], true)) {
             $product = 'Su su';
         }
         $variant = Str::squish($line['variant'] ?? '');

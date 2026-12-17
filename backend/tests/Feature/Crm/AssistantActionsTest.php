@@ -131,6 +131,66 @@ class AssistantActionsTest extends CrmWebTestCase
         Notification::assertNothingSent();
     }
 
+    public function test_garden_names_are_separated_before_looking_up_products_and_memory(): void
+    {
+        Supplier::create(['code' => 'NCC-003', 'name' => 'Nhà vườn Liên']);
+        Supplier::create(['code' => 'NCC-004', 'name' => 'Mai Cường']);
+        Supplier::create(['code' => 'NCC-005', 'name' => 'Bình']);
+        $this->ai('receipt_create', ['lines' => [
+            ['product' => 'Su Liên', 'quantity' => 8, 'packaging' => 'b'],
+            ['product' => 'susu', 'variant' => 'Mai Cường', 'quantity' => 4],
+            ['product' => 'Su su Mai Cường', 'supplier' => 'Mai Cường', 'variant' => 'VIP', 'quantity' => 12],
+            ['product' => 'Su', 'variant' => 'bình', 'quantity' => 2],
+            ['product' => 'Su hào', 'supplier' => 'Liên', 'quantity' => 1],
+            ['product' => 'Bí nụ', 'supplier' => 'Mai Cường', 'quantity' => 5],
+            ['product' => 'Su VIP', 'supplier' => 'Mai Cường', 'quantity' => 3],
+            ['product' => 'susu', 'variant' => 'sơn xanh', 'supplier' => 'Liên', 'quantity' => 6],
+        ]]);
+        $before = Product::count();
+        $draft = $this->postJson('/reports/ask', ['intent' => 'receipt_create', 'question' => 'Su Liên = 8b, Su Mai Cường = 4b + 12b VIP, thêm 2b bình, 1 su hào và 5 bí nụ, 3b Su VIP Mai Cường, 6b susu sơn xanh Liên'])
+            ->assertOk()->assertJsonPath('fields.lines.0.supplier', 'Liên')
+            ->assertJsonPath('fields.lines.0.memory.words.product', 'Su su')
+            ->assertJsonPath('fields.lines.1.memory.words.supplier', 'Mai Cường')
+            ->assertJsonMissingPath('fields.lines.1.variant')->assertJsonPath('fields.lines.2.base_product', 'Su su')
+            ->assertJsonMissingPath('fields.lines.3.supplier')->assertJsonMissingPath('fields.lines.5.product_id')
+            ->assertJsonPath('fields.lines.7.note', 'sơn xanh')->assertJsonMissingPath('fields.lines.7.variant');
+        $this->assertSame(['Su su', 'Su su', 'Su su VIP', 'Su su bình', 'Su hào', 'Bí nụ', 'Su su VIP', 'Su su'], array_column($draft->json('fields.lines'), 'product'));
+        $this->assertSame($before, Product::count());
+        Http::assertSent(fn ($r) => ! str_contains(json_encode($r->data(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'Nhà vườn Liên'));
+    }
+
+    public function test_a_name_that_could_be_a_product_or_a_garden_requires_clarification_even_with_a_default_supplier(): void
+    {
+        Supplier::create(['code' => 'NCC-003', 'name' => 'Hoa']);
+        $this->makeProduct('Su su Hoa', 'kg', ['Bịch' => ['bịch', 10]]);
+        $this->ai('receipt_create', ['supplier' => 'Vườn A', 'lines' => [
+            ['product' => 'Su Hoa', 'quantity' => 5, 'source' => 'Su Hoa = 5b'],
+            ['product' => 'Su Vàng', 'quantity' => 6, 'source' => 'Su Vàng = 6b'],
+            ['product' => 'Su', 'supplier' => 'Hoa', 'quantity' => 7],
+            ['product' => 'Su Hoa', 'supplier' => 'Vườn khác', 'quantity' => 9],
+        ]]);
+        $result = $this->postJson('/reports/ask', ['question' => 'Su Hoa = 5b, Su Vàng = 6b, Su của Hoa = 7b'])
+            ->assertOk()->assertJsonPath('fields.lines.2.supplier', 'Hoa')->assertJsonPath('fields.lines.2.product', 'Su su');
+        foreach ([0, 1, 3] as $i) {
+            $result->assertJsonMissingPath("fields.lines.$i.supplier")->assertJsonMissingPath("fields.lines.$i.product")
+                ->assertJsonPath("fields.lines.$i.unclear", ['product', 'supplier']);
+        }
+    }
+
+    public function test_asking_to_add_a_missing_item_can_only_open_an_authorized_product_draft(): void
+    {
+        $this->ai('receipt_answer', ['open_product_draft' => true]);
+        $before = Product::count();
+        $reply = ['clarify' => 'product', 'question' => 'Thêm mới giúp mình'];
+        $this->postJson('/reports/ask', $reply)->assertOk()
+            ->assertExactJson(['kind' => 'receipt_answer', 'fields' => ['open_product_draft' => true]]);
+        $this->postJson('/reports/ask', ['clarify' => 'supplier'] + $reply)->assertUnprocessable();
+        config(['market.wholesale_staff' => true]);
+        $this->signIn($this->makeWholesale('warehouse', null, ['cat_products' => 0, 'receipts' => 2, 'reports_stall' => 1]));
+        $this->postJson('/reports/ask', $reply)->assertUnprocessable();
+        $this->assertSame($before, Product::count());
+    }
+
     public function test_variants_are_product_names_in_the_image_draft_and_create_no_catalog_records(): void
     {
         $base = ['product' => 'su su', 'packaging' => 'bịch', 'supplier' => 'Vườn A'];

@@ -12,11 +12,14 @@ import { qty } from '@/lib/format';
 import {
     assistantRequest,
     makeForm,
-    matchedPack,
+    linePack,
+    recalledItems,
     payload,
     receiptLine,
     receiptProduct,
     sameName,
+    sameProduct,
+    supplierMatches,
     titles,
 } from './assistantDraft';
 import {
@@ -68,6 +71,7 @@ const review = ref<{
     summary: string[];
     token: string;
     draft_count?: number;
+    learning?: string[];
 }>();
 const error = ref('');
 const busy = ref(false);
@@ -89,40 +93,72 @@ function packs(line: ReceiptLine) {
             ?.packagings ?? []
     );
 }
-// Đối chiếu nhanh với nguồn. Số lượng tính theo từng quy cách, không quy đổi sang kg.
+// Giữ riêng từng nhà vườn, quy cách và dấu sơn, kể cả khi cùng một sản phẩm.
 const extracted = computed(() => {
     const groups = new Map<
         string,
-        { product: string; pack: string; total: number; marking?: string }
+        {
+            product: string;
+            supplier?: string;
+            pack: string;
+            total: number;
+            marking?: string;
+        }
     >();
-    for (const [i, item] of (raw.lines ?? []).entries()) {
-        if (!item.quantity) continue;
+    for (const [i, line] of (form.value?.lines ?? []).entries()) {
+        const amount = Number(line.expected_qty);
+        if (!(amount > 0)) continue;
+        const product = options.value?.products.find(
+            (p) => p.id === line.product_id,
+        );
+        const pack = product?.packagings.find(
+            (p) => p.id === line.packaging_id,
+        );
+        const name = product?.name ?? line.source.product;
+        const supplier = options.value?.suppliers.find(
+            (s) => s.id === line.supplier_id,
+        )?.name;
+        const unit = pack?.label ?? line.source.packaging;
+        const marking = line.source.marking;
         const key = JSON.stringify([
-            item.product,
-            item.packaging,
-            item.marking,
-            !item.product || !item.packaging ? i : null,
+            product?.id ?? name,
+            line.supplier_id ?? i + '-unresolved',
+            pack?.id ?? unit,
+            marking,
+            !name || !unit ? i : null,
         ]).toLocaleLowerCase('vi');
         const group = groups.get(key) ?? {
-            product: item.product || 'Dòng ' + (i + 1),
-            marking: item.marking,
-            pack: item.packaging || '· chưa rõ quy cách',
+            product: name || 'Dòng ' + (i + 1),
+            supplier:
+                supplier ??
+                (line.source.supplier
+                    ? line.source.supplier + ' (cần chọn)'
+                    : undefined),
+            marking:
+                name &&
+                marking &&
+                name
+                    .toLocaleLowerCase('vi')
+                    .endsWith(marking.toLocaleLowerCase('vi'))
+                    ? undefined
+                    : marking,
+            pack: unit || '· chưa rõ quy cách',
             total: 0,
         };
-        group.total += Math.round(item.quantity * 1000);
+        group.total += Math.round(amount * 1000);
         groups.set(key, group);
     }
     return Array.from(groups.values());
 });
-const missingVariants = computed(() => {
+const missingProducts = computed(() => {
     const pending = new Map<string, ReceiptLine>();
     if (!options.value || !receipt) return [];
     for (const line of form.value?.lines ?? []) {
-        const { product, variant } = line.source;
+        const { product } = line.source;
         if (
             line.product_id ||
             !product ||
-            !variant ||
+            options.value.products.some((p) => sameProduct(p.name, product)) ||
             receiptProduct(options.value, line.source)
         )
             continue;
@@ -136,7 +172,7 @@ const missingVariants = computed(() => {
 const templateProduct = computed(() => {
     if (!product || !props.nested || !props.baseProduct) return;
     const matches = options.value?.products.filter((p) =>
-        sameName(p.name, props.baseProduct),
+        sameProduct(p.name, props.baseProduct),
     );
     if (
         matches?.length === 1 &&
@@ -188,6 +224,12 @@ const duplicates = computed(() => {
 });
 const handling = ref<HTMLSelectElement>();
 const hasSource = receipt && !!raw.lines?.length;
+const canLearn = hasSource && raw.lines?.some((l) => l.memory);
+const recalled = computed(() =>
+    form.value && options.value && canLearn
+        ? recalledItems(form.value, options.value)
+        : [],
+);
 const question = computed(() => {
     if (!hasSource || !form.value || !options.value || saved.value) return;
     return nextQuestion(form.value, options.value, !!duplicates.value.length);
@@ -199,6 +241,11 @@ const choices = computed(() =>
 );
 const answerNote = ref('');
 const suggestedName = ref('');
+const canAddSupplier = computed(() => {
+    if (!options.value?.tools.includes('supplier_create')) return false;
+    const name = suggestedName.value || question.value?.line?.source.supplier;
+    return !supplierMatches(options.value, name).length;
+});
 watch(question, () => {
     suggestedName.value = '';
 });
@@ -216,7 +263,6 @@ watch(visibleQuestion, (current) => {
             const catalogue = options.value;
             if (!catalogue || visibleQuestion.value !== current) return;
             await run(async () => {
-                suggestedName.value = '';
                 const answer = await readReply(current, catalogue, text);
                 if (current !== visibleQuestion.value) return;
                 if (!answer) {
@@ -226,12 +272,28 @@ watch(visibleQuestion, (current) => {
                             : 'Mình chưa xác định được. Bạn ghi rõ hơn hoặc chọn trong bản soạn nhé.';
                     return;
                 }
+                if ('openProduct' in answer) {
+                    if (current.line)
+                        beginExtra(
+                            current.line,
+                            'product_create',
+                            suggestedName.value,
+                        );
+                    return;
+                }
                 if ('unmatched' in answer) {
                     suggestedName.value = answer.unmatched;
                     error.value =
                         'Mình chưa thấy “' +
                         answer.unmatched +
-                        '” trong danh mục. Bạn kiểm tra lại tên giúp mình nhé.';
+                        '” trong danh mục. Bạn có thể chọn tên khác' +
+                        (catalogue.tools.includes(
+                            current.field === 'product'
+                                ? 'product_create'
+                                : 'supplier_create',
+                        )
+                            ? ' hoặc thêm mới nhé.'
+                            : ' nhé.');
                     return;
                 }
                 acceptAnswer(answer);
@@ -302,9 +364,10 @@ async function linked(result: Saved) {
                 )
                     continue;
                 line.product_id = result.id;
-                line.packaging_id = matchedPack(
-                    packs(line),
-                    line.source.packaging,
+                line.packaging_id = linePack(
+                    options.value,
+                    line.product_id,
+                    line.source,
                 );
             }
         } else child.line.supplier_id = result.id;
@@ -370,7 +433,7 @@ function preview() {
         handling.value?.focus();
         return;
     }
-    const values = payload(action, form.value, options.value.cost);
+    const values = payload(action, form.value, options.value);
     void run(async () => {
         review.value = await assistantRequest('review', {
             tool: action,
@@ -421,6 +484,22 @@ onMounted(async () => {
                 }}
                 {{ announce ? 'Chưa gửi thông báo.' : 'Chưa lưu vào CRM.' }}
             </p>
+            <details
+                v-if="recalled.length"
+                class="mt-2 text-[13px] text-brand-strong"
+            >
+                <summary class="cursor-pointer font-medium">
+                    Mình đã điền {{ recalled.length }} mục theo lần bạn xác nhận
+                    trước.
+                </summary>
+                <p
+                    v-for="item in recalled"
+                    :key="item"
+                    class="mt-1 wrap-anywhere"
+                >
+                    {{ item }}
+                </p>
+            </details>
             <p
                 v-if="answerNote"
                 class="mt-2 flex items-center gap-1 text-[13px] font-medium wrap-anywhere text-brand-strong"
@@ -445,8 +524,10 @@ onMounted(async () => {
                 </p>
                 <select
                     v-if="
+                        (visibleQuestion.field === 'product' &&
+                            choices.length) ||
                         choices.length >
-                        (visibleQuestion.field === 'packaging' ? 5 : 3)
+                            (visibleQuestion.field === 'packaging' ? 5 : 3)
                     "
                     :key="visibleQuestion.field + visibleQuestion.index"
                     :aria-label="visibleQuestion.prompt"
@@ -454,7 +535,14 @@ onMounted(async () => {
                     :disabled="busy"
                     @change="selectAnswer"
                 >
-                    <option value="">Chọn từ danh mục…</option>
+                    <option value="">
+                        {{
+                            visibleQuestion.field === 'product' &&
+                            visibleQuestion.missingProduct
+                                ? 'Chọn sản phẩm khác…'
+                                : 'Chọn từ danh mục…'
+                        }}
+                    </option>
                     <option
                         v-for="choice in choices"
                         :key="choice.value"
@@ -479,6 +567,9 @@ onMounted(async () => {
                     v-if="
                         visibleQuestion.field === 'product' &&
                         visibleQuestion.line &&
+                        (suggestedName ||
+                            visibleQuestion.missingProduct ||
+                            !visibleQuestion.line.source.product) &&
                         options?.tools.includes('product_create')
                     "
                     class="flex items-center gap-1 text-left font-semibold wrap-anywhere text-brand-strong"
@@ -503,7 +594,7 @@ onMounted(async () => {
                     v-if="
                         visibleQuestion.field === 'supplier' &&
                         visibleQuestion.line &&
-                        options?.tools.includes('supplier_create')
+                        canAddSupplier
                     "
                     class="flex items-center gap-1 text-left font-semibold wrap-anywhere text-brand-strong"
                     type="button"
@@ -517,7 +608,7 @@ onMounted(async () => {
                     "
                 >
                     <IconPlus class="size-4 shrink-0" />Thêm nhà cung cấp
-                    {{ suggestedName }}
+                    {{ suggestedName || visibleQuestion.line.source.supplier }}
                 </button>
                 <p v-if="error" role="alert" class="text-[13px] text-red-700">
                     {{ error }}
@@ -643,22 +734,29 @@ onMounted(async () => {
                     class="space-y-1.5 rounded-xl bg-brand-tint px-3.5 py-3 text-brand-strong"
                 >
                     <p class="text-xs font-semibold">
-                        Mình đọc được {{ raw.lines?.length }} phần hàng
+                        Bản soạn · {{ form?.lines.length }} dòng hàng
                     </p>
                     <div
                         v-for="(group, i) in extracted"
                         :key="i"
                         class="flex flex-wrap justify-between gap-x-3 text-sm wrap-anywhere"
                     >
-                        <span
+                        <span class="min-w-0 wrap-anywhere"
                             >{{ group.product
                             }}<span
                                 v-if="group.marking"
                                 class="font-normal text-ink-2"
                             >
                                 · {{ group.marking }}</span
-                            ></span
-                        >
+                            >
+                            <span class="block text-xs font-normal text-ink-2">
+                                {{
+                                    group.supplier
+                                        ? 'NCC · ' + group.supplier
+                                        : 'Chưa chọn nhà cung cấp'
+                                }}
+                            </span>
+                        </span>
                         <strong class="font-semibold tabular-nums">{{
                             qty(group.total / 1000, group.pack)
                         }}</strong>
@@ -666,7 +764,7 @@ onMounted(async () => {
                 </div>
                 <details
                     v-if="raw.warnings"
-                    :open="!review"
+                    :open="!review && !recalled.length"
                     class="rounded-xl bg-amber-50 p-3 text-amber-900"
                 >
                     <summary class="cursor-pointer font-medium">
@@ -692,6 +790,21 @@ onMounted(async () => {
                                   : 'Sau khi xác nhận, thông tin này sẽ được lưu vào CRM.'
                         }}
                     </p>
+                    <div
+                        v-if="review.learning?.length"
+                        class="space-y-1.5 rounded-xl border border-brand-line p-3 text-[13px]"
+                    >
+                        <p class="font-semibold text-brand-strong">
+                            Mầm sẽ ghi nhớ sau khi bạn xác nhận
+                        </p>
+                        <p
+                            v-for="(item, i) in review.learning"
+                            :key="i"
+                            class="wrap-anywhere"
+                        >
+                            {{ item }}
+                        </p>
+                    </div>
                     <ol class="divide-y divide-border">
                         <li
                             v-for="(item, i) in review.summary"
@@ -714,6 +827,42 @@ onMounted(async () => {
                     :disabled="busy"
                     class="min-w-0 space-y-4"
                 >
+                    <div
+                        v-if="canLearn"
+                        class="space-y-2 rounded-xl border border-brand-line p-3 text-[13px]"
+                    >
+                        <div
+                            v-if="recalled.length"
+                            class="space-y-1.5 border-b border-border pb-2"
+                        >
+                            <p class="font-semibold text-brand-strong">
+                                Mầm đã điền theo trí nhớ
+                            </p>
+                            <p
+                                v-for="item in recalled"
+                                :key="item"
+                                class="wrap-anywhere"
+                            >
+                                {{ item }}
+                            </p>
+                            <p class="text-ink-3">
+                                Bạn có thể sửa lại từng dòng bên dưới.
+                            </p>
+                        </div>
+                        <label class="items-center gap-2">
+                            <input
+                                type="checkbox"
+                                class="size-4 shrink-0 accent-brand"
+                                v-model="form.remember"
+                            />
+                            Ghi nhớ cách gọi sau khi xác nhận lưu nháp
+                        </label>
+                        <p class="text-xs leading-relaxed text-ink-3">
+                            Chỉ lưu cách gọi sản phẩm, nhà vườn và quy cách bạn
+                            sửa cho tài khoản này. Không lưu ảnh hay đoạn chat
+                            vào trí nhớ.
+                        </p>
+                    </div>
                     <div
                         v-if="receipt || customer"
                         class="grid gap-3 sm:grid-cols-2"
@@ -763,22 +912,24 @@ onMounted(async () => {
                     </div>
                     <template v-if="receipt">
                         <div
-                            v-if="missingVariants.length"
+                            v-if="missingProducts.length"
                             class="space-y-2 rounded-xl border border-border p-3"
                         >
-                            <p class="font-medium">Loại chưa khớp danh mục</p>
+                            <p class="font-medium">
+                                Sản phẩm chưa khớp danh mục
+                            </p>
                             <template
                                 v-if="options.tools.includes('product_create')"
                             >
                                 <p
                                     class="text-[13px] leading-relaxed text-ink-2"
                                 >
-                                    Bạn có thể thêm từng loại hoặc chọn lại sản
-                                    phẩm ở từng dòng.
+                                    Bạn có thể thêm mới hoặc chọn sản phẩm khác
+                                    ở từng dòng.
                                 </p>
                                 <div class="flex flex-wrap gap-2">
                                     <button
-                                        v-for="line in missingVariants"
+                                        v-for="line in missingProducts"
                                         :key="line.key"
                                         type="button"
                                         class="inline-flex items-center gap-1 rounded-lg bg-brand-tint px-2.5 py-2 text-left text-[13px] font-semibold wrap-anywhere text-brand-strong hover:bg-brand-soft"
@@ -800,7 +951,7 @@ onMounted(async () => {
                                 class="text-[13px] leading-relaxed text-ink-2"
                             >
                                 {{
-                                    missingVariants
+                                    missingProducts
                                         .map((line) => line.source.product)
                                         .join(', ')
                                 }}. Bạn kiểm tra lại danh mục hoặc nhờ người có
@@ -931,9 +1082,10 @@ onMounted(async () => {
                                         <select
                                             v-model="line.product_id"
                                             @change="
-                                                line.packaging_id = matchedPack(
-                                                    packs(line),
-                                                    line.source.packaging,
+                                                line.packaging_id = linePack(
+                                                    options,
+                                                    line.product_id,
+                                                    line.source,
                                                 )
                                             "
                                         >

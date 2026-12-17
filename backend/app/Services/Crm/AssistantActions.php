@@ -33,6 +33,7 @@ final class AssistantActions
         $review = ['summary' => $summary, 'token' => $token];
         if ($tool === 'receipt_create') {
             $review['draft_count'] = count($data['drafts']);
+            $review['learning'] = array_column($data['learning'] ?? [], 'description');
         }
 
         return $review;
@@ -99,6 +100,10 @@ final class AssistantActions
                     $message = count($drafts) === 1
                         ? 'Đã lưu nháp phiếu '.$drafts[0]['code'].'. Phiếu chưa gửi cho vựa.'
                         : 'Đã lưu '.count($drafts).' phiếu nháp. Chưa gửi phiếu nào cho vựa.';
+                    if (! empty($data['learning'])) {
+                        AssistantReceiptMemory::save($actor, $data['learning']);
+                        $message .= ' Mầm đã cập nhật '.count($data['learning']).' mục ghi nhớ.';
+                    }
                     $key->update(['response_status' => 200, 'response_body' => json_encode(['id' => $drafts[0]['id'], 'ids' => array_column($drafts, 'id'), 'tool' => $tool], JSON_THROW_ON_ERROR)]);
 
                     return ['message' => $message, 'drafts' => $drafts] + $drafts[0];

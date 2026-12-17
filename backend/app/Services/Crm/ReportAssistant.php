@@ -68,6 +68,7 @@ final class ReportAssistant
             AssistantTools::authorize($user, $tool);
             if ($tool === 'receipt_create') {
                 $args = AssistantReceiptSource::check($args, $image === null ? $question : null);
+                $args = AssistantReceiptMemory::recall($user, $args);
             }
 
             return ['kind' => 'draft', 'tool' => $tool, 'fields' => $args, 'context' => $conversation->reportContext([])];
