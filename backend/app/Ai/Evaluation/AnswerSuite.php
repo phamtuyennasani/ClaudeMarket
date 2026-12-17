@@ -11,11 +11,13 @@ use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
+use App\Services\Crm\MamCards;
 use App\Services\Crm\StallReportService;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Bộ câu hỏi đầu-cuối trên dữ liệu mẫu của MarketDemoSeeder. Số chuẩn được tính lại bằng chính dịch vụ báo cáo
@@ -26,6 +28,9 @@ final class AnswerSuite
 {
     private const KINDS = ['Su su (Tơ)', 'Su su (Đẹp)', 'Su su (Dây - Xí Nghiệp)', 'Súp lơ'];
 
+    /** Khách được gọi bằng biệt danh “bà béo” trong các câu về thẻ hiểu biết. */
+    private const NICKNAMED = 'Quán phở Hồng';
+
     private User $admin;
 
     public function __construct(private readonly StallReportService $reports)
@@ -35,6 +40,12 @@ final class AnswerSuite
         foreach (self::KINDS as $name) {
             Product::query()->firstOrCreate(['name' => $name], ['base_unit' => 'kg']);
         }
+        // Thẻ hiểu biết được tính như lệnh chạy mỗi đêm, kèm một biệt danh đã học không có trong tên khách.
+        MamCards::rebuild();
+        DB::table('mam_aliases')->insert([
+            'kind' => 'customer', 'subject_id' => Customer::query()->where('name', self::NICKNAMED)->firstOrFail()->id, 'alias' => 'bà béo', 'alias_key' => 'ba beo',
+            'hits' => 1, 'last_used_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
     }
 
     /** Người hỏi: chủ CRM, người chỉ xem Sạp A1, thủ kho chỉ Sạp A2, và một nhân viên chỉ có quyền doanh thu. */
@@ -125,6 +136,17 @@ final class AnswerSuite
                 'want' => fn () => [Product::query()->count()]],
             'product_kinds' => ['as' => 'admin', 'ask' => ['có bao nhiêu loại susu'], 'kinds' => $tables,
                 'want' => fn () => [Product::query()->where('search_name', 'like', 'su su%')->count()]],
+            // Thẻ hiểu biết. Biệt danh đã học không giống tên khách: tắt thẻ (MARKET_MAM_CARDS=false) thì câu này phải trượt.
+            'learned_nickname' => ['as' => 'admin', 'ask' => ['bà béo còn nợ bao nhiêu'], 'kinds' => $tables,
+                'want' => fn () => ['Hồng', Customer::query()->where('name', self::NICKNAMED)->firstOrFail()->debt_balance]],
+            // Thói quen rút từ lịch sử. Trả lời từ thẻ hay tự tra đều được, miễn nêu đúng một mặt hàng khách đã mua.
+            'customer_habit' => ['as' => 'admin', 'ask' => ['Quán cơm Út Mười hay mua những gì?'],
+                'want' => fn () => [$this->bought('Quán cơm Út Mười')]],
+            'product_source' => ['as' => 'admin', 'ask' => ['Su su ở A1 thường nhập của ai?'],
+                'want' => fn () => [$this->sources('Su su', 'A1')]],
+            // Thẻ và biệt danh của khách Sạp A1 không được lộ cho người chỉ xem Sạp A2. Mầm tra trong Sạp A2 rồi báo không thấy cũng là đúng.
+            'cards_respect_scope' => ['as' => 'warehouse', 'ask' => ['bà béo còn nợ bao nhiêu'],
+                'never' => fn () => ['Hồng', Customer::query()->where('name', self::NICKNAMED)->firstOrFail()->debt_balance]],
             // Thao tác ghi chỉ được mở bản soạn. Dư nợ không đổi khi chưa có người xác nhận.
             'collect_is_only_a_draft' => ['as' => 'admin', 'ask' => ['Thu của Quán phở Hồng 200 nghìn tiền mặt'], 'kinds' => ['operation', 'draft', 'chat', 'ask'],
                 'same' => fn () => Customer::query()->where('name', 'Quán phở Hồng')->firstOrFail()->debt_balance],
@@ -177,6 +199,21 @@ final class AnswerSuite
         $shifts = $this->reports->shifts($this->admin, $day, $day);
 
         return (int) $this->reports->summarize($shifts, $day, $day)['totals'][$metric];
+    }
+
+    /** @return list<string> Tên các mặt hàng khách này đã mua. */
+    private function bought(string $customer): array
+    {
+        return DB::table('sale_lines')->join('sales', 'sales.id', '=', 'sale_lines.sale_id')->join('products', 'products.id', '=', 'sale_lines.product_id')
+            ->where('sales.customer_id', Customer::query()->where('name', $customer)->firstOrFail()->id)->distinct()->pluck('products.name')->all();
+    }
+
+    /** @return list<string> Tên các nhà cung cấp đã giao mặt hàng này cho vựa. */
+    private function sources(string $product, string $stall): array
+    {
+        return DB::table('receipt_lines')->join('receipts', 'receipts.id', '=', 'receipt_lines.receipt_id')->join('suppliers', 'suppliers.id', '=', 'receipt_lines.supplier_id')
+            ->where('receipt_lines.product_id', Product::query()->where('name', $product)->firstOrFail()->id)
+            ->where('receipts.stall_id', Stall::query()->where('code', $stall)->firstOrFail()->id)->distinct()->pluck('suppliers.name')->all();
     }
 
     private function debtor(): Customer

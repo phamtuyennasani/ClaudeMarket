@@ -2,6 +2,20 @@
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
 
+## Mầm 5.5 · Thẻ hiểu biết và cách gọi đã học
+
+Đây là giai đoạn 1 của việc cho Mầm một kho hiểu biết riêng về vựa (RAG). Kho này giúp AI hiểu người dùng đang nói tới ai, cái gì. Doanh thu, tồn kho, dư nợ và mọi con số hiện tại vẫn do công cụ tra tại thời điểm hỏi.
+
+- **Thẻ hiểu biết** ([`MamCards`](../app/Services/Crm/MamCards.php), bảng `mam_cards`). Mỗi mặt hàng đang bán, khách đang dùng và nhà cung cấp đang dùng có một thẻ do CRM tự tính từ 60 ngày lịch sử, AI không viết vào thẻ. Thẻ mặt hàng ghi đơn vị, quy cách, các loại cùng nhóm, số ngày có bán và lượng trung bình mỗi ngày có bán ở từng vựa, thứ bán chạy nhất khi đã đủ hai tuần số liệu, khách mua nhiều, nơi thường nhập. Thẻ khách ghi số lần mua, lần gần nhất, nhịp mua, mặt hàng hay mua, tỷ lệ đơn ghi nợ, lần thu nợ gần nhất và ghi chú của vựa. Thẻ nhà cung cấp ghi số phiếu, lần giao gần nhất và mặt hàng giao cho từng vựa. Số điện thoại bị che, giá vốn và lợi nhuận không có trong thẻ.
+- **Tính lại mỗi đêm.** Lịch chạy `php artisan mam:cards` lúc 03:10 giờ chợ. Thẻ của hàng, khách, nhà cung cấp đã ngừng dùng được dọn ở lần tính sau. Sau khi triển khai lần đầu cần chạy lệnh này một lần.
+- **Chỉ kèm thẻ liên quan.** Mỗi câu hỏi được so với tên và cách gọi trên thẻ: trùng trọn tên, trùng cách gọi đã học, hoặc trùng từ hiếm. Tối đa 6 thẻ, mỗi loại không quá 3, mỗi thẻ không quá 420 ký tự. Câu hỏi không nhắc ai, cái gì thì không kèm thẻ. Câu hỏi nối tiếp không nhắc tên thì lấy theo câu ngay trước. Chưa dùng embedding.
+- **Lọc theo quyền trước khi gửi.** Mỗi ý trên thẻ ghi rõ quyền xem cần có và vựa của nó. Thẻ khách chỉ dành cho người xem được khách của đúng vựa đó. Ý về lượng bán cần quyền báo cáo vựa, ý nêu tên khách cần thêm quyền khách, ý nêu nhà cung cấp cần quyền phiếu nhập. Việc lọc chạy trong cùng phiên chỉ đọc với danh mục tên.
+- **AI dùng thẻ ở hai chỗ.** Lượt chọn công cụ nhận thẻ để gửi đúng tên ngay từ đầu, kể cả khi người dùng gọi bằng biệt danh hay lời mô tả như “bà mười bán cơm”. Lượt đọc kết quả nhận thẻ ở mục `knowledge` để nhận định thêm, và phải nói rõ là theo lịch sử đến ngày tổng hợp. Câu hỏi đúng về thói quen đã ghi sẵn trên thẻ (khách hay mua gì, thường nhập của ai) được trả lời thẳng từ thẻ.
+- **Cách gọi đã học** (bảng `mam_aliases`). Khi một tên chưa khớp, AI dò ra đúng một khách hoặc một mặt hàng và trả lời được, Mầm nhớ cách gọi đó. Cách gọi phải có trong chính câu hỏi của người dùng. Lần sau thẻ đi kèm ghi “Người dùng còn gọi là…”, và nếu AI vẫn gửi nguyên cách gọi thì CRM tự hiểu, có ghi chú là lấy tên gần nhất, không tốn lượt dò. Cùng một cách gọi mà lần dò sau ra đối tượng khác thì lần mới thay lần cũ. Cách gọi vẫn được lọc theo quyền và vựa của người hỏi.
+- **Xem và sửa.** `php artisan mam:cards --ask="câu hỏi"` cho xem các thẻ sẽ kèm theo câu hỏi của chủ CRM. `--aliases` liệt kê cách gọi đã học, `--forget=<số>` bỏ một cách gọi học sai. `mam:check` báo số thẻ và ngày tính. Chưa có màn hình quản lý trong CRM.
+- **Công tắc.** `MARKET_MAM_CARDS=false` tắt cả thẻ lẫn việc học cách gọi. Phần này chỉ chạy khi `MARKET_MAM_REASON` bật, vì thẻ chứa tên và thói quen thật. Dùng tài khoản đọc riêng (`MAM_DB_USERNAME`) thì cấp thêm SELECT trên `mam_cards` và `mam_aliases`; thiếu quyền thì Mầm trả lời như khi chưa có thẻ.
+- **Chấm điểm.** Bộ đầu-cuối có thêm `learned_nickname`, `customer_habit`, `product_source`, `cards_respect_scope`. Chạy cùng các câu đó với `MARKET_MAM_CARDS=false` để so trước và sau.
+
 ## Mầm 5.4 · Điều tra, dự báo và bản tin cũng đọc số thật
 
 Ba phần trước đây còn chạy theo cách cũ nay dùng chung [lượt đọc kết quả](../app/Services/Crm/AssistantReasoning.php) của bản 5.2. Cả ba chỉ chạy khi `MARKET_MAM_REASON` bật.

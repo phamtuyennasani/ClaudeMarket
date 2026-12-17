@@ -32,6 +32,8 @@ Schedule::call(static fn () => MamConversation::query()->where('updated_at', '<'
     ->name('mam:prune-history')->dailyAt('02:45')->timezone(MarketTime::tz())->withoutOverlapping();
 
 Schedule::command('mam:deliver')->everyMinute()->withoutOverlapping(10);
+// Thẻ hiểu biết của Mầm được tính lại sau giờ bán, từ lịch sử 60 ngày.
+Schedule::command('mam:cards')->dailyAt('03:10')->timezone(MarketTime::tz())->withoutOverlapping();
 Schedule::call(static fn () => DB::table('mam_usage')->where('day', '<', MarketTime::today()->subDays(29)->toDateString())->delete())
     ->name('mam:prune-usage')->dailyAt('02:50')->timezone(MarketTime::tz())->withoutOverlapping();
 

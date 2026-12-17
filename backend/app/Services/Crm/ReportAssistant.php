@@ -91,7 +91,13 @@ final class ReportAssistant
         }
         // Tên hàng và vựa thật để AI hiểu cách gõ tắt, gõ liền, thiếu dấu. Lượt đọc ảnh và lập phiếu không dùng.
         $known = AssistantVocabulary::enabled() && AssistantAgentTools::enabled() && ! $receipt && $image === null
-            ? AssistantReadSession::run($user, ['vocabulary'], static fn (User $actor): array => AssistantVocabulary::for($actor)) : [];
+            ? AssistantReadSession::run($user, ['vocabulary'], static function (User $actor) use ($question, $conversation): array {
+                // Thẻ hiểu biết khớp câu hỏi, hoặc khớp câu ngay trước khi đây là câu hỏi nối tiếp.
+                $asked = array_column(array_filter($conversation->messages, static fn (array $m): bool => $m['role'] === 'user'), 'content');
+
+                return AssistantVocabulary::for($actor) + ['cards' => MamCards::recall($actor, $question, end($asked) ?: null)];
+            }) : [];
+        $mind?->frame(MamCards::frame($known['cards'] ?? []));
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page, $mind !== null, $known);
         if ($tool === 'crm_outlook') {
             // Dự báo cũng là một bảng đọc: AI được xem ước tính của CRM rồi mới trả lời, và có thể tra thêm.
@@ -226,7 +232,7 @@ final class ReportAssistant
      */
     private function reason(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, array $steps, float $started, ?Closure $progress, ?AssistantBrief $brief, array $page, AssistantReasoning $mind, array $kinds, array $known = []): array
     {
-        $unmatched = null;
+        $unmatched = $missed = $learned = null;
         $similar = [];
         $cursor = $conversation;
         $results = $contexts = $applied = [];
@@ -237,7 +243,7 @@ final class ReportAssistant
         while (true) {
             if ($steps) {
                 $first = ++$round === 1;
-                $out = AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $config, $steps, $brief, $page, $mind, $first, $cursor) {
+                $out = AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $config, $steps, $brief, $page, $mind, $first, $cursor, $missed) {
                     $mind->guard($actor);
                     $brief?->guard($actor);
                     $done = [];
@@ -283,7 +289,8 @@ final class ReportAssistant
                         if ($answer['kind'] !== 'lookup' || $name === 'query_analytics' || ($name === 'crm_lookup' && ! $cursor->filters && AssistantAgentTools::copilot())) {
                             $cursor = AssistantConversation::resume($actor, $config, $answer['context']);
                         }
-                        $done[] = [$name, $params, $answer, null, $used];
+                        // Lượt tra lại sau một tên chưa khớp: ghi nhận đối tượng duy nhất vừa khớp để học cách gọi.
+                        $done[] = [$name, $params, $answer, null, $used, [], null, ! $first && $missed ? MamCards::subject($actor, $missed[0], $params) : null];
                     }
 
                     return ['done' => $done, 'cursor' => $cursor];
@@ -300,9 +307,14 @@ final class ReportAssistant
                         if ($unmatched === null && isset($item[6])) {
                             $unmatched = $item[6];
                             $similar = $item[5];
+                            $kind = $unmatched->errors()['unmatched'][0];
+                            $missed = is_string($params[$kind] ?? null) ? [$kind, $params[$kind]] : null;
                         }
 
                         continue;
+                    }
+                    if ($missed && isset($item[7])) {
+                        $learned = [$missed[0], $missed[1], $item[7]];
                     }
                     $mind->observe($name, $params, $answer);
                     $contexts[] = $answer['context'];
@@ -374,6 +386,10 @@ final class ReportAssistant
             : ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters)];
         $answer['applied'] = array_values(array_unique($applied));
         if ($text !== null) {
+            if ($learned) {
+                // Mầm đã dò ra đúng đối tượng và trả lời được: nhớ cách gọi này cho lần sau.
+                MamCards::learn($question, ...$learned);
+            }
             $answer['brief'] = ['source' => 'ai', 'text' => $text, 'next' => $next, 'notes' => $mind->notes($text), 'reasoned' => true];
         } else {
             $answer['miss'] = 'no_answer';

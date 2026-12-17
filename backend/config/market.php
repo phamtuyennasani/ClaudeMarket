@@ -46,6 +46,9 @@ return [
     'mam_reason' => (bool) env('MARKET_MAM_REASON', true),
     // Sau khi CRM dựng bản tin định kỳ, AI đọc đúng bản tin đó và viết thêm vài câu nhận định. Một lượt gọi AI cho mỗi bản tin được gửi.
     'mam_digest_ai' => (bool) env('MARKET_MAM_DIGEST_AI', true),
+    // Thẻ hiểu biết về mặt hàng, khách, nhà cung cấp do CRM tổng hợp mỗi đêm, và cách gọi Mầm đã học.
+    // Vài thẻ liên quan nhất được kèm vào câu hỏi gửi AI. Chỉ chạy khi mam_reason bật.
+    'mam_cards' => (bool) env('MARKET_MAM_CARDS', true),
     // Ghi lại câu Mầm chưa trả lời được: không gắn tài khoản, mã hóa, tự xóa sau 30 ngày.
     'mam_misses' => (bool) env('MARKET_MAM_MISSES', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),

@@ -12,6 +12,7 @@ use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantSchedule;
+use App\Services\Crm\MamCards;
 use App\Services\Crm\MamDigestInsight;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
@@ -115,6 +116,20 @@ final class CheckMam extends Command
                 return self::FAILURE;
             }
             $this->info('Đọc được bảng tài liệu của Mầm.');
+        }
+        if (MamCards::enabled()) {
+            try {
+                [$cards, $aliases, $day] = AssistantReadSession::readOnly(static fn () => [
+                    DB::table('mam_cards')->count(), DB::table('mam_aliases')->count(), DB::table('mam_cards')->max('as_of'),
+                ]);
+            } catch (Throwable) {
+                $this->error('Không đọc được thẻ hiểu biết. Kiểm tra migration create_mam_cards và quyền SELECT trên mam_cards, mam_aliases.');
+
+                return self::FAILURE;
+            }
+            $this->line($cards > 0
+                ? 'Thẻ hiểu biết: '.$cards.' thẻ, tính đến '.substr((string) $day, 0, 10).', '.$aliases.' cách gọi đã học. Vài thẻ khớp câu hỏi được kèm cho AI. Tắt bằng MARKET_MAM_CARDS=false.'
+                : 'Thẻ hiểu biết đang bật nhưng chưa có thẻ nào. Chạy php artisan mam:cards, sau đó lịch tự tính lại mỗi đêm.');
         }
         try {
             AssistantReadSession::readOnly(static function () {

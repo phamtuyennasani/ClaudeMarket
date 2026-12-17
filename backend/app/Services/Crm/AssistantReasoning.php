@@ -200,6 +200,8 @@ final class AssistantReasoning
             }
         };
         $walk($this->tables);
+        // Số có sẵn trong thẻ hiểu biết hay khung điều tra cũng là số CRM đưa, không phải AI tự tính.
+        $walk($this->frame);
         $walk($this->question);
 
         $found = [];

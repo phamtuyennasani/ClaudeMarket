@@ -21,7 +21,7 @@ final class AssistantNames
     {
         return self::resolve(
             static fn (): Builder => CrmAccess::scope(Customer::query(), $user)->when($stallId, fn ($b, $id) => $b->where('stall_id', $id)),
-            $name, true,
+            $name, true, 'customer',
         );
     }
 
@@ -46,7 +46,7 @@ final class AssistantNames
     /** @return array{ids:list<int>,exact:bool} */
     public static function products(string $name): array
     {
-        return self::resolve(static fn (): Builder => Product::query(), $name, false);
+        return self::resolve(static fn (): Builder => Product::query(), $name, false, 'product');
     }
 
     /**
@@ -79,9 +79,10 @@ final class AssistantNames
 
     /**
      * @param  Closure():Builder<covariant \Illuminate\Database\Eloquent\Model>  $scope
+     * @param  string|null  $kind  Loại đối tượng có cách gọi đã học (customer, product).
      * @return array{ids:list<int>,exact:bool}
      */
-    private static function resolve(Closure $scope, string $name, bool $people): array
+    private static function resolve(Closure $scope, string $name, bool $people, ?string $kind = null): array
     {
         $query = NameMatch::plain($name);
         if ($query === '') {
@@ -94,6 +95,10 @@ final class AssistantNames
         if (! $match['keys']) {
             // Không tên nào chứa cụm cần tìm thì mới dò lỗi gõ trên cả phạm vi được xem.
             $match = NameMatch::pick($query, $scope()->limit(5000)->pluck('search_name', 'id')->all(), $people);
+        }
+        if (! $match['keys'] && $kind !== null && ($learned = MamCards::known($kind, $name))) {
+            // Không tên nào khớp nhưng đây là cách gọi Mầm đã học. Vẫn lọc lại theo quyền và vựa của người hỏi.
+            $match = ['keys' => $scope()->whereKey($learned)->pluck('id')->all(), 'exact' => false];
         }
 
         return ['ids' => array_map(intval(...), $match['keys']), 'exact' => $match['exact']];

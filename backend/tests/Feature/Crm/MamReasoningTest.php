@@ -26,7 +26,7 @@ class MamReasoningTest extends CrmWebTestCase
         parent::setUp();
         config([
             'market.report_assistant' => true, 'market.wholesale_staff' => true, 'market.mam_reason' => true,
-            'market.mam_brief' => true, 'market.mam_db_username' => null,
+            'market.mam_brief' => true, 'market.mam_db_username' => null, 'market.mam_cards' => false,
             'services.report_ai.base_url' => 'https://1.1.1.1/v1', 'services.report_ai.model' => 'test-tools', 'services.report_ai.key' => 'test-token',
         ]);
         Http::preventStrayRequests();

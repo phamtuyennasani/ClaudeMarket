@@ -9,6 +9,7 @@ use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantTools;
+use App\Services\Crm\MamCards;
 use App\Services\Crm\MamUsage;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
@@ -33,6 +34,7 @@ final class EvaluateMam extends Command
     protected $signature = 'mam:evaluate {--live : Gửi câu hỏi giả lập tới AI, chỉ đọc lựa chọn công cụ}
         {--answers : Hỏi đầu-cuối trên dữ liệu mẫu trong bộ nhớ rồi so lời đáp với số chuẩn. Luôn gọi AI}
         {--refs : Với --answers, chỉ in đáp án chuẩn của từng tình huống, không gọi AI}
+        {--compare-cards : Với --answers, chạy các tình huống hai lần, không có rồi có thẻ hiểu biết, để so trước và sau}
         {--from=1} {--to= : Mặc định là câu cuối}
         {--ids= : Chọn các số thứ tự cách nhau bằng dấu phẩy. Với --answers là tên tình huống. Chạy cả hai bộ thì ghi cả số lẫn tên}';
 
@@ -230,6 +232,29 @@ final class EvaluateMam extends Command
      */
     private function answers(#[\SensitiveParameter] array $config, ReportAiSettings $settings, ?string $pick = null): int
     {
+        if (! $this->option('compare-cards') || $config['key'] === '') {
+            return $this->exam($config, $settings, $pick);
+        }
+        $before = config('market.mam_cards');
+        $code = self::SUCCESS;
+        try {
+            foreach ([false, true] as $cards) {
+                config(['market.mam_cards' => $cards]);
+                $this->line($cards ? '--- Có thẻ hiểu biết' : '--- Không có thẻ hiểu biết');
+                $code = max($code, $this->exam($config, $settings, $pick));
+            }
+        } finally {
+            config(['market.mam_cards' => $before]);
+        }
+
+        return $code;
+    }
+
+    /**
+     * @param  array{base_url:string,model:string,key:string}  $config
+     */
+    private function exam(#[\SensitiveParameter] array $config, ReportAiSettings $settings, ?string $pick = null): int
+    {
         $pick ??= $this->option('ids');
         $names = $pick === null ? null : array_values(array_filter(array_map('trim', explode(',', $pick))));
         $folder = rtrim(sys_get_temp_dir(), '/\\').DIRECTORY_SEPARATOR.'mam-eval-'.bin2hex(random_bytes(6));
@@ -340,7 +365,7 @@ final class EvaluateMam extends Command
             }
             $this->line(json_encode(['id' => $id, 'ok' => $ok, 'kind' => $kind, 'said' => $said.'/'.count($want), 'data' => $data.'/'.count($want),
                 'problems' => $problems, 'steps' => implode(' | ', $steps), 'ms' => $ms] + $used, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-            $this->note(['id' => $id, 'ok' => $ok, 'as' => $case['as'], 'ask' => $case['ask'], 'kind' => $kind, 'problems' => $problems,
+            $this->note(['id' => $id, 'cards' => MamCards::enabled(), 'ok' => $ok, 'as' => $case['as'], 'ask' => $case['ask'], 'kind' => $kind, 'problems' => $problems,
                 'want' => $want, 'leak' => $leak, 'steps' => $steps, 'text' => $text, 'ms' => $ms] + $used);
             if ($this->output->isVerbose() || ! $ok) {
                 // Dữ liệu mẫu, không phải dữ liệu thật của CRM.
@@ -351,8 +376,9 @@ final class EvaluateMam extends Command
         $total = count($times);
         $p95 = $times[(int) ceil($total * 0.95) - 1];
         $reason = AssistantReasoning::enabled();
-        $this->line(json_encode(compact('total', 'passed', 'calls', 'tokens', 'derived', 'p95', 'reason') + ['leaks' => count($leaks)], JSON_THROW_ON_ERROR));
-        $this->keep(['suite' => 'answers', 'model' => $config['model'], 'reason' => $reason]
+        $cards = MamCards::enabled();
+        $this->line(json_encode(compact('total', 'passed', 'calls', 'tokens', 'derived', 'p95', 'reason', 'cards') + ['leaks' => count($leaks)], JSON_THROW_ON_ERROR));
+        $this->keep(['suite' => 'answers', 'model' => $config['model'], 'reason' => $reason, 'cards' => $cards]
             + compact('total', 'passed', 'calls', 'tokens', 'derived', 'p95', 'failed', 'leaks'));
 
         return $total === $passed ? self::SUCCESS : self::FAILURE;
