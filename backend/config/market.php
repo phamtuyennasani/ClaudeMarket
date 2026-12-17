@@ -32,6 +32,7 @@ return [
     'mam_v2' => (bool) env('MARKET_MAM_V2', true),
     'mam_v21' => (bool) env('MARKET_MAM_V21', true),
     'mam_stream' => (bool) env('MARKET_MAM_STREAM', true),
+    'mam_brief' => (bool) env('MARKET_MAM_BRIEF', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),
     'mam_db_password' => env('MAM_DB_PASSWORD'),
 

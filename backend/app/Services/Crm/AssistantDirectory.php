@@ -150,14 +150,14 @@ final class AssistantDirectory
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */
-    public static function answer(User $user, string $tool, array $args): array
+    public static function answer(User $user, string $tool, array $args, ?AssistantBrief $brief = null): array
     {
         $open = $tool === 'open_crm';
         $key = $open ? $args['page'] : $args['resource'];
         $pages = self::pages($user);
         abort_unless($open ? isset($pages[$key]) : in_array($key, self::resources($user), true), 403);
         if (isset(AssistantInsights::SECTIONS[$key])) {
-            return AssistantInsights::answer($user, $key, $args);
+            return AssistantInsights::answer($user, $key, $args, $brief);
         }
         $dated = isset($args['period']);
         if (array_intersect(['period', 'days', 'from', 'to'], array_keys($args)) && (! $dated || ! in_array($key, AssistantInsights::OPTIONAL_PERIOD, true))) {
@@ -189,7 +189,7 @@ final class AssistantDirectory
             SalesReportQuestion::ask('Bộ lọc này chưa dùng được cho danh sách bạn đang xem.');
         }
         if ($key === 'payables') {
-            $rows = self::payables($user, $stall, $q);
+            $rows = self::payables($user, $stall, $q, $brief);
         } elseif ($key === 'notifications') {
             $inbox = $user->notifications()->latest()->limit(20)->get();
             foreach ($inbox as $item) {
@@ -224,11 +224,16 @@ final class AssistantDirectory
             }
         } elseif ($key === 'tasks') {
             $counts = app(TodoService::class)->counts($user);
+            $pending = [];
             foreach (self::RECEIPT_TASKS + self::SHIFT_TASKS as $resource => [$group, $label]) {
                 if (isset($counts[$group])) {
+                    if ($counts[$group] > 0) {
+                        $pending[] = ['label' => $label, 'tasks_count' => (int) $counts[$group]];
+                    }
                     $rows[] = [$label, (string) $counts[$group], null, $counts[$group] > 0 ? ['read' => $resource] : null];
                 }
             }
+            $brief?->lookup('tasks', $pending);
         } elseif ($key === 'stalls') {
             foreach (CrmAccess::stalls($user) as $s) {
                 if (str_contains(VietText::fold($s['code'].' '.$s['name']), VietText::fold($q))) {
@@ -274,7 +279,7 @@ final class AssistantDirectory
     }
 
     /** @return list<array{string,string,string}> */
-    private static function payables(User $user, ?int $stall, string $query): array
+    private static function payables(User $user, ?int $stall, string $query, ?AssistantBrief $brief): array
     {
         abort_unless(CrmAccess::canView($user, 'payables'), 403);
         $suppliers = Supplier::query()->when($query !== '', fn ($b) => $b->where('search_name', 'like', '%'.VietText::fold($query).'%')->orWhere('code', $query))->get()->keyBy('id');
@@ -282,6 +287,7 @@ final class AssistantDirectory
             ->when($stall, fn ($b, $id) => $b->where('receipts.stall_id', $id))
             ->whereIn('lots.supplier_id', $suppliers->modelKeys())->whereNull('sp.id')->get()->groupBy('supplier_id');
         $rows = [];
+        $facts = [];
         foreach ($pending as $id => $items) {
             $ready = $items->filter(fn (\stdClass $r): bool => (int) $r->missing_cost === 0);
             $amount = (int) round((float) $ready->sum('amount'));
@@ -290,8 +296,13 @@ final class AssistantDirectory
             if ($missing > 0) {
                 $description .= ' · Còn '.$missing.' phiếu thiếu giá vốn chưa tính';
             }
+            if ($brief && count($facts) < 4) {
+                $facts[] = ['label' => $suppliers->get($id)->name, 'payable' => $ready->isEmpty() ? null : $amount, 'missing_prices' => $missing];
+            }
             $rows[] = [$suppliers->get($id)->name, $description, route('crm.payables.index', array_filter(['supplier_id' => $id, 'stall_id' => $stall]), false)];
         }
+
+        $brief?->lookup('payables', $facts);
 
         return $rows;
     }

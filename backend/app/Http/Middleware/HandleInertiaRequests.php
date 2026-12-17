@@ -67,6 +67,7 @@ class HandleInertiaRequests extends Middleware
                     'report_assistant' => (bool) config('market.report_assistant'),
                     'mam_v2' => (bool) config('market.report_assistant') && (bool) config('market.mam_v2'),
                     'mam_v21' => AssistantAgentTools::enabled(),
+                    'mam_brief' => AssistantAgentTools::enabled() && (bool) config('market.mam_brief'),
                     'mam_v3' => (bool) config('market.report_assistant'),
                     'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')
                         && CrmAccess::canView($user, 'reports_stall') && app(ReportAiSettings::class)->status()['configured'],

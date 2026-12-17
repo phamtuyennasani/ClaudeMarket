@@ -125,8 +125,12 @@ async function submit(mode: 'test' | 'save' | 'disconnect') {
                 <template v-if="page.props.auth.features.mam_v21"
                     >Khi tìm nguyên nhân, AI nhận thêm xu hướng, mức biến động,
                     tình trạng tồn và nợ cùng mã vựa tạm để chọn bước tiếp theo.
-                    Tên và số liệu chi tiết của bảng kết quả ở lại CRM. AI chỉ
-                    biết loại quy tắc đã lưu. </template
+                    AI chỉ biết loại quy tắc đã lưu. </template
+                ><template v-if="page.props.auth.features.mam_brief"
+                    >Để viết nhận xét, AI nhận thêm số liệu chọn lọc từ tối đa 4
+                    dòng mỗi bảng, như doanh thu, lượng bán, tồn và dư nợ. CRM
+                    thay tên khách, nhà cung cấp, mặt hàng và vựa bằng mã tạm.
+                    Mỗi câu tra cứu có thể phát sinh thêm một lượt gọi AI. </template
                 >CRM chỉ ghi dữ liệu sau khi bạn xem lại và xác nhận.
             </p>
             <fieldset

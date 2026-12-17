@@ -8,7 +8,7 @@ use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
 
-/** Tính và so sánh tại CRM, không đưa kết quả truy vấn vào ngữ cảnh gửi cho AI. */
+/** Tính và so sánh tại CRM, không lưu số liệu chi tiết vào lịch sử trò chuyện. */
 final class AssistantAnalysis
 {
     public function __construct(private readonly AssistantDataset $data) {}

@@ -19,6 +19,7 @@ final class MamStream
         'memory' => 'đang đối chiếu trí nhớ',
         'matching' => 'đang dò mặt hàng và nhà vườn',
         'draft' => 'đang soạn để bạn xem lại',
+        'brief' => 'đang đọc số liệu và viết nhận xét',
         'reading' => 'đang tra dữ liệu CRM',
         'baseline' => 'đang so sánh hai kỳ',
         'inspect_stalls' => 'đang so sánh các vựa',

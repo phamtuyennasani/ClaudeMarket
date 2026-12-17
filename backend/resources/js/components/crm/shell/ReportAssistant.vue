@@ -68,6 +68,13 @@ type Turn = {
     step?: number;
     applied?: string[];
     investigation?: Investigation;
+    brief?: {
+        text: string;
+        notes: string[];
+        next?: string | null;
+        source: 'ai' | 'crm';
+    };
+    showFigures?: boolean;
     memory?: MemoryReply;
     results?: ReadResult[];
     message?: string;
@@ -340,6 +347,12 @@ function startSuggestion(item: Suggestion) {
 }
 
 // Chỉ nhấn mạnh cụm ngắn. Vue thoát ký tự của mọi đoạn, kể cả HTML do AI trả về.
+function briefParts(text: string) {
+    return text.split(
+        /(-?\d+(?:\.\d{3})*(?:,\d+)?(?:%| (?:đơn|ngày|đ|kg|bó|thùng|bịch|kết)(?!\p{L})))/gu,
+    );
+}
+
 function messageParts(text: string, copyable?: boolean) {
     return copyable ? [text] : text.split(/\*\*([^*\n]{1,100})\*\*/g);
 }
@@ -428,7 +441,10 @@ const followUps = computed(() => {
         const stall = page.props.auth.stalls?.[0];
         if (stall) prompts.push('Còn vựa ' + stall.code + '?');
     }
-    return prompts;
+    const suggested = last?.brief?.next;
+    return suggested
+        ? [suggested, ...prompts.filter((p) => p !== suggested)]
+        : prompts;
 });
 
 const reducedMotion = usePreferredReducedMotion();
@@ -665,6 +681,7 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             headers: {
                 'X-XSRF-TOKEN': xsrfToken(),
                 'X-Mam-Stream': '1',
+                'X-Mam-Brief': page.props.auth.features.mam_brief ? '1' : '0',
                 'X-Requested-With': 'XMLHttpRequest',
                 Accept: 'application/json',
             },
@@ -715,6 +732,16 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
         ) {
             context = data.context;
             turn.value.investigation = data.investigation;
+            if (data.brief?.text) {
+                turn.value.brief = data.brief;
+                turn.value.message = data.brief.text;
+                turn.value.copyable = true;
+                turn.value.showFigures =
+                    data.brief.source === 'crm' ||
+                    data.kind === 'lookup' ||
+                    !!data.investigation?.missing.length ||
+                    data.investigation?.stop === 'limit';
+            }
             turn.value.results = data.kind === 'batch' ? data.results : [data];
         } else if (
             response.ok &&
@@ -1015,198 +1042,300 @@ onBeforeUnmount(() => {
                         @saved="saved(turn.operation.task.operation)"
                     />
                     <template v-else-if="turn.results">
-                        <InvestigationAnswer
-                            v-if="
-                                turn.investigation &&
-                                turn.results[0]?.kind === 'analysis'
-                            "
-                            :first="turn.results[0]"
-                            :report="turn.investigation"
-                            @jump="goToResult(i, $event)"
-                        />
-                        <nav
-                            v-else-if="turn.results.length > 1"
-                            aria-label="Chuyển đến kết quả"
-                            class="flex flex-wrap gap-1.5"
-                        >
-                            <button
-                                v-for="(result, n) in turn.results"
-                                :key="n"
-                                type="button"
-                                class="rounded-lg border border-brand-line bg-brand-tint px-2.5 py-1.5 text-left text-xs font-medium text-brand-strong"
-                                @click="goToResult(i, n)"
-                            >
-                                {{ n + 1 }} ·
-                                {{
-                                    result.kind === 'report'
-                                        ? result.metric
-                                        : result.title
-                                }}
-                            </button>
-                        </nav>
-                        <div
-                            v-for="(result, n) in turn.results"
-                            :id="'mam-result-' + i + '-' + n"
-                            :key="n"
-                            tabindex="-1"
-                            class="rounded-2xl focus-visible:outline-brand"
-                        >
-                            <ReportAnswer
-                                v-if="result.kind === 'report'"
-                                :answer="result"
-                            />
-                            <AnalysisAnswer
-                                v-else-if="result.kind === 'analysis'"
-                                :answer="result"
-                            />
+                        <div v-if="turn.brief" class="flex items-start gap-2">
+                            <AssistantFace avatar />
                             <div
-                                v-else
-                                class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
+                                class="min-w-0 grow rounded-2xl rounded-tl-sm border border-border bg-card px-3.5 pt-3 pb-1.5"
                             >
-                                <h3
-                                    class="flex items-center gap-2.5 font-semibold wrap-anywhere"
-                                >
-                                    <AssistantFace avatar />
-                                    {{ result.title }}
-                                </h3>
                                 <p
-                                    v-if="result.resource === 'tasks'"
-                                    class="leading-relaxed text-ink-3"
+                                    class="leading-relaxed wrap-anywhere whitespace-pre-wrap"
                                 >
-                                    {{
-                                        result.rows.some((row) => row[3]?.read)
-                                            ? 'Bạn chọn nhóm bên dưới để mình mở danh sách cần xử lý nhé.'
-                                            : 'Hiện mình chưa thấy việc nào đang chờ trong các nhóm bên dưới.'
-                                    }}
+                                    <template
+                                        v-for="(part, n) in briefParts(
+                                            turn.brief.text,
+                                        )"
+                                        :key="n"
+                                        ><strong
+                                            v-if="n % 2"
+                                            class="font-semibold tabular-nums"
+                                            >{{ part }}</strong
+                                        ><template v-else>{{
+                                            part
+                                        }}</template></template
+                                    >
                                 </p>
                                 <p
-                                    v-else-if="
-                                        !result.open && !result.rows.length
-                                    "
+                                    v-for="note in turn.brief.notes"
+                                    :key="note"
+                                    class="mt-1.5 text-xs leading-relaxed text-ink-2"
                                 >
-                                    Mình chưa tìm thấy kết quả phù hợp trong
-                                    phạm vi bạn được xem.
+                                    {{ note }}
+                                </p>
+                                <p
+                                    v-if="turn.brief.source === 'crm'"
+                                    class="mt-1 text-xs text-ink-3"
+                                >
+                                    Tóm tắt từ CRM
                                 </p>
                                 <div
-                                    v-for="(row, j) in result.rows"
-                                    :key="j"
-                                    class="border-t border-border pt-2 text-[13px] wrap-anywhere"
+                                    class="mt-2 flex flex-wrap items-center justify-between gap-x-2 border-t border-border pt-1 text-[13px] font-semibold"
                                 >
                                     <button
-                                        v-if="row[3]?.read"
                                         type="button"
-                                        class="-my-2 flex min-h-10 w-full items-center justify-between gap-2 text-left font-semibold text-brand-strong hover:underline"
-                                        :disabled="loading"
+                                        class="flex items-center gap-1 py-1.5 text-brand-strong hover:underline"
+                                        :aria-controls="'mam-figures-' + i"
+                                        :aria-expanded="!!turn.showFigures"
                                         @click="
-                                            lookup(
-                                                row[3].read,
-                                                undefined,
-                                                undefined,
-                                                row[0],
-                                            )
+                                            turn.showFigures = !turn.showFigures
                                         "
                                     >
-                                        {{ row[0] }}
-                                        <span class="flex items-center gap-1"
-                                            >{{ row[1] }}
-                                            <IconArrow class="size-4"
-                                        /></span>
+                                        {{
+                                            turn.showFigures
+                                                ? 'Thu gọn số liệu'
+                                                : turn.results.length > 1
+                                                  ? 'Xem ' +
+                                                    turn.results.length +
+                                                    ' bảng'
+                                                  : 'Xem số liệu'
+                                        }}
+                                        <IconDown
+                                            class="size-4"
+                                            :class="{
+                                                'rotate-180': turn.showFigures,
+                                            }"
+                                        />
                                     </button>
-                                    <a
-                                        v-else-if="row[2]"
-                                        :href="row[2]"
-                                        target="_blank"
-                                        rel="noopener"
-                                        class="font-medium text-brand-strong"
-                                        >{{ row[0] }} ↗</a
+                                    <button
+                                        type="button"
+                                        class="py-1.5 text-ink-2 hover:underline"
+                                        @click="copyMessage(turn)"
                                     >
-                                    <span
-                                        v-else-if="result.resource === 'tasks'"
-                                        class="flex justify-between text-ink-3"
-                                    >
-                                        {{ row[0] }} <span>{{ row[1] }}</span>
-                                    </span>
-                                    <span v-else class="font-medium">{{
-                                        row[0]
-                                    }}</span>
-                                    <p
-                                        v-if="result.resource !== 'tasks'"
-                                        class="mt-0.5 text-pretty whitespace-pre-line text-ink-3"
-                                    >
-                                        {{ row[1] }}
-                                    </p>
-                                    <div
-                                        v-if="result.resource !== 'tasks'"
-                                        class="mt-1.5 flex flex-wrap gap-1.5"
-                                    >
-                                        <button
-                                            v-if="
-                                                result.resource ===
-                                                    'receipts' ||
-                                                result.resource.startsWith(
-                                                    'receipts_',
-                                                )
-                                            "
-                                            type="button"
-                                            :disabled="loading"
-                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                            @click="
-                                                lookup(
-                                                    'receipt_detail',
-                                                    row[0].split(' · ')[0],
-                                                    undefined,
-                                                    'Chi tiết phiếu',
-                                                )
-                                            "
-                                        >
-                                            Xem chi tiết
-                                        </button>
-                                        <button
-                                            v-if="
-                                                result.resource === 'customers'
-                                            "
-                                            type="button"
-                                            :disabled="loading"
-                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                            @click="
-                                                lookup(
-                                                    'customer_ledger',
-                                                    row[0].split(' · ')[0],
-                                                    undefined,
-                                                    'Sổ công nợ',
-                                                )
-                                            "
-                                        >
-                                            Xem sổ nợ
-                                        </button>
-                                        <button
-                                            v-for="(label, tool) in row[3]
-                                                ?.tools"
-                                            :key="tool"
-                                            type="button"
-                                            :disabled="loading"
-                                            class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
-                                            @click="
-                                                run(tool, row[3]?.target, label)
-                                            "
-                                        >
-                                            {{ label }}
-                                        </button>
-                                    </div>
+                                        {{
+                                            turn.copyStatus === 'done'
+                                                ? 'Đã sao chép'
+                                                : 'Sao chép'
+                                        }}
+                                    </button>
                                 </div>
                                 <p
-                                    v-if="result.rows.length === 20"
+                                    v-if="turn.copyStatus === 'manual'"
+                                    role="status"
                                     class="text-xs text-ink-3"
                                 >
-                                    Đang xem tối đa 20 dòng.
+                                    Bạn chọn đoạn trả lời ở trên để sao chép
+                                    nhé.
                                 </p>
-                                <a
-                                    class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
-                                    :href="result.source"
-                                    target="_blank"
-                                    rel="noopener"
-                                    >Mở trong CRM <IconArrow
-                                /></a>
+                            </div>
+                        </div>
+                        <div
+                            v-show="!turn.brief || turn.showFigures"
+                            :id="'mam-figures-' + i"
+                            class="space-y-3"
+                        >
+                            <InvestigationAnswer
+                                v-if="
+                                    turn.investigation &&
+                                    turn.results[0]?.kind === 'analysis'
+                                "
+                                :first="turn.results[0]"
+                                :report="turn.investigation"
+                                @jump="goToResult(i, $event)"
+                            />
+                            <nav
+                                v-else-if="turn.results.length > 1"
+                                aria-label="Chuyển đến kết quả"
+                                class="flex flex-wrap gap-1.5"
+                            >
+                                <button
+                                    v-for="(result, n) in turn.results"
+                                    :key="n"
+                                    type="button"
+                                    class="rounded-lg border border-brand-line bg-brand-tint px-2.5 py-1.5 text-left text-xs font-medium text-brand-strong"
+                                    @click="goToResult(i, n)"
+                                >
+                                    {{ n + 1 }} ·
+                                    {{
+                                        result.kind === 'report'
+                                            ? result.metric
+                                            : result.title
+                                    }}
+                                </button>
+                            </nav>
+                            <div
+                                v-for="(result, n) in turn.results"
+                                :id="'mam-result-' + i + '-' + n"
+                                :key="n"
+                                tabindex="-1"
+                                class="rounded-2xl focus-visible:outline-brand"
+                            >
+                                <ReportAnswer
+                                    v-if="result.kind === 'report'"
+                                    :answer="result"
+                                />
+                                <AnalysisAnswer
+                                    v-else-if="result.kind === 'analysis'"
+                                    :answer="result"
+                                />
+                                <div
+                                    v-else
+                                    class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
+                                >
+                                    <h3
+                                        class="flex items-center gap-2.5 font-semibold wrap-anywhere"
+                                    >
+                                        <AssistantFace avatar />
+                                        {{ result.title }}
+                                    </h3>
+                                    <p
+                                        v-if="result.resource === 'tasks'"
+                                        class="leading-relaxed text-ink-3"
+                                    >
+                                        {{
+                                            result.rows.some(
+                                                (row) => row[3]?.read,
+                                            )
+                                                ? 'Bạn chọn nhóm bên dưới để mình mở danh sách cần xử lý nhé.'
+                                                : 'Hiện mình chưa thấy việc nào đang chờ trong các nhóm bên dưới.'
+                                        }}
+                                    </p>
+                                    <p
+                                        v-else-if="
+                                            !result.open && !result.rows.length
+                                        "
+                                    >
+                                        Mình chưa tìm thấy kết quả phù hợp trong
+                                        phạm vi bạn được xem.
+                                    </p>
+                                    <div
+                                        v-for="(row, j) in result.rows"
+                                        :key="j"
+                                        class="border-t border-border pt-2 text-[13px] wrap-anywhere"
+                                    >
+                                        <button
+                                            v-if="row[3]?.read"
+                                            type="button"
+                                            class="-my-2 flex min-h-10 w-full items-center justify-between gap-2 text-left font-semibold text-brand-strong hover:underline"
+                                            :disabled="loading"
+                                            @click="
+                                                lookup(
+                                                    row[3].read,
+                                                    undefined,
+                                                    undefined,
+                                                    row[0],
+                                                )
+                                            "
+                                        >
+                                            {{ row[0] }}
+                                            <span
+                                                class="flex items-center gap-1"
+                                                >{{ row[1] }}
+                                                <IconArrow class="size-4"
+                                            /></span>
+                                        </button>
+                                        <a
+                                            v-else-if="row[2]"
+                                            :href="row[2]"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="font-medium text-brand-strong"
+                                            >{{ row[0] }} ↗</a
+                                        >
+                                        <span
+                                            v-else-if="
+                                                result.resource === 'tasks'
+                                            "
+                                            class="flex justify-between text-ink-3"
+                                        >
+                                            {{ row[0] }}
+                                            <span>{{ row[1] }}</span>
+                                        </span>
+                                        <span v-else class="font-medium">{{
+                                            row[0]
+                                        }}</span>
+                                        <p
+                                            v-if="result.resource !== 'tasks'"
+                                            class="mt-0.5 text-pretty whitespace-pre-line text-ink-3"
+                                        >
+                                            {{ row[1] }}
+                                        </p>
+                                        <div
+                                            v-if="result.resource !== 'tasks'"
+                                            class="mt-1.5 flex flex-wrap gap-1.5"
+                                        >
+                                            <button
+                                                v-if="
+                                                    result.resource ===
+                                                        'receipts' ||
+                                                    result.resource.startsWith(
+                                                        'receipts_',
+                                                    )
+                                                "
+                                                type="button"
+                                                :disabled="loading"
+                                                class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                                @click="
+                                                    lookup(
+                                                        'receipt_detail',
+                                                        row[0].split(' · ')[0],
+                                                        undefined,
+                                                        'Chi tiết phiếu',
+                                                    )
+                                                "
+                                            >
+                                                Xem chi tiết
+                                            </button>
+                                            <button
+                                                v-if="
+                                                    result.resource ===
+                                                    'customers'
+                                                "
+                                                type="button"
+                                                :disabled="loading"
+                                                class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                                @click="
+                                                    lookup(
+                                                        'customer_ledger',
+                                                        row[0].split(' · ')[0],
+                                                        undefined,
+                                                        'Sổ công nợ',
+                                                    )
+                                                "
+                                            >
+                                                Xem sổ nợ
+                                            </button>
+                                            <button
+                                                v-for="(label, tool) in row[3]
+                                                    ?.tools"
+                                                :key="tool"
+                                                type="button"
+                                                :disabled="loading"
+                                                class="rounded-lg bg-brand-tint px-2 py-1.5 text-xs font-semibold text-brand-strong"
+                                                @click="
+                                                    run(
+                                                        tool,
+                                                        row[3]?.target,
+                                                        label,
+                                                    )
+                                                "
+                                            >
+                                                {{ label }}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p
+                                        v-if="result.rows.length === 20"
+                                        class="text-xs text-ink-3"
+                                    >
+                                        Đang xem tối đa 20 dòng.
+                                    </p>
+                                    <a
+                                        class="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
+                                        :href="result.source"
+                                        target="_blank"
+                                        rel="noopener"
+                                        >Mở trong CRM <IconArrow
+                                    /></a>
+                                </div>
                             </div>
                         </div>
                     </template>
@@ -1326,7 +1455,10 @@ onBeforeUnmount(() => {
                     class="px-1 text-xs text-ink-3"
                 >
                     AI nhận tin nhắn và tối đa 3 lượt chat gần nhất.
-                    <template v-if="v21"
+                    <template v-if="page.props.auth.features.mam_brief"
+                        >Khi viết nhận xét, AI nhận một số chỉ số đã ẩn tên.
+                    </template>
+                    <template v-else-if="v21"
                         >Khi tìm nguyên nhân, AI nhận thêm xu hướng ẩn danh.
                     </template>
                     Nhập mật khẩu và khóa riêng trong Công cụ.
@@ -1337,7 +1469,7 @@ onBeforeUnmount(() => {
                         !receipt &&
                         !toolsOpen
                     "
-                    class="flex max-h-20 flex-wrap gap-1.5 overflow-auto"
+                    class="flex max-h-[66px] flex-wrap gap-1.5 overflow-auto"
                 >
                     <button
                         v-for="next in followUps"

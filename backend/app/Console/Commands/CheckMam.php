@@ -39,6 +39,9 @@ final class CheckMam extends Command
         }
         $this->info('Mầm 3.0 · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
             .(config('market.mam_stream') ? 'stream' : 'JSON'));
+        $this->line(AssistantAgentTools::enabled() && config('market.mam_brief')
+            ? 'Nhận xét AI đang bật. AI nhận các chỉ số chọn lọc đã ẩn tên khi trả lời báo cáo trong chat.'
+            : 'Nhận xét AI đang tắt. CRM hiển thị các bảng như cũ.');
         if (! config('app.key')) {
             $this->error('Cần khôi phục APP_KEY gốc của CRM.');
 

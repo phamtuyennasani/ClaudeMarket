@@ -36,10 +36,11 @@ final class AssistantInvestigation
      * @param  array{base_url:string,model:string,key:string}  $config
      * @return array<string,mixed>
      */
-    public function run(User $user, array $input, AssistantConversation $conversation, #[\SensitiveParameter] array $config, float $started, ?Closure $progress = null): array
+    public function run(User $user, array $input, AssistantConversation $conversation, #[\SensitiveParameter] array $config, float $started, ?Closure $progress = null, ?AssistantBrief $brief = null): array
     {
         abort_unless(AssistantAgentTools::enabled(), 403);
-        $baseline = AssistantReadSession::run($user, ['investigate'], function (User $actor) use ($input, $conversation) {
+        $baseline = AssistantReadSession::run($user, ['investigate'], function (User $actor) use ($input, $conversation, $brief) {
+            $brief?->guard($actor);
             [$args, $applied] = AssistantBusinessMemory::apply($actor, 'crm_investigate', $input);
             $previous = $conversation->filters;
             $last = $args['mode'] === 'refine' ? ($previous['analysis'] ?? AnalysisPlan::fromReport($actor, $previous)) : [];
@@ -130,6 +131,7 @@ final class AssistantInvestigation
             });
             $scopes += $read['refs'];
             $answer = $read['table'];
+            $brief?->collect($answer);
             $ref = 'E'.($step + 1);
             $signal = AssistantEvidence::signal($answer, $tool, $focus, $ref, $threshold);
             if ($step === 0 && ! empty($input['targets'])) {
@@ -177,7 +179,8 @@ final class AssistantInvestigation
             }
             $tool = $name;
         }
-        AssistantReadSession::run($user, ['investigation_finish'], function (User $actor) use ($permissions) {
+        AssistantReadSession::run($user, ['investigation_finish'], function (User $actor) use ($permissions, $brief) {
+            $brief?->guard($actor);
             self::guard($actor, $permissions);
 
             return [];

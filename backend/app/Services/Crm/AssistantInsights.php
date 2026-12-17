@@ -22,7 +22,7 @@ use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
 
-/** Các bảng chi tiết được đọc và trình bày trong CRM. Không có lượt gửi kết quả ngược cho mô hình. */
+/** Bảng chi tiết ở CRM. Lượt diễn giải chỉ nhận một số chỉ số được chọn riêng. */
 final class AssistantInsights
 {
     public const SECTIONS = [
@@ -58,7 +58,7 @@ final class AssistantInsights
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */
-    public static function answer(User $user, string $key, array $args): array
+    public static function answer(User $user, string $key, array $args, ?AssistantBrief $brief = null): array
     {
         [$page,$title] = self::SECTIONS[$key];
         $pages = AssistantDirectory::pages($user);
@@ -89,7 +89,7 @@ final class AssistantInsights
         $start = $from->utc();
         $end = $to->addDay()->utc();
         $cost = CrmAccess::seesCost($user);
-        $rows = [];
+        $rows = $facts = [];
         $money = static fn ($n): string => $n === null ? 'chưa đủ giá' : number_format((float) $n, 0, ',', '.').' đ';
         $match = static fn (string $s): bool => str_contains(VietText::fold($s), $q);
         $lots = static fn () => CrmAccess::scope(Lot::query(), $user)->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('code', 'like', '%'.$q.'%')->orWhereHas('product', fn ($p) => $p->where('search_name', 'like', '%'.$q.'%'))))->with(['stall', 'product', 'receipt', 'supplier']);
@@ -124,6 +124,7 @@ final class AssistantInsights
             case 'customer_ledger':
                 $customers = CrmAccess::scope(Customer::query(), $user)->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('search_name', 'like', '%'.$q.'%')->orWhere('phone', $q)))->orderByDesc('debt_balance')->with(['stall', 'debtEntries' => fn ($b) => $b->when($dated, fn ($b) => $b->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end))->orderByDesc('occurred_at')->orderByDesc('id')->limit(20)])->limit(20)->get();
                 foreach ($customers as $customer) {
+                    $facts[] = ['label' => $customer->name.' · '.$customer->stall->code, 'debt_balance' => $customer->debt_balance];
                     $lines = ['Dư nợ hiện tại '.$money($customer->debt_balance).' · tối đa 20 bút toán gần nhất'];
                     foreach ($customer->debtEntries as $entry) {
                         $lines[] = MarketTime::local($entry->occurred_at)->format('d/m/Y').' · '.$entry->type->label().' '.$money($entry->amount).' · còn '.$money($entry->balance_after);
@@ -138,6 +139,7 @@ final class AssistantInsights
                 }
                 $items = $lots()->where('remaining_qty', '>', 0)->when($key === 'stock_aging', fn ($b) => $b->where('received_at', '<', MarketTime::today()->subDays($aging)->utc()))->orderBy('received_at')->limit(20)->get();
                 foreach ($items as $lot) {
+                    $facts[] = ['label' => $lot->product->name.' · '.$lot->stall->code.' · '.$lot->code, 'unit' => $lot->product->base_unit, 'stock_qty' => Qty::num($lot->remaining_qty)];
                     $rows[] = [$lot->product->name.' · '.$lot->stall->code.' · '.$lot->code, Qty::num($lot->remaining_qty).' '.$lot->product->base_unit.' · nhận '.MarketTime::local($lot->received_at)->format('d/m/Y').' · giá bán '.$money($lot->default_sale_price).'/'.$lot->unit_name, null, AssistantDirectory::links($user, $lot->id, 'lot_price', ...($lot->receipt?->status->value === 'completed' ? [] : ['adjust_stock']))];
                 }
                 break;
@@ -183,6 +185,8 @@ final class AssistantInsights
                 $report = $svc->summarize($svc->shifts($user, $from, $to, $stall), $from, $to);
                 $detail = static fn ($item) => $item['orders_count'].' đơn · doanh thu '.$money($item['revenue']).' · đã thu '.$money($item['collected']).' · chi '.$money($item['expenses_total']);
                 if ($key !== 'shifts') {
+                    $columns = array_flip(['orders_count','revenue','collected','expenses_total']);
+                    $facts[] = array_intersect_key($report['totals'], $columns);
                     $rows[] = ['Tổng trong kỳ', $detail($report['totals'])];
                 }
                 if ($key === 'shifts') {
@@ -193,6 +197,9 @@ final class AssistantInsights
                         }
                     }
                 } else {
+                    foreach (array_slice($report['by_stall'], 0, 3) as $s) {
+                        $facts[] = ['label' => $s['stall_code'].' · '.$s['stall_name']] + array_intersect_key($s, $columns);
+                    }
                     foreach ($report['by_stall'] as $s) {
                         $rows[] = [$s['stall_code'].' · '.$s['stall_name'], $detail($s)];
                     }
@@ -214,6 +221,7 @@ final class AssistantInsights
                     }
                     $report = app(HubProfitService::class)->report($user, $filters);
                     $summary = $report['summary'];
+                    $facts[] = ['hub_profit' => $summary['profit'], 'missing_prices' => $summary['missing_prices'], 'lots_count' => $summary['lots_count']];
                     $rows[] = ['Lợi nhuận thương lái trước chi phí · '.$summary['lots_count'].' lô', $money($summary['profit']).' · '.$summary['missing_prices'].' lô thiếu giá'];
                     foreach ($report['by_stall'] as $s) {
                         $rows[] = [$s['stall_name'], $money($s['profit']).' · '.$s['lots_count'].' lô · '.$s['missing_prices'].' thiếu giá'];
@@ -307,6 +315,8 @@ final class AssistantInsights
                 $rows[] = ['Dịch vụ AI', $ai['configured'] ? $ai['model'].' · '.$ai['base_url'] : 'Chưa kết nối'];
                 break;
         }
+
+        $brief?->lookup($key, $facts);
 
         return ['kind' => 'lookup', 'title' => $title, 'source' => $source, 'resource' => $key, 'rows' => array_slice($rows, 0, 20), 'open' => false];
     }

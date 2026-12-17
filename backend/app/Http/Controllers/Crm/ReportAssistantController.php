@@ -51,8 +51,9 @@ final class ReportAssistantController extends CrmController
             AssistantTools::authorize($user, 'receipt_create');
         }
         $image = isset($input['image']) ? $this->image($input['image']) : null;
+        $brief = $request->header('X-Mam-Brief') === '1';
         $answer = static fn (?Closure $progress = null) => $assistant->answer(
-            $user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt, $progress,
+            $user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt, $progress, $brief,
         );
 
         return $request->header('X-Mam-Stream') === '1'

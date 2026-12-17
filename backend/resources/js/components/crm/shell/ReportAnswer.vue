@@ -69,7 +69,7 @@ const period = computed(() => {
 const byDay = computed(
     () => props.answer.filters.group === 'day' && !props.answer.filters.ranked,
 );
-// Câu trả lời lấy số liệu ngay trong CRM, không gửi lại kết quả cho mô hình.
+// Tiêu đề ngắn của bảng được tính ngay trong CRM.
 const highlight = computed(() => {
     const { filters, sections, summary } = props.answer;
     const row = sections[0]?.rows[0];

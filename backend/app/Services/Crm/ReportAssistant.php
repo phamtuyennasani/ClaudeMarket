@@ -39,12 +39,25 @@ final class ReportAssistant
     }
 
     /** @return array<string, mixed> */
-    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, ?Closure $progress = null): array
+    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, ?Closure $progress = null, bool $withBrief = false): array
     {
         abort_unless(CrmAccess::canView($user, 'reports_stall'), 403);
         $config = $this->settings->current();
         $conversation = AssistantConversation::resume($user, $config, $context);
         $started = hrtime(true) / 1e9;
+        $brief = $withBrief && config('market.mam_brief') && AssistantAgentTools::enabled() && !$receipt && $image === null
+            ? new AssistantBrief : null;
+        $answer = $this->resolve($user, $config, $question, $conversation, $image, $receipt, $started, $progress, $brief);
+
+        return $brief ? $brief->finish($answer, $user, $this->ai, $config, $started, $progress) : $answer;
+    }
+
+    /**
+     * @param array{base_url:string,model:string,key:string} $config
+     * @return array<string,mixed>
+     */
+    private function resolve(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image, bool $receipt, float $started, ?Closure $progress, ?AssistantBrief $brief): array
+    {
         $kinds = [];
         if (AssistantAgentTools::enabled() && !$receipt && $image === null && $user->isOwner()) {
             $kinds = AssistantReadSession::run($user, ['memory_types'], static function (User $actor) {
@@ -56,7 +69,7 @@ final class ReportAssistant
         [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress);
         if ($tool === 'crm_investigate') {
             try {
-                return $this->investigation->run($user, $args, $conversation, $config, $started, $progress);
+                return $this->investigation->run($user, $args, $conversation, $config, $started, $progress, $brief);
             } catch (ValidationException $error) {
                 if (isset($error->errors()['period'])) {
                     return $conversation->chat($question, $error->errors()['question'][0], true);
@@ -73,7 +86,15 @@ final class ReportAssistant
             });
         }
         if ($tool === 'crm_memory') {
-            return AssistantReadSession::run($user, ['crm_memory'], fn (User $actor) => AssistantBusinessMemory::answer($actor, $args, $conversation, $this->analysis));
+            return AssistantReadSession::run($user, ['crm_memory'], function (User $actor) use ($args, $conversation, $brief) {
+                $answer = AssistantBusinessMemory::answer($actor, $args, $conversation, $this->analysis);
+                if ($answer['kind'] === 'analysis') {
+                    $brief?->guard($actor);
+                    $brief?->collect($answer);
+                }
+
+                return $answer;
+            });
         }
         if ($tool === 'crm_reply') {
             if ($args['topic'] === 'outside_crm') {
@@ -117,7 +138,8 @@ final class ReportAssistant
         }
         $steps = $tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]];
 
-        return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps) {
+        return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps, $brief) {
+            $brief?->guard($actor);
             $results = $applied = [];
             $cursor = $conversation;
             foreach ($steps as [$name, $params]) {
@@ -128,7 +150,8 @@ final class ReportAssistant
                     [$params, $used] = AssistantBusinessMemory::apply($actor, $name, $params);
                     array_push($applied, ...$used);
                 }
-                $answer = $this->read($actor, $question, $name, $params, $cursor);
+                $answer = $this->read($actor, $question, $name, $params, $cursor, $brief);
+                $brief?->collect($answer);
                 if (count($steps) === 1 || $answer['kind'] === 'chat') {
                     return $answer + ['applied' => $applied];
                 }
@@ -148,10 +171,10 @@ final class ReportAssistant
      * @param array<string,mixed> $args
      * @return array<string,mixed>
      */
-    private function read(User $user, string $question, string $tool, array $args, AssistantConversation $conversation): array
+    private function read(User $user, string $question, string $tool, array $args, AssistantConversation $conversation, ?AssistantBrief $brief = null): array
     {
         if ($tool === 'open_crm' || $tool === 'crm_lookup') {
-            return AssistantDirectory::answer($user, $tool, $args) + ['context' => $conversation->reportContext([])];
+            return AssistantDirectory::answer($user, $tool, $args, $brief) + ['context' => $conversation->reportContext([])];
         }
         try {
             if ($tool === 'crm_analyze') {

@@ -21,7 +21,7 @@ use Laravel\Ai\Prompts\AgentPrompt;
 use Laravel\Ai\Providers\OpenAiCompatibleProvider;
 use Laravel\Ai\Streaming\Events\ToolInputStart;
 
-/** Nhận một thao tác riêng hoặc nhiều lời gọi chỉ đọc. Kết quả nghiệp vụ luôn ở CRM. */
+/** Nhận một thao tác riêng hoặc nhiều lời gọi chỉ đọc. Chỉ lượt viết nhận xét nhận các số đã chọn và mã tạm. */
 final class OpenAiToolClient
 {
     public function __construct(private readonly Dispatcher $events) {}
@@ -76,6 +76,9 @@ final class OpenAiToolClient
         // Chỉ mô tả bộ lọc của báo cáo trước, không kèm tên hàng, tên khách, mã vựa hay kết quả.
         $previous = $conversation->filters;
         $context = array_intersect_key($previous, array_flip(['group', 'metric', 'from', 'to', 'slot', 'limit', 'ascending']));
+        if (isset($previous['suggested_read'])) {
+            $context['suggested_read'] = $previous['suggested_read'];
+        }
         if (isset($previous['group'])) {
             $context['tool'] = array_search($previous['group'], ReportTools::GROUPS, true);
         }
@@ -119,6 +122,27 @@ final class OpenAiToolClient
     {
         return $this->call($config, json_encode(['observations' => $signals], JSON_THROW_ON_ERROR), [], $tools,
             instruction: AssistantVoice::INVESTIGATE, timeout: $timeout, progress: $progress);
+    }
+
+    /**
+     * Lượt cuối tách hẳn khỏi công cụ nghiệp vụ, lịch sử, tin nhắn và ảnh của người dùng.
+     *
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @param  array<string,mixed>  $facts
+     * @param  list<string>  $options
+     * @return array{text:string,next?:string}
+     */
+    public function brief(#[\SensitiveParameter] array $config, #[\SensitiveParameter] array $facts, array $options, int $timeout): array
+    {
+        $fields = ['text' => ['type' => 'string', 'minLength' => 8, 'maxLength' => 640]];
+        if ($options) {
+            $fields['next'] = ['type' => 'string', 'enum' => $options, 'description' => 'Bước tra cứu tiếp theo hữu ích nhất nếu cần. Hiện thành nút riêng, chỉ đọc.'];
+        }
+        $only = AssistantAgentTools::tool('write_brief', 'Viết lời nhận xét dựa trên số liệu. Dùng các mã trong ngoặc nhọn để trích số và tên.', $fields, ['text']);
+        [, $args] = $this->call($config, json_encode($facts, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), [], ['write_brief' => $only],
+            instruction: AssistantVoice::BRIEF, timeout: $timeout);
+
+        return isset($args['next']) ? ['text' => $args['text'], 'next' => $args['next']] : ['text' => $args['text']];
     }
 
     /**
