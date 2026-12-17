@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Shift;
 use App\Models\User;
+use App\Services\Crm\Analytics\SemanticQueryEngine;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
@@ -38,35 +39,41 @@ final class ReportAssistant
         return ['kind' => 'receipt_answer', 'fields' => $fields];
     }
 
-    /** @return array<string, mixed> */
-    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, ?Closure $progress = null, bool $withBrief = false): array
+    /**
+     * @param  array<string,mixed>  $page
+     * @return array<string, mixed>
+     */
+    public function answer(User $user, string $question, ?string $context = null, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, ?Closure $progress = null, bool $withBrief = false, array $page = []): array
     {
         abort_unless(CrmAccess::canView($user, 'reports_stall'), 403);
         $config = $this->settings->current();
         $conversation = AssistantConversation::resume($user, $config, $context);
         $started = hrtime(true) / 1e9;
-        $brief = $withBrief && config('market.mam_brief') && AssistantAgentTools::enabled() && !$receipt && $image === null
+        $brief = $withBrief && config('market.mam_brief') && AssistantAgentTools::enabled() && ! $receipt && $image === null
             ? new AssistantBrief : null;
-        $answer = $this->resolve($user, $config, $question, $conversation, $image, $receipt, $started, $progress, $brief);
+        $page = AssistantAgentTools::copilot() && $page && ! $receipt && $image === null
+            ? AssistantReadSession::run($user, ['page_context'], fn (User $actor) => AssistantPage::resolve($actor, $page)) : [];
+        $answer = $this->resolve($user, $config, $question, $conversation, $image, $receipt, $started, $progress, $brief, $page);
 
         return $brief ? $brief->finish($answer, $user, $this->ai, $config, $started, $progress) : $answer;
     }
 
     /**
-     * @param array{base_url:string,model:string,key:string} $config
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @param  array<string,mixed>  $page
      * @return array<string,mixed>
      */
-    private function resolve(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image, bool $receipt, float $started, ?Closure $progress, ?AssistantBrief $brief): array
+    private function resolve(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image, bool $receipt, float $started, ?Closure $progress, ?AssistantBrief $brief, array $page): array
     {
         $kinds = [];
-        if (AssistantAgentTools::enabled() && !$receipt && $image === null && $user->isOwner()) {
+        if (AssistantAgentTools::enabled() && ! $receipt && $image === null && $user->isOwner()) {
             $kinds = AssistantReadSession::run($user, ['memory_types'], static function (User $actor) {
                 AssistantTools::authorize($actor, 'business_memory');
 
                 return ['keys' => BusinessMemory::query()->where('user_id', $actor->id)->distinct()->pluck('kind')->all()];
             })['keys'];
         }
-        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress);
+        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page);
         if ($tool === 'crm_investigate') {
             try {
                 return $this->investigation->run($user, $args, $conversation, $config, $started, $progress, $brief);
@@ -138,7 +145,7 @@ final class ReportAssistant
         }
         $steps = $tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]];
 
-        return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps, $brief) {
+        return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps, $brief, $page) {
             $brief?->guard($actor);
             $results = $applied = [];
             $cursor = $conversation;
@@ -146,17 +153,17 @@ final class ReportAssistant
                 if (count($steps) > 1 && ! AssistantAgentTools::readable($name)) {
                     ReportTools::invalid();
                 }
-                if (AssistantAgentTools::enabled() && !in_array($name, ['open_crm', 'crm_lookup'], true)) {
+                if (AssistantAgentTools::enabled() && ! in_array($name, ['open_crm', 'crm_lookup', 'current_record'], true)) {
                     [$params, $used] = AssistantBusinessMemory::apply($actor, $name, $params);
                     array_push($applied, ...$used);
                 }
-                $answer = $this->read($actor, $question, $name, $params, $cursor, $brief);
+                $answer = $this->read($actor, $question, $name, $params, $cursor, $brief, $page);
                 $brief?->collect($answer);
                 if (count($steps) === 1 || $answer['kind'] === 'chat') {
                     return $answer + ['applied' => $applied];
                 }
                 // Mỗi bước refine tham chiếu bảng gần nhất, không chuyển các dòng cho nhà cung cấp.
-                if ($answer['kind'] !== 'lookup') {
+                if ($answer['kind'] !== 'lookup' || $name === 'query_analytics' || ($name === 'crm_lookup' && ! $cursor->filters && AssistantAgentTools::copilot())) {
                     $cursor = AssistantConversation::resume($actor, $config, $answer['context']);
                 }
                 unset($answer['context']);
@@ -168,15 +175,27 @@ final class ReportAssistant
     }
 
     /**
-     * @param array<string,mixed> $args
+     * @param  array<string,mixed>  $args
+     * @param  array<string,mixed>  $page
      * @return array<string,mixed>
      */
-    private function read(User $user, string $question, string $tool, array $args, AssistantConversation $conversation, ?AssistantBrief $brief = null): array
+    private function read(User $user, string $question, string $tool, array $args, AssistantConversation $conversation, ?AssistantBrief $brief = null, array $page = []): array
     {
+        if (AssistantAgentTools::copilot() && $tool === 'current_record') {
+            $target = $args['target'] ?? (isset($page['id']) ? 'page' : 'previous');
+
+            return AssistantPage::record($user, $target === 'page' ? $page : ($conversation->filters['record'] ?? []), $conversation);
+        }
+        if (AssistantAgentTools::copilot() && $tool === 'crm_lookup') {
+            return AssistantDirectory::lookup($user, $args, $conversation, $brief);
+        }
         if ($tool === 'open_crm' || $tool === 'crm_lookup') {
             return AssistantDirectory::answer($user, $tool, $args, $brief) + ['context' => $conversation->reportContext([])];
         }
         try {
+            if ($tool === 'query_analytics' && AssistantAgentTools::copilot()) {
+                return app(SemanticQueryEngine::class)->answer($user, $args, $conversation, $page, $brief);
+            }
             if ($tool === 'crm_analyze') {
                 return $this->analysis->answer($user, $args, $conversation);
             }

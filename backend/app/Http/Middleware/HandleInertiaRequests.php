@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use App\Services\Crm\AssistantAgentTools;
+use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\AssistantVoice;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\ReportAiSettings;
@@ -68,6 +69,8 @@ class HandleInertiaRequests extends Middleware
                     'mam_v2' => (bool) config('market.report_assistant') && (bool) config('market.mam_v2'),
                     'mam_v21' => AssistantAgentTools::enabled(),
                     'mam_brief' => AssistantAgentTools::enabled() && (bool) config('market.mam_brief'),
+                    'mam_v4' => AssistantAgentTools::copilot(),
+                    'mam_history' => AssistantHistory::enabled(),
                     'mam_v3' => (bool) config('market.report_assistant'),
                     'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')
                         && CrmAccess::canView($user, 'reports_stall') && app(ReportAiSettings::class)->status()['configured'],

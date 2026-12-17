@@ -58,7 +58,7 @@ final class AssistantInsights
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */
-    public static function answer(User $user, string $key, array $args, ?AssistantBrief $brief = null): array
+    public static function answer(User $user, string $key, array $args, ?AssistantBrief $brief = null, ?int $recordId = null): array
     {
         [$page,$title] = self::SECTIONS[$key];
         $pages = AssistantDirectory::pages($user);
@@ -95,7 +95,7 @@ final class AssistantInsights
         $lots = static fn () => CrmAccess::scope(Lot::query(), $user)->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('code', 'like', '%'.$q.'%')->orWhereHas('product', fn ($p) => $p->where('search_name', 'like', '%'.$q.'%'))))->with(['stall', 'product', 'receipt', 'supplier']);
         switch ($key) {
             case 'receipt_detail':
-                $records = CrmAccess::scope(Receipt::query(), $user)->when($dated, fn ($b) => $b->whereDate('receipt_date', '>=', $from->toDateString())->whereDate('receipt_date', '<=', $to->toDateString()))->when($args['status'] ?? null, fn ($b, $status) => $b->where('status', $status))->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where('code', 'like', '%'.$q.'%'))->with(['stall', 'lines.product', 'lines.supplier', 'lines.lot'])->latest('id')->limit(20)->get();
+                $records = CrmAccess::scope(Receipt::query(), $user)->when($recordId, fn ($b, $id) => $b->whereKey($id))->when($dated, fn ($b) => $b->whereDate('receipt_date', '>=', $from->toDateString())->whereDate('receipt_date', '<=', $to->toDateString()))->when($args['status'] ?? null, fn ($b, $status) => $b->where('status', $status))->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where('code', 'like', '%'.$q.'%'))->with(['stall', 'lines.product', 'lines.supplier', 'lines.lot'])->latest('id')->limit(20)->get();
                 foreach ($records as $record) {
                     $detail = [$record->status->crmLabel().' · '.$record->receipt_date->format('d/m/Y')];
                     foreach ($record->lines as $line) {
@@ -122,7 +122,7 @@ final class AssistantInsights
                 }
                 break;
             case 'customer_ledger':
-                $customers = CrmAccess::scope(Customer::query(), $user)->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('search_name', 'like', '%'.$q.'%')->orWhere('phone', $q)))->orderByDesc('debt_balance')->with(['stall', 'debtEntries' => fn ($b) => $b->when($dated, fn ($b) => $b->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end))->orderByDesc('occurred_at')->orderByDesc('id')->limit(20)])->limit(20)->get();
+                $customers = CrmAccess::scope(Customer::query(), $user)->when($recordId, fn ($b, $id) => $b->whereKey($id))->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('search_name', 'like', '%'.$q.'%')->orWhere('phone', $q)))->orderByDesc('debt_balance')->with(['stall', 'debtEntries' => fn ($b) => $b->when($dated, fn ($b) => $b->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end))->orderByDesc('occurred_at')->orderByDesc('id')->limit(20)])->limit(20)->get();
                 foreach ($customers as $customer) {
                     $facts[] = ['label' => $customer->name.' · '.$customer->stall->code, 'debt_balance' => $customer->debt_balance];
                     $lines = ['Dư nợ hiện tại '.$money($customer->debt_balance).' · tối đa 20 bút toán gần nhất'];
@@ -316,6 +316,9 @@ final class AssistantInsights
                 break;
         }
 
+        if ($recordId !== null) {
+            abort_unless($rows !== [], 404);
+        }
         $brief?->lookup($key, $facts);
 
         return ['kind' => 'lookup', 'title' => $title, 'source' => $source, 'resource' => $key, 'rows' => array_slice($rows, 0, 20), 'open' => false];

@@ -16,6 +16,7 @@ final class MamStream
     private const LABELS = [
         'image' => 'đang đọc ảnh phiếu',
         'checking' => 'đang kiểm tra yêu cầu',
+        'skills' => 'đang đối chiếu quy tắc nghiệp vụ',
         'memory' => 'đang đối chiếu trí nhớ',
         'matching' => 'đang dò mặt hàng và nhà vườn',
         'draft' => 'đang soạn để bạn xem lại',

@@ -3,6 +3,7 @@
 namespace App\Services\Crm;
 
 use App\Models\User;
+use App\Services\Crm\Analytics\QueryPlan;
 use App\Support\MarketTime;
 use Closure;
 use Throwable;
@@ -180,6 +181,20 @@ final class AssistantBrief
         } elseif ($answer['kind'] === 'analysis') {
             $this->analysis($answer);
         }
+    }
+
+    /** @param list<array<string,mixed>> $rows */
+    public function analytics(QueryPlan $plan, array $rows, int $total): void
+    {
+        $this->add($plan->dataset, $plan->metrics[0], $rows, [
+            'dimensions' => $plan->dimensions,
+            'filtered' => ! empty($plan->args['filters']) || ! empty($plan->args['having']),
+            'multiple_units' => count(array_unique(array_column($rows, 'unit'))) > 1,
+            'state' => $plan->args['state'] ?? 'all',
+            'period' => $plan->from && $plan->to ? self::period($plan->from, $plan->to) : null,
+            'sample' => $total > min(4, count($rows)), 'sort' => $plan->args['sort_by'] ?? $plan->metrics[0],
+            'order' => $plan->args['order'] ?? 'desc',
+        ]);
     }
 
     /** @param list<array<string,mixed>> $rows */
@@ -362,7 +377,9 @@ final class AssistantBrief
                     'orders_count','prior_orders_count' => 'orders',
                     'growth_pct','share_pct' => 'percent',
                     'days_left' => 'days',
-                    'tasks_count','missing_prices','lots_count' => 'count',
+                    'tasks_count','missing_prices','lots_count','stall_count','shift_count','receipt_count',
+                    'short_count','product_count','customer_count','lot_count' => 'count',
+                    'due_amount' => 'money',
                     'debt_balance','total_debt','basket','prior_basket','prior_expenses_total','payable','hub_profit' => 'money',
                     default => isset(SalesReportQuestion::METRICS[$type]) ? 'money' : null,
                 };

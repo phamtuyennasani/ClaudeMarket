@@ -7,12 +7,14 @@ use App\Models\BusinessMemory;
 use App\Models\User;
 use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantConversation;
+use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\AssistantReadSession;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
 use Composer\InstalledVersions;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Providers\OpenAiCompatibleProvider;
 use Throwable;
@@ -37,7 +39,7 @@ final class CheckMam extends Command
 
             return self::FAILURE;
         }
-        $this->info('Mầm 3.0 · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
+        $this->info((AssistantAgentTools::copilot() ? 'Mầm 4.1' : 'Mầm 3.0').' · Laravel AI SDK '.InstalledVersions::getPrettyVersion('laravel/ai').' · OpenAI Compatible · '
             .(config('market.mam_stream') ? 'stream' : 'JSON'));
         $this->line(AssistantAgentTools::enabled() && config('market.mam_brief')
             ? 'Nhận xét AI đang bật. AI nhận các chỉ số chọn lọc đã ẩn tên khi trả lời báo cáo trong chat.'
@@ -71,7 +73,7 @@ final class CheckMam extends Command
             try {
                 AssistantReadSession::readOnly(function () {
                     $sample = BusinessMemory::query()->latest('id')->first();
-                    if ($sample && !isset($sample->payload['description'])) {
+                    if ($sample && ! isset($sample->payload['description'])) {
                         throw new \UnexpectedValueException;
                     }
                 });
@@ -81,6 +83,14 @@ final class CheckMam extends Command
 
                 return self::FAILURE;
             }
+        }
+        if (AssistantHistory::enabled()) {
+            if (! Schema::hasTable('mam_conversations')) {
+                $this->error('Chưa có bảng lịch sử. Kiểm tra migration mam_conversations.');
+
+                return self::FAILURE;
+            }
+            $this->info('Lịch sử cá nhân đã sẵn sàng.');
         }
         $this->info('Đọc được các bảng chính và trí nhớ của Mầm trong giao dịch chỉ đọc.');
         $this->line(config('market.mam_db_username') ? 'Đang dùng tài khoản đọc riêng.' : 'Đang dùng tài khoản CRM cho kết nối đọc.');

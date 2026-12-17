@@ -6,7 +6,9 @@ use App\Ai\Agents\Mam;
 use App\Ai\MamGateway;
 use App\Ai\MamUnavailable;
 use App\Ai\Middleware\MamPlan;
+use App\Ai\Skills\SkillRegistry;
 use App\Models\User;
+use App\Services\Crm\Analytics\QueryPlan;
 use App\Support\MarketTime;
 use Closure;
 use GuzzleHttp\Exception\GuzzleException;
@@ -69,9 +71,10 @@ final class OpenAiToolClient
     /**
      * @param  array{base_url:string,model:string,key:string}  $config
      * @param  list<string>  $ruleKinds
+     * @param  array<string,mixed>  $page
      * @return array{string, array<string, mixed>}
      */
-    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null): array
+    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null, array $page = []): array
     {
         // Chỉ mô tả bộ lọc của báo cáo trước, không kèm tên hàng, tên khách, mã vựa hay kết quả.
         $previous = $conversation->filters;
@@ -104,12 +107,48 @@ final class OpenAiToolClient
         }
         $tools = $admin + ReportTools::available($user, config('market.mam_v2') || ($previous['group'] ?? null) === 'product');
 
-        $tools = AssistantAgentTools::extend($user, $tools, $previous);
+        $record = false;
+        if (AssistantAgentTools::copilot()) {
+            if ($page) {
+                $context['current_page'] = AssistantPage::describe($page);
+                $record = isset($page['id']);
+            }
+            if (isset($previous['record']) && CrmAccess::canView($user, $previous['record']['dataset'])) {
+                $context['previous_record'] = $previous['record']['dataset'];
+                $record = true;
+            }
+            $lookup = $previous['lookup'] ?? [];
+            if ($lookup && in_array($lookup['resource'], AssistantDirectory::resources($user), true)) {
+                $context['lookup'] = array_intersect_key($lookup, array_flip(['resource', 'slot', 'status', ...QueryPlan::DATES]))
+                    + ['has_stall' => isset($lookup['stall']), 'has_search' => isset($lookup['query'])];
+            }
+            $analytics = $previous['analytics'] ?? QueryPlan::fromLookup($context['lookup'] ?? []);
+            if ($analytics && isset(Analytics\DatasetRegistry::available($user)[$analytics['dataset']])) {
+                $context['analytics'] = array_intersect_key($analytics, array_flip(['dataset', 'state', 'metrics', 'dimensions', 'slot', 'limit', 'order', 'sort_by', ...QueryPlan::DATES]))
+                    + ['needs_unit' => ! empty($previous['needs_unit']), 'has_unit' => isset($analytics['unit']), 'has_stall' => isset($analytics['stall']) || isset($lookup['stall']), 'filtered' => ! empty($analytics['filters']) || ! empty($analytics['having'])];
+            }
+        }
+        $tools = AssistantAgentTools::extend($user, $tools, $previous, $record);
         if (isset($tools['restock_draft']) && in_array('restock_days', $ruleKinds, true)) {
             $tools['restock_draft']['function']['parameters']['required'] = [];
         }
 
-        return $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress);
+        $start = hrtime(true);
+        $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress);
+        if ($choice[0] !== 'load_skills') {
+            return $choice;
+        }
+
+        // Chỉ tra hướng dẫn một lần, không kèm kết quả CRM hoặc cấp thêm quyền.
+        $progress?->__invoke('skills');
+        [$guide,$subset] = SkillRegistry::load($user, $choice[1]['skills'], $tools);
+        $remaining = 48 - (int) ((hrtime(true) - $start) / 1e9);
+        if ($remaining < 3) {
+            throw new MamUnavailable;
+        }
+        $instructions = AssistantVoice::prompt($subset, $context, $conversation->messages !== [])."\n".$guide;
+
+        return $this->call($config, $question, $context, $subset, $conversation->messages, instruction: $instructions, timeout: min(28, $remaining), progress: $progress);
     }
 
     /**

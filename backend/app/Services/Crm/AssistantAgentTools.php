@@ -2,7 +2,9 @@
 
 namespace App\Services\Crm;
 
+use App\Ai\Skills\SkillRegistry;
 use App\Models\User;
+use App\Services\Crm\Analytics\DatasetRegistry;
 
 /** AI chỉ chọn tham số nghiệp vụ. Không có trường nhận biểu thức SQL. */
 final class AssistantAgentTools
@@ -14,9 +16,14 @@ final class AssistantAgentTools
         return config('market.report_assistant') && config('market.mam_v2') && config('market.mam_v21');
     }
 
+    public static function copilot(): bool
+    {
+        return self::enabled() && config('market.mam_v4');
+    }
+
     public static function readable(string $name): bool
     {
-        return isset(ReportTools::GROUPS[$name]) || in_array($name, ['crm_lookup', 'crm_analyze'], true);
+        return isset(ReportTools::GROUPS[$name]) || in_array($name, ['crm_lookup', 'crm_analyze', 'query_analytics', 'current_record'], true);
     }
 
     /**
@@ -24,7 +31,7 @@ final class AssistantAgentTools
      * @param  array<string,mixed>  $previous
      * @return array<string,array<string,mixed>>
      */
-    public static function extend(User $user, array $tools, array $previous): array
+    public static function extend(User $user, array $tools, array $previous, bool $record = false): array
     {
         if (! config('market.mam_v2')) {
             return $tools;
@@ -37,6 +44,16 @@ final class AssistantAgentTools
                 'description' => 'Khi yêu cầu dùng quy tắc đã nhớ, CRM áp dụng ngưỡng hàng sắp hết, số ngày nhập đủ hoặc ngưỡng nợ cao. Bỏ ngưỡng người dùng chưa cho.',
             ];
         }
+        if (self::copilot()) {
+            if ($record) {
+                $tools['current_record'] = self::tool('current_record',
+                    'Tra chính xác chi tiết đang mở hoặc đã xem ở lượt trước. Khách có dư nợ, lần thu gần nhất, sổ nợ. Ca có trạng thái và số liệu. Phiếu có từng dòng.',
+                    ['target' => self::choice(['page', 'previous'])], []);
+            }
+            $tools['query_analytics'] = DatasetRegistry::tool($user, $tools['sales_by_stall']['function']['parameters']['properties']);
+            $tools['crm_lookup']['function']['parameters']['properties']['mode'] = self::choice(['new', 'refine'])
+                + ['description' => 'Dùng refine khi lọc tiếp danh sách trước. Bỏ khi tra mới.'];
+        }
         // Một số cổng tương thích chỉ trả được một tool_call. Kiểm tra lại từng bước theo đúng schema gốc.
         $names = [];
         $fields = [];
@@ -46,6 +63,10 @@ final class AssistantAgentTools
             }
             $names[] = $name;
             $fields += $tool['function']['parameters']['properties'];
+        }
+        if (isset($tools['query_analytics'])) {
+            $extra = $tools['query_analytics']['function']['parameters']['properties']['metrics']['items']['enum'];
+            $fields['metrics']['items'] = self::choice(array_values(array_unique([...$fields['metrics']['items']['enum'], ...$extra])));
         }
         $fields['metric'] = self::choice(array_keys(SalesReportQuestion::METRICS));
         $fields['tool'] = self::choice($names);
@@ -83,6 +104,10 @@ final class AssistantAgentTools
                         'value' => ['type' => 'string', 'maxLength' => 500, 'minLength' => 1, 'description' => 'Nội dung ghi chú, mã vựa hoặc số nguyên dạng chuỗi. Đổi triệu thành đồng. report dùng bảng vừa xem, bỏ value.'],
                     ], ['action']);
             }
+        }
+
+        if (self::copilot()) {
+            $tools['load_skills'] = SkillRegistry::tool($user);
         }
 
         return $tools;

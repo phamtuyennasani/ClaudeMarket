@@ -6,7 +6,7 @@ use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 
-/** Ngữ cảnh do CRM ký và mã hóa. Không lưu tin nhắn trong cơ sở dữ liệu. */
+/** Ngữ cảnh do CRM ký và mã hóa. Lịch sử tùy chọn được quản lý riêng bởi AssistantHistory. */
 final readonly class AssistantConversation
 {
     private const TURNS = 3;
@@ -24,6 +24,17 @@ final readonly class AssistantConversation
         public array $messages,
     ) {}
 
+    /**
+     * Chỉ khôi phục từ bản ghi phía máy chủ đã đối chiếu quyền và nhà cung cấp.
+     *
+     * @param  array<string,mixed>  $filters
+     * @param  list<array{role:string,content:string}>  $messages
+     */
+    public function continued(array $filters, array $messages): string
+    {
+        return $this->encode($filters, array_slice($messages, -2 * self::TURNS));
+    }
+
     /** @param array{base_url:string,model:string,key:string} $config */
     public static function resume(User $user, #[\SensitiveParameter] array $config, ?string $token): self
     {
@@ -32,7 +43,7 @@ final readonly class AssistantConversation
             return new self($user->id, $provider, [], []);
         }
         try {
-            $state = json_decode(Crypt::decryptString($token), true, 8, JSON_THROW_ON_ERROR);
+            $state = json_decode(Crypt::decryptString($token), true, 16, JSON_THROW_ON_ERROR);
             if (is_array($state) && ($state['user'] ?? null) === $user->id && ($state['expires'] ?? 0) > now()->timestamp
                 && ($state['provider'] ?? null) === $provider && is_array($state['sales_filters'] ?? null)
                 && is_array($state['messages'] ?? null) && array_is_list($state['messages'])

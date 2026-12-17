@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\IdempotencyKey;
+use App\Models\MamConversation;
+use App\Services\Crm\AssistantHistory;
 use App\Support\MarketTime;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -24,3 +26,6 @@ Schedule::command('sanctum:prune-expired', ['--hours' => 24])->dailyAt('02:40')-
 Schedule::command('market:prune-cache')->hourly()->withoutOverlapping();
 // Phiên hết hạn và phiên của khách chưa đăng nhập để lâu (tệp trong storage hoặc dòng trong bảng sessions).
 Schedule::command('market:prune-sessions')->everyTenMinutes()->withoutOverlapping();
+
+Schedule::call(static fn () => MamConversation::query()->where('updated_at', '<', now()->subDays(AssistantHistory::DAYS))->delete())
+    ->name('mam:prune-history')->dailyAt('02:45')->timezone(MarketTime::tz())->withoutOverlapping();

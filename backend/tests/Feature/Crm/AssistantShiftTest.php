@@ -118,9 +118,13 @@ final class AssistantShiftTest extends CrmWebTestCase
         $this->signIn($this->makeWholesale('viewer', [$this->stallB]));
         $this->postJson(self::LOOKUP, self::OPEN)->assertOk()->assertJsonPath('count', 0)
             ->assertJsonPath('message', 'Hiện không có ca nào đang mở.')->assertJsonCount(0, 'rows');
-        $this->otherShift(10);
-        $this->postJson(self::LOOKUP, self::OPEN)->assertOk()->assertJsonPath('count', 1)->assertJsonCount(1, 'rows')
-            ->assertJsonPath('rows.0.3.tools', [])->assertDontSee('A1');
+        $allowed = $this->otherShift(10);
+        $response = $this->postJson(self::LOOKUP, self::OPEN)->assertOk()->assertJsonPath('count', 1)->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.1', 'A2 · Sạp A2')->assertJsonPath('rows.0.2', '/shifts/'.$allowed->id)
+            ->assertJsonPath('rows.0.3.tools', [])->json();
+        // Chuỗi mã hóa ngẫu nhiên của ngữ cảnh có thể chứa hai ký tự A1.
+        unset($response['context']);
+        $this->assertStringNotContainsString('A1', json_encode($response, JSON_THROW_ON_ERROR));
         $this->postJson(self::LOOKUP, self::OPEN + ['stall' => 'A1'])->assertUnprocessable();
 
         $hidden = $this->makeWholesale('viewer', levels: ['shifts' => 0]);

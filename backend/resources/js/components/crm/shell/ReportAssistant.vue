@@ -14,6 +14,8 @@ import InvestigationAnswer, {
     type Investigation,
 } from './InvestigationAnswer.vue';
 import AssistantDraft from './AssistantDraft.vue';
+import AssistantHistory, { type ReopenedThread } from './AssistantHistory.vue';
+import { mamPage } from './mamPage';
 import AssistantFace from './AssistantFace.vue';
 import AssistantMemory from './AssistantMemory.vue';
 import { assistantRequest, titles } from './assistantDraft';
@@ -36,6 +38,8 @@ import {
     IconSend,
     IconStore,
     IconClock,
+    IconHistory,
+    IconLock,
 } from '@/lib/icons';
 import { xsrfToken } from '@/lib/push';
 import { readMamResponse } from './mamStream';
@@ -47,6 +51,8 @@ type Lookup = {
     kind: 'lookup';
     open: boolean;
     count?: number;
+    total_groups?: number;
+    as_of?: string;
     message?: string;
     scope?: string;
     resource: string;
@@ -65,6 +71,8 @@ type Lookup = {
 };
 type ReadResult = Lookup | Analysis | ({ kind: 'report' } & SalesAnswer);
 type Turn = {
+    at?: string;
+    historyError?: boolean;
     question: string;
     activity?: 'reply' | 'search' | 'analyze';
     progress?: string;
@@ -94,6 +102,15 @@ type Turn = {
     needsPeriod?: boolean;
 };
 const page = usePage();
+const historyOpen = ref(false);
+const privateChat = ref(false);
+const thread = ref<string>();
+const hasHistory = computed(() => page.props.auth.features.mam_history);
+const currentPage = computed(() =>
+    page.props.auth.features.mam_v4
+        ? mamPage(page.url, page.props.filters)
+        : null,
+);
 const assistantName = computed(() => page.props.auth.features.assistant_name);
 const configured = ref<boolean>();
 const ready = computed(
@@ -147,13 +164,13 @@ async function lookup(
     turns.value.push(turn.value);
     void showLatest();
     try {
-        turn.value.results = [
-            await assistantRequest<Lookup>('lookup', {
-                resource,
-                query,
-                period,
-            }),
-        ];
+        const result = await assistantRequest<Lookup & { context?: string }>(
+            'lookup',
+            { resource, query, period },
+        );
+        if (lastTurn.value !== turn.value) return;
+        context = result.context ?? null;
+        turn.value.results = [result];
     } catch (e) {
         turn.value.error =
             e instanceof Error ? e.message : 'Chưa tra được dữ liệu.';
@@ -493,7 +510,27 @@ async function toggle() {
     else trigger.value?.focus({ preventScroll: true });
 }
 
+function continueHistory(saved: ReopenedThread) {
+    reset();
+    thread.value = saved.thread;
+    context = saved.context;
+    turns.value = saved.turns;
+    void showLatest();
+    void nextTick(() => input.value?.focus());
+}
+
+function newPrivateChat() {
+    const typed = !historyOpen.value ? draft.value : '';
+    reset();
+    draft.value = typed;
+    privateChat.value = true;
+    void nextTick(() => input.value?.focus());
+}
+
 function reset() {
+    historyOpen.value = false;
+    privateChat.value = false;
+    thread.value = undefined;
     pending?.abort();
     clearPhoto();
     for (const turn of turns.value)
@@ -670,6 +707,16 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
     if (context && !receipt.value) form.append('context', context);
     if (receipt.value) form.append('intent', 'receipt_create');
     if (photo.value) form.append('image', photo.value);
+    const keepHistory =
+        hasHistory.value &&
+        !privateChat.value &&
+        !photo.value &&
+        !receipt.value;
+    if (keepHistory && thread.value) form.append('thread', thread.value);
+    if (currentPage.value && !photo.value && !receipt.value) {
+        for (const [key, val] of Object.entries(currentPage.value.fields))
+            form.append('page[' + key + ']', val);
+    }
     preview.value = '';
     photo.value = undefined;
     receipt.value = false;
@@ -685,6 +732,7 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             headers: {
                 'X-XSRF-TOKEN': xsrfToken(),
                 'X-Mam-Stream': '1',
+                'X-Mam-History': keepHistory ? '1' : '0',
                 'X-Mam-Brief': page.props.auth.features.mam_brief ? '1' : '0',
                 'X-Requested-With': 'XMLHttpRequest',
                 Accept: 'application/json',
@@ -703,6 +751,8 @@ async function send(value: string, activity: Turn['activity'] = 'reply') {
             ? await response.json()
             : null;
         if (request.signal.aborted) return;
+        if (response.ok && data?.thread) thread.value = data.thread;
+        if (data?.history_error) turn.value.historyError = true;
         if (response.ok && data?.applied?.length)
             turn.value.applied = data.applied;
         if (
@@ -836,7 +886,7 @@ onBeforeUnmount(() => {
             role="dialog"
             aria-label="Trợ lý AI"
             class="crm-pop fixed right-2 bottom-2 z-40 flex h-[min(652px,calc(100dvh-16px))] w-[min(412px,calc(100vw-16px))] origin-bottom-right flex-col overflow-hidden rounded-[22px] border border-border bg-canvas text-sm text-ink shadow-[0_16px_64px_rgba(9,45,33,0.24)] sm:right-6 sm:bottom-6 sm:max-h-[calc(100dvh-48px)] print:hidden"
-            @keydown.esc.stop="toggle"
+            @keydown.esc.stop="historyOpen ? (historyOpen = false) : toggle()"
             @drop.prevent="attach($event.dataTransfer?.files?.[0])"
             @dragover.prevent
             @paste="paste"
@@ -848,16 +898,37 @@ onBeforeUnmount(() => {
                 <div class="grow">
                     <h2 class="text-base font-semibold">
                         {{ assistantName
-                        }}{{ page.props.auth.features.mam_v3 ? ' 3.0' : '' }}
+                        }}{{
+                            page.props.auth.features.mam_v4
+                                ? ' 4.1'
+                                : page.props.auth.features.mam_v3
+                                  ? ' 3.0'
+                                  : ''
+                        }}
                     </h2>
                     <p class="text-xs text-emerald-50">
                         {{
                             ready
-                                ? 'Trợ lý AI · Nông Sản Số'
+                                ? privateChat
+                                    ? 'Chat riêng tư · Không lưu'
+                                    : 'Trợ lý AI · Nông Sản Số'
                                 : 'Chưa kết nối AI'
                         }}
                     </p>
                 </div>
+                <button
+                    v-if="hasHistory"
+                    type="button"
+                    class="grid size-9 place-items-center rounded-full hover:bg-white/15 disabled:opacity-50"
+                    :class="{ 'bg-white/15': historyOpen }"
+                    title="Lịch sử trò chuyện"
+                    :aria-expanded="historyOpen"
+                    aria-label="Lịch sử trò chuyện"
+                    :disabled="loading"
+                    @click="historyOpen = !historyOpen"
+                >
+                    <IconHistory class="size-5" />
+                </button>
                 <button
                     type="button"
                     class="grid size-9 place-items-center rounded-full hover:bg-white/15"
@@ -877,7 +948,25 @@ onBeforeUnmount(() => {
                     <IconDown class="size-5" />
                 </button>
             </header>
+            <AssistantHistory
+                v-if="historyOpen"
+                :active="thread"
+                :unsaved="
+                    !!(
+                        draft.trim() ||
+                        photo ||
+                        lastTurn?.operation ||
+                        lastTurn?.draft ||
+                        lastTurn?.memory?.draft ||
+                        receipt
+                    )
+                "
+                @close="historyOpen = false"
+                @resume="continueHistory"
+                @private-chat="newPrivateChat"
+            />
             <div
+                v-show="!historyOpen"
                 ref="history"
                 role="log"
                 aria-label="Cuộc trò chuyện"
@@ -932,6 +1021,26 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
                     <button
+                        v-if="
+                            currentPage &&
+                            !currentPage.fields.unsupported &&
+                            (currentPage.fields.id ||
+                                Object.keys(currentPage.fields).length > 1)
+                        "
+                        type="button"
+                        class="flex w-full items-center gap-3 rounded-2xl border border-brand-line bg-brand-tint p-3 text-left text-[13px] leading-snug hover:bg-brand-soft"
+                        :disabled="loading || receipt || !!draft.trim()"
+                        @click="send(currentPage.prompt, 'search')"
+                    >
+                        <span class="grow"
+                            ><span
+                                class="mb-1 block text-xs font-semibold text-brand-strong"
+                                >{{ currentPage.label }}</span
+                            >{{ currentPage.prompt }}</span
+                        >
+                        <IconArrow class="text-brand-strong" />
+                    </button>
+                    <button
                         v-for="item in examples"
                         :key="item.text"
                         type="button"
@@ -951,6 +1060,12 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
                 <div v-for="(turn, i) in turns" :key="i" class="space-y-3">
+                    <p
+                        v-if="turn.at"
+                        class="text-center text-xs text-ink-3 tabular-nums"
+                    >
+                        Lịch sử · {{ turn.at }}
+                    </p>
                     <a
                         v-if="turn.picture"
                         class="ml-auto block w-fit"
@@ -966,6 +1081,13 @@ onBeforeUnmount(() => {
                         class="ml-auto w-fit max-w-[90%] rounded-2xl rounded-br-sm bg-brand px-3.5 py-2.5 leading-relaxed wrap-anywhere whitespace-pre-wrap text-white"
                     >
                         {{ turn.question }}
+                    </p>
+                    <p
+                        v-if="turn.historyError"
+                        role="status"
+                        class="text-xs text-ink-3"
+                    >
+                        Mình chưa lưu được lượt này vào lịch sử.
                     </p>
                     <p
                         v-if="turn.applied?.length"
@@ -1336,6 +1458,23 @@ onBeforeUnmount(() => {
                                     </div>
                                     <p
                                         v-if="
+                                            result.total_groups !== undefined &&
+                                            result.total_groups >
+                                                result.rows.length
+                                        "
+                                        class="text-xs text-ink-3"
+                                    >
+                                        Hiện {{ result.rows.length }} trong
+                                        {{ result.total_groups }} nhóm.
+                                    </p>
+                                    <p
+                                        v-if="result.as_of"
+                                        class="text-xs text-ink-3 tabular-nums"
+                                    >
+                                        Cập nhật lúc {{ result.as_of }}
+                                    </p>
+                                    <p
+                                        v-if="
                                             result.count !== undefined &&
                                             result.count > result.rows.length
                                         "
@@ -1348,6 +1487,7 @@ onBeforeUnmount(() => {
                                     <p
                                         v-else-if="
                                             result.count === undefined &&
+                                            result.total_groups === undefined &&
                                             result.rows.length === 20
                                         "
                                         class="text-xs text-ink-3"
@@ -1473,6 +1613,7 @@ onBeforeUnmount(() => {
                 </div>
             </div>
             <form
+                v-show="!historyOpen"
                 class="shrink-0 space-y-2.5 border-t border-border bg-card p-3"
                 @submit.prevent="send(draft)"
             >
@@ -1487,7 +1628,19 @@ onBeforeUnmount(() => {
                     <template v-else-if="v21"
                         >Khi tìm nguyên nhân, AI nhận thêm xu hướng ẩn danh.
                     </template>
-                    Nhập mật khẩu và khóa riêng trong Công cụ.
+                    <template v-if="hasHistory && !privateChat"
+                        >CRM lưu câu hỏi và lời đáp ngắn trong 90 ngày.
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1 font-semibold text-brand-strong hover:underline"
+                            @click="newPrivateChat"
+                        >
+                            <IconLock class="size-3" />Chat riêng tư
+                        </button></template
+                    >
+                    <template v-else
+                        >Nhập mật khẩu và khóa riêng trong Công cụ.</template
+                    >
                 </p>
                 <div
                     v-if="

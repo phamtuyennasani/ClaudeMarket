@@ -73,7 +73,7 @@ final class AssistantBusinessMemory
     {
         $profile = self::profile($user);
         $used = [];
-        $new = ($args['mode'] ?? null) === 'new';
+        $new = ($args['mode'] ?? null) === 'new' && empty($args['use_page']);
         if ($new && ! isset($args['stall']) && isset($profile['default_stall'])) {
             $stall = $profile['default_stall'];
             $allowed = array_column(CrmAccess::stalls($user), null, 'id')[$stall['stall_id']] ?? null;
@@ -92,6 +92,7 @@ final class AssistantBusinessMemory
             $args['period'] = 'today';
         }
         if ($new && ! in_array($tool, ['current_stock', 'customer_debt'], true)
+            && ($tool !== 'query_analytics' || (($args['dataset'] ?? '') === 'sales' && empty($args['all_dates'])))
             && ! array_intersect(['period', 'from', 'to', 'days'], array_keys($args)) && isset($profile['report_days'])) {
             $args += ['period' => 'last_days', 'days' => (int) $profile['report_days']['value']];
             $used[] = $profile['report_days']['description'];

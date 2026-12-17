@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Crm;
 use App\Http\Responses\MamStream;
 use App\Models\BusinessMemory;
 use App\Services\Crm\AssistantActions;
+use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantAnalysis;
 use App\Services\Crm\AssistantBusinessMemory;
 use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantDirectory;
+use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\AssistantInsights;
 use App\Services\Crm\AssistantOperations;
 use App\Services\Crm\AssistantReadSession;
@@ -35,6 +37,16 @@ final class ReportAssistantController extends CrmController
         $input = $request->validate([
             'question' => ['required_without:image', 'nullable', 'string', 'max:6000'],
             'context' => ['nullable', 'string', 'max:'.AssistantConversation::MAX_TOKEN_LENGTH],
+            'thread' => ['nullable', 'uuid'],
+            'page' => ['sometimes', 'array:dataset,id,stall_id,from,to,state,slot,unsupported'],
+            'page.dataset' => ['required_with:page', 'in:customers,receipts,shifts,sales,stock'],
+            'page.id' => ['sometimes', 'integer', 'min:1'],
+            'page.stall_id' => ['sometimes', 'integer', 'min:1'],
+            'page.slot' => ['sometimes', 'in:morning,night,full'],
+            'page.state' => ['sometimes', 'in:open,closed,pending,confirmed,draft,waiting,received,short,completed,cancelled'],
+            'page.from' => ['sometimes', 'date_format:Y-m-d'],
+            'page.to' => ['sometimes', 'date_format:Y-m-d'],
+            'page.unsupported' => ['sometimes', 'boolean'],
             'image' => ['nullable', 'file', 'mimetypes:image/jpeg,image/png,image/webp', 'max:8192', 'dimensions:max_width=8000,max_height=8000'],
             'intent' => ['nullable', 'string', 'in:receipt_create'],
             'clarify' => ['sometimes', 'string', Rule::in(AssistantTools::RECEIPT_QUESTIONS), 'prohibits:image,context,intent'],
@@ -52,13 +64,31 @@ final class ReportAssistantController extends CrmController
         }
         $image = isset($input['image']) ? $this->image($input['image']) : null;
         $brief = $request->header('X-Mam-Brief') === '1';
-        $answer = static fn (?Closure $progress = null) => $assistant->answer(
-            $user, $input['question'] ?? 'Lập phiếu nhập từ ảnh này.', $input['context'] ?? null, $image, $receipt, $progress, $brief,
-        );
+        $thread = $input['thread'] ?? null;
+        $access = ! $receipt && AssistantHistory::enabled() && $request->header('X-Mam-History') === '1'
+            ? AssistantHistory::start($user, $thread) : null;
+        $answer = static function (?Closure $progress = null) use ($assistant, $user, $input, $image, $receipt, $brief, $access, $thread) {
+            $question = $input['question'] ?? 'Lập phiếu nhập từ ảnh này.';
+            $result = $assistant->answer(
+                $user, $question, $input['context'] ?? null, $image, $receipt, $progress, $brief, $input['page'] ?? [],
+            );
+
+            return $access === null ? $result : AssistantHistory::append($user, $thread, $access, $question, $result);
+        };
 
         return $request->header('X-Mam-Stream') === '1'
             ? MamStream::make($answer, $image !== null)
             : $this->result($answer());
+    }
+
+    public function history(Request $request): JsonResponse
+    {
+        return $this->result(AssistantHistory::listing($this->user($request)));
+    }
+
+    public function reopen(Request $request, string $id): JsonResponse
+    {
+        return $this->result(AssistantHistory::reopen($this->user($request), $id));
     }
 
     public function options(Request $request): JsonResponse
@@ -104,7 +134,7 @@ final class ReportAssistantController extends CrmController
             AssistantTools::authorize($actor, 'business_memory');
             $item = BusinessMemory::query()->where('user_id', $actor->id)->where('kind', 'report')
                 ->where('revision', $data['revision'])->whereKey($data['id'])->first();
-            if (!$item) {
+            if (! $item) {
                 throw ValidationException::withMessages(['report' => 'Báo cáo đã thay đổi. Bạn mở lại danh sách nhé.']);
             }
 
@@ -157,9 +187,15 @@ final class ReportAssistantController extends CrmController
         }
 
         $user = $this->user($request);
-        $lookup = fn ($actor) => AssistantDirectory::answer($actor, 'crm_lookup', array_filter($args, fn ($v) => $v !== null));
+        $args = array_filter($args, fn ($v) => $v !== null);
+        $conversation = AssistantAgentTools::copilot()
+            ? AssistantConversation::resume($user, app(ReportAiSettings::class)->current(), null) : null;
+        $lookup = fn ($actor) => $conversation
+            ? AssistantDirectory::lookup($actor, $args, $conversation)
+            : AssistantDirectory::answer($actor, 'crm_lookup', $args);
+        $result = config('market.mam_v2') ? AssistantReadSession::run($user, ['crm_lookup'], $lookup) : $lookup($user);
 
-        return $this->result(config('market.mam_v2') ? AssistantReadSession::run($user, ['crm_lookup'], $lookup) : $lookup($user));
+        return $this->result($result);
     }
 
     public function form(Request $request): JsonResponse

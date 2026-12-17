@@ -209,6 +209,34 @@ final class AssistantDirectory
         ];
     }
 
+    /**
+     * @param  array<string,mixed>  $args
+     * @return array<string,mixed>
+     */
+    public static function lookup(User $user, array $args, AssistantConversation $conversation, ?AssistantBrief $brief = null): array
+    {
+        if (($args['mode'] ?? '') === 'refine') {
+            $old = $conversation->filters['lookup'] ?? [];
+            if (! $old || $old['resource'] !== $args['resource']) {
+                SalesReportQuestion::ask('Mình chưa có danh sách này để lọc tiếp. Bạn nói rõ phạm vi cần xem nhé.');
+            }
+            if (isset($args['period'])) {
+                unset($old['period'],$old['from'],$old['to'],$old['days']);
+            }
+            if (isset($args['stall']) && isset(self::SHIFT_LISTS[$args['resource']])) {
+                unset($old['query']);
+            }
+            $args += $old;
+        }
+        unset($args['mode']);
+        if (($args['stall'] ?? null) === 'all') {
+            unset($args['stall']);
+        }
+        $answer = self::answer($user, 'crm_lookup', $args, $brief);
+
+        return $answer + ['context' => $conversation->reportContext(['lookup' => $args])];
+    }
+
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */

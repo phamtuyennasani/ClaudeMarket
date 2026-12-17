@@ -1,0 +1,312 @@
+<?php
+
+namespace Tests\Feature\Crm;
+
+use App\Enums\ShiftStatus;
+use App\Models\MamConversation;
+use App\Models\Shift;
+use App\Services\Crm\Analytics\DatasetRegistry;
+use App\Services\Crm\AssistantHistory;
+use App\Services\Crm\StallReportService;
+use App\Support\MarketTime;
+use Illuminate\Http\Client\ResponseSequence;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+
+final class AssistantCopilotTest extends CrmWebTestCase
+{
+    private const ASK = '/reports/ask';
+
+    private const HISTORY = '/reports/assistant/history';
+
+    private const SAVE = ['X-Mam-History' => '1'];
+
+    private const OPEN = ['mode' => 'new', 'dataset' => 'shifts', 'state' => 'open', 'metrics' => ['shift_count']];
+
+    private const SAMPLE = [['Cà tím', 'Thùng 20 kg', 2, 'Đà Lạt', 350000, 320000, 290000], ['Su su', 'Bịch 10 kg', 4, 'Đà Lạt', 95000, 90000, 74000]];
+
+    private ResponseSequence $responses;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        config([
+            'market.report_assistant' => true, 'market.mam_v2' => true, 'market.mam_v21' => true, 'market.mam_v4' => true,
+            'market.mam_history' => true, 'market.mam_brief' => true, 'market.mam_stream' => false, 'market.mam_db_username' => null, 'market.wholesale_staff' => true,
+            'services.report_ai.base_url' => 'https://1.1.1.1/v1', 'services.report_ai.key' => 'private-key', 'services.report_ai.model' => 'model',
+        ]);
+        Http::preventStrayRequests();
+        $this->responses = Http::fakeSequence();
+        $this->signIn($this->admin);
+    }
+
+    /** @param array<string,mixed> $args */
+    private function reply(array $args, string $tool = 'query_analytics'): void
+    {
+        $this->responses->push(['choices' => [['message' => ['tool_calls' => [
+            ['id' => 'one', 'type' => 'function', 'function' => ['name' => $tool, 'arguments' => json_encode((object) $args, JSON_THROW_ON_ERROR)]],
+        ]]]]], 200, ['Content-Type' => 'application/json']);
+    }
+
+    private function extraShift(int $daysAgo = 2): Shift
+    {
+        $day = MarketTime::today()->subDays($daysAgo);
+
+        return Shift::create(['stall_id' => $this->stallB->id, 'work_date' => $day->toDateString(), 'status' => ShiftStatus::Open, 'opened_at' => $day->utc()]);
+    }
+
+    public function test_follow_up_from_quick_lookup_preserves_filters_and_rechecks_latest_data(): void
+    {
+        $this->sell();
+        $this->extraShift();
+        $context = $this->postJson('/reports/assistant/lookup', ['resource' => 'shifts_open'])->assertOk()->assertJsonPath('count', 2)->json('context');
+        $this->reply(['mode' => 'refine', 'dimensions' => ['stall'], 'filters' => [['field' => 'orders_count', 'op' => 'eq', 'value' => 0]]]);
+        $next = $this->postJson(self::ASK, ['question' => 'Tách theo vựa, chỉ ca chưa có đơn', 'context' => $context])
+            ->assertOk()->assertJsonPath('values.0.label', 'A2')->assertJsonPath('values.0.shift_count', 1)
+            ->assertJsonCount(1, 'values')->assertJsonPath('message', 'Vựa A2 có 1 ca đang mở chưa có đơn.')->json('context');
+        $this->extraShift(4);
+        $this->reply(['mode' => 'refine', 'dimensions' => []]);
+        $this->postJson(self::ASK, ['question' => 'Vậy tổng bao nhiêu?', 'context' => $next])->assertOk()->assertJsonPath('values.0.shift_count', 2);
+        $this->assertStringNotContainsString('A2', Http::recorded()[1][0]->body());
+    }
+
+    public function test_sales_calendar_matches_crm_and_filters_before_ranking(): void
+    {
+        $this->sell();
+        $this->extraShift(0);
+        $service = app(StallReportService::class);
+        $today = MarketTime::today();
+        $reference = $service->summarize($service->shifts($this->admin, $today, $today), $today, $today);
+        $this->reply(['mode' => 'new', 'dataset' => 'sales', 'metrics' => ['revenue', 'orders_count', 'collected'], 'dimensions' => ['stall', 'day'],
+            'period' => 'today', 'having' => [['field' => 'revenue', 'op' => 'gt', 'value' => 0]], 'limit' => 1]);
+        $this->postJson(self::ASK, ['question' => 'Doanh thu từng vựa và từng ngày'])->assertOk()
+            ->assertJsonPath('values.0.revenue', $reference['totals']['revenue'])
+            ->assertJsonPath('values.0.collected', $reference['totals']['collected'])
+            ->assertJsonPath('values.0.orders_count', 1)->assertJsonPath('total_groups', 1);
+    }
+
+    public function test_counts_have_distinct_grain_and_brief_redacts_supplier_names(): void
+    {
+        $this->receivedReceipt($this->stall, self::SAMPLE, ['Cà tím' => 1, 'Su su' => 1]);
+        $this->sendReceipt($this->stallB, self::SAMPLE);
+        $this->reply(['mode' => 'new', 'dataset' => 'receipts', 'metrics' => ['receipt_count', 'short_count'], 'dimensions' => ['supplier', 'stall']]);
+        $this->reply(['text' => '{A.name} có {A.receipt_count} phiếu.'], 'write_brief');
+        $result = $this->postJson(self::ASK, ['question' => 'Đếm phiếu theo từng nhà vườn ở từng vựa'], ['X-Mam-Brief' => '1'])
+            ->assertOk()->assertJsonCount(2, 'rows')->assertJsonPath('brief.source', 'ai')->json('values');
+        $this->assertSame(2, array_sum(array_column($result, 'receipt_count')));
+        $this->assertSame(1, array_sum(array_column($result, 'short_count')));
+        $body = Http::recorded()[1][0]->data()['messages'][1]['content'];
+        $this->assertStringNotContainsString('Đà Lạt', $body);
+        $this->assertStringNotContainsString('A1', $body);
+        $this->assertStringNotContainsString('supplier_id', $body);
+    }
+
+    public function test_grouped_stock_never_sums_unrelated_units(): void
+    {
+        $this->makeProduct('Hành lá', 'bó', ['Bó' => ['bó', 1]]);
+        $this->makeLot($this->stall, 'Hành lá', 'Bó', 500, 12000, '2026-12-06 20:50', 9500);
+        $this->reply(['mode' => 'new', 'dataset' => 'stock', 'metrics' => ['stock_qty']]);
+        $response = $this->postJson(self::ASK, ['question' => 'Còn bao nhiêu hàng?'])->assertOk();
+        $values = $response->json('values');
+        $this->assertSame(count(array_unique(array_column($values, 'unit'))), count($values));
+        $this->assertCount(2, $values);
+        $context = $response->json('context');
+        $this->reply(['mode' => 'refine', 'dimensions' => ['product'], 'limit' => 1]);
+        $choose = $this->postJson(self::ASK, ['question' => 'Chọn mặt hàng tồn nhiều nhất', 'context' => $context])
+            ->assertOk()->assertJsonPath('kind', 'chat')->assertSee('kg')->json('context');
+        $this->reply(['mode' => 'refine', 'unit' => 'KG']);
+        $this->postJson(self::ASK, ['question' => 'Chỉ tính kg nhé', 'context' => $choose])->assertOk()
+            ->assertJsonPath('message', 'Bắp cải hiện còn 142 kg.')->assertJsonPath('values.0.label', 'Bắp cải')->assertJsonPath('values.0.stock_qty', 142)->assertJsonCount(1, 'values');
+        $this->reply(['mode' => 'refine', 'unit' => 'bo', 'filters' => [['field' => 'stock_qty', 'op' => 'gte', 'value' => 2.5]]]);
+        $this->postJson(self::ASK, ['question' => 'Lấy tồn từ 2,5 bó', 'context' => $context])->assertOk()
+            ->assertJsonPath('values.0.stock_qty', 500)->assertSee('2,5')->assertJsonCount(1, 'values');
+    }
+
+    public function test_row_scope_and_invalid_or_unsupported_queries_are_rejected(): void
+    {
+        $this->extraShift();
+        $user = $this->makeWholesale('viewer', [$this->stall], ['customers' => 0]);
+        $this->signIn($user);
+        $this->assertArrayNotHasKey('customers', DatasetRegistry::available($user));
+        $this->reply(self::OPEN);
+        $this->postJson(self::ASK, ['question' => 'Tất cả ca mở'])->assertOk()->assertJsonPath('values.0.shift_count', 1);
+        foreach ([
+            self::OPEN + ['stall' => 'A2'], self::OPEN + ['sql' => 'select *'], self::OPEN + ['dimensions' => ['supplier']],
+            self::OPEN + ['limit' => 500], self::OPEN + ['filters' => [['field' => 'orders_count', 'op' => 'raw', 'value' => 2]]],
+            ['mode' => 'new', 'dataset' => 'customers', 'metrics' => ['debt_balance']],
+            ['mode' => 'new', 'dataset' => 'stock', 'metrics' => ['stock_qty'], 'period' => 'today'],
+            ['mode' => 'new', 'dataset' => 'shifts', 'metrics' => ['due_amount'], 'state' => 'open'],
+        ] as $args) {
+            $this->reply($args);
+            $this->postJson(self::ASK, ['question' => 'Lọc'])->assertUnprocessable();
+        }
+    }
+
+    public function test_scoped_context_with_same_name_uses_the_selected_record_without_sending_identifiers(): void
+    {
+        $other = $this->makeCustomer($this->stallB, $this->customer->name, null, 120000);
+        $this->reply(['target' => 'page'], 'current_record');
+        $context = $this->postJson(self::ASK, ['question' => 'Khách này nợ bao nhiêu?', 'page' => ['dataset' => 'customers', 'id' => $other->id]])
+            ->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.2', '/customers/'.$other->id)->assertSee('120.000')->json('context');
+        $this->reply(['target' => 'previous'], 'current_record');
+        $this->postJson(self::ASK, ['question' => 'Kiểm tra lại khách đó', 'context' => $context])->assertOk()->assertSee('120.000');
+        foreach (Http::recorded() as [$request]) {
+            $payload = $request->data()['messages'][0]['content'];
+            $this->assertStringNotContainsString('Út Mười', $payload);
+            $this->assertStringNotContainsString('120.000', $payload);
+            $this->assertStringNotContainsString('"id":'.$other->id, $payload);
+        }
+        $this->signIn($this->makeWholesale('viewer', [$this->stall]));
+        $this->postJson(self::ASK, ['question' => 'Khách này', 'page' => ['dataset' => 'customers', 'id' => $other->id]])->assertNotFound();
+        Http::assertSentCount(2);
+    }
+
+    public function test_current_receipt_and_shift_links_and_list_scope(): void
+    {
+        $receipt = $this->sendReceipt($this->stall, self::SAMPLE);
+        $other = $this->sendReceipt($this->stallB, self::SAMPLE);
+        $shift = $this->extraShift();
+        foreach (['receipts' => $receipt->id, 'shifts' => $shift->id] as $dataset => $id) {
+            $this->reply([], 'current_record');
+            $answer = $this->postJson(self::ASK, ['question' => 'Xem chi tiết này', 'page' => compact('dataset', 'id')])->assertOk();
+            if ($dataset === 'receipts') {
+                $answer->assertJsonCount(1, 'rows')->assertDontSee($other->code)->assertJsonPath('rows.0.2', '/receipts/'.$id);
+            } else {
+                $answer->assertJsonPath('source', '/shifts/'.$id);
+            }
+        }
+        $this->reply(self::OPEN + ['use_page' => true]);
+        $this->postJson(self::ASK, ['question' => 'Đếm ca theo bộ lọc', 'page' => ['dataset' => 'shifts', 'stall_id' => $this->stallB->id, 'state' => 'open']])
+            ->assertOk()->assertJsonPath('values.0.shift_count', 1);
+        $this->reply(self::OPEN + ['use_page' => true]);
+        $this->postJson(self::ASK, ['question' => 'Đếm ca', 'page' => ['dataset' => 'shifts', 'unsupported' => true]])->assertUnprocessable();
+        $this->postJson(self::ASK, ['question' => 'Đếm ca', 'page' => ['dataset' => 'shifts', 'user_id' => 1]])->assertUnprocessable();
+    }
+
+    public function test_page_range_and_explicit_conditions_cannot_silently_disagree(): void
+    {
+        $today = MarketTime::today()->toDateString();
+        $this->sell();
+        $args = ['mode' => 'new', 'dataset' => 'sales', 'metrics' => ['orders_count'], 'use_page' => true];
+        $page = ['dataset' => 'sales', 'from' => $today, 'to' => $today, 'stall_id' => $this->stall->id];
+        $this->reply($args + ['period' => 'today']);
+        $this->postJson(self::ASK, ['question' => 'Đơn theo kỳ trên màn hình', 'page' => $page])->assertOk()->assertJsonPath('values.0.orders_count', 1);
+        foreach ([['period' => 'yesterday'], ['stall' => 'A2'], ['all_dates' => true]] as $conflict) {
+            $this->reply($args + $conflict);
+            $this->postJson(self::ASK, ['question' => 'Theo bộ lọc đang xem', 'page' => $page])->assertUnprocessable();
+        }
+        $this->reply(self::OPEN + ['stall' => 'A2']);
+        $this->postJson(self::ASK, ['question' => 'Ca mở ở A2'])->assertOk()->assertJsonPath('message', 'Không có ca nào đang mở.');
+    }
+
+    public function test_history_is_encrypted_and_reopens_with_fresh_scoped_context_and_current_numbers(): void
+    {
+        $q = 'Có bao nhiêu ca đang mở?';
+        $this->reply(self::OPEN);
+        $id = $this->postJson(self::ASK, ['question' => $q], self::SAVE)->assertOk()->assertJsonPath('values.0.shift_count', 1)->json('thread');
+        $this->assertNotEmpty($id);
+        $raw = DB::table('mam_conversations')->value('payload');
+        $this->assertStringNotContainsString($q, $raw);
+        $this->assertStringNotContainsString('shift_count', $raw);
+        $payload = MamConversation::query()->whereKey($id)->firstOrFail()->payload;
+        $this->assertSame(['question', 'message', 'at'], array_keys($payload['turns'][0]));
+        $this->assertStringNotContainsString('private-key', json_encode($payload, JSON_THROW_ON_ERROR));
+        $this->getJson(self::HISTORY)->assertOk()->assertJsonPath('rows.0.title', $q)->assertJsonPath('rows.0.count', 1);
+        $this->travel(45)->minutes();
+        $restored = $this->getJson(self::HISTORY.'/'.$id)->assertOk()->assertJsonMissingPath('filters')->assertJsonPath('turns.0.question', $q)->json('context');
+        $this->extraShift();
+        $this->reply(['mode' => 'refine']);
+        $this->postJson(self::ASK, ['question' => 'Còn bây giờ?', 'thread' => $id, 'context' => $restored], self::SAVE)
+            ->assertOk()->assertJsonPath('values.0.shift_count', 2)->assertJsonPath('thread', $id);
+        $this->getJson(self::HISTORY)->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.count', 2);
+        $this->travel(AssistantHistory::DAYS + 1)->days();
+        $this->getJson(self::HISTORY)->assertOk()->assertJsonCount(0, 'rows');
+        $this->getJson(self::HISTORY.'/'.$id)->assertNotFound();
+    }
+
+    public function test_history_is_bound_to_actor_current_permissions_and_provider(): void
+    {
+        $staff = $this->makeWholesale('viewer', [$this->stall]);
+        $this->signIn($staff);
+        $this->reply(self::OPEN);
+        $id = $this->postJson(self::ASK, ['question' => 'Ca mở'], self::SAVE)->assertOk()->json('thread');
+        $this->signIn($this->admin);
+        $this->getJson(self::HISTORY)->assertOk()->assertJsonCount(0, 'rows');
+        $this->getJson(self::HISTORY.'/'.$id)->assertNotFound();
+        $this->postJson(self::ASK, ['thread' => $id, 'question' => 'Ca bán'], self::SAVE)->assertNotFound();
+        $this->signIn($staff);
+        config(['services.report_ai.model' => 'another']);
+        $this->getJson(self::HISTORY.'/'.$id)->assertNotFound();
+        config(['services.report_ai.model' => 'model']);
+        $this->getJson(self::HISTORY.'/'.$id)->assertOk();
+        $staff->forceFill(['crm_permissions' => ['shifts' => 0] + $staff->crm_permissions])->save();
+        $this->signIn($staff->refresh());
+        $this->getJson(self::HISTORY.'/'.$id)->assertNotFound();
+        Http::assertSentCount(1);
+    }
+
+    public function test_private_chat_and_write_drafts_are_never_added_to_history_or_executed(): void
+    {
+        $this->reply(self::OPEN);
+        $this->postJson(self::ASK, ['question' => 'Ca mở'])->assertOk()->assertJsonMissingPath('thread');
+        $this->reply(['name' => 'Rau thử', 'base_unit' => 'kg'], 'product_create');
+        $this->postJson(self::ASK, ['question' => 'Tạo rau thử'], self::SAVE)->assertOk()->assertJsonMissingPath('thread')->assertJsonMissingPath('token');
+        $this->reply(['operation' => 'lot_price', 'query' => 'Su su', 'fields' => ['default_sale_price' => 99000]], 'crm_operation');
+        $this->postJson(self::ASK, ['question' => 'Sửa giá su su 99k'], self::SAVE)->assertOk()
+            ->assertJsonPath('kind', 'operation')->assertJsonMissingPath('thread')->assertJsonMissingPath('token');
+        $this->assertDatabaseMissing('products', ['name' => 'Rau thử']);
+        $this->assertSame(95000, $this->lots['Su su']->refresh()->default_sale_price);
+        $this->assertDatabaseCount('mam_conversations', 0);
+    }
+
+    public function test_copyable_draft_is_not_persisted_by_a_later_exchange(): void
+    {
+        $this->reply(['topic' => 'crm_draft', 'message' => 'Thư nhắc bí mật'], 'crm_reply');
+        $context = $this->postJson(self::ASK, ['question' => 'Soạn lời nhắc'], self::SAVE)->assertOk()
+            ->assertJsonMissingPath('thread')->assertJsonPath('copyable', true)->json('context');
+        $this->reply(['topic' => 'greeting', 'message' => 'Mình là Mầm đây.'], 'crm_reply');
+        $this->postJson(self::ASK, ['question' => 'Chào', 'context' => $context], self::SAVE)->assertOk();
+        $payload = MamConversation::query()->sole()->payload;
+        $this->assertCount(1, $payload['turns']);
+        $this->assertCount(2, $payload['messages']);
+        $this->assertStringNotContainsString('Thư nhắc bí mật', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    public function test_skill_guides_are_bounded_scoped_and_cannot_grant_new_tools(): void
+    {
+        $this->reply(['skills' => ['shifts', 'finance']], 'load_skills');
+        $this->reply(self::OPEN);
+        $this->postJson(self::ASK, ['question' => 'Kiểm tra các ca bán'])->assertOk()->assertJsonPath('values.0.shift_count', 1);
+        $sent = Http::recorded();
+        $this->assertStringNotContainsString('# Ca bán', $sent[0][0]->data()['messages'][0]['content']);
+        $next = $sent[1][0]->data();
+        $this->assertStringContainsString('# Ca bán', $next['messages'][0]['content']);
+        $this->assertStringContainsString('# Tài chính', $next['messages'][0]['content']);
+        $names = array_column(array_column($next['tools'], 'function'), 'name');
+        $this->assertContains('query_analytics', $names);
+        foreach (['load_skills', 'product_create', 'confirm', 'announcement_send'] as $forbidden) {
+            $this->assertNotContains($forbidden, $names);
+        }
+        $this->signIn($this->makeWholesale('viewer', [$this->stall], ['shifts' => 0]));
+        foreach ([['shifts'], ['../../anything'], ['sales', 'management', 'finance', 'inventory']] as $skills) {
+            $this->reply(compact('skills'), 'load_skills');
+            $this->postJson(self::ASK, ['question' => 'Xem hướng dẫn'])->assertUnprocessable();
+        }
+        Http::assertSentCount(5);
+    }
+
+    public function test_batch_includes_semantic_reads_and_feature_can_be_disabled_independently(): void
+    {
+        $this->reply(['steps' => [['tool' => 'query_analytics'] + self::OPEN,
+            ['tool' => 'query_analytics', 'mode' => 'new', 'dataset' => 'customers', 'metrics' => ['debt_balance']]]], 'crm_read_plan');
+        $this->postJson(self::ASK, ['question' => 'Ca mở và tổng dư nợ'])->assertOk()->assertJsonPath('kind', 'batch')
+            ->assertJsonPath('results.0.values.0.shift_count', 1)->assertJsonPath('results.1.values.0.debt_balance', 18400000);
+        config(['market.mam_v4' => false]);
+        $this->reply(['resource' => 'shifts_open'], 'crm_lookup');
+        $this->postJson(self::ASK, ['question' => 'Ca mở'], self::SAVE)->assertOk()->assertJsonPath('count', 1)->assertJsonMissingPath('thread');
+        $this->getJson(self::HISTORY)->assertNotFound();
+        $this->assertNotContains('query_analytics', array_column(array_column(Http::recorded()[1][0]->data()['tools'], 'function'), 'name'));
+    }
+}

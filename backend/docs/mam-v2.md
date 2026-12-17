@@ -1,6 +1,25 @@
-# Mầm 3.0 trong CRM
+# Mầm 4.1 trong CRM
 
 Mầm chạy trong Laravel cùng CRM. Khi đổi VPS, dùng lại ứng dụng, database và cấu hình AI. Không cần cài thêm dịch vụ AI trên máy chủ, mở cổng database ra Internet hay cài một worker riêng cho chat.
+
+## Mầm 4.0 · Tra cứu bằng ngôn ngữ nghiệp vụ
+
+AI chọn dữ liệu, chỉ số và điều kiện. CRM kiểm tra quyền, tính số liệu và trả kết quả. Dịch vụ AI không có tài khoản database và không gửi SQL vào CRM. Các công cụ tạo phiếu từ ảnh hoặc tin nhắn, quản lý sản phẩm, báo cáo, phân tích, thông báo và hai loại trí nhớ vẫn hoạt động như trước. Thêm, sửa, xóa và gửi thông báo đều phải qua bước xem trước và xác nhận của chủ CRM.
+
+- [Từ điển dữ liệu](../app/Services/Crm/Analytics/DatasetRegistry.php) có năm nhóm gồm ca bán, bán hàng, phiếu nhập, công nợ khách và tồn kho. [Danh mục chỉ số](../app/Services/Crm/Analytics/MetricRegistry.php) xác định cách đếm, tính tiền, quy đổi và hiển thị. Mầm vẫn dùng công cụ chuyên biệt cho doanh số sản phẩm, so sánh kỳ và điều tra nguyên nhân.
+- [Bộ truy vấn](../app/Services/Crm/Analytics/SemanticQueryEngine.php) nhận `query_analytics`, lọc từng bản ghi, nhóm theo tối đa ba chiều, tính tối đa năm chỉ số, lọc lại từng nhóm rồi xếp hạng. Trả 20 nhóm mặc định, tối đa 50. Nếu vượt 5.000 bản ghi đầu vào, Mầm đề nghị thu hẹp truy vấn. Kỳ báo cáo tối đa 367 ngày. Tồn kho và dư nợ là số hiện tại.
+- Ca mở bao gồm cả ca chưa có đơn và ca của ngày trước. Doanh số theo ca áp dụng cách tính của báo cáo Doanh thu vựa. Số lượng khác đơn vị được tách nhóm. Khi xếp hạng tồn có cả kg và bó, Mầm hỏi lại đơn vị. Trả lời “kg” sẽ giữ các nhóm và giới hạn đã yêu cầu. Phiếu chỉ tính một lần trong từng nhóm theo các dòng còn trên phiếu. Nếu một phiếu có nhiều nhà vườn, tổng số phiếu của các nhóm có thể cao hơn số phiếu toàn vựa.
+- [Danh mục hướng dẫn](../app/Ai/Skills/SkillRegistry.php) gồm bán hàng, kho, tài chính, công nợ, ca, phiếu nhập, nhà vườn, sản phẩm, nhân viên, thông báo và điều hành. Khi cần làm rõ nghiệp vụ, AI có thể yêu cầu `load_skills` một lần, tối đa ba hướng dẫn được cấp quyền, rồi chọn công cụ trong một lượt AI bổ sung có thể tính phí. Để thêm hướng dẫn cần cập nhật mã đăng ký và tệp `SKILL.md` trong cùng thư mục nghiệp vụ.
+
+## Mầm 4.1 · Hỏi theo màn hình và mở lại cuộc trò chuyện
+
+1. Mở chi tiết khách và hỏi “Khách này còn nợ bao nhiêu, lần gần nhất trả tiền khi nào?”. Mầm kiểm tra đúng mã khách, kể cả khi trùng tên. Trang chi tiết ca và phiếu cũng hỗ trợ “ca này” và “phiếu này”. AI chỉ biết loại trang, tên bộ lọc và trang là danh sách hay chi tiết. [CRM kiểm tra lại mã bản ghi](../app/Services/Crm/AssistantPage.php) theo quyền và vựa.
+2. Tại danh sách ca, phiếu nhập hoặc Doanh thu vựa, yêu cầu “Dùng bộ lọc trên màn hình”. CRM hỗ trợ vựa, trạng thái, kỳ và loại ca tùy trang. Nếu có ô tìm kiếm hoặc điều kiện chưa hỗ trợ, nêu rõ phạm vi cần tra. Câu độc lập không tự lấy bộ lọc của trang.
+3. Thử “Có bao nhiêu ca đang mở?”, “Tách theo từng vựa, chỉ tính ca chưa có đơn”, rồi “Còn riêng vựa A1?”. Có thể hỏi tiếp sau khi bấm một mục tra nhanh. Biểu tượng đồng hồ cho phép tìm theo tiêu đề và lời đáp cuối trong 50 cuộc gần nhất. Lúc mở lại, các câu cũ có thời điểm ghi nhận. Khi hỏi tiếp, Mầm đọc lại số liệu từ CRM.
+4. [Lịch sử](../app/Services/Crm/AssistantHistory.php) lưu tối đa 40 lượt mỗi cuộc trong bảng `mam_conversations`, gồm câu hỏi, lời đáp ngắn và ngữ cảnh để hỏi tiếp. Nội dung được mã hóa bằng APP_KEY. Cuộc trò chuyện chỉ hiện với đúng tài khoản, quyền, phạm vi vựa và cấu hình AI tương ứng. Sau 90 ngày không cập nhật, cuộc trò chuyện hết hiệu lực. Laravel Scheduler dọn hằng ngày lúc 02:45 theo giờ chợ.
+5. Chọn **Chat riêng tư** trước khi gửi để bỏ lưu lịch sử. Chế độ này vẫn dùng nhà cung cấp AI hiện tại và các quy tắc nghiệp vụ đã duyệt. Ảnh, biểu mẫu, mã xác nhận và bảng chi tiết không nằm trong lịch sử trò chuyện. Câu hỏi văn bản và lời đáp ngắn có thể chứa tên hoặc số tiền. Nút tra nhanh không tự tạo cuộc trò chuyện trong lịch sử.
+
+Khi nâng cấp, chạy `php artisan migrate --force` và `php artisan mam:check` trong `backend`. Giữ nguyên APP_KEY và cấu hình OpenAI Compatible. Đặt `MARKET_MAM_HISTORY=false` để tắt lưu và mở lịch sử, hoặc `MARKET_MAM_V4=false` để quay về bộ công cụ 3.0. Chạy `php artisan config:cache` sau khi đổi cấu hình. Không cần xóa bảng hoặc đặt lại trí nhớ.
 
 ## Mầm 3.0 dùng Laravel AI SDK
 
