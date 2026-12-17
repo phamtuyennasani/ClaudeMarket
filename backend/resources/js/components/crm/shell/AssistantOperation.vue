@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import { IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '@/lib/icons';
 import { assistantRequest } from './assistantDraft';
+import AssistantFace from './AssistantFace.vue';
 import AssistantInput from './AssistantInput.vue';
 import { suggest } from './assistantOperation';
 import type { Task, Form, List, Row, Field, Done } from './assistantOperation';
@@ -149,7 +150,10 @@ onMounted(() => void show());
     <div
         class="rounded-2xl rounded-tl-sm border border-border bg-card p-3.5 leading-relaxed"
     >
-        <p class="font-semibold">{{ title }}</p>
+        <p class="flex items-center gap-2.5 font-semibold wrap-anywhere">
+            <AssistantFace avatar />
+            {{ title }}
+        </p>
         <template v-if="done">
             <p class="mt-1">{{ done.message }}</p>
             <button

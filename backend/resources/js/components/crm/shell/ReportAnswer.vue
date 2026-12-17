@@ -45,6 +45,7 @@ export type SalesAnswer = {
 import { computed, ref } from 'vue';
 import { date, money, number, qty } from '@/lib/format';
 import { IconArrow, IconCalendar } from '@/lib/icons';
+import AssistantFace from './AssistantFace.vue';
 
 const props = defineProps<{ answer: SalesAnswer }>();
 const expanded = ref<Record<number, boolean>>({});
@@ -188,22 +189,29 @@ function caption(row: Row): string {
         class="overflow-hidden rounded-2xl rounded-tl-sm border border-border bg-card text-ink shadow-xs"
     >
         <div class="space-y-1.5 p-4 pb-3">
-            <div class="flex items-start justify-between gap-2">
-                <h3 class="text-[15px] font-semibold">
-                    {{ answer.metric }}
-                    <template
-                        v-if="
-                            answer.filters.group !== 'summary' &&
-                            !singleSnapshot
-                        "
-                    >
-                        {{ answer.title.toLocaleLowerCase('vi') }}
-                    </template>
-                </h3>
-                <span
-                    class="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-strong"
-                    >Dữ liệu CRM</span
+            <div class="flex items-center gap-2.5">
+                <AssistantFace avatar />
+                <div
+                    class="flex min-w-0 grow flex-wrap items-center justify-between gap-x-2 gap-y-1"
                 >
+                    <h3
+                        class="grow basis-32 text-[15px] font-semibold wrap-anywhere"
+                    >
+                        {{ answer.metric }}
+                        <template
+                            v-if="
+                                answer.filters.group !== 'summary' &&
+                                !singleSnapshot
+                            "
+                        >
+                            {{ answer.title.toLocaleLowerCase('vi') }}
+                        </template>
+                    </h3>
+                    <span
+                        class="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-strong"
+                        >Dữ liệu CRM</span
+                    >
+                </div>
             </div>
             <p
                 v-if="highlight"

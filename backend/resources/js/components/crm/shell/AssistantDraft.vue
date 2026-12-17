@@ -9,6 +9,7 @@ import {
     IconArrow,
 } from '@/lib/icons';
 import { qty } from '@/lib/format';
+import AssistantFace from './AssistantFace.vue';
 import {
     assistantRequest,
     makeForm,
@@ -473,9 +474,12 @@ onMounted(async () => {
         v-if="!nested"
         class="rounded-2xl rounded-tl-sm border border-border bg-card p-3.5 leading-relaxed"
     >
-        <p v-if="saved">{{ saved.message }}</p>
-        <template v-else>
-            <p class="font-semibold">{{ titles[action] }}</p>
+        <div class="flex items-center gap-2.5 wrap-anywhere">
+            <AssistantFace avatar />
+            <p v-if="saved">{{ saved.message }}</p>
+            <p v-else class="font-semibold">{{ titles[action] }}</p>
+        </div>
+        <template v-if="!saved">
             <p class="mt-1 text-[13px] text-ink-3">
                 {{
                     receipt && raw.lines?.length

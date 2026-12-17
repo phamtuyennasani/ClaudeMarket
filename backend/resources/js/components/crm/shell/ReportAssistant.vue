@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { usePage } from '@inertiajs/vue3';
+import { usePreferredReducedMotion, useTimeout } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { SalesAnswer } from '@/components/crm/shell/ReportAnswer.vue';
 import ReportAnswer from '@/components/crm/shell/ReportAnswer.vue';
 import AssistantDraft from './AssistantDraft.vue';
+import AssistantFace from './AssistantFace.vue';
 import AssistantMemory from './AssistantMemory.vue';
 import { assistantRequest, titles } from './assistantDraft';
 import { fold } from '@/lib/format';
@@ -33,6 +35,7 @@ type Suggestion =
     | { kind: 'draft'; key: Action; label: string };
 type Turn = {
     question: string;
+    activity?: 'reply' | 'search';
     answer?: SalesAnswer;
     message?: string;
     suggestion?: Suggestion;
@@ -106,11 +109,13 @@ async function lookup(
     context = null;
     toolsOpen.value = false;
     const turn = ref<Turn>({
+        activity: 'search',
         question:
             (title ?? reads.value[resource] ?? 'Tra cứu CRM') +
             (query ? ' · ' + query : ''),
     });
     turns.value.push(turn.value);
+    void showLatest();
     try {
         turn.value.lookup = await assistantRequest<NonNullable<Turn['lookup']>>(
             'lookup',
@@ -243,7 +248,7 @@ const examples = computed(() => {
                   },
               ]
             : []),
-        { icon: IconPackage, text: top, start: () => send(top) },
+        { icon: IconPackage, text: top, start: () => send(top, 'search') },
         ...(canReceive.value
             ? [
                   {
@@ -268,7 +273,11 @@ const examples = computed(() => {
                   },
               ]
             : []),
-        { icon: IconStore, text: revenue, start: () => send(revenue) },
+        {
+            icon: IconStore,
+            text: revenue,
+            start: () => send(revenue, 'search'),
+        },
     ].slice(0, 4);
 });
 
@@ -340,8 +349,43 @@ const followUps = computed(() => {
     return prompts;
 });
 
+const reducedMotion = usePreferredReducedMotion();
+const {
+    isPending: smiling,
+    start: smile,
+    stop: rest,
+} = useTimeout(1080, {
+    controls: true,
+    immediate: false,
+});
+const mood = computed(() => {
+    if (reducedMotion.value === 'reduce') return;
+    if (loading.value) return 'thinking';
+    if (smiling.value) return open.value ? 'happy' : 'wink';
+    if (open.value && (draft.value.trim() || preview.value)) return 'listening';
+    return 'idle';
+});
+
+watch(loading, (busy) => {
+    const turn = lastTurn.value;
+    if (busy) rest();
+    else if (turn && !turn.error && !turn.clarification) smile();
+});
+
+function greet(event: PointerEvent | FocusEvent) {
+    if (loading.value || reducedMotion.value === 'reduce') return;
+    if (
+        'pointerType' in event
+            ? event.pointerType === 'mouse'
+            : trigger.value?.matches(':focus-visible')
+    )
+        smile();
+}
+
 async function toggle() {
     open.value = !open.value;
+    if (open.value && !loading.value) smile();
+    else rest();
     await nextTick();
     if (open.value) input.value?.focus({ preventScroll: true });
     else trigger.value?.focus({ preventScroll: true });
@@ -432,7 +476,7 @@ function clarify(turn: Turn, reply?: ReceiptReply) {
     if (turn === lastTurn.value) void showLatest();
 }
 
-async function send(value: string) {
+async function send(value: string, activity: Turn['activity'] = 'reply') {
     const question =
         value.trim() || (photo.value ? 'Lập phiếu nhập từ ảnh này.' : '');
     if (
@@ -463,6 +507,7 @@ async function send(value: string) {
     draft.value = '';
     const turn = ref<Turn>({
         question,
+        activity,
         picture: preview.value,
         file: photo.value,
     });
@@ -586,46 +631,20 @@ onBeforeUnmount(() => {
 
 <template>
     <Teleport to="body">
-        <svg aria-hidden="true" width="0" height="0" class="absolute">
-            <symbol id="report-assistant-face" viewBox="0 0 48 48">
-                <path d="M24 16C22 7 15 5 9 7c2 7 7 11 15 9Z" fill="#91e6a7" />
-                <path
-                    d="M24 16C25 6 33 1 40 3c-1 9-8 14-16 13Z"
-                    fill="#d2f6a7"
-                />
-                <path
-                    d="M7 29c0-9 7-14 17-14s18 5 18 14c0 8-7 14-18 14-4 0-6-.4-8-1.4l-8.4 2.6 2-7A13 13 0 0 1 7 29Z"
-                    fill="white"
-                />
-                <path
-                    d="M17 26v3m14-3v3"
-                    stroke="#116644"
-                    stroke-width="3.4"
-                    stroke-linecap="round"
-                />
-                <path
-                    d="M20 33c2.8 2.6 5.2 2.6 8 0"
-                    stroke="#116644"
-                    stroke-width="2.2"
-                    fill="none"
-                    stroke-linecap="round"
-                />
-            </symbol>
-        </svg>
         <button
             v-show="!open"
             ref="trigger"
             type="button"
-            class="assistant-green fixed right-4 bottom-5 z-30 grid size-14 place-items-center rounded-full border-2 border-white shadow-[0_6px_22px_rgba(16,93,64,.27)] transition-transform motion-safe:hover:-translate-y-1 sm:right-6 sm:bottom-6 sm:size-[60px] print:hidden"
+            class="assistant-green fixed right-4 bottom-5 z-30 grid size-14 place-items-center rounded-full border-2 border-white shadow-[0_6px_22px_rgba(16,93,64,.27)] transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 motion-safe:hover:scale-105 motion-safe:active:scale-95 sm:right-6 sm:bottom-6 sm:size-[60px] print:hidden"
             aria-label="Mở trợ lý AI"
             :title="'Trò chuyện với ' + assistantName"
             aria-controls="report-assistant"
             :aria-expanded="open"
+            @pointerenter="greet"
+            @focus="greet"
             @click="toggle"
         >
-            <svg class="size-10" aria-hidden="true">
-                <use href="#report-assistant-face" />
-            </svg>
+            <AssistantFace :mood="open ? undefined : mood" />
         </button>
         <section
             v-show="open"
@@ -641,9 +660,7 @@ onBeforeUnmount(() => {
             <header
                 class="assistant-green flex shrink-0 items-center gap-2.5 px-4 py-3.5 text-white"
             >
-                <svg class="size-10 shrink-0" aria-hidden="true">
-                    <use href="#report-assistant-face" />
-                </svg>
+                <AssistantFace :mood="open ? mood : undefined" />
                 <div class="grow">
                     <h2 class="text-base font-semibold">{{ assistantName }}</h2>
                     <p class="text-xs text-emerald-50">
@@ -782,7 +799,12 @@ onBeforeUnmount(() => {
                         v-else-if="turn.lookup"
                         class="space-y-2 rounded-2xl rounded-tl-sm border border-border bg-card p-4"
                     >
-                        <h3 class="font-semibold">{{ turn.lookup.title }}</h3>
+                        <h3
+                            class="flex items-center gap-2.5 font-semibold wrap-anywhere"
+                        >
+                            <AssistantFace avatar />
+                            {{ turn.lookup.title }}
+                        </h3>
                         <p
                             v-if="turn.lookup.resource === 'tasks'"
                             class="leading-relaxed text-ink-3"
@@ -842,7 +864,7 @@ onBeforeUnmount(() => {
                             <span v-else class="font-medium">{{ row[0] }}</span>
                             <p
                                 v-if="turn.lookup.resource !== 'tasks'"
-                                class="mt-0.5 whitespace-pre-line text-ink-3"
+                                class="mt-0.5 text-pretty whitespace-pre-line text-ink-3"
                             >
                                 {{ row[1] }}
                             </p>
@@ -917,12 +939,7 @@ onBeforeUnmount(() => {
                         v-else-if="turn.message"
                         class="flex items-start gap-2"
                     >
-                        <svg
-                            class="assistant-green size-7 shrink-0 rounded-full p-1"
-                            aria-hidden="true"
-                        >
-                            <use href="#report-assistant-face" />
-                        </svg>
+                        <AssistantFace avatar />
                         <div
                             class="min-w-0 rounded-2xl rounded-tl-sm border border-border bg-card px-3.5 py-2.5 leading-relaxed wrap-anywhere"
                         >
@@ -974,29 +991,45 @@ onBeforeUnmount(() => {
                             </p>
                         </div>
                     </div>
-                    <div
-                        v-else-if="turn.error"
-                        class="rounded-2xl rounded-tl-sm border border-border bg-card p-4 leading-relaxed"
-                    >
-                        <p>{{ turn.error }}</p>
-                        <button
-                            type="button"
-                            class="mt-2 flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
-                            @click="edit(turn)"
+                    <div v-else-if="turn.error" class="flex items-start gap-2">
+                        <AssistantFace avatar />
+                        <div
+                            class="min-w-0 rounded-2xl rounded-tl-sm border border-border bg-card p-4 leading-relaxed wrap-anywhere"
                         >
-                            <IconEdit class="size-3.5" /> Sửa câu hỏi
-                        </button>
+                            <p>{{ turn.error }}</p>
+                            <button
+                                type="button"
+                                class="mt-2 flex items-center gap-1 text-[13px] font-semibold text-brand-strong"
+                                @click="edit(turn)"
+                            >
+                                <IconEdit class="size-3.5" /> Sửa câu hỏi
+                            </button>
+                        </div>
                     </div>
                     <p
                         v-else
-                        class="flex items-center gap-2 py-2 text-[13px] text-ink-3"
+                        class="flex items-center gap-2 pb-2 text-[13px] text-ink-3"
                         role="status"
                     >
-                        <span
-                            aria-hidden="true"
-                            class="size-2 rounded-full bg-brand motion-safe:animate-pulse"
-                        ></span>
-                        {{ assistantName }} đang xử lý…
+                        <AssistantFace
+                            avatar
+                            :mood="open && loading ? mood : undefined"
+                        />
+                        <span class="wrap-anywhere">
+                            {{ assistantName }}
+                            {{
+                                turn.activity === 'search'
+                                    ? 'đang tìm kiếm cho bạn'
+                                    : 'đang trả lời'
+                            }}
+                        </span>
+                        <span aria-hidden="true" class="mam-dots flex gap-1">
+                            <span
+                                v-for="n in 3"
+                                :key="n"
+                                class="size-1.5 rounded-full bg-brand"
+                            ></span>
+                        </span>
                     </p>
                 </div>
             </div>
@@ -1294,7 +1327,28 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.assistant-green {
+.assistant-green,
+#report-assistant :deep(.mam-avatar) {
     background: linear-gradient(115deg, #10573f 0%, #0a8054 100%);
+}
+.mam-dots span {
+    animation: mam-dot 1.2s ease-in-out infinite;
+}
+.mam-dots span:nth-child(2) {
+    animation-delay: 0.14s;
+}
+.mam-dots span:nth-child(3) {
+    animation-delay: 0.28s;
+}
+@keyframes mam-dot {
+    0%,
+    48%,
+    100% {
+        opacity: 0.45;
+    }
+    24% {
+        opacity: 1;
+        transform: translateY(-3px);
+    }
 }
 </style>
