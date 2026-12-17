@@ -116,7 +116,12 @@ class AssistantAgentTest extends CrmWebTestCase
         Http::assertSent(function ($request) {
             $messages = json_encode($request['messages'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-            return $request['messages'][1]['content'] === 'Soạn phiếu nhập đủ 5 ngày'
+            // Lượt sau giữ câu hỏi trước và một ghi chú loại kết quả, không giữ dòng nào của bảng.
+            $sent = $request->data()['messages'];
+
+            return end($sent)['content'] === 'Soạn phiếu nhập đủ 5 ngày'
+                && $sent[1]['content'] === 'Tìm hàng tăng trên 30% và còn dưới hai ngày'
+                && str_starts_with($sent[2]['content'], '[Mầm đã hiển thị một bảng phân tích')
                 && ! str_contains($messages, 'Su su') && ! str_contains($messages, 'product_ids')
                 && ! str_contains($messages, 'A1') && ! str_contains($messages, '1515000');
         });

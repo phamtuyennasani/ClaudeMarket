@@ -14,6 +14,7 @@ use App\Models\SaleReturn;
 use App\Models\Shift;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\NameMatch;
 use App\Support\Qty;
 use App\Support\VietText;
 
@@ -334,12 +335,16 @@ final class AssistantDirectory
                 $rows[] = [$p->name, ($p->is_active ? '' : 'Đã ngừng · ').$p->base_unit.' · '.$packs->implode(', '), null, self::links($user, $p->id, 'product_update', $p->is_active ? 'product_stop' : 'product_reopen')];
             }
         } elseif ($key === 'suppliers') {
-            $suppliers = Supplier::query()->where('search_name', 'like', '%'.VietText::fold($q).'%')->orWhere('code', $q)->latest('id')->limit(20)->get();
+            $suppliers = Supplier::query()->where('search_name', 'like', '%'.VietText::fold($q).'%')->orWhere('code', $q)
+                ->when($q !== '', fn ($b) => $b->orWhereIn('id', AssistantNames::suppliers($q)['ids']))->latest('id')->limit(20)->get();
             foreach ($suppliers as $s) {
                 $rows[] = [$s->code.' · '.$s->name, $s->is_active ? 'Đang dùng' : 'Đã ngừng', null, self::links($user, $s->id, 'supplier_update', $s->is_active ? 'supplier_stop' : 'supplier_reopen')];
             }
         } elseif ($key === 'customers') {
-            $customers = CrmAccess::scope(Customer::query(), $user)->where('search_name', 'like', '%'.VietText::fold($q).'%')
+            // Giữ cách tìm chứa chuỗi, thêm các tên khớp sau khi bỏ từ xưng hô hoặc sai một ký tự.
+            $near = $q !== '' ? AssistantNames::customers($user, $stall, $q)['ids'] : [];
+            $customers = CrmAccess::scope(Customer::query(), $user)
+                ->where(fn ($b) => $b->where('search_name', 'like', '%'.VietText::fold($q).'%')->orWhereIn('id', $near))
                 ->when($stall, fn ($b, $id) => $b->where('stall_id', $id))->with('stall')->latest('id')->limit(20)->get();
             foreach ($customers as $c) {
                 $rows[] = [$c->name.' · '.$c->stall->code, $c->is_active ? 'Đang dùng' : 'Đã ngừng', route('crm.customers.show', $c, false), self::links($user, $c->id, 'customer_update')];
@@ -369,7 +374,8 @@ final class AssistantDirectory
     private static function payables(User $user, ?int $stall, string $query, ?AssistantBrief $brief): array
     {
         abort_unless(CrmAccess::canView($user, 'payables'), 403);
-        $suppliers = Supplier::query()->when($query !== '', fn ($b) => $b->where('search_name', 'like', '%'.VietText::fold($query).'%')->orWhere('code', $query))->get()->keyBy('id');
+        $suppliers = Supplier::query()->when($query !== '', fn ($b) => $b->where('search_name', 'like', '%'.VietText::fold($query).'%')->orWhere('code', $query)
+            ->orWhereIn('id', AssistantNames::suppliers($query)['ids']))->get()->keyBy('id');
         $pending = CrmAccess::scope(app(PayableService::class)->query(), $user, 'receipts.stall_id')
             ->when($stall, fn ($b, $id) => $b->where('receipts.stall_id', $id))
             ->whereIn('lots.supplier_id', $suppliers->modelKeys())->whereNull('sp.id')->get()->groupBy('supplier_id');
@@ -396,13 +402,13 @@ final class AssistantDirectory
 
     public static function stallId(User $user, string $name): ?int
     {
-        $matches = [];
+        $places = [];
         foreach (CrmAccess::stalls($user) as $s) {
-            $code = VietText::fold($s['code']);
-            if ($s['is_active'] && in_array(VietText::fold($name), [$code, 'vua '.$code, 'sap '.$code, VietText::fold($s['name'])], true)) {
-                $matches[] = $s['id'];
+            if ($s['is_active']) {
+                $places[$s['id']] = [$s['code'], $s['name']];
             }
         }
+        $matches = NameMatch::places($name, $places);
 
         return count($matches) === 1 ? $matches[0] : null;
     }

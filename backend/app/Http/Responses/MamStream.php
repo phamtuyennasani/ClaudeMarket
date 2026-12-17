@@ -23,6 +23,7 @@ final class MamStream
         'draft' => 'đang soạn để bạn xem lại',
         'brief' => 'đang đọc số liệu và viết nhận xét',
         'reading' => 'đang tra dữ liệu CRM',
+        'reason' => 'đang đọc kết quả và cân nhắc câu trả lời',
         'baseline' => 'đang so sánh hai kỳ',
         'inspect_stalls' => 'đang so sánh các vựa',
         'inspect_products' => 'đang xem từng mặt hàng',

@@ -113,8 +113,10 @@ final class AssistantHistory
     {
         $keep = 0;
         for ($i = count($messages) - 2,$j = count($turns) - 1; $i >= 0 && $j >= 0; $i -= 2, $j--) {
+            // Lượt trả bảng số chỉ để lại ghi chú loại kết quả, nên so theo câu hỏi.
+            $reply = $messages[$i + 1]['content'];
             if ($turns[$j]['question'] !== $messages[$i]['content']
-                || mb_substr($turns[$j]['message'], 0, 900) !== $messages[$i + 1]['content']) {
+                || (mb_substr($turns[$j]['message'], 0, 900) !== $reply && ! str_starts_with($reply, AssistantConversation::NOTE))) {
                 break;
             }
             $keep += 2;

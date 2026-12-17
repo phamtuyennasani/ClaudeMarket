@@ -26,6 +26,9 @@ use Laravel\Ai\Streaming\Events\ToolInputStart;
 /** Nhận một thao tác riêng hoặc nhiều lời gọi chỉ đọc. Chỉ lượt viết nhận xét nhận các số đã chọn và mã tạm. */
 final class OpenAiToolClient
 {
+    /** Còn ít hơn chừng này giây trong ngân sách của lượt thì không gọi lại. */
+    private const RETRY_SECONDS = 8;
+
     public function __construct(private readonly Dispatcher $events) {}
 
     /** @param array{base_url:string,model:string,key:string} $candidate */
@@ -74,10 +77,79 @@ final class OpenAiToolClient
      * @param  array<string,mixed>  $page
      * @return array{string, array<string, mixed>}
      */
-    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null, array $page = []): array
+    public function respond(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image = null, bool $receipt = false, array $ruleKinds = [], ?Closure $progress = null, array $page = [], bool $reasons = false): array
     {
-        // Chỉ mô tả bộ lọc của báo cáo trước, không kèm tên hàng, tên khách, mã vựa hay kết quả.
         $previous = $conversation->filters;
+        $admin = AssistantTools::available($user);
+        if ($receipt || $image !== null) {
+            AssistantTools::authorize($user, 'receipt_create');
+
+            return $this->call($config, $question, [], ['receipt_create' => $admin['receipt_create']], [], $image, progress: $progress);
+        }
+        [$context, $record] = $this->describe($user, $previous, $ruleKinds, $page);
+        $tools = $admin + ReportTools::available($user, config('market.mam_v2') || ($previous['group'] ?? null) === 'product');
+        $tools = AssistantAgentTools::extend($user, $tools, $previous, $record);
+        if (isset($tools['restock_draft']) && in_array('restock_days', $ruleKinds, true)) {
+            $tools['restock_draft']['function']['parameters']['required'] = [];
+        }
+
+        $start = hrtime(true);
+        $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress, reasons: $reasons);
+        if ($choice[0] !== 'load_skills') {
+            return $choice;
+        }
+
+        // Chỉ tra hướng dẫn một lần, không kèm kết quả CRM hoặc cấp thêm quyền.
+        $progress?->__invoke('skills');
+        [$guide,$subset] = SkillRegistry::load($user, $choice[1]['skills'], $tools);
+        $remaining = 48 - (int) ((hrtime(true) - $start) / 1e9);
+        if ($remaining < 3) {
+            throw new MamUnavailable;
+        }
+        $instructions = AssistantVoice::prompt($subset, $context, $conversation->messages !== [], $reasons, $tools)."\n".$guide;
+
+        return $this->call($config, $question, $context, $subset, $conversation->messages, instruction: $instructions, timeout: min(28, $remaining), progress: $progress);
+    }
+
+    /**
+     * Lượt đọc kết quả. AI nhận các bảng CRM vừa tra, rồi trả lời hoặc xin đọc thêm.
+     * Chỉ cấp công cụ đọc và crm_answer. Không có công cụ soạn, ghi hay gửi.
+     *
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @param  list<string>  $ruleKinds
+     * @param  array<string,mixed>  $page
+     * @return array{string, array<string, mixed>}
+     */
+    public function reflect(User $user, #[\SensitiveParameter] array $config, #[\SensitiveParameter] string $payload, AssistantConversation $conversation, AssistantConversation $cursor, array $ruleKinds, array $page, bool $more, int $timeout, ?Closure $progress = null): array
+    {
+        $previous = $cursor->filters;
+        [$context, $record] = $this->describe($user, $previous, $ruleKinds, $page);
+        $tools = [];
+        if ($more) {
+            $all = AssistantAgentTools::extend($user, AssistantTools::available($user) + ReportTools::available($user, true), $previous, $record);
+            foreach ($all as $name => $tool) {
+                if ($name === 'crm_read_plan' || AssistantAgentTools::readable($name)) {
+                    $tools[$name] = $tool;
+                }
+            }
+        }
+        $tools['crm_answer'] = AssistantReasoning::tool();
+        $history = $conversation->messages;
+
+        return $this->call($config, $payload, $context, $tools, $history,
+            instruction: AssistantVoice::reasoning($tools, $context, $history !== []), timeout: $timeout, progress: $progress);
+    }
+
+    /**
+     * Chỉ mô tả bộ lọc của báo cáo trước, không kèm tên hàng, tên khách, mã vựa hay kết quả.
+     *
+     * @param  array<string,mixed>  $previous
+     * @param  list<string>  $ruleKinds
+     * @param  array<string,mixed>  $page
+     * @return array{array<string,mixed>, bool}
+     */
+    private function describe(User $user, array $previous, array $ruleKinds, array $page): array
+    {
         $context = array_intersect_key($previous, array_flip(['group', 'metric', 'from', 'to', 'slot', 'limit', 'ascending']));
         if (isset($previous['suggested_read'])) {
             $context['suggested_read'] = $previous['suggested_read'];
@@ -99,14 +171,6 @@ final class OpenAiToolClient
         if ($ruleKinds) {
             $context['saved_rules'] = $ruleKinds;
         }
-        $admin = AssistantTools::available($user);
-        if ($receipt || $image !== null) {
-            AssistantTools::authorize($user, 'receipt_create');
-
-            return $this->call($config, $question, [], ['receipt_create' => $admin['receipt_create']], [], $image, progress: $progress);
-        }
-        $tools = $admin + ReportTools::available($user, config('market.mam_v2') || ($previous['group'] ?? null) === 'product');
-
         $record = false;
         if (AssistantAgentTools::copilot()) {
             if ($page) {
@@ -128,27 +192,8 @@ final class OpenAiToolClient
                     + ['needs_unit' => ! empty($previous['needs_unit']), 'has_unit' => isset($analytics['unit']), 'has_stall' => isset($analytics['stall']) || isset($lookup['stall']), 'filtered' => ! empty($analytics['filters']) || ! empty($analytics['having'])];
             }
         }
-        $tools = AssistantAgentTools::extend($user, $tools, $previous, $record);
-        if (isset($tools['restock_draft']) && in_array('restock_days', $ruleKinds, true)) {
-            $tools['restock_draft']['function']['parameters']['required'] = [];
-        }
 
-        $start = hrtime(true);
-        $choice = $this->call($config, $question, $context, $tools, $conversation->messages, progress: $progress);
-        if ($choice[0] !== 'load_skills') {
-            return $choice;
-        }
-
-        // Chỉ tra hướng dẫn một lần, không kèm kết quả CRM hoặc cấp thêm quyền.
-        $progress?->__invoke('skills');
-        [$guide,$subset] = SkillRegistry::load($user, $choice[1]['skills'], $tools);
-        $remaining = 48 - (int) ((hrtime(true) - $start) / 1e9);
-        if ($remaining < 3) {
-            throw new MamUnavailable;
-        }
-        $instructions = AssistantVoice::prompt($subset, $context, $conversation->messages !== [])."\n".$guide;
-
-        return $this->call($config, $question, $context, $subset, $conversation->messages, instruction: $instructions, timeout: min(28, $remaining), progress: $progress);
+        return [$context, $record];
     }
 
     /**
@@ -218,13 +263,55 @@ final class OpenAiToolClient
         ?string $instruction = null,
         ?int $timeout = null,
         ?Closure $progress = null,
+        bool $reasons = false,
     ): array {
         if ($config['key'] === '' || $config['model'] === '') {
             throw new MamUnavailable('Chủ CRM cần kết nối dịch vụ AI trong Cài đặt trước khi tra cứu.', 503);
         }
+        $rules = $instruction ?? AssistantVoice::prompt($tools, $context, $history !== [], $reasons);
+        $budget = $timeout ?? ($image === null ? 42 : 85);
+        $started = hrtime(true);
+        try {
+            return $this->attempt($config, $question, $tools, $history, $image, $rules, $budget, $instruction === null ? $progress : null, $progress !== null);
+        } catch (ValidationException $error) {
+            // Chỉ thử lại khi AI trả sai tên công cụ hoặc tham số. Câu hỏi làm rõ dành cho người dùng thì giữ nguyên.
+            $detail = $error->errors()['tool'][0] ?? null;
+            $left = $budget - (int) ceil((hrtime(true) - $started) / 1e9);
+            if ($detail === null || $image !== null || $left < self::RETRY_SECONDS || ! config('market.mam_retry')) {
+                throw $error;
+            }
+            logger()->info('mam.plan.retry', ['left' => $left]);
+            // Lý do do CRM viết sẵn, không chứa dữ liệu CRM hay tham số AI đã gửi.
+            $rules .= "\nLượt gọi công cụ ngay trước của bạn bị CRM từ chối. Lý do: ".$detail
+                .' Hãy gọi lại cho đúng yêu cầu này. Chỉ dùng tên công cụ, tên tham số và giá trị có trong danh sách được cấp, đúng kiểu dữ liệu, không thêm tham số ngoài danh sách.'
+                .(isset($tools['crm_reply']) ? ' Nếu không có công cụ phù hợp, dùng crm_reply để hỏi lại một điều cần làm rõ.' : '');
+
+            return $this->attempt($config, $question, $tools, $history, null, $rules, $left, null, $progress !== null);
+        }
+    }
+
+    /**
+     * Một lượt gọi AI. Mỗi lượt có kế hoạch riêng nên đề xuất hỏng của lượt trước không lẫn sang lượt sau.
+     *
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @param  array<string, array<string, mixed>>  $tools
+     * @param  list<array{role:string,content:string}>  $history
+     * @return array{string, array<string, mixed>}
+     */
+    private function attempt(
+        #[\SensitiveParameter] array $config,
+        string $question,
+        array $tools,
+        array $history,
+        #[\SensitiveParameter] ?string $image,
+        string $rules,
+        int $timeout,
+        ?Closure $progress,
+        bool $stream,
+    ): array {
         MamUsage::current()?->start();
         $plan = new MamPlan($tools);
-        $agent = new Mam($instruction ?? AssistantVoice::prompt($tools, $context, $history !== []), $plan, $history);
+        $agent = new Mam($rules, $plan, $history);
         // Mỗi lượt dùng cấu hình riêng, kể cả khi thử khóa chưa lưu. Không để lại khóa trong bộ nhớ đệm của SDK.
         $provider = new OpenAiCompatibleProvider([
             'driver' => 'openai-compatible', 'name' => 'mam-crm',
@@ -232,13 +319,13 @@ final class OpenAiToolClient
         ], $this->events);
         $provider->useTextGateway(new MamGateway($this->events, $image !== null));
         $attachments = $image === null ? [] : [Image::fromBase64(substr($image, strlen('data:image/jpeg;base64,')), 'image/jpeg')];
-        $prompt = new AgentPrompt($agent, $question, $attachments, $provider, $config['model'], $timeout ?? ($image === null ? 42 : 85));
+        $prompt = new AgentPrompt($agent, $question, $attachments, $provider, $config['model'], $timeout);
 
         try {
-            if ($progress !== null && config('market.mam_stream')) {
+            if ($stream && config('market.mam_stream')) {
                 foreach ($provider->stream($prompt) as $event) {
-                    if ($event instanceof ToolInputStart && $instruction === null) {
-                        $progress('checking');
+                    if ($event instanceof ToolInputStart) {
+                        $progress?->__invoke('checking');
                     }
                 }
             } else {

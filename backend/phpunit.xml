@@ -22,6 +22,10 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <!-- Bộ test chạy với chức năng Nhân viên đầu mối bật; WholesaleStaffFeatureTest thử lúc tắt. -->
         <env name="MARKET_WHOLESALE_STAFF" value="true"/>
+        <!-- Các bài cũ đếm đúng số lượt gọi AI. Lượt gọi lại được kiểm riêng ở MamSmarterTest. -->
+        <env name="MARKET_MAM_RETRY" value="false"/>
+        <!-- Lượt đọc kết quả thật được kiểm riêng ở MamReasoningTest. -->
+        <env name="MARKET_MAM_REASON" value="false"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

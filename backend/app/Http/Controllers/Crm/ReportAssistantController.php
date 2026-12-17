@@ -23,6 +23,7 @@ use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\MamControl;
+use App\Services\Crm\MamMisses;
 use App\Services\Crm\MamUsage;
 use App\Services\Crm\MamWatch;
 use App\Services\Crm\ReportAiSettings;
@@ -78,9 +79,11 @@ final class ReportAssistantController extends CrmController
             ? AssistantHistory::start($user, $thread) : null;
         $answer = static function (?Closure $progress = null) use ($assistant, $user, $input, $image, $receipt, $brief, $access, $thread) {
             $question = $input['question'] ?? 'Lập phiếu nhập từ ảnh này.';
-            $result = MamUsage::measure(static fn () => $assistant->answer(
+            $ask = static fn () => $assistant->answer(
                 $user, $question, $input['context'] ?? null, $image, $receipt, $progress, $brief, $input['page'] ?? [],
-            ), $user->id);
+            );
+            // Nội dung dán để lập phiếu thường dài và có tên riêng, không đưa vào sổ câu chưa trả lời được.
+            $result = MamUsage::measure($receipt ? $ask : static fn () => MamMisses::watch($question, $ask), $user->id);
 
             $result = ReportPresentation::attach($user, $result);
 

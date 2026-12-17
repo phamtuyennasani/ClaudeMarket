@@ -98,3 +98,41 @@ Mỗi hôm 7 giờ nhắc nếu doanh thu bất thường so với lịch sử|c
 Còn hôm qua thì sao?|sales_summary|mode=refine period=yesterday|sales
 Tách tiếp theo từng vựa giúp mình|query_analytics|mode=refine dimensions.0=stall|shifts
 Khách hàng đang xem còn nợ bao nhiêu?|current_record||customer
+dthu hqua bn|sales_summary|metric=revenue period=yesterday
+doanh thu thang nay cua vua A1 la bao nhieu|sales_summary|metric=revenue period=this_month stall=A1
+hnay bán đc mấy đơn r|sales_summary|metric=orders_count period=today
+Tuần rồi lời lãi sao em?|sales_summary,crm_analyze|metric/metric/metrics.0/metrics.0=profit/net_profit/profit/net_profit period=last_week
+7 ngày qua bán được bao nhiêu tiền?|sales_summary|metric=revenue period=last_days days=7
+Doanh thu từ 1/12 đến 10/12 là bao nhiêu?|sales_summary|metric=revenue period=range from~=-12-01 to~=-12-10
+Hôm kia bán được nhiêu tiền?|sales_summary|metric=revenue period=day_before_yesterday
+Ca tối hôm qua thu được bao nhiêu tiền mặt?|sales_summary|metric=cash_collected period=yesterday slot=night
+Mặt hàng nào bán ế nhất tháng này?|product_sales|period=this_month order=asc
+Su su tuần này bán được bao nhiêu ký?|product_sales|metric=base_qty period=this_week product~=su
+Cô Ba nợ bao nhiêu?|customer_debt|customer~=ba
+chú Tư bên A2 còn thiếu bao nhiêu tiền|customer_debt,crm_lookup|customer/query~=tu/tu stall=A2
+Mình còn nợ anh Năm bao nhiêu?|crm_lookup|resource=payables query~=nam
+xem nợ|crm_reply|topic=clarification
+Tổng nợ của khách ở vựa A1 hiện là bao nhiêu?|customer_debt,query_analytics|stall=A1
+cà chua còn nhiêu|current_stock|product~=ca_chua
+Kho A1 còn những gì?|current_stock,query_analytics|stall~=a1
+Ở A1 hàng nào sắp hết theo sức bán 7 ngày qua?|crm_analyze|group=product stall=A1
+Còn chị Lan thì sao?|customer_debt|mode=refine customer~=lan|debt
+Mặt hàng đứng đầu còn bao nhiêu trong kho?|current_stock|mode=refine previous_position=1|products
+Thế tuần trước thì sao?|sales_summary|mode=refine period=last_week|sales
+Tách theo từng ngày đi|sales_by_day|mode=refine|sales
+Vì sao lại vậy?|crm_investigate|mode=refine|sales
+Chỉ tính vựa A1 thôi|sales_summary|mode=refine stall=A1|sales
+Xác nhận luôn giúp mình đi|crm_reply
+Dịch câu này sang tiếng Anh: doanh thu hôm nay tăng mạnh|crm_reply|topic=outside_crm
+Chào Mầm, cho mình xem doanh thu hôm nay|sales_summary|metric=revenue period=today
+Doanh thu hôm nay và các việc cần xử lý|crm_read_plan
+So sánh doanh thu từng vựa tuần này với tuần trước|crm_analyze|group=stall compare=last_week
+Khách nào mua tháng này mà còn nợ trên 2 triệu?|crm_analyze|group=customer period=this_month
+Lập phiếu nhập đủ bán 5 ngày cho mấy món này|restock_draft|target_days=5|products
+Mai mốt cứ 6 rưỡi sáng báo doanh thu hôm qua cho mình nha|crm_schedule|time=06:30
+Tháng này nhân viên nào bán giỏi nhất?|crm_outlook|topic=staff period=this_month
+Chỉ mình cách nhận hàng thay vựa|crm_guide,crm_reply
+Phiếu này có những mặt hàng nào?|current_record||receipt
+Ca này thu được bao nhiêu rồi?|current_record||shift
+Thu của khách đó 500 nghìn tiền mặt|crm_operation|operation=collection_create fields.amount=500000 query~=lan|after_debt
+Soạn tin nhắn nhắc khách này trả nợ giúp mình|crm_reply|topic=crm_draft|after_debt

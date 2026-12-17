@@ -72,7 +72,7 @@ final class AssistantInvestigation
 
             return [
                 'filter' => $filter, 'metric' => $metric, 'group' => $group, 'applied' => $applied,
-                'threshold' => (int) ($profile['low_stock_days']['value'] ?? 2),
+                'threshold' => (int) ($profile['low_stock_days']['value'] ?? AssistantBusinessMemory::LOW_STOCK_DAYS),
                 'stock_rule' => $profile['low_stock_days']['description'] ?? null,
                 'permissions' => self::permissions($actor),
             ];

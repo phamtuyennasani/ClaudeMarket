@@ -16,6 +16,7 @@ use App\Models\Stall;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Models\User;
+use App\Support\NameMatch;
 use App\Support\Qty;
 use App\Support\VietText;
 use Illuminate\Database\Eloquent\Builder;
@@ -102,13 +103,7 @@ final readonly class AssistantSelection
         $records = $this->records();
         // Lọc theo vựa trước khi tải các quan hệ và dựng nhãn từng ứng viên.
         if ($place !== '' && in_array($this->kind, ['sale','collection','stall','customer','staff','shift','receipt','payable','lot','expense','payment'], true)) {
-            $ids = [];
-            foreach (CrmAccess::stalls($this->user) as $row) {
-                $code = VietText::fold($row['code']);
-                if (in_array($place, [$code, VietText::fold($row['name']), 'vua '.$code, 'sap '.$code], true)) {
-                    $ids[] = $row['id'];
-                }
-            }
+            $ids = NameMatch::places($place, array_map(static fn (array $row): array => [$row['code'], $row['name']], array_column(CrmAccess::stalls($this->user), null, 'id')));
             if (! $ids) {
                 return ['candidates'=>[], 'more'=>false];
             }
@@ -119,23 +114,33 @@ final readonly class AssistantSelection
                 default => $records->whereIn('stall_id', $ids),
             };
         }
-        foreach ($records->orderByDesc('id')->lazy(100) as $record) {
-            $label = $this->label($record);
-            if (! str_contains(VietText::fold($label), $word)) {
-                continue;
-            }
-            if ($skip > 0) {
-                $skip--;
+        // “Thu nợ cô Ba” vẫn tìm ra khách lưu tên “Ba”: không có kết quả thì thử lại sau khi bỏ từ xưng hô.
+        $core = NameMatch::core($word);
+        $more = false;
+        foreach ($core !== '' && $core !== NameMatch::plain($word) ? [$word, $core] : [$word] as $needle) {
+            $left = $skip;
+            foreach ((clone $records)->orderByDesc('id')->lazy(100) as $record) {
+                $label = $this->label($record);
+                if (! str_contains(VietText::fold($label), $needle)) {
+                    continue;
+                }
+                if ($left > 0) {
+                    $left--;
 
-                continue;
+                    continue;
+                }
+                if (count($items) === 20) {
+                    $more = true;
+                    break;
+                }
+                $items[] = ['id' => (string) $record->getKey(), 'label' => $label];
             }
-            if (count($items) === 20) {
-                return ['candidates' => $items, 'more' => true];
+            if ($items || $left < $skip) {
+                break;
             }
-            $items[] = ['id' => (string) $record->getKey(), 'label' => $label];
         }
 
-        return ['candidates' => $items, 'more' => false];
+        return ['candidates' => $items, 'more' => $more];
     }
 
     public function label(Model $record): string

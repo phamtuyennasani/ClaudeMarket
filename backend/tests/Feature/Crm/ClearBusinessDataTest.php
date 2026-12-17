@@ -19,17 +19,24 @@ class ClearBusinessDataTest extends CrmTestCase
 
     private string $directory = '';
 
+    private string $storage = '';
+
     protected function setUp(): void
     {
         parent::setUp();
 
         // Thư mục sao lưu nằm trong chỗ tạm, không ghi vào storage thật của máy phát triển.
-        $this->app->useStoragePath(sys_get_temp_dir().'/xoa-du-lieu-'.uniqid());
+        $this->storage = sys_get_temp_dir().'/xoa-du-lieu-'.uniqid();
+        $this->app->useStoragePath($this->storage);
     }
 
     protected function tearDown(): void
     {
-        File::deleteDirectory(storage_path());
+        // Chỉ xóa đúng thư mục tạm do bài này tạo. Khi setUp hỏng giữa chừng, storage_path() vẫn là
+        // storage thật của máy: ngày 17/12/2026 cách viết cũ đã xóa sạch backend/storage vì thế.
+        if ($this->storage !== '') {
+            File::deleteDirectory($this->storage);
+        }
 
         parent::tearDown();
     }

@@ -10,6 +10,7 @@ use App\Services\Crm\AssistantConversation;
 use App\Services\Crm\AssistantHistory;
 use App\Services\Crm\AssistantKnowledge;
 use App\Services\Crm\AssistantReadSession;
+use App\Services\Crm\AssistantReasoning;
 use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\OpenAiToolClient;
 use App\Services\Crm\ReportAiSettings;
@@ -46,6 +47,9 @@ final class CheckMam extends Command
         $this->line(AssistantAgentTools::enabled() && config('market.mam_brief')
             ? 'Nhận xét AI đang bật. AI nhận các chỉ số chọn lọc đã ẩn tên khi trả lời báo cáo trong chat.'
             : 'Nhận xét AI đang tắt. CRM hiển thị các bảng như cũ.');
+        $this->line(AssistantReasoning::enabled()
+            ? 'Đọc kết quả thật đang bật. AI nhận tên và số liệu trong quyền người hỏi, tra tiếp tối đa '.AssistantReasoning::READ_ROUNDS.' vòng rồi tự viết câu trả lời. Tắt bằng MARKET_MAM_REASON=false.'
+            : 'Đọc kết quả thật đang tắt. AI không nhận tên và số liệu trong bảng.');
         if (! config('app.key')) {
             $this->error('Cần khôi phục APP_KEY gốc của CRM.');
 

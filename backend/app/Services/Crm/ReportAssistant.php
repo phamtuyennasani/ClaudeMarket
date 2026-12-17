@@ -13,7 +13,9 @@ use App\Support\Qty;
 use App\Support\VietText;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * Dùng cùng dịch vụ với ReportController::stallRevenue. Chỉ chọn cột, nhóm và sắp xếp
@@ -51,11 +53,24 @@ final class ReportAssistant
         $started = hrtime(true) / 1e9;
         $brief = $withBrief && config('market.mam_brief') && AssistantAgentTools::enabled() && ! $receipt && $image === null
             ? new AssistantBrief : null;
+        // Trình duyệt chỉ gửi X-Mam-Brief khi hiển thị được lời đáp kèm bảng.
+        $mind = $withBrief && AssistantReasoning::enabled() && ! $receipt && $image === null ? new AssistantReasoning : null;
         $page = AssistantAgentTools::copilot() && $page && ! $receipt && $image === null
             ? AssistantReadSession::run($user, ['page_context'], fn (User $actor) => AssistantPage::resolve($actor, $page)) : [];
-        $answer = $this->resolve($user, $config, $question, $conversation, $image, $receipt, $started, $progress, $brief, $page);
+        $answer = $this->resolve($user, $config, $question, $conversation, $image, $receipt, $started, $progress, $brief, $page, $mind);
+        // Lượt suy luận đã tự viết lời đáp thì không cần lượt nhận xét bằng mã tạm.
+        $answer = $brief && ! isset($answer['brief']) ? $brief->finish($answer, $user, $this->ai, $config, $started, $progress) : $answer;
+        // Lượt đọc ảnh hoặc lập phiếu không dùng lịch sử, và nội dung dán thường dài.
+        if ($receipt || $image !== null || ! isset($answer['context']) || ! AssistantAgentTools::enabled()) {
+            return $answer;
+        }
+        $after = AssistantConversation::resume($user, $config, $answer['context']);
+        if (! $after->messages) {
+            // chat() đã tự ghi lượt của mình. Các kết quả khác chỉ giữ câu hỏi và một ghi chú không có số liệu.
+            $answer['context'] = $after->withTurn($conversation->messages, $question, $answer);
+        }
 
-        return $brief ? $brief->finish($answer, $user, $this->ai, $config, $started, $progress) : $answer;
+        return $answer;
     }
 
     /**
@@ -63,7 +78,7 @@ final class ReportAssistant
      * @param  array<string,mixed>  $page
      * @return array<string,mixed>
      */
-    private function resolve(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image, bool $receipt, float $started, ?Closure $progress, ?AssistantBrief $brief, array $page): array
+    private function resolve(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, #[\SensitiveParameter] ?string $image, bool $receipt, float $started, ?Closure $progress, ?AssistantBrief $brief, array $page, ?AssistantReasoning $mind = null): array
     {
         $kinds = [];
         if (AssistantAgentTools::enabled() && ! $receipt && $image === null && $user->isOwner()) {
@@ -73,7 +88,7 @@ final class ReportAssistant
                 return ['keys' => BusinessMemory::query()->where('user_id', $actor->id)->distinct()->pluck('kind')->all()];
             })['keys'];
         }
-        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page);
+        [$tool, $args] = $this->ai->respond($user, $config, $question, $conversation, $image, $receipt, $kinds, $progress, $page, $mind !== null);
         if ($tool === 'crm_outlook') {
             return AssistantReadSession::run($user, [$tool], fn (User $actor) => app(MamOutlook::class)->run($actor,$args,$conversation));
         }
@@ -114,7 +129,7 @@ final class ReportAssistant
         }
         if ($tool === 'crm_reply') {
             if ($args['topic'] === 'outside_crm') {
-                return ['kind' => 'chat', 'message' => 'Mình chỉ hỗ trợ công việc trong CRM thôi nhé. Mình có thể giúp bạn xem doanh số hoặc tìm mặt hàng bán chạy.', 'context' => $conversation->reportContext($conversation->filters)];
+                return ['kind' => 'chat', 'message' => 'Mình chỉ hỗ trợ công việc trong CRM thôi nhé. Mình có thể giúp bạn xem doanh số hoặc tìm mặt hàng bán chạy.', 'context' => $conversation->reportContext($conversation->filters), 'miss' => 'outside'];
             }
             $message = trim($args['message'] ?? '');
             if ($message === '') {
@@ -122,6 +137,9 @@ final class ReportAssistant
             }
 
             $reply = $conversation->chat($question, $message);
+            if ($args['topic'] === 'clarification') {
+                $reply['miss'] = 'clarify';
+            }
             if ($args['topic'] === 'crm_draft') {
                 $reply['copyable'] = true;
             } elseif (isset($args['next']) && in_array($args['topic'], ['greeting', 'crm_help'], true)) {
@@ -153,6 +171,9 @@ final class ReportAssistant
             return $this->read($user, $question, $tool, $args, $conversation);
         }
         $steps = $tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]];
+        if ($mind && ($tool === 'crm_read_plan' || AssistantAgentTools::readable($tool))) {
+            return $this->reason($user, $config, $question, $conversation, $steps, $started, $progress, $brief, $page, $mind, $kinds);
+        }
 
         return AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $conversation, $config, $steps, $brief, $page) {
             $brief?->guard($actor);
@@ -181,6 +202,144 @@ final class ReportAssistant
 
             return ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters), 'applied' => array_values(array_unique($applied))];
         });
+    }
+
+    /**
+     * Đọc, cho AI xem kết quả thật, rồi đọc tiếp nếu còn thiếu. Mỗi vòng mở một giao dịch chỉ đọc riêng
+     * và không giữ kết nối trong lúc chờ AI. AI chỉ được cấp công cụ đọc và crm_answer.
+     *
+     * @param  array{base_url:string,model:string,key:string}  $config
+     * @param  list<array{string,array<string,mixed>}>  $steps
+     * @param  array<string,mixed>  $page
+     * @param  list<string>  $kinds
+     * @return array<string,mixed>
+     */
+    private function reason(User $user, #[\SensitiveParameter] array $config, string $question, AssistantConversation $conversation, array $steps, float $started, ?Closure $progress, ?AssistantBrief $brief, array $page, AssistantReasoning $mind, array $kinds): array
+    {
+        $cursor = $conversation;
+        $results = $contexts = $applied = [];
+        $text = $next = null;
+        $round = 0;
+        $force = false;
+        $steps = $mind->fresh($steps);
+        while (true) {
+            if ($steps) {
+                $first = ++$round === 1;
+                $out = AssistantReadSession::run($user, array_column($steps, 0), function (User $actor) use ($question, $config, $steps, $brief, $page, $mind, $first, $cursor) {
+                    $mind->guard($actor);
+                    $brief?->guard($actor);
+                    $done = [];
+                    foreach ($steps as [$name, $params]) {
+                        if ((! $first || count($steps) > 1) && ! AssistantAgentTools::readable($name)) {
+                            ReportTools::invalid();
+                        }
+                        $used = [];
+                        try {
+                            $args = $params;
+                            if (! in_array($name, ['open_crm', 'crm_lookup', 'current_record'], true)) {
+                                [$args, $used] = AssistantBusinessMemory::apply($actor, $name, $params);
+                            }
+                            $answer = $this->read($actor, $question, $name, $args, $cursor, $brief, $page);
+                        } catch (ValidationException $error) {
+                            // Vòng đầu giữ cách hỏi lại như cũ. Vòng sau, AI được biết phần chưa tra được.
+                            if ($first) {
+                                throw $error;
+                            }
+                            $done[] = [$name, $params, null, $error->errors()['question'][0] ?? 'Chưa tra được mục này.', []];
+
+                            continue;
+                        } catch (HttpExceptionInterface $error) {
+                            if ($first || ! in_array($error->getStatusCode(), [403, 404], true)) {
+                                throw $error;
+                            }
+                            $done[] = [$name, $params, null, 'Người dùng không có quyền xem hoặc không tìm thấy mục này.', []];
+
+                            continue;
+                        }
+                        if ($answer['kind'] === 'chat') {
+                            if ($first) {
+                                return ['ask' => $answer + ['applied' => $used]];
+                            }
+                            $done[] = [$name, $params, null, $answer['message'], []];
+
+                            continue;
+                        }
+                        $brief?->collect($answer);
+                        // Bước refine của vòng sau tham chiếu bảng gần nhất, như kế hoạch nhiều bước.
+                        if ($answer['kind'] !== 'lookup' || $name === 'query_analytics' || ($name === 'crm_lookup' && ! $cursor->filters && AssistantAgentTools::copilot())) {
+                            $cursor = AssistantConversation::resume($actor, $config, $answer['context']);
+                        }
+                        $done[] = [$name, $params, $answer, null, $used];
+                    }
+
+                    return ['done' => $done, 'cursor' => $cursor];
+                });
+                if (isset($out['ask'])) {
+                    return $out['ask'];
+                }
+                $cursor = $out['cursor'];
+                foreach ($out['done'] as [$name, $params, $answer, $error, $used]) {
+                    array_push($applied, ...$used);
+                    if ($answer === null) {
+                        $mind->failed($name, $params, $error);
+
+                        continue;
+                    }
+                    $mind->observe($name, $params, $answer);
+                    $contexts[] = $answer['context'];
+                    unset($answer['context']);
+                    $results[] = $answer;
+                }
+            }
+            $left = (int) floor(AssistantReasoning::DEADLINE - (hrtime(true) / 1e9 - $started));
+            if ($left < AssistantReasoning::MIN_SECONDS) {
+                break;
+            }
+            $more = ! $force && $round < AssistantReasoning::READ_ROUNDS && $mind->count() < AssistantReasoning::MAX_TABLES
+                && $left >= 3 * AssistantReasoning::MIN_SECONDS;
+            $progress?->__invoke('reason');
+            try {
+                [$tool, $args] = $this->ai->reflect($user, $config, $mind->payload($question, $more ? AssistantReasoning::READ_ROUNDS - $round : 0),
+                    $conversation, $cursor, $kinds, $page, $more, min(AssistantReasoning::CALL_SECONDS, $left), $progress);
+            } catch (HttpResponseException|ValidationException $error) {
+                // Bảng đã tra vẫn được trả về. Không ghi lời nhắc hay phản hồi vào log.
+                logger()->notice('mam.reason.unavailable', ['type' => $error::class, 'round' => $round]);
+                break;
+            }
+            if ($tool === 'crm_answer') {
+                $text = AssistantReasoning::clean($args['text']);
+                $next = AssistantReasoning::suggestion($args['next'] ?? null);
+                break;
+            }
+            $steps = $more ? $mind->fresh($tool === 'crm_read_plan' ? $args['steps'] : [[$tool, $args]]) : [];
+            if (! $steps) {
+                if ($force) {
+                    break;
+                }
+                // AI xin lại bảng đã có. Yêu cầu trả lời bằng những gì đã đọc.
+                $force = true;
+
+                continue;
+            }
+            $progress?->__invoke('reading');
+        }
+        // Quyền có thể đã đổi trong lúc chờ AI.
+        AssistantReadSession::run($user, ['reason_finish'], static function (User $actor) use ($mind) {
+            $mind->guard($actor);
+
+            return [];
+        });
+        $answer = count($results) === 1
+            ? $results[0] + ['context' => $contexts[0]]
+            : ['kind' => 'batch', 'results' => $results, 'context' => $cursor->reportContext($cursor->filters)];
+        $answer['applied'] = array_values(array_unique($applied));
+        if ($text !== null) {
+            $answer['brief'] = ['source' => 'ai', 'text' => $text, 'next' => $next, 'notes' => $mind->notes($text), 'reasoned' => true];
+        } else {
+            $answer['miss'] = 'no_answer';
+        }
+
+        return $answer;
     }
 
     /**
@@ -256,14 +415,18 @@ final class ReportAssistant
         $rows = [];
         $warnings = [];
         if ($q->group === 'stock') {
-            [$rows, $result['source']] = $this->stock($user, $q);
+            [$rows, $result['source'], $notes] = $this->stock($user, $q);
+            array_push($warnings, ...$notes);
         } elseif ($q->group === 'debt') {
-            [$rows, $result['source']] = $this->debt($user, $q);
+            [$rows, $result['source'], $notes] = $this->debt($user, $q);
+            array_push($warnings, ...$notes);
             $summary['debt_balance'] = array_sum(array_column($rows, 'debt_balance'));
         } elseif ($q->group === 'product') {
+            // Vị trí trong bảng trước đã trỏ đúng một mã hàng. Chỉ so tên khi người dùng tự gõ tên.
+            $named = $q->product !== null && $q->productId === null ? AssistantNames::products($q->product) : null;
             foreach ($this->reports->byProductWithOrders($shifts->modelKeys()) as $p) {
                 if (($q->productId !== null && $p['product_id'] !== $q->productId)
-                    || ($q->product !== null && VietText::fold($p['product_name']) !== $q->product)) {
+                    || ($named !== null && ! in_array($p['product_id'], $named['ids'], true))) {
                     continue;
                 }
                 $unit = trim($p['base_unit']);
@@ -277,8 +440,11 @@ final class ReportAssistant
                     'revenue' => $p['revenue'], 'profit' => $p['missing_bao_price'] ? null : $p['profit'],
                 ];
             }
-            if ($q->product && count($rows) > 1) {
-                SalesReportQuestion::ask('Mình tìm thấy nhiều mặt hàng trùng tên khi bỏ dấu. Bạn xem bảng theo sản phẩm để đối chiếu nhé.');
+            if ($named !== null && $rows) {
+                $note = AssistantNames::note('mặt hàng', $q->product, count($rows), $named['exact'], $rows[0]['label']);
+                if ($note !== null) {
+                    $warnings[] = $note;
+                }
             }
             if ($q->product && $rows === []) {
                 SalesReportQuestion::ask('Mình chưa thấy “'.$q->product.'” trong các mặt hàng đã bán theo bộ lọc này. Bạn kiểm tra lại tên hàng, ngày bán hoặc vựa nhé.');
@@ -373,14 +539,18 @@ final class ReportAssistant
         return $result + ['summary' => $summary, 'sections' => $sections, 'warnings' => $warnings];
     }
 
-    /** @return array{list<array<string,mixed>>, string} */
+    /** @return array{list<array<string,mixed>>, string, list<string>} */
     private function stock(User $user, SalesReportQuestion $q): array
     {
         abort_unless(CrmAccess::canView($user, 'stock'), 403);
+        $named = $q->product !== null && $q->productId === null ? AssistantNames::products($q->product) : null;
+        if ($named !== null && ! $named['ids']) {
+            SalesReportQuestion::ask('Mình chưa thấy mặt hàng nào có tên gần với “'.$q->product.'”. Bạn kiểm tra lại tên hàng nhé.');
+        }
         $lots = CrmAccess::scope(Lot::query(), $user)
             ->when($q->stallId, fn ($b, $id) => $b->where('stall_id', $id))
             ->when($q->productId, fn ($b, $id) => $b->where('product_id', $id))
-            ->when($q->product !== null, fn ($b) => $b->whereHas('product', fn ($p) => $p->where('search_name', $q->product)))
+            ->when($named !== null, fn ($b) => $b->whereIn('product_id', $named['ids']))
             ->when($q->product === null, fn ($b) => $b->where('remaining_qty', '>', 0))
             ->with('product:id,name,base_unit')
             ->selectRaw('product_id, SUM(remaining_qty) AS remaining')
@@ -392,36 +562,43 @@ final class ReportAssistant
             if (! $product || ($q->unit && VietText::fold($product->base_unit) !== VietText::fold($q->unit))) {
                 continue;
             }
-            if ($q->product) {
-                $filter += ['product_id' => $product->id, 'include_empty' => 1];
-            }
-            $rows[] = ['label' => $product->name, 'unit' => $product->base_unit, 'stock_qty' => Qty::num(Qty::milli($lot->getAttribute('remaining')))];
+            $rows[] = ['label' => $product->name, 'unit' => $product->base_unit, 'stock_qty' => Qty::num(Qty::milli($lot->getAttribute('remaining'))), 'id' => $product->id];
         }
-        if ($q->product && count($rows) !== 1) {
+        if ($q->product && $rows === []) {
             SalesReportQuestion::ask('Mình chưa tìm được đúng mặt hàng trong kho. Bạn kiểm tra lại tên hàng, đơn vị và vựa nhé.');
         }
+        // Chỉ dẫn tới trang tồn của một mặt hàng khi kết quả đúng một dòng.
+        if ($q->product && count($rows) === 1) {
+            $filter += ['product_id' => $rows[0]['id'], 'include_empty' => 1];
+        }
+        $note = $named !== null && $rows ? AssistantNames::note('mặt hàng', $q->product, count($rows), $named['exact'], $rows[0]['label']) : null;
+        $rows = array_map(static fn (array $row): array => array_diff_key($row, ['id' => true]), $rows);
 
-        return [$rows, route('crm.stock.index', array_filter($filter), false)];
+        return [$rows, route('crm.stock.index', array_filter($filter), false), $note === null ? [] : [$note]];
     }
 
-    /** @return array{list<array<string,mixed>>, string} */
+    /** @return array{list<array<string,mixed>>, string, list<string>} */
     private function debt(User $user, SalesReportQuestion $q): array
     {
         abort_unless(CrmAccess::canView($user, 'customers'), 403);
+        $named = $q->customer === null ? null : AssistantNames::customers($user, $q->stallId, $q->customer);
+        if ($named !== null && ! $named['ids']) {
+            SalesReportQuestion::ask('Mình chưa thấy khách nào có tên gần với “'.$q->customer.'” trong phạm vi bạn được xem. Bạn kiểm tra lại tên hoặc mã vựa nhé.');
+        }
         $customers = CrmAccess::scope(Customer::query(), $user)
             ->when($q->stallId, fn ($b, $id) => $b->where('stall_id', $id))
-            ->when($q->customer !== null, fn ($b) => $b->where('search_name', $q->customer), fn ($b) => $b->where('debt_balance', '>', 0))
+            ->when($named !== null, fn ($b) => $b->whereKey($named['ids']), fn ($b) => $b->where('debt_balance', '>', 0))
             ->with('stall:id,code')->get(['id', 'name', 'stall_id', 'debt_balance']);
-        if ($q->customer && $customers->count() !== 1) {
-            SalesReportQuestion::ask('Bạn cho mình tên đầy đủ của khách và mã vựa để mình tra đúng dư nợ nhé.');
-        }
         $rows = [];
         foreach ($customers as $customer) {
             $rows[] = ['label' => $customer->name.' · '.$customer->stall->code, 'debt_balance' => $customer->debt_balance];
         }
-        $source = $q->customer ? route('crm.customers.show', $customers->firstOrFail()->id, false)
-            : route('crm.customers.index', array_filter(['stall_id' => $q->stallId, 'include_inactive' => 1, 'owing' => 1]), false);
+        // Trùng tên thì liệt kê từng khách kèm vựa và dư nợ, không tự chọn thay người dùng.
+        $source = $named !== null && $customers->count() === 1
+            ? route('crm.customers.show', $customers->firstOrFail()->id, false)
+            : route('crm.customers.index', array_filter(['stall_id' => $q->stallId, 'include_inactive' => 1, 'owing' => $named === null ? 1 : null]), false);
+        $note = $named !== null && $rows ? AssistantNames::note('khách', $q->customer, count($rows), $named['exact'], $rows[0]['label']) : null;
 
-        return [$rows, $source];
+        return [$rows, $source, $note === null ? [] : [$note]];
     }
 }

@@ -6,6 +6,7 @@ use App\Enums\ShiftSlot;
 use App\Models\Product;
 use App\Models\User;
 use App\Support\MarketTime;
+use App\Support\NameMatch;
 use App\Support\VietText;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
@@ -96,13 +97,7 @@ final readonly class SalesReportQuestion
             $name = VietText::fold($args['stall']);
             $stallId = null;
             if ($name !== 'all') {
-                $matches = [];
-                foreach ($stalls as $stall) {
-                    $code = VietText::fold($stall['code']);
-                    if (in_array($name, [$code, 'vua '.$code, 'sap '.$code, VietText::fold($stall['name'])], true)) {
-                        $matches[] = $stall['id'];
-                    }
-                }
+                $matches = NameMatch::places($name, array_map(static fn (array $stall): array => [$stall['code'], $stall['name']], array_column($stalls, null, 'id')));
                 if (count($matches) !== 1) {
                     self::ask('Mình chưa tìm được đúng vựa trong phạm vi bạn được xem. Bạn kiểm tra giúp mình mã vựa nhé.');
                 }

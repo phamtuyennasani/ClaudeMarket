@@ -9,9 +9,12 @@ use Illuminate\Support\Facades\Crypt;
 /** Ngữ cảnh do CRM ký và mã hóa. Lịch sử tùy chọn được quản lý riêng bởi AssistantHistory. */
 final readonly class AssistantConversation
 {
-    private const TURNS = 3;
+    private const TURNS = 6;
 
     public const MAX_TOKEN_LENGTH = 32768;
+
+    /** Mở đầu của ghi chú thay cho lời đáp khi kết quả là bảng số hoặc bản soạn. */
+    public const NOTE = '[Mầm đã ';
 
     /**
      * @param  array<string, mixed>  $filters
@@ -89,6 +92,35 @@ final readonly class AssistantConversation
     }
 
     /**
+     * Giữ câu người dùng đã gõ sau một lượt trả bảng số hoặc bản soạn, để lượt sau hiểu “khách đó”, “món này”.
+     * Lời đáp được thay bằng ghi chú chỉ nêu loại kết quả. Số liệu và tên trong bảng không vào lịch sử gửi AI.
+     *
+     * @param  list<array{role:string,content:string}>  $earlier
+     * @param  array<string,mixed>  $answer
+     */
+    public function withTurn(array $earlier, string $question, array $answer): string
+    {
+        $earlier[] = ['role' => 'user', 'content' => mb_substr($question, 0, 900)];
+        if (! empty($answer['brief']['reasoned'])) {
+            // Chế độ đọc kết quả thật. Lời đáp AI đã viết được giữ lại để hỏi tiếp cho liền mạch.
+            $earlier[] = ['role' => 'assistant', 'content' => mb_substr($answer['brief']['text'], 0, 900)];
+
+            return $this->encode($this->filters, array_slice($earlier, -2 * self::TURNS));
+        }
+        $earlier[] = ['role' => 'assistant', 'content' => self::NOTE.match ($answer['kind'] ?? '') {
+            'report' => 'hiển thị một bảng báo cáo',
+            'analysis' => 'hiển thị một bảng phân tích',
+            'lookup' => 'hiển thị một danh sách tra cứu',
+            'batch' => 'hiển thị '.count($answer['results'] ?? []).' bảng số liệu',
+            'draft', 'operation' => 'mở bản soạn để người dùng xem lại, chưa lưu gì',
+            'chat' => 'trả lời bằng lời',
+            default => 'trả kết quả',
+        }.' trong CRM. Số liệu và tên riêng không nằm ở đây.]'];
+
+        return $this->encode($this->filters, array_slice($earlier, -2 * self::TURNS));
+    }
+
+    /**
      * @param  array<string,mixed>  $filters
      * @param  list<array{role:string,content:string}>  $messages
      */
@@ -103,10 +135,13 @@ final readonly class AssistantConversation
             if (strlen($token) <= self::MAX_TOKEN_LENGTH) {
                 return $token;
             }
-            if (! empty($filters['positions'])) {
+            // Bỏ lượt cũ nhất trước. Vị trí trong bảng vừa xem cần cho câu hỏi tiếp “mặt hàng đứng đầu”.
+            if (count($messages) > 2) {
+                $messages = array_slice($messages, 2);
+            } elseif (! empty($filters['positions'])) {
                 unset($filters['positions']);
             } elseif ($messages) {
-                $messages = array_slice($messages, 2);
+                $messages = [];
             } else {
                 throw new \LengthException('Ngữ cảnh trò chuyện quá dài.');
             }

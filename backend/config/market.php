@@ -40,6 +40,12 @@ return [
     'mam_v21' => (bool) env('MARKET_MAM_V21', true),
     'mam_stream' => (bool) env('MARKET_MAM_STREAM', true),
     'mam_brief' => (bool) env('MARKET_MAM_BRIEF', true),
+    // AI trả sai tên công cụ hoặc tham số thì gọi lại đúng một lần kèm lý do, thay vì báo “chưa hiểu”.
+    'mam_retry' => (bool) env('MARKET_MAM_RETRY', true),
+    // Cho AI đọc bảng kết quả thật (tên, số liệu trong quyền người hỏi) rồi tra tiếp và tự viết câu trả lời.
+    'mam_reason' => (bool) env('MARKET_MAM_REASON', true),
+    // Ghi lại câu Mầm chưa trả lời được: không gắn tài khoản, mã hóa, tự xóa sau 30 ngày.
+    'mam_misses' => (bool) env('MARKET_MAM_MISSES', true),
     'mam_db_username' => env('MAM_DB_USERNAME'),
     'mam_db_password' => env('MAM_DB_PASSWORD'),
 

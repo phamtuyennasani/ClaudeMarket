@@ -140,9 +140,15 @@ class ReportAssistantTest extends CrmWebTestCase
         $this->assertNotContains('clarify', array_column(array_column($requests[0]['tools'], 'function'), 'name'));
         $this->assertSame(['user', 'assistant', 'user', 'assistant', 'user'], array_column(array_slice($requests[2]['messages'], 1), 'role'));
         $this->assertSame($greeting, $requests[2]['messages'][2]['content']);
-        $this->assertCount(2, $requests[3]['messages']);
-        foreach (['Su su', '1515000', 'Trong tuần này ở A1', 'Chào bạn!', 'A1'] as $private) {
-            $this->assertStringNotContainsString($private, json_encode($requests[4]['messages'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        // Sau bảng số, lượt sau vẫn thấy câu người dùng đã gõ kèm một ghi chú loại kết quả, không thấy số hay tên trong bảng.
+        $this->assertSame(['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user'], array_column(array_slice($requests[3]['messages'], 1), 'role'));
+        $this->assertSame('Trong tuần này ở A1 nha', $requests[3]['messages'][5]['content']);
+        $this->assertStringStartsWith('[Mầm đã hiển thị một bảng báo cáo', $requests[3]['messages'][6]['content']);
+        $this->assertCount(10, $requests[4]['messages']);
+        foreach ([3, 4] as $turn) {
+            foreach (['Su su', '1515000'] as $private) {
+                $this->assertStringNotContainsString($private, json_encode($requests[$turn]['messages'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            }
         }
         $this->assertCount(2, $requests[5]['messages']);
         $this->assertStringNotContainsString('product_sales', $requests[5]['messages'][0]['content']);
@@ -402,7 +408,7 @@ class ReportAssistantTest extends CrmWebTestCase
             ['product_sales', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'limit' => 500]],
             ['product_sales', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'limit' => '10']],
             ['product_sales', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'slot' => 'noon']],
-            ['product_sales', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'product' => 'Cà']],
+            ['product_sales', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'product' => 'Mít']],
             ['product_sales', ['mode' => 'new', 'metric' => 'net_profit', 'period' => 'today']],
             ['sales_summary', ['mode' => 'refine']],
             ['sales_summary', ['mode' => 'new', 'metric' => 'revenue', 'period' => 'today', 'sql' => 'not allowed']],
@@ -621,9 +627,15 @@ class ReportAssistantTest extends CrmWebTestCase
         $this->postJson('/reports/ask', ['question' => 'Còn hiện tại?', 'context' => $debt->json('context')])->assertOk();
         Http::assertSent(function ($request) {
             $prompt = $request['messages'][0]['content'];
+            $all = json_encode($request['messages'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-            return $request['messages'][1]['content'] === 'Còn hiện tại?' && ! str_contains($prompt, $this->customer->name)
-                && ! str_contains($prompt, '18915000') && ! str_contains($prompt, 'A1') && ! str_contains($prompt, 'Bên khách đó');
+            // Câu hỏi trước được giữ làm lịch sử. Tên khách, số nợ và mã vựa của bảng vẫn ở lại CRM.
+            $sent = $request->data()['messages'];
+
+            return end($sent)['content'] === 'Còn hiện tại?'
+                && $sent[1]['content'] === 'Bên khách đó còn thiếu mình bao nhiêu?'
+                && ! str_contains($all, $this->customer->name) && ! str_contains($all, '18915000')
+                && ! str_contains($prompt, 'A1') && ! str_contains($prompt, 'Bên khách đó');
         });
         $this->signIn($this->makeWholesale('viewer', [$this->stallB]));
         $this->reply('customer_debt', ['mode' => 'new']);

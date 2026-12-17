@@ -22,6 +22,9 @@ final class AssistantBusinessMemory
         'report' => 'Báo cáo đã lưu',
     ];
 
+    /** Mốc "sắp hết hàng" khi chủ CRM chưa lưu quy tắc riêng, tính bằng số ngày còn đủ bán. */
+    public const LOW_STOCK_DAYS = 2;
+
     private const NAMED = ['note', 'report'];
 
     /** @return array{rows:list<array<string,mixed>>,labels:array<string,string>} */
@@ -104,6 +107,23 @@ final class AssistantBusinessMemory
         }
         foreach (array_unique($rules) as $key) {
             $rule = $profile[$key] ?? null;
+            if (! $rule && $key === 'low_stock_days') {
+                // Chưa lưu quy tắc thì dùng cùng mốc mặc định với phần điều tra, và nói rõ cho người dùng.
+                $rule = ['value' => self::LOW_STOCK_DAYS, 'description' => 'Chưa lưu quy tắc hàng sắp hết, tạm lấy mốc còn dưới '.self::LOW_STOCK_DAYS.' ngày bán'];
+            }
+            if (! $rule && $key === 'restock_days' && $tool === 'crm_analyze') {
+                // Bảng đọc vẫn cho biết hàng nào sắp hết. Lượng cần nhập thì chờ người dùng cho số ngày, không tự đặt.
+                if (! isset($args['target_days'])) {
+                    $args['metrics'] = array_values(array_diff($args['metrics'] ?? [], ['reorder_qty'])) ?: ['days_left'];
+                    $args['conditions'] = array_values(array_filter($args['conditions'] ?? [], static fn ($item) => ($item['field'] ?? null) !== 'reorder_qty'));
+                    if (($args['sort'] ?? null) === 'reorder_qty') {
+                        unset($args['sort']);
+                    }
+                    $used[] = 'Chưa lưu số ngày nhập đủ nên chưa tính lượng cần nhập, bạn cho số ngày để mình tính';
+                }
+
+                continue;
+            }
             if (! $rule) {
                 SalesReportQuestion::ask('Mình chưa có quy tắc “'.self::LABELS[$key].'”. Bạn cho mình con số cụ thể nhé.');
             }

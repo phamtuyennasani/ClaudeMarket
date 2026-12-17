@@ -68,7 +68,7 @@ class HandleInertiaRequests extends Middleware
                     'report_assistant' => (bool) config('market.report_assistant'),
                     'mam_v2' => (bool) config('market.report_assistant') && (bool) config('market.mam_v2'),
                     'mam_v21' => AssistantAgentTools::enabled(),
-                    'mam_brief' => AssistantAgentTools::enabled() && (bool) config('market.mam_brief'),
+                    'mam_brief' => AssistantAgentTools::enabled() && (config('market.mam_brief') || config('market.mam_reason')),
                     'mam_v4' => AssistantAgentTools::copilot(),
                     'mam_schedules' => \App\Services\Crm\AssistantSchedule::enabled(),
                     'mam_knowledge' => \App\Services\Crm\AssistantKnowledge::enabled(),

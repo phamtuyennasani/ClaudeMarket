@@ -10,7 +10,6 @@ use App\Models\ActivityLog;
 use App\Models\BankTransfer;
 use App\Models\Customer;
 use App\Models\Lot;
-use App\Models\Product;
 use App\Models\PushInstallation;
 use App\Models\Receipt;
 use App\Models\ShiftCount;
@@ -122,7 +121,9 @@ final class AssistantInsights
                 }
                 break;
             case 'customer_ledger':
-                $customers = CrmAccess::scope(Customer::query(), $user)->when($recordId, fn ($b, $id) => $b->whereKey($id))->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('search_name', 'like', '%'.$q.'%')->orWhere('phone', $q)))->orderByDesc('debt_balance')->with(['stall', 'debtEntries' => fn ($b) => $b->when($dated, fn ($b) => $b->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end))->orderByDesc('occurred_at')->orderByDesc('id')->limit(20)])->limit(20)->get();
+                // “Cô Ba” vẫn ra khách lưu tên “Ba”: thêm các tên khớp sau khi bỏ từ xưng hô hoặc sai một ký tự.
+                $near = $q !== '' && ! $recordId ? AssistantNames::customers($user, $stall, $q)['ids'] : [];
+                $customers = CrmAccess::scope(Customer::query(), $user)->when($recordId, fn ($b, $id) => $b->whereKey($id))->when($stall, fn ($b) => $b->where('stall_id', $stall))->when($q !== '', fn ($b) => $b->where(fn ($b) => $b->where('search_name', 'like', '%'.$q.'%')->orWhere('phone', $q)->orWhereIn('id', $near)))->orderByDesc('debt_balance')->with(['stall', 'debtEntries' => fn ($b) => $b->when($dated, fn ($b) => $b->where('occurred_at', '>=', $start)->where('occurred_at', '<', $end))->orderByDesc('occurred_at')->orderByDesc('id')->limit(20)])->limit(20)->get();
                 foreach ($customers as $customer) {
                     $facts[] = ['label' => $customer->name.' · '.$customer->stall->code, 'debt_balance' => $customer->debt_balance];
                     $lines = ['Dư nợ hiện tại '.$money($customer->debt_balance).' · tối đa 20 bút toán gần nhất'];
@@ -213,11 +214,11 @@ final class AssistantInsights
                         $filters['stall_id'] = $stall;
                     }
                     if ($q !== '') {
-                        $product = Product::query()->where('search_name', $q)->get();
-                        if ($product->count() !== 1) {
+                        $found = AssistantNames::products($q)['ids'];
+                        if (count($found) !== 1) {
                             SalesReportQuestion::ask('Bạn ghi đúng tên một sản phẩm để mình tính lợi nhuận nhé.');
                         }
-                        $filters['product_id'] = $product->first()->id;
+                        $filters['product_id'] = $found[0];
                     }
                     $report = app(HubProfitService::class)->report($user, $filters);
                     $summary = $report['summary'];

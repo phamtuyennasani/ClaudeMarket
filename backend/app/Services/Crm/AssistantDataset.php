@@ -25,8 +25,9 @@ final class AssistantDataset
         }
         $rows = [];
         if ($q->group === 'product') {
+            $named = self::productIds($q);
             foreach ($this->reports->byProductWithOrders($shifts->modelKeys()) as $item) {
-                if (! self::matchesProduct($q, $item['product_name'], $item['base_unit'])) {
+                if (! self::matchesProduct($q, $named, $item['product_id'], $item['base_unit'])) {
                     continue;
                 }
                 $rows[$item['product_id']] = [
@@ -37,8 +38,9 @@ final class AssistantDataset
             }
         } elseif ($q->group === 'customer') {
             $stalls = array_column(CrmAccess::stalls($user), 'code', 'id');
+            $named = $q->customer === null ? null : AssistantNames::customers($user, $q->stallId, $q->customer)['ids'];
             foreach ($this->reports->byCustomer($shifts->modelKeys()) as $item) {
-                if ($q->customer !== null && VietText::fold($item['customer_name']) !== $q->customer) {
+                if ($named !== null && ! in_array((int) ($item['customer_id'] ?? 0), $named, true)) {
                     continue;
                 }
                 $code = $stalls[$item['stall_id']] ?? null;
@@ -77,15 +79,16 @@ final class AssistantDataset
     public function stock(User $user, SalesReportQuestion $q): array
     {
         abort_unless(CrmAccess::canView($user, 'stock'), 403);
+        $named = self::productIds($q);
         $lots = CrmAccess::scope(Lot::query(), $user)
             ->when($q->stallId, fn ($b, $id) => $b->where('stall_id', $id))
-            ->when($q->product !== null, fn ($b) => $b->whereHas('product', fn ($p) => $p->where('search_name', $q->product)))
+            ->when($named !== null, fn ($b) => $b->whereIn('product_id', $named))
             ->selectRaw('product_id, SUM(remaining_qty) AS remaining')
             ->groupBy('product_id')->with('product:id,name,base_unit')->get();
         $rows = [];
         foreach ($lots as $lot) {
             $product = $lot->product;
-            if ($product && self::matchesProduct($q, $product->name, $product->base_unit)) {
+            if ($product && self::matchesProduct($q, $named, $product->id, $product->base_unit)) {
                 $rows[$lot->product_id] = [
                     'label' => $product->name, 'unit' => $product->base_unit,
                     'stock_qty' => Qty::num(Qty::milli($lot->getAttribute('remaining'))) ?? 0,
@@ -100,9 +103,10 @@ final class AssistantDataset
     public function debts(User $user, SalesReportQuestion $q): array
     {
         abort_unless(CrmAccess::canView($user, 'customers'), 403);
+        $named = $q->customer === null ? null : AssistantNames::customers($user, $q->stallId, $q->customer)['ids'];
         $customers = CrmAccess::scope(Customer::query(), $user)
             ->when($q->stallId, fn ($b, $id) => $b->where('stall_id', $id))
-            ->when($q->customer !== null, fn ($b) => $b->where('search_name', $q->customer))
+            ->when($named !== null, fn ($b) => $b->whereKey($named))
             ->with('stall:id,code')->get(['id', 'name', 'stall_id', 'debt_balance']);
         $rows = [];
         foreach ($customers as $customer) {
@@ -114,9 +118,20 @@ final class AssistantDataset
         return $rows;
     }
 
-    private static function matchesProduct(SalesReportQuestion $query, string $name, string $unit): bool
+    /**
+     * So tên một lần trên cả danh mục để bảng bán hàng và bảng tồn lấy cùng một nhóm mặt hàng.
+     *
+     * @return list<int>|null
+     */
+    private static function productIds(SalesReportQuestion $query): ?array
     {
-        return ($query->product === null || VietText::fold($name) === $query->product)
+        return $query->product === null ? null : AssistantNames::products($query->product)['ids'];
+    }
+
+    /** @param list<int>|null $named */
+    private static function matchesProduct(SalesReportQuestion $query, ?array $named, int $productId, string $unit): bool
+    {
+        return ($named === null || in_array($productId, $named, true))
             && ($query->unit === null || VietText::fold($unit) === VietText::fold($query->unit));
     }
 }
