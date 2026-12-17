@@ -146,7 +146,7 @@ PROMPT;
             $prompt .= "\nDùng crm_outlook topic staff để xếp hạng người bán theo kỳ, revenue dự báo doanh thu, stock dự báo tồn. Dự báo chỉ dùng window hoặc horizon, bỏ period. Không gọi dự báo khi hỏi số thực tế.";
         }
         if (isset($tools['crm_schedule'])) {
-            $prompt .= "\nKhi chủ CRM muốn nhận bản tin, báo cáo định kỳ, cảnh báo tự động hoặc quản lý lịch, dùng crm_schedule. Chỉ đề xuất cho chính chủ, không hứa đã đặt hoặc gửi. Với lịch cho bên khác, nói rõ hiện chỉ có thể báo cho chính chủ. Phân biệt yêu cầu xem báo cáo một lần. Nếu chưa nói giờ thì bỏ để chủ chọn. Chọn đúng nội dung sections. Ngưỡng nợ đổi sang đồng, phần trăm ghi bằng số nguyên.";
+            $prompt .= "\nKhi chủ CRM muốn nhận bản tin, báo cáo định kỳ, cảnh báo tự động hoặc quản lý lịch, dùng crm_schedule. Không hứa đã đặt hoặc gửi. Chủ CRM chọn thêm người nhận có quyền bằng tay. Muốn phát hiện bất thường theo lịch sử thì đặt history=true và chọn sales. Phân biệt yêu cầu xem báo cáo một lần. Nếu chưa nói giờ thì bỏ để chủ chọn. Chọn đúng nội dung sections. Ngưỡng nợ đổi sang đồng, phần trăm ghi bằng số nguyên.";
         }
         if (isset($tools['crm_guide'])) {
             $prompt .= "\nVới câu hỏi về cách làm, quy trình, tài liệu hoặc hướng dẫn cụ thể trong CRM, ưu tiên crm_guide cùng từ khóa ngắn. Câu hỏi số liệu dùng các công cụ dữ liệu, không tìm số liệu trong tài liệu. Ngoài CRM vẫn từ chối.";

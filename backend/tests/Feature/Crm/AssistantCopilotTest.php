@@ -5,11 +5,13 @@ namespace Tests\Feature\Crm;
 use App\Enums\ShiftStatus;
 use App\Models\MamConversation;
 use App\Models\MamDocument;
+use App\Models\MamSchedule;
 use App\Models\Shift;
 use App\Services\Crm\Analytics\DatasetRegistry;
 use App\Services\Crm\Analytics\MamWorkbook;
 use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantHistory;
+use App\Services\Crm\MamWatch;
 use App\Services\Crm\StallReportService;
 use App\Services\ReturnService;
 use App\Services\SaleService;
@@ -600,6 +602,40 @@ final class AssistantCopilotTest extends CrmWebTestCase
         $this->reply(['topic' => 'revenue', 'window' => 'next_week'], 'crm_outlook');
         $this->postJson(self::ASK, ['question' => 'Dự báo tuần tới'])->assertOk()->assertJsonCount(7, 'values')->assertJsonPath('values.0.estimate', (int) round((1515000 - $line->unit_price) / 7));
         $this->reply(['topic' => 'stock', 'horizon' => 7, 'product' => 'Su su'], 'crm_outlook');
-        $this->postJson(self::ASK, ['question' => 'Dự báo tồn su su'])->assertOk()->assertJsonCount(1, 'values')->assertJsonPath('values.0.stock',70)->assertJsonPath('values.0.left',20);
+        $this->postJson(self::ASK, ['question' => 'Dự báo tồn su su'])->assertOk()->assertJsonCount(1, 'values')->assertJsonPath('values.0.stock', 70)->assertJsonPath('values.0.left', 20);
+    }
+
+    public function test_shared_schedules_are_explicit_rechecked_and_never_leak_the_owners_dashboard(): void
+    {
+        $staff = $this->makeWholesale('viewer', [$this->stall], levels: ['reports_stall' => 1]);
+        $outside = $this->makeWholesale('viewer', [$this->stallB], levels: ['reports_stall' => 1]);
+        $values = ['sections' => ['sales'], 'stall_id' => $this->stall->id, 'history' => true, 'recipients' => [$outside->id]] + self::DAILY;
+        $this->postJson('/reports/assistant/review', ['tool' => 'mam_schedule', 'nonce' => (string) Str::uuid(), 'values' => $values])->assertUnprocessable();
+        $values['recipients'] = [$staff->id];
+        $this->approve($this->preparePolicy($values, 'mam_schedule'))->assertOk();
+        $this->assertDatabaseCount('notifications', 0);
+        $this->at('2026-12-09 07:02');
+        Artisan::call('mam:deliver');
+        $id = MamSchedule::sole()->id;
+        $this->assertSame(1, $staff->notifications()->count());
+        $this->assertSame(0, $outside->notifications()->count());
+        $path = self::PANEL.'?shared='.$id;
+        $this->signIn($outside);
+        $this->getJson($path)->assertForbidden();
+        $this->signIn($staff);
+        $this->getJson($path)->assertOk()->assertJsonPath('shared', true)->assertJsonMissingPath('items.0.options.recipients')->assertJsonMissingPath('items.0.latest.delivered')->assertJsonPath('usage', null);
+        $this->getJson(self::PANEL)->assertForbidden();
+        $staff->scopedStalls()->sync([$this->stallB->id]);
+        $this->getJson($path)->assertForbidden();
+        $this->at('2026-12-10 07:05');
+        Artisan::call('mam:deliver');
+        $this->assertSame(1, $staff->notifications()->count());
+    }
+
+    public function test_history_alert_needs_four_periods_and_ignores_normal_variation(): void
+    {
+        $this->assertNull(MamWatch::unusual(300, [100, 102, 103]));
+        $this->assertNull(MamWatch::unusual(123, [100, 102, 98, 100]));
+        $this->assertSame(100.0, MamWatch::unusual(60, [100, 102, 98, 100, 1000]));
     }
 }

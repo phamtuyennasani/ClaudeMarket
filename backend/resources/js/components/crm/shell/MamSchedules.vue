@@ -11,6 +11,8 @@ type Options = {
     weekday: number;
     mode: 'digest' | 'alerts';
     stall_id: number | null;
+    recipients?: number[];
+    history?: boolean;
     sections: string[];
     drop: number;
     expense: number;
@@ -48,6 +50,8 @@ type Usage = {
     tools: { tool: string; amount: number }[];
 };
 type Dashboard = {
+    readers?: { id: number; name: string }[];
+    shared?: boolean;
     items: Schedule[];
     running: boolean;
     sections: Record<string, string>;
@@ -109,12 +113,15 @@ function start(prefill: ScheduleDraft = {}, item?: Schedule, drop = false) {
     editor.value = item
         ? {
               ...item.options,
+              recipients: [...(item.options.recipients ?? [])],
               sections: [...item.options.sections],
               id: item.id,
               version: item.version,
               enabled: item.enabled,
           }
         : {
+              recipients: [],
+              history: false,
               frequency: 'daily',
               time: '07:00',
               weekday: 1,
@@ -145,7 +152,9 @@ async function open(draft?: ScheduleDraft | null, id?: number, message = '') {
     focusId.value = id;
     if (!dialog.value?.open) dialog.value?.showModal();
     try {
-        data.value = await assistantRequest<Dashboard>('schedules');
+        data.value = await assistantRequest<Dashboard>(
+            id ? 'schedules?shared=' + id : 'schedules',
+        );
         if (draft) start(draft);
         if (id && !data.value.items.some((i) => i.id === id))
             error.value =
@@ -180,7 +189,12 @@ defineExpose({ open });
                         Bản tin và cảnh báo
                     </h2>
                     <p class="text-xs text-ink-2">
-                        Riêng chủ CRM · Giờ Việt Nam
+                        {{
+                            data?.shared
+                                ? 'Bản tin được chia sẻ'
+                                : 'Chủ CRM duyệt lịch'
+                        }}
+                        · Giờ Việt Nam
                     </p>
                 </div>
                 <button
@@ -368,6 +382,18 @@ defineExpose({ open });
                             >
                                 <p class="font-semibold">Điều kiện cảnh báo</p>
                                 <label
+                                    v-if="editor.sections.includes('sales')"
+                                    class="flex items-start gap-2 text-[13px]"
+                                >
+                                    <input
+                                        v-model="editor.history"
+                                        type="checkbox"
+                                        class="mt-1 accent-brand"
+                                    />
+                                    So doanh thu và số đơn với cùng thứ trong 8
+                                    tuần trước
+                                </label>
+                                <label
                                     class="row"
                                     v-if="editor.sections.includes('sales')"
                                     >Doanh thu giảm từ (%)<input
@@ -407,6 +433,43 @@ defineExpose({ open });
                                     }}
                                 </p>
                             </div>
+                            <fieldset
+                                v-if="data.readers?.length"
+                                class="space-y-2 rounded-xl border border-border p-3"
+                            >
+                                <legend class="px-1 font-medium">
+                                    Gửi thêm cho nhân viên CRM
+                                </legend>
+                                <p class="text-xs text-ink-3">
+                                    Mặc định chỉ mình bạn nhận. Chọn tối đa 20
+                                    người có quyền xem tất cả mục và vựa đã
+                                    chọn.
+                                </p>
+                                <div
+                                    class="grid max-h-36 gap-2 overflow-y-auto"
+                                >
+                                    <label
+                                        v-for="reader in data.readers"
+                                        :key="reader.id"
+                                        class="flex items-center gap-2"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            :value="reader.id"
+                                            v-model="editor.recipients"
+                                            class="accent-brand"
+                                        />{{ reader.name }} #{{ reader.id }}
+                                    </label>
+                                </div>
+                                <button
+                                    type="button"
+                                    v-if="editor.recipients?.length"
+                                    class="text-xs text-brand-strong"
+                                    @click="editor.recipients = []"
+                                >
+                                    Bỏ chọn {{ editor.recipients.length }} người
+                                </button>
+                            </fieldset>
                             <p class="text-xs text-ink-3">
                                 Bạn sẽ nhận
                                 {{
@@ -420,7 +483,10 @@ defineExpose({ open });
                         </div>
                     </MamApproval>
                     <template v-else>
-                        <div class="flex items-center justify-between gap-2">
+                        <div
+                            v-if="!data.shared"
+                            class="flex items-center justify-between gap-2"
+                        >
                             <span class="font-medium"
                                 >{{ active }} lịch đang bật</span
                             >
@@ -478,7 +544,11 @@ defineExpose({ open });
                                     "
                                     class="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium"
                                     >{{
-                                        item.enabled ? 'Đang bật' : 'Tạm dừng'
+                                        data.shared
+                                            ? 'Chỉ xem'
+                                            : item.enabled
+                                              ? 'Đang bật'
+                                              : 'Tạm dừng'
                                     }}</span
                                 >
                             </div>
@@ -543,6 +613,7 @@ defineExpose({ open });
                                 /></a>
                             </div>
                             <div
+                                v-if="!data.shared"
                                 class="flex items-center gap-4 border-t border-border pt-2 text-[13px] font-medium"
                             >
                                 <button

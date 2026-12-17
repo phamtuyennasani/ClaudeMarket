@@ -25,7 +25,8 @@ final class AssistantSchedule
     /** @return array<string,mixed> */
     public static function tool(): array
     {
-        return AssistantAgentTools::tool('crm_schedule', 'Xem hoặc đề xuất lịch báo cáo, nhắc việc và cảnh báo của chính chủ CRM. Không gửi hoặc tự lưu. Đề nghị sửa, xóa, tạm ngưng thì mở danh sách lịch. Không đặt lịch cho người khác.', [
+        return AssistantAgentTools::tool('crm_schedule', 'Xem hoặc đề xuất lịch báo cáo, nhắc việc và cảnh báo của chính chủ CRM. Không gửi hoặc tự lưu. Đề nghị sửa, xóa, tạm ngưng thì mở danh sách lịch. Chủ CRM tự chọn thêm người nhận có quyền khi duyệt.', [
+            'history' => ['type' => 'boolean', 'description' => 'Nhận diện doanh thu và số đơn bất thường so với cùng thứ 8 tuần trước.'],
             'intent' => ['type' => 'string', 'enum' => ['list', 'draft']],
             'frequency' => ['type' => 'string', 'enum' => ['daily', 'weekly']],
             'time' => ['type' => 'string', 'minLength' => 5, 'maxLength' => 5, 'description' => 'Giờ địa phương HH:MM'],
@@ -93,7 +94,7 @@ final class AssistantSchedule
         $remove = ($values['remove'] ?? false) === true;
         $rules = ['id' => ['sometimes', 'integer', 'min:1'], 'version' => ['required_with:id', 'integer', 'min:1'], 'remove' => ['sometimes', 'boolean']];
         if (! $remove) {
-            $rules += ['enabled' => ['required', 'boolean'], 'frequency' => ['required', 'in:daily,weekly'], 'weekday' => ['required', 'integer', 'between:1,7'],
+            $rules += ['recipients' => ['sometimes', 'array', 'list', 'max:20'], 'recipients.*' => ['integer', 'min:1', 'distinct'], 'history' => ['sometimes', 'boolean'], 'enabled' => ['required', 'boolean'], 'frequency' => ['required', 'in:daily,weekly'], 'weekday' => ['required', 'integer', 'between:1,7'],
                 'time' => ['required', 'date_format:H:i'], 'mode' => ['required', 'in:digest,alerts'], 'stall_id' => ['nullable', 'integer', 'min:1'],
                 'sections' => ['required', 'array', 'min:1', 'max:5'], 'sections.*' => ['string', 'distinct', Rule::in(array_keys(self::SECTIONS))],
                 'drop' => ['required', 'integer', 'between:1,100'], 'expense' => ['required', 'integer', 'between:1,100'],
@@ -114,7 +115,7 @@ final class AssistantSchedule
         } elseif ((clone $owned)->count() >= 12) {
             self::invalid('Bạn đã có 12 lịch. Hãy sửa một lịch đang có nhé.');
         }
-        $summary = ['Người nhận duy nhất · '.$user->name.' (chủ CRM)'];
+        $summary = ['Người nhận · '.$user->name.' (chủ CRM)'];
         if ($old) {
             $summary[] = 'Lịch hiện tại · '.self::label($old->options).' · '.$old->options['scope'];
         }
@@ -130,6 +131,16 @@ final class AssistantSchedule
             'time' => $data['time'], 'mode' => $data['mode'], 'stall_id' => $id, 'scope' => $scope,
             'sections' => array_values(array_intersect(array_keys(self::SECTIONS), $data['sections'])),
             'drop' => (int) $data['drop'], 'expense' => (int) $data['expense'], 'debt' => (int) $data['debt']];
+        $options['history'] = in_array('sales', $options['sections'], true) && (bool) ($data['history'] ?? false);
+        $options['recipients'] = array_map('intval', $data['recipients'] ?? []);
+        sort($options['recipients']);
+        $readers = MamWatch::readers($options, $data['enabled'], $lock);
+        if ($data['enabled'] && $readers) {
+            $summary[] = 'Gửi thêm cho '.implode(', ', array_map(static fn (User $u) => $u->name.' #'.$u->id, $readers)).'. Người nhận xem được toàn bộ bản tin này.';
+        }
+        if ($options['history']) {
+            $summary[] = 'So doanh thu và số đơn với tối đa 8 kỳ cùng thứ. Mức lệch tối thiểu 25% và 3 lần độ lệch tuyệt đối trung vị đã chuẩn hóa.';
+        }
         $fingerprint = hash('sha256', json_encode(array_intersect_key($options, array_flip(['frequency', 'weekday', 'time', 'mode', 'stall_id', 'sections'])), JSON_THROW_ON_ERROR));
         if ($owned->when($old, fn ($q) => $q->whereKeyNot($old->id))->where('fingerprint', $fingerprint)->exists()) {
             self::invalid('Bạn đã có lịch trùng giờ và nội dung. Hãy chỉnh sửa lịch đang có nhé.');
@@ -202,7 +213,7 @@ final class AssistantSchedule
                 'options' => array_diff_key($item->options, ['scope' => true])];
         }
 
-        return ['items' => $schedules, 'sections' => self::SECTIONS, 'timezone' => MarketTime::tz(), 'usage' => MamUsage::stats(),
+        return ['readers' => MamWatch::choices(), 'items' => $schedules, 'sections' => self::SECTIONS, 'timezone' => MarketTime::tz(), 'usage' => MamUsage::stats(),
             'stalls' => $stalls];
     }
 
@@ -246,11 +257,14 @@ final class AssistantSchedule
             $notify = $options['mode'] === 'digest' || count($summary['alerts']) > 0;
             $item->last_period = $now->toDateString();
             $item->last_run = $now->utc();
-            $item->latest = $summary + ['notified' => $notify];
+            $readers = $notify ? MamWatch::readers($options, false, true) : [];
+            $item->latest = $summary + ['notified' => $notify, 'delivered' => array_keys($readers)];
             $item->save();
             if ($notify) {
-                $owner->notify(new MarketNotification('mam.digest', 'Mầm · '.($options['mode'] === 'alerts' ? 'Có việc cần chú ý' : 'Bản tin mới'),
-                    'Mở báo cáo trong CRM để xem chi tiết.', ['schedule_id' => $item->id]));
+                foreach ([$owner, ...$readers] as $reader) {
+                    $reader->notify(new MarketNotification('mam.digest', 'Mầm · '.($options['mode'] === 'alerts' ? 'Có việc cần chú ý' : 'Bản tin mới'),
+                        'Mở báo cáo trong CRM để xem chi tiết.', ['schedule_id' => $item->id]));
+                }
             }
 
             return $notify;

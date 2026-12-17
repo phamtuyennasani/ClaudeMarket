@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Responses\MamStream;
 use App\Models\BusinessMemory;
+use App\Models\User;
 use App\Services\Crm\Analytics\MamWorkbook;
 use App\Services\Crm\Analytics\ReportPresentation;
 use App\Services\Crm\AssistantActions;
@@ -22,6 +23,7 @@ use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\AssistantTools;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\MamUsage;
+use App\Services\Crm\MamWatch;
 use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\ReportAssistant;
 use App\Services\ProductImage;
@@ -103,6 +105,11 @@ final class ReportAssistantController extends CrmController
 
     public function schedules(Request $request): JsonResponse
     {
+        if ($request->filled('shared') && ! $this->user($request)->isOwner()) {
+            $id = $request->integer('shared');
+
+            return $this->result(AssistantReadSession::run($this->user($request), ['shared_digest'], static fn (User $actor) => MamWatch::shared($actor, $id)));
+        }
         $dashboard = AssistantReadSession::run($this->user($request), ['schedules'], AssistantSchedule::dashboard(...));
 
         // Đọc cache bên ngoài giao dịch chỉ đọc vì cache DB có thể dọn khóa hết hạn.

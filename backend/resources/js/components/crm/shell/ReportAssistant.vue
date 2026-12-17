@@ -536,7 +536,12 @@ watch(
         const key = new URL(url, 'https://crm.invalid').searchParams.get(
             'mam_schedule',
         );
-        if (!key || !/^\d+$/.test(key) || !canSchedule.value) return;
+        if (
+            !key ||
+            !/^\d+$/.test(key) ||
+            !page.props.auth.features.mam_schedules
+        )
+            return;
         await nextTick();
         open.value = true;
         await nextTick();
@@ -947,7 +952,7 @@ onBeforeUnmount(() => {
                         {{ assistantName
                         }}{{
                             page.props.auth.features.mam_v4
-                                ? ' 4.6'
+                                ? ' 4.7'
                                 : page.props.auth.features.mam_v3
                                   ? ' 3.0'
                                   : ''
@@ -2073,7 +2078,10 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
             </form>
-            <MamSchedules v-if="canSchedule" ref="schedules" />
+            <MamSchedules
+                v-if="page.props.auth.features.mam_schedules"
+                ref="schedules"
+            />
             <MamLibrary
                 v-if="page.props.auth.features.mam_knowledge"
                 ref="library"

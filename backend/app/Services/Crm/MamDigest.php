@@ -52,6 +52,18 @@ final class MamDigest
                     $lines[] = 'Chưa đủ hai kỳ đã chốt có doanh thu kỳ gốc để so sánh.';
                 }
             }
+            if ($has('sales') && ($options['history'] ?? false)) {
+                if ($open || $shifts->pluck('work_date')->unique()->count() !== $days) {
+                    $lines[] = 'Kỳ này chưa đủ ngày đã chốt để kiểm tra bất thường.';
+                } else {
+                    [$context,$signals] = MamWatch::compare($user, $options, $stats, $from, $to);
+                    array_push($lines, ...$context);
+                    array_push($alerts, ...$signals);
+                    if ($signals) {
+                        $lines[] = 'Gợi ý · Hãy đối chiếu theo vựa, hàng trả và sản phẩm bán chạy trước khi điều chỉnh nhập hàng.';
+                    }
+                }
+            }
             if ($has('expenses')) {
                 $cost = (int) $stats['expenses_total'];
                 $lines[] = 'Chi trong ca '.$money($cost).' · Thực thu sau chi '.$money((int) $stats['net_collected']).'.';
@@ -102,6 +114,14 @@ final class MamDigest
             }
         }
         $filters = array_filter(['stall_id' => $id]);
+        if ($alerts && ! array_filter($lines, static fn ($s) => str_starts_with($s, 'Gợi ý'))) {
+            $lines[] = 'Gợi ý · '.match (true) {
+                $has('receipts') && ($short || $prices) => 'Đối chiếu phiếu thiếu và giá báo với vựa.',
+                $has('shifts') && $due => 'Kiểm tra tồn và tiền bàn giao trước khi chốt ca.',
+                $has('debts') && ($high || $reversed) => 'Đối chiếu sổ nợ và các lần thu trước khi nhắc khách.',
+                default => 'Kiểm tra chi phí theo ca và các đơn trả hàng.',
+            };
+        }
         $source = match (true) {
             $has('sales') || $has('expenses') => route('crm.reports.stall-revenue', $filters + ['from' => $from->toDateString(), 'to' => $to->toDateString()], false),
             $has('debts') => route('crm.customers.index', $filters + ['owing' => 1, 'include_inactive' => 1], false),
