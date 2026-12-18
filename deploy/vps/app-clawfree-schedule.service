@@ -1,0 +1,19 @@
+# Chạy lịch của CRM (routes/console.php) trên VPS. VPS không cài cron nên dùng timer systemd.
+# Cài: chép tệp này và app-clawfree-schedule.timer vào /etc/systemd/system, rồi
+#   systemctl daemon-reload && systemctl enable --now app-clawfree-schedule.timer
+# Xem nhật ký: journalctl -u app-clawfree-schedule.service -n 50
+[Unit]
+Description=Clawfree CRM - Laravel scheduled tasks (schedule:run)
+After=network-online.target mariadb.service
+# Đang triển khai (bảo trì) thì bỏ lượt này, lượt phút sau chạy tiếp.
+ConditionPathExists=!/var/www/app.clawfree.io.vn/storage/framework/down
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/app.clawfree.io.vn
+# Nếu sau này cài cron thì /etc/cron.d/app-clawfree chạy lịch; khi đó unit này tự nghỉ để khỏi chạy trùng.
+ExecCondition=/bin/sh -c '! /usr/bin/systemctl is-active --quiet cron.service crond.service'
+ExecStart=/usr/bin/php artisan schedule:run --no-interaction
+NoNewPrivileges=true

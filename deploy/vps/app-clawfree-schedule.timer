@@ -1,0 +1,11 @@
+[Unit]
+Description=Clawfree CRM - run Laravel scheduled tasks each minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=false
+Unit=app-clawfree-schedule.service
+
+[Install]
+WantedBy=timers.target
