@@ -37,7 +37,7 @@ final class CheckMam extends Command
     public function handle(ReportAiSettings $settings, OpenAiToolClient $client): int
     {
         if (! config('market.report_assistant') || ! config('market.mam_v2')) {
-            $this->error('Mầm hoặc phân tích dữ liệu đang tắt. Kiểm tra MARKET_REPORT_ASSISTANT, MARKET_MAM_V2 và dựng lại config:cache.');
+            $this->error('Mầm hoặc phân tích dữ liệu đang tắt. Kiểm tra MARKET_CHATBOT, MARKET_MAM_V2 và dựng lại config:cache.');
 
             return self::FAILURE;
         }

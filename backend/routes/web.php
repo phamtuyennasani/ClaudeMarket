@@ -113,25 +113,28 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::prefix('reports')->name('reports.')->middleware('throttle:heavy')->group(function () {
         Route::get('/hub-profit', [ReportController::class, 'hubProfit'])->middleware('crm.can:reports_hub')->name('hub-profit');
         Route::middleware('crm.can:reports_stall')->group(function () {
-            Route::post('/ask', ReportAssistantController::class)->name('ask');
-            Route::get('/assistant/control', [ReportAssistantController::class, 'control'])->name('assistant.control');
-            Route::post('/assistant/rate', [ReportAssistantController::class, 'rate'])->name('assistant.rate');
-            Route::post('/assistant/reject', [ReportAssistantController::class, 'reject'])->name('assistant.reject');
-            Route::get('/assistant/schedules', [ReportAssistantController::class, 'schedules'])->name('assistant.schedules');
-            Route::get('/assistant/library', [ReportAssistantController::class, 'library'])->name('assistant.library');
-            Route::post('/assistant/excel', [ReportAssistantController::class, 'excel'])->name('assistant.excel');
-            Route::get('/assistant/history', [ReportAssistantController::class, 'history'])->name('assistant.history');
-            Route::get('/assistant/history/{id}', [ReportAssistantController::class, 'reopen'])->whereUuid('id')->name('assistant.reopen');
-            Route::get('/assistant/options', [ReportAssistantController::class, 'options'])->name('assistant.options');
-            Route::get('/assistant/menu', [ReportAssistantController::class, 'menu'])->name('assistant.menu');
-            Route::get('/assistant/memories', [ReportAssistantController::class, 'memories'])->name('assistant.memories');
-            Route::get('/assistant/business-memories', [ReportAssistantController::class, 'businessMemories'])->name('assistant.business-memories');
-            Route::post('/assistant/business-memories/run', [ReportAssistantController::class, 'savedReport'])->name('assistant.saved-report');
-            Route::post('/assistant/forget', [ReportAssistantController::class, 'forget'])->name('assistant.forget');
-            Route::post('/assistant/lookup', [ReportAssistantController::class, 'lookup'])->name('assistant.lookup');
-            Route::post('/assistant/form', [ReportAssistantController::class, 'form'])->name('assistant.form');
-            Route::post('/assistant/review', [ReportAssistantController::class, 'review'])->name('assistant.review');
-            Route::post('/assistant/confirm', [ReportAssistantController::class, 'confirm'])->middleware('throttle:10,1')->name('assistant.confirm');
+            // Chatbot Mầm: tắt bằng MARKET_CHATBOT=false thì mọi đường dẫn dưới đây trả 404 (config/market.php).
+            Route::middleware('crm.chatbot')->group(function () {
+                Route::post('/ask', ReportAssistantController::class)->name('ask');
+                Route::get('/assistant/control', [ReportAssistantController::class, 'control'])->name('assistant.control');
+                Route::post('/assistant/rate', [ReportAssistantController::class, 'rate'])->name('assistant.rate');
+                Route::post('/assistant/reject', [ReportAssistantController::class, 'reject'])->name('assistant.reject');
+                Route::get('/assistant/schedules', [ReportAssistantController::class, 'schedules'])->name('assistant.schedules');
+                Route::get('/assistant/library', [ReportAssistantController::class, 'library'])->name('assistant.library');
+                Route::post('/assistant/excel', [ReportAssistantController::class, 'excel'])->name('assistant.excel');
+                Route::get('/assistant/history', [ReportAssistantController::class, 'history'])->name('assistant.history');
+                Route::get('/assistant/history/{id}', [ReportAssistantController::class, 'reopen'])->whereUuid('id')->name('assistant.reopen');
+                Route::get('/assistant/options', [ReportAssistantController::class, 'options'])->name('assistant.options');
+                Route::get('/assistant/menu', [ReportAssistantController::class, 'menu'])->name('assistant.menu');
+                Route::get('/assistant/memories', [ReportAssistantController::class, 'memories'])->name('assistant.memories');
+                Route::get('/assistant/business-memories', [ReportAssistantController::class, 'businessMemories'])->name('assistant.business-memories');
+                Route::post('/assistant/business-memories/run', [ReportAssistantController::class, 'savedReport'])->name('assistant.saved-report');
+                Route::post('/assistant/forget', [ReportAssistantController::class, 'forget'])->name('assistant.forget');
+                Route::post('/assistant/lookup', [ReportAssistantController::class, 'lookup'])->name('assistant.lookup');
+                Route::post('/assistant/form', [ReportAssistantController::class, 'form'])->name('assistant.form');
+                Route::post('/assistant/review', [ReportAssistantController::class, 'review'])->name('assistant.review');
+                Route::post('/assistant/confirm', [ReportAssistantController::class, 'confirm'])->middleware('throttle:10,1')->name('assistant.confirm');
+            });
             Route::get('/stall-revenue', [ReportController::class, 'stallRevenue'])->name('stall-revenue');
             Route::get('/lot-profit', [ReportController::class, 'lotProfit'])->name('lot-profit');
             Route::get('/shrinkage', [ReportController::class, 'shrinkage'])->name('shrinkage');

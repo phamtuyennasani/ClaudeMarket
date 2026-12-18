@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\DomainException;
+use App\Http\Middleware\EnsureChatbotEnabled;
 use App\Http\Middleware\EnsureCrmAccess;
 use App\Http\Middleware\EnsureCrmUser;
 use App\Http\Middleware\EnsureWholesaleStaffEnabled;
@@ -64,6 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'crm' => EnsureCrmUser::class,
             'crm.can' => EnsureCrmAccess::class,
             'crm.staff' => EnsureWholesaleStaffEnabled::class,
+            'crm.chatbot' => EnsureChatbotEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

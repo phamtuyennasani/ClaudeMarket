@@ -51,6 +51,11 @@ final class BuildMamCards extends Command
 
             return self::SUCCESS;
         }
+        if (! config('market.report_assistant')) {
+            $this->warn('Chatbot Mầm đang tắt (MARKET_CHATBOT=false) nên không tính lại thẻ.');
+
+            return self::SUCCESS;
+        }
         if (! config('market.mam_cards')) {
             $this->warn('Thẻ hiểu biết đang tắt (MARKET_MAM_CARDS=false).');
 

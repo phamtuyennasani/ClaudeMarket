@@ -15,7 +15,7 @@ final class RestoreMam extends Command
     public function handle(ReportAiSettings $settings): int
     {
         if (! config('market.report_assistant') || ! config('market.mam_v2')) {
-            $this->error('Bật MARKET_REPORT_ASSISTANT và MARKET_MAM_V2, sau đó dựng lại config:cache.');
+            $this->error('Bật MARKET_CHATBOT và MARKET_MAM_V2, sau đó dựng lại config:cache.');
 
             return self::FAILURE;
         }

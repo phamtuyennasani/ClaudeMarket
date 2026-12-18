@@ -27,8 +27,11 @@ return [
     // tài khoản và bảng quyền cũ vẫn giữ nguyên.
     'wholesale_staff' => (bool) env('MARKET_WHOLESALE_STAFF', false),
 
-    // Mầm 2.0 dùng chung công tắc trợ lý, có thể tắt riêng phần phân tích.
-    'report_assistant' => (bool) env('MARKET_REPORT_ASSISTANT', env('APP_ENV') === 'local'),
+    // Công tắc chung của chatbot Mầm. Tắt thì nút Mầm biến mất khỏi CRM, mọi đường dẫn của Mầm trả 404, mục
+    // Trợ lý AI ở Cài đặt ẩn, lịch báo cáo và thẻ hiểu biết thôi chạy; dữ liệu đã có vẫn giữ nguyên. Các
+    // công tắc MARKET_MAM_* bên dưới chỉ có tác dụng khi công tắc này bật. Tên cũ MARKET_REPORT_ASSISTANT
+    // vẫn được đọc khi chưa đặt MARKET_CHATBOT. Không đặt cả hai thì chỉ bật ở máy phát triển (APP_ENV=local).
+    'report_assistant' => (bool) env('MARKET_CHATBOT', env('MARKET_REPORT_ASSISTANT', env('APP_ENV') === 'local')),
     'mam_v2' => (bool) env('MARKET_MAM_V2', true),
     'mam_v4' => (bool) env('MARKET_MAM_V4', true),
     'mam_schedules' => (bool) env('MARKET_MAM_SCHEDULES', true),
