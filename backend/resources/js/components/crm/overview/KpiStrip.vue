@@ -2,15 +2,21 @@
 import type { Kpi } from '@/lib/overview';
 
 // Hàng ô chỉ số của các trang Tổng quan: số của kỳ, ô màu so với kỳ trước, dòng phụ, đường nhỏ theo ngày.
+// Sáu ô mà hàng không đủ rộng cho cả sáu thì chia hai hàng ba ô, không để một ô lẻ nằm riêng một hàng.
 defineProps<{ kpis: Kpi[] }>();
 </script>
 
 <template>
-    <div v-if="kpis.length > 0" class="crm-stats">
+    <div v-if="kpis.length > 0" class="crm-stats @container">
         <div
             v-for="kpi in kpis"
             :key="kpi.key"
-            class="flex min-w-0 flex-[1_1_200px] flex-col gap-2.5 bg-card p-4"
+            class="flex flex-col gap-2.5 bg-card p-4"
+            :class="
+                kpis.length === 6
+                    ? 'min-w-[200px] flex-[1_1_30%] @min-[1205px]:min-w-0 @min-[1205px]:flex-[1_1_200px]'
+                    : 'min-w-0 flex-[1_1_200px]'
+            "
         >
             <div class="flex items-center gap-2.5">
                 <span

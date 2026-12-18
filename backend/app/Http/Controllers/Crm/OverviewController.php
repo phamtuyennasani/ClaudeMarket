@@ -26,8 +26,9 @@ use Inertia\Response;
  * trước dài bằng kỳ này.
  *
  * - Tổng quan thương lái: lợi nhuận thương lái (theo ngày vựa nhận hàng), chi phí phát sinh của phiếu nhập (theo ngày
- *   phiếu) và phiếu nhập. Mở được khi có quyền xem Lợi nhuận thương lái hoặc Phiếu nhập; khối không có quyền là null.
- *   Chi phí phát sinh đi cùng khối lợi nhuận vì cùng cần quyền giá vốn.
+ *   phiếu), tổng chi từ phiếu chi (theo ngày tạo phiếu) và phiếu nhập. Mở được khi có quyền xem Lợi nhuận thương lái
+ *   hoặc Phiếu nhập; khối không có quyền là null. Chi phí phát sinh đi cùng khối lợi nhuận vì cùng cần quyền giá vốn;
+ *   tổng chi theo quyền Phiếu chi.
  * - Tổng quan NCC: tiền hàng nhập theo giá vốn, đã trả và còn nợ từng nhà cung cấp. Cần quyền Công nợ nhà cung cấp
  *   (kiểm ở route), vốn chỉ có khi được xem giá vốn. Lọc theo một nhà cung cấp thay cho lọc vựa; vẫn chỉ tính các vựa
  *   trong phạm vi người xem.
@@ -58,6 +59,7 @@ class OverviewController extends CrmController
             'filters' => $this->overviewFilters($from, $to, $prevFrom, $prevTo, $stallId),
             'hub' => $canHub ? $this->hubProfit($user, $from, $to, $prevFrom, $prevTo, $stallId) : null,
             'expenses' => $canHub ? $this->receiptExpenses($user, $from, $to, $prevFrom, $prevTo, $stallId) : null,
+            'vouchers' => CrmAccess::canView($user, 'expenses') ? $this->expenseVouchers($from, $to, $prevFrom, $prevTo) : null,
             'receipts' => $canReceipts ? $this->receiptCounts($user, $from, $to, $stallId) : null,
         ]);
     }
@@ -196,6 +198,35 @@ class OverviewController extends CrmController
             'count' => $rows->count(),
             'receipts_count' => $rows->pluck('receipt_id')->unique()->count(),
             'by_kind' => $byKind,
+            'by_day' => array_map(fn (string $date, int $amount): array => ['date' => $date, 'amount' => $amount], array_keys($byDay), $byDay),
+        ];
+    }
+
+    /**
+     * Tổng chi trong kỳ, lấy từ phiếu chi (mục Công nợ) theo ngày tạo phiếu. Phiếu chi là khoản chung của thương lái,
+     * không thuộc vựa nào, nên không đổi theo ô lọc vựa.
+     *
+     * @return array{total: int, previous_total: int, count: int, by_day: array<int, array{date: string, amount: int}>}
+     */
+    private function expenseVouchers(CarbonImmutable $from, CarbonImmutable $to, CarbonImmutable $prevFrom, CarbonImmutable $prevTo): array
+    {
+        $between = fn (CarbonImmutable $a, CarbonImmutable $b): Builder => DB::table('expense_vouchers')
+            ->where('created_at', '>=', $a->startOfDay()->utc())
+            ->where('created_at', '<', $b->startOfDay()->addDay()->utc());
+
+        $rows = $between($from, $to)->get(['amount', 'created_at']);
+
+        $byDay = [];
+        foreach ($rows as $row) {
+            $date = MarketTime::local(CarbonImmutable::parse((string) $row->created_at, 'UTC'))->toDateString();
+            $byDay[$date] = ($byDay[$date] ?? 0) + (int) $row->amount;
+        }
+        ksort($byDay);
+
+        return [
+            'total' => (int) $rows->sum('amount'),
+            'previous_total' => (int) $between($prevFrom, $prevTo)->sum('amount'),
+            'count' => $rows->count(),
             'by_day' => array_map(fn (string $date, int $amount): array => ['date' => $date, 'amount' => $amount], array_keys($byDay), $byDay),
         ];
     }

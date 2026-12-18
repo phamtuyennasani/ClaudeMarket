@@ -30,6 +30,7 @@ class ClearBusinessData extends Command
         'bank_transfers', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
         'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lots',
         'receipt_line_media', 'receipt_expenses', 'supplier_payments', 'receipt_lines', 'receipts',
+        'expense_voucher_images', 'expense_vouchers', 'expense_kinds',
         'customers', 'shifts', 'assistant_receipt_memories', 'assistant_business_memories', 'mam_conversations', 'mam_documents', 'mam_schedules', 'mam_usage', 'mam_decisions', 'mam_misses', 'mam_cards', 'mam_aliases', 'mam_examples', 'mam_vectors', 'product_packagings', 'products', 'suppliers',
         'notifications', 'announcements', 'market_notification_dispatches', 'activity_logs', 'idempotency_keys',
     ];
@@ -124,6 +125,7 @@ class ClearBusinessData extends Command
             ['Lịch sử trò chuyện với Mầm', DB::table('mam_conversations')->count(), ''],
             ['Trí nhớ nghiệp vụ của Mầm', DB::table('assistant_business_memories')->count(), ''],
             ['Phiếu nhập', DB::table('receipts')->count(), $this->latest('receipts')],
+            ['Phiếu chi', DB::table('expense_vouchers')->count(), $this->latest('expense_vouchers')],
             ['Ca bán', DB::table('shifts')->count(), $this->latest('shifts')],
             ['Đơn bán', DB::table('sales')->count(), $this->latest('sales')],
             ['Khách hàng', DB::table('customers')->count(), $this->names(DB::table('customers')->orderBy('id')->pluck('name'))],
@@ -165,6 +167,7 @@ class ClearBusinessData extends Command
     private function media(): array
     {
         return DB::table('receipt_line_media')->get(['disk', 'path'])
+            ->concat(DB::table('expense_voucher_images')->get(['disk', 'path']))
             ->concat(DB::table('products')->whereNotNull('image_path')->get(['image_disk as disk', 'image_path as path']))
             ->concat(DB::table('customers')->whereNotNull('image_path')->get(['image_disk as disk', 'image_path as path']))
             ->map(fn (object $m): array => ['disk' => (string) $m->disk, 'path' => (string) $m->path])

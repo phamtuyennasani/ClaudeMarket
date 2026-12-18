@@ -8,6 +8,7 @@ use App\Http\Controllers\Crm\Catalog\StallStaffController;
 use App\Http\Controllers\Crm\Catalog\SupplierController;
 use App\Http\Controllers\Crm\CustomerController;
 use App\Http\Controllers\Crm\DashboardController;
+use App\Http\Controllers\Crm\ExpenseVoucherController;
 use App\Http\Controllers\Crm\OverviewController;
 use App\Http\Controllers\Crm\PayableController;
 use App\Http\Controllers\Crm\ReceiptController;
@@ -107,6 +108,17 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/payables', [PayableController::class, 'index'])->name('payables.index');
         Route::post('/payables/pay', [PayableController::class, 'pay'])->middleware('crm.can:payables,act')->name('payables.pay');
         Route::post('/payables/{payment}/unmark', [PayableController::class, 'unmark'])->middleware('crm.can:payables,act')->name('payables.unmark');
+    });
+    // Phiếu chi: các khoản thương lái đã chi. Sửa kèm ảnh gửi bằng POST có _method=put như ảnh sản phẩm.
+    Route::middleware('crm.can:expenses')->group(function () {
+        Route::get('/expenses', [ExpenseVoucherController::class, 'index'])->name('expenses.index');
+        Route::get('/expense-images/{image}', [ExpenseVoucherController::class, 'image'])->whereNumber('image')->name('expense-images.show');
+        Route::middleware('crm.can:expenses,act')->group(function () {
+            Route::post('/expenses', [ExpenseVoucherController::class, 'store'])->name('expenses.store');
+            Route::post('/expense-kinds', [ExpenseVoucherController::class, 'storeKind'])->name('expense-kinds.store');
+            Route::put('/expenses/{voucher}', [ExpenseVoucherController::class, 'update'])->whereNumber('voucher')->name('expenses.update');
+            Route::delete('/expenses/{voucher}', [ExpenseVoucherController::class, 'destroy'])->whereNumber('voucher')->name('expenses.destroy');
+        });
     });
 
     // Báo cáo. Mỗi trang quét nhiều bảng nên có giới hạn riêng, chặt hơn mức chung của CRM.

@@ -733,6 +733,42 @@ export const PAGE_TOURS: Record<string, PageTour> = {
         ],
     },
 
+    'crm/expenses/Index': {
+        title: 'Phiếu chi',
+        steps: [
+            {
+                element: ACTIONS,
+                title: 'Tạo phiếu chi',
+                side: 'bottom',
+                align: 'end',
+                body:
+                    'Mỗi phiếu là một khoản đã chi. Mã chi tự sinh, ngày tạo là lúc lưu phiếu. Chọn <b>loại chi</b> có sẵn ' +
+                    'hoặc bấm <b>Thêm</b> để thêm loại mới, nhập số tiền, ghi chú và kèm một ảnh chứng từ nếu có.',
+            },
+            {
+                element: STATS,
+                title: 'Tổng chi',
+                side: 'bottom',
+                body: 'Tổng tiền của các phiếu đang lọc, cùng số đã chi hôm nay và trong tháng này.',
+            },
+            {
+                element: FILTERS,
+                title: 'Tìm và lọc',
+                side: 'bottom',
+                align: 'start',
+                body: 'Tìm theo mã chi, loại chi hoặc ghi chú (gõ không dấu cũng được), lọc theo loại chi và khoảng ngày tạo.',
+            },
+            {
+                element: TABLE,
+                title: 'Các phiếu đã tạo',
+                side: 'top',
+                body:
+                    'Bấm ảnh ở cột <b>Chứng từ</b> để xem lớn. Phiếu ghi sai thì <b>Sửa</b> hoặc <b>Xóa</b>, mọi thay đổi ' +
+                    'đều có trong Nhật ký.',
+            },
+        ],
+    },
+
     'crm/reports/HubProfit': {
         title: 'Lợi nhuận thương lái',
         steps: [

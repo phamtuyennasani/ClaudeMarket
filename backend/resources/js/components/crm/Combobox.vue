@@ -35,6 +35,13 @@ const props = withDefaults(
         clearable?: boolean;
         /** Bề rộng bảng chọn, tính bằng px. */
         panelWidth?: number;
+        /**
+         * Cho thêm mục mới: gõ chữ chưa có trong danh sách thì cuối bảng có dòng "Thêm …", chọn dòng đó phát
+         * sự kiện `create` kèm chữ vừa gõ. Nơi dùng tự thêm mục vào danh sách và đặt làm giá trị đang chọn.
+         */
+        creatable?: boolean;
+        /** Chữ đứng trước tên mục mới ở dòng thêm, ví dụ "Thêm loại chi". */
+        createLabel?: string;
     }>(),
     {
         id: undefined,
@@ -44,6 +51,8 @@ const props = withDefaults(
         disabled: false,
         clearable: false,
         panelWidth: 280,
+        creatable: false,
+        createLabel: 'Thêm',
     },
 );
 
@@ -51,6 +60,8 @@ const emit = defineEmits<{
     'update:modelValue': [value: T | null];
     /** Đã chọn xong, để biểu mẫu chuyển sang ô kế tiếp. */
     picked: [];
+    /** Chọn dòng thêm mục mới (chỉ khi bật `creatable`): tên đã bỏ khoảng trắng thừa. */
+    create: [name: string];
 }>();
 
 const root = ref<HTMLElement | null>(null);
@@ -68,7 +79,12 @@ const selected = computed(
     () => props.options.find((o) => o.id === props.modelValue) ?? null,
 );
 
-type Row = ComboOption<T> | { id: null; name: string; hint?: string };
+type Row =
+    | ComboOption<T>
+    | { id: null; name: string; hint?: string; create?: boolean };
+
+/** Chữ đang gõ, bỏ khoảng trắng thừa: tên của mục sẽ thêm. */
+const draft = computed(() => term.value.trim().replace(/\s+/g, ' '));
 
 const rows = computed<Row[]>(() => {
     const needle = fold(term.value);
@@ -81,8 +97,20 @@ const rows = computed<Row[]>(() => {
                   ).includes(needle),
               );
 
-    return props.clearable && needle === ''
-        ? [{ id: null, name: props.placeholder }, ...found]
+    if (props.clearable && needle === '') {
+        return [{ id: null, name: props.placeholder }, ...found];
+    }
+
+    // Chữ đang gõ chưa trùng tên mục nào (không phân biệt hoa thường) thì cho thêm thành mục mới.
+    const fresh =
+        props.creatable &&
+        draft.value !== '' &&
+        !props.options.some(
+            (o) => o.name.toLowerCase() === draft.value.toLowerCase(),
+        );
+
+    return fresh
+        ? [...found, { id: null, name: draft.value, create: true }]
         : found;
 });
 
@@ -188,6 +216,14 @@ function pick(row: Row | undefined) {
         return;
     }
 
+    if ('create' in row && row.create) {
+        emit('create', row.name);
+        close(true);
+        emit('picked');
+
+        return;
+    }
+
     emit('update:modelValue', row.id);
     close(true);
 
@@ -289,23 +325,40 @@ defineExpose({ focus: () => trigger.value?.focus() });
                     v-if="rows.length === 0"
                     class="px-3 py-2 text-[13px] text-ink-3"
                 >
-                    Không có mục nào khớp.
+                    {{
+                        creatable
+                            ? 'Chưa có mục nào. Gõ tên để thêm mục mới.'
+                            : 'Không có mục nào khớp.'
+                    }}
                 </div>
                 <button
                     v-for="(row, index) in rows"
-                    :key="row.id ?? '__all__'"
+                    :key="
+                        'create' in row && row.create
+                            ? '__create__'
+                            : (row.id ?? '__all__')
+                    "
                     type="button"
                     tabindex="-1"
                     role="option"
                     :data-index="index"
-                    :aria-selected="row.id === (modelValue ?? null)"
+                    :aria-selected="
+                        !('create' in row && row.create) &&
+                        row.id === (modelValue ?? null)
+                    "
                     :disabled="'disabled' in row && row.disabled"
                     class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50"
                     :class="index === cursor ? 'bg-brand-soft' : ''"
                     @mouseenter="cursor = index"
                     @mousedown.prevent="pick(row)"
                 >
-                    <span class="min-w-0 truncate">{{ row.name }}</span>
+                    <span
+                        v-if="'create' in row && row.create"
+                        class="min-w-0 truncate font-medium text-brand-strong"
+                    >
+                        {{ createLabel }} “{{ row.name }}”
+                    </span>
+                    <span v-else class="min-w-0 truncate">{{ row.name }}</span>
                     <span
                         v-if="row.hint"
                         class="flex-none text-[13px] text-ink-3"

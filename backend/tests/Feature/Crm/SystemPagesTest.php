@@ -368,7 +368,8 @@ class SystemPagesTest extends CrmWebTestCase
             ->where('can_view_cost', true)
             ->where('stall_scope', 'all')
             ->where('stall_ids', [])
-            ->has('features', 15)
+            ->where('levels.expenses', 2)
+            ->has('features', 16)
             ->where('features.0.key', 'receipts')
             ->has('templates', 3)
             ->has('stalls', 2));

@@ -32,6 +32,7 @@ final class CrmAccess
         'shifts' => ['group' => 'Hoạt động của vựa', 'label' => 'Ca và chốt ca', 'desc' => 'Chốt ca thay vựa, nhập hao hụt', 'max' => 2],
         'customers' => ['group' => 'Công nợ', 'label' => 'Khách của vựa', 'desc' => 'Tạo và sửa khách sỉ thay vựa', 'max' => 2],
         'payables' => ['group' => 'Công nợ', 'label' => 'Nhà cung cấp', 'desc' => 'Đánh dấu và bỏ đánh dấu đã trả', 'max' => 2, 'cost' => true],
+        'expenses' => ['group' => 'Công nợ', 'label' => 'Phiếu chi', 'desc' => 'Tạo, sửa, xóa phiếu chi và ảnh chứng từ', 'max' => 2, 'cost' => true],
         'reports_stall' => ['group' => 'Báo cáo', 'label' => 'Doanh thu vựa, lợi nhuận theo lô, hao hụt', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1],
         'reports_hub' => ['group' => 'Báo cáo', 'label' => 'Lợi nhuận thương lái', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1, 'cost' => true],
         'cat_stalls' => ['group' => 'Danh mục', 'label' => 'Vựa', 'desc' => 'Thêm, sửa, ngừng vựa', 'max' => 2],
@@ -53,7 +54,7 @@ final class CrmAccess
             'reports_stall' => 1, 'cat_products' => 1, 'cat_suppliers' => 1,
         ]],
         'accountant' => ['label' => 'Kế toán', 'cost' => true, 'levels' => [
-            'receipts' => 2, 'payables' => 2, 'customers' => 2, 'stock' => 1, 'adjustments' => 1, 'sales' => 1,
+            'receipts' => 2, 'payables' => 2, 'expenses' => 2, 'customers' => 2, 'stock' => 1, 'adjustments' => 1, 'sales' => 1,
             'shifts' => 1, 'reports_stall' => 1, 'reports_hub' => 1, 'cat_suppliers' => 1, 'activity' => 1,
         ]],
         'viewer' => ['label' => 'Chỉ xem', 'cost' => false, 'levels' => [

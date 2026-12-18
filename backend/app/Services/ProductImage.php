@@ -34,9 +34,12 @@ final class ProductImage
      * Đọc và thu nhỏ ảnh tải lên, trả về nội dung tệp sẽ lưu. Gọi trước khi mở giao dịch để ảnh hỏng
      * bị báo lỗi mà chưa ghi gì.
      *
+     * Ảnh loại khác (ảnh chứng từ của phiếu chi) dùng lại hàm này với cạnh dài riêng ($maxSide) và tên ô
+     * báo lỗi riêng ($field).
+     *
      * @return array{bytes: string, ext: string, name: string, width: int|null, height: int|null}
      */
-    public static function prepare(UploadedFile $file): array
+    public static function prepare(UploadedFile $file, int $maxSide = self::MAX_SIDE, string $field = 'image'): array
     {
         $raw = (string) file_get_contents((string) $file->getRealPath());
         // Tên tệp lúc chọn, hiện ở ngăn Sửa sản phẩm. Bỏ phần thư mục nếu trình duyệt gửi kèm.
@@ -59,18 +62,18 @@ final class ProductImage
         // Đọc kích thước ở phần đầu tệp trước, quá cỡ thì từ chối mà chưa giải nén.
         $size = @getimagesizefromstring($raw);
         if ($size !== false && ($size[0] > self::MAX_INPUT_SIDE || $size[1] > self::MAX_INPUT_SIDE || $size[0] * $size[1] > self::MAX_INPUT_PIXELS)) {
-            throw ValidationException::withMessages(['image' => 'Ảnh có kích thước quá lớn. Chọn ảnh nhỏ hơn 50 triệu điểm ảnh.']);
+            throw ValidationException::withMessages([$field => 'Ảnh có kích thước quá lớn. Chọn ảnh nhỏ hơn 50 triệu điểm ảnh.']);
         }
 
         $image = $size === false ? false : @imagecreatefromstring($raw);
         if ($image === false) {
-            throw ValidationException::withMessages(['image' => 'Không đọc được ảnh này. Chọn ảnh JPG, PNG hoặc WebP khác.']);
+            throw ValidationException::withMessages([$field => 'Không đọc được ảnh này. Chọn ảnh JPG, PNG hoặc WebP khác.']);
         }
 
         $image = self::upright($image, $file);
         $width = imagesx($image);
         $height = imagesy($image);
-        $scale = min(1, self::MAX_SIDE / max($width, $height));
+        $scale = min(1, $maxSide / max($width, $height));
 
         if ($scale < 1) {
             $scaled = imagescale($image, max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)), IMG_BICUBIC);

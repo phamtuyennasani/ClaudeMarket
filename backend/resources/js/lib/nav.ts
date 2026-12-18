@@ -1,5 +1,6 @@
 import {
     IconAlert,
+    IconBanknote,
     IconBell,
     IconBuilding,
     IconChart,
@@ -196,6 +197,16 @@ export const NAV: NavGroup[] = [
                 guide: 'Khoản phải trả nhà cung cấp theo từng phiếu. Đánh dấu đã trả khi chuyển tiền xong.',
                 feature: 'payables',
                 keywords: 'cong no ncc phai tra',
+            },
+            {
+                title: 'Phiếu chi',
+                href: '/expenses',
+                shortcut: 'z',
+                icon: IconBanknote,
+                hint: 'Công nợ · Các khoản thương lái đã chi',
+                guide: 'Ghi lại từng khoản đã chi: loại chi, số tiền, ghi chú và ảnh chứng từ. Tổng chi hiện ở Tổng quan thương lái.',
+                feature: 'expenses',
+                keywords: 'phieu chi chi tieu khoan chi tong chi chung tu',
             },
         ],
     },

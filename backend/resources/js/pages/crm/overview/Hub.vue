@@ -8,6 +8,7 @@ import { moneyShort, number } from '@/lib/format';
 import {
     IconAlert,
     IconBanknote,
+    IconCoins,
     IconTag,
     IconTrending,
     IconTruck,
@@ -76,6 +77,13 @@ const props = defineProps<{
         count: number;
         receipts_count: number;
         by_kind: { kind: string; amount: number; count: number }[];
+        by_day: { date: string; amount: number }[];
+    } | null;
+    /** Phiếu chi tạo trong kỳ; null khi người xem không có quyền ở mục Phiếu chi. */
+    vouchers: {
+        total: number;
+        previous_total: number;
+        count: number;
         by_day: { date: string; amount: number }[];
     } | null;
     receipts: {
@@ -181,6 +189,28 @@ const kpis = computed<Kpi[]>(() => {
                     ? `${number(expenses.count)} khoản của ${number(expenses.receipts_count)} phiếu`
                     : 'chưa ghi khoản nào',
             spark: spark(series(expenses.by_day, days.value, (d) => d.amount)),
+        });
+    }
+
+    // Tổng chi lấy từ phiếu chi (Công nợ, Phiếu chi) theo ngày tạo. Phiếu chi không gắn vựa nên lọc vựa không đổi số này.
+    const vouchers = props.vouchers;
+
+    if (vouchers) {
+        const scope = props.filters.stall_id ? ', tính chung mọi vựa' : '';
+
+        out.push({
+            key: 'vouchers',
+            label: 'Tổng chi',
+            icon: IconCoins,
+            box: 'bg-caution-bg text-caution-fg',
+            stroke: 'var(--color-caution-fg)',
+            value: moneyShort(vouchers.total),
+            ...change(vouchers.total, vouchers.previous_total),
+            sub:
+                vouchers.count > 0
+                    ? `${number(vouchers.count)} phiếu chi${scope}`
+                    : 'chưa có phiếu chi nào',
+            spark: spark(series(vouchers.by_day, days.value, (d) => d.amount)),
         });
     }
 
