@@ -146,6 +146,34 @@ class ReceiptTest extends MarketTestCase
         );
     }
 
+    public function test_wholesaler_line_note_reaches_the_stall_and_stays_apart_from_the_stall_note(): void
+    {
+        $this->receipt->forceFill(['note' => 'Hàng về khoảng 21 giờ'])->save();
+        $this->receipt->lines()->where('product_id', $this->products['Cà tím']->id)->update(['note' => 'Hàng loại 1, để riêng cho khách quen']);
+
+        // Vựa thấy ghi chú của phiếu và ghi chú từng dòng ngay khi phiếu còn chờ nhận.
+        $this->getJson('/api/v1/receipts/'.$this->receipt->id)
+            ->assertOk()
+            ->assertJsonPath('data.note', 'Hàng về khoảng 21 giờ')
+            ->assertJsonPath('data.lines.0.note', null)
+            ->assertJsonPath('data.lines.1.note', 'Hàng loại 1, để riêng cho khách quen')
+            ->assertJsonPath('data.lines.1.stall_note', null);
+
+        $lines = $this->lines(['Su su' => [50, 95000], 'Cà tím' => [28, 340000], 'Bắp cải' => [400, 12000]]);
+        $lines[1]['note'] = 'Xe giao thiếu 2 thùng';
+
+        // Ghi chú nhận thiếu của vựa nằm ở trường riêng, ghi chú của thương lái còn nguyên.
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', ['lines' => $lines])
+            ->assertOk()
+            ->assertJsonPath('data.note', 'Hàng về khoảng 21 giờ')
+            ->assertJsonPath('data.lines.1.note', 'Hàng loại 1, để riêng cho khách quen')
+            ->assertJsonPath('data.lines.1.stall_note', 'Xe giao thiếu 2 thùng');
+
+        $line = $this->receipt->lines()->where('product_id', $this->products['Cà tím']->id)->firstOrFail();
+        $this->assertSame('Hàng loại 1, để riêng cho khách quen', $line->note);
+        $this->assertSame('Xe giao thiếu 2 thùng', $line->stall_note);
+    }
+
     public function test_every_line_must_be_checked_and_goods_that_did_not_arrive_make_no_lot(): void
     {
         $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', [

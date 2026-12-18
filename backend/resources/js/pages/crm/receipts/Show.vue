@@ -676,6 +676,17 @@ function nextRow(event: KeyboardEvent, row: number, field: PriceField) {
     });
 }
 
+/**
+ * Ghi chú của một dòng: thương lái ghi cho sản phẩm lúc tạo phiếu, vựa ghi lý do lúc nhận thiếu.
+ * Hai ghi chú lưu riêng nên có cái nào hiện cái đó, có cả hai thì hiện cả hai.
+ */
+function lineNotes(line: Line): { by: string; text: string }[] {
+    return [
+        { by: 'Thương lái', text: (line.note ?? '').trim() },
+        { by: 'Vựa', text: (line.stall_note ?? '').trim() },
+    ].filter((note) => note.text !== '');
+}
+
 function result(
     line: Line,
 ): { text: string; tone: 'ok' | 'warn' | 'danger' } | null {
@@ -1276,194 +1287,212 @@ function historyLine(row: ActivityRow): string {
                                     : 'Lợi nhuận'
                             }}
                         </th>
-                        <th v-if="show.note">
-                            {{
-                                status === 'short'
-                                    ? 'Ghi chú của vựa'
-                                    : 'Ghi chú'
-                            }}
-                        </th>
+                        <th v-if="show.note">Ghi chú</th>
                         <th v-if="show.media">Đính kèm</th>
                         <th v-if="show.remove" />
                     </tr>
                 </thead>
                 <tbody>
-                    <tr
+                    <template
                         v-for="(line, row) in receipt.lines"
                         :key="line.id"
-                        :data-row="row"
-                        class="focus-within:!bg-brand-tint"
-                        :class="{
-                            '!bg-warn-row':
-                                status === 'short' && (line.short_qty ?? 0) > 0,
-                        }"
-                        :title="
-                            show.note
-                                ? undefined
-                                : [line.note, line.stall_note]
-                                      .filter(Boolean)
-                                      .join(' · ') || undefined
-                        "
                     >
-                        <td>
-                            <span class="font-medium">
-                                {{ line.product_name }}
-                            </span>
-                            <template v-if="!show.pack">
-                                <br />
-                                <span class="text-[13px] text-ink-3">
-                                    {{ line.packaging.label }}
+                        <tr
+                            :data-row="row"
+                            class="focus-within:!bg-brand-tint"
+                            :class="{
+                                '!bg-warn-row':
+                                    status === 'short' &&
+                                    (line.short_qty ?? 0) > 0,
+                            }"
+                        >
+                            <td>
+                                <span class="font-medium">
+                                    {{ line.product_name }}
                                 </span>
-                            </template>
-                        </td>
-                        <td v-if="show.supplier">
-                            {{ line.supplier_name ?? '–' }}
-                        </td>
-                        <td v-if="show.pack">
-                            {{ cap(line.packaging.unit_name) }},
-                            {{ qty(line.packaging.base_qty, line.base_unit) }}
-                        </td>
-                        <td class="r">{{ qty(line.expected_qty) }}</td>
-                        <td v-if="show.received" class="r">
-                            <span
-                                v-if="line.received_qty === null"
-                                class="text-ink-3"
-                            >
-                                –
-                            </span>
-                            <template v-else>
+                                <template v-if="!show.pack">
+                                    <br />
+                                    <span class="text-[13px] text-ink-3">
+                                        {{ line.packaging.label }}
+                                    </span>
+                                </template>
+                            </td>
+                            <td v-if="show.supplier">
+                                {{ line.supplier_name ?? '–' }}
+                            </td>
+                            <td v-if="show.pack">
+                                {{ cap(line.packaging.unit_name) }},
+                                {{
+                                    qty(line.packaging.base_qty, line.base_unit)
+                                }}
+                            </td>
+                            <td class="r">{{ qty(line.expected_qty) }}</td>
+                            <td v-if="show.received" class="r">
                                 <span
+                                    v-if="line.received_qty === null"
+                                    class="text-ink-3"
+                                >
+                                    –
+                                </span>
+                                <template v-else>
+                                    <span
+                                        :class="{
+                                            'font-semibold': status === 'short',
+                                        }"
+                                    >
+                                        {{ qty(line.received_qty) }}
+                                    </span>
+                                    <div
+                                        v-if="
+                                            status !== 'short' &&
+                                            (line.short_qty ?? 0) > 0
+                                        "
+                                    >
+                                        <StatusBadge tone="warn">
+                                            Thiếu {{ qty(line.short_qty) }}
+                                        </StatusBadge>
+                                    </div>
+                                </template>
+                            </td>
+                            <td v-if="show.result">
+                                <StatusBadge
+                                    v-if="result(line)"
+                                    :tone="result(line)!.tone"
+                                    class="font-semibold"
+                                >
+                                    {{ result(line)!.text }}
+                                </StatusBadge>
+                            </td>
+                            <td
+                                v-for="col in priceCols"
+                                :key="col.key"
+                                class="r"
+                                :data-cell="col.key"
+                            >
+                                <template v-if="col.key === 'avg'">
+                                    <span
+                                        v-if="
+                                            line.lot?.avg_sale_price === null ||
+                                            line.lot?.avg_sale_price ===
+                                                undefined
+                                        "
+                                        class="text-ink-4"
+                                    >
+                                        Chưa bán
+                                    </span>
+                                    <template v-else>
+                                        {{ money(line.lot.avg_sale_price) }}
+                                    </template>
+                                </template>
+                                <label
+                                    v-else-if="canEdit(line, col.key)"
+                                    class="inline-flex items-center gap-1"
+                                    @keydown.enter="
+                                        nextRow($event, row, col.key)
+                                    "
+                                >
+                                    <MoneyInput
+                                        v-model="drafts[line.id][col.key]"
+                                        class="w-24"
+                                        compact
+                                        suffix=""
+                                        placeholder="Nhập giá"
+                                        :aria-label="`${col.label} ${line.product_name}`"
+                                        @commit="commit(line, col.key)"
+                                    />
+                                    đ
+                                </label>
+                                <template v-else>
+                                    <span
+                                        v-if="(line[col.key] ?? null) === null"
+                                        class="text-ink-4"
+                                    >
+                                        {{
+                                            status === 'cancelled' ||
+                                            line.received_qty === 0
+                                                ? '–'
+                                                : 'Chưa có'
+                                        }}
+                                    </span>
+                                    <template v-else>
+                                        {{ money(line[col.key]) }}
+                                    </template>
+                                </template>
+                            </td>
+                            <td v-if="show.profit" class="r">
+                                <template v-if="line.lot === null">–</template>
+                                <StatusBadge
+                                    v-else-if="
+                                        (line.lot.hub_profit ?? null) === null
+                                    "
+                                    tone="amber"
+                                >
+                                    Thiếu giá
+                                </StatusBadge>
+                                <span
+                                    v-else
                                     :class="{
-                                        'font-semibold': status === 'short',
+                                        'font-medium text-brand-strong':
+                                            status === 'completed',
                                     }"
                                 >
-                                    {{ qty(line.received_qty) }}
+                                    {{ money(line.lot.hub_profit) }}
                                 </span>
+                            </td>
+                            <td v-if="show.note" class="wrap max-w-64">
                                 <div
-                                    v-if="
-                                        status !== 'short' &&
-                                        (line.short_qty ?? 0) > 0
-                                    "
+                                    v-for="note in lineNotes(line)"
+                                    :key="note.by"
+                                    data-line-note
                                 >
-                                    <StatusBadge tone="warn">
-                                        Thiếu {{ qty(line.short_qty) }}
-                                    </StatusBadge>
+                                    <span class="text-ink-3"
+                                        >{{ note.by }}:</span
+                                    >
+                                    {{ note.text }}
                                 </div>
-                            </template>
-                        </td>
-                        <td v-if="show.result">
-                            <StatusBadge
-                                v-if="result(line)"
-                                :tone="result(line)!.tone"
-                                class="font-semibold"
-                            >
-                                {{ result(line)!.text }}
-                            </StatusBadge>
-                        </td>
-                        <td
-                            v-for="col in priceCols"
-                            :key="col.key"
-                            class="r"
-                            :data-cell="col.key"
+                            </td>
+                            <td v-if="show.media">
+                                <button
+                                    v-if="line.media.length > 0"
+                                    type="button"
+                                    class="crm-link"
+                                    @click="viewer = { line, index: 0 }"
+                                >
+                                    {{ mediaLabel(line) }}
+                                </button>
+                                <span v-else class="text-ink-3">–</span>
+                            </td>
+                            <td v-if="show.remove" class="r">
+                                <button
+                                    v-if="line.received_qty === 0"
+                                    type="button"
+                                    class="crm-btn crm-btn-danger-outline crm-btn-sm"
+                                    @click="deleteLine(line)"
+                                >
+                                    Xóa dòng
+                                </button>
+                            </td>
+                        </tr>
+                        <!-- Bảng đã nhận và đã hoàn tất không có cột Ghi chú: ghi chú của dòng nằm ở dòng phụ ngay bên dưới. -->
+                        <tr
+                            v-if="!show.note && lineNotes(line).length > 0"
+                            class="crm-table-sub"
                         >
-                            <template v-if="col.key === 'avg'">
+                            <td colspan="99">
                                 <span
-                                    v-if="
-                                        line.lot?.avg_sale_price === null ||
-                                        line.lot?.avg_sale_price === undefined
-                                    "
-                                    class="text-ink-4"
+                                    v-for="note in lineNotes(line)"
+                                    :key="note.by"
+                                    data-line-note
+                                    class="mr-5 inline-block"
                                 >
-                                    Chưa bán
+                                    <span class="text-ink-3">
+                                        {{ note.by }} ghi chú:
+                                    </span>
+                                    {{ note.text }}
                                 </span>
-                                <template v-else>
-                                    {{ money(line.lot.avg_sale_price) }}
-                                </template>
-                            </template>
-                            <label
-                                v-else-if="canEdit(line, col.key)"
-                                class="inline-flex items-center gap-1"
-                                @keydown.enter="nextRow($event, row, col.key)"
-                            >
-                                <MoneyInput
-                                    v-model="drafts[line.id][col.key]"
-                                    class="w-24"
-                                    compact
-                                    suffix=""
-                                    placeholder="Nhập giá"
-                                    :aria-label="`${col.label} ${line.product_name}`"
-                                    @commit="commit(line, col.key)"
-                                />
-                                đ
-                            </label>
-                            <template v-else>
-                                <span
-                                    v-if="(line[col.key] ?? null) === null"
-                                    class="text-ink-4"
-                                >
-                                    {{
-                                        status === 'cancelled' ||
-                                        line.received_qty === 0
-                                            ? '–'
-                                            : 'Chưa có'
-                                    }}
-                                </span>
-                                <template v-else>
-                                    {{ money(line[col.key]) }}
-                                </template>
-                            </template>
-                        </td>
-                        <td v-if="show.profit" class="r">
-                            <template v-if="line.lot === null">–</template>
-                            <StatusBadge
-                                v-else-if="
-                                    (line.lot.hub_profit ?? null) === null
-                                "
-                                tone="amber"
-                            >
-                                Thiếu giá
-                            </StatusBadge>
-                            <span
-                                v-else
-                                :class="{
-                                    'font-medium text-brand-strong':
-                                        status === 'completed',
-                                }"
-                            >
-                                {{ money(line.lot.hub_profit) }}
-                            </span>
-                        </td>
-                        <td v-if="show.note" class="wrap max-w-64">
-                            {{
-                                status === 'short'
-                                    ? line.stall_note
-                                    : [line.note, line.stall_note]
-                                          .filter(Boolean)
-                                          .join(' · ')
-                            }}
-                        </td>
-                        <td v-if="show.media">
-                            <button
-                                v-if="line.media.length > 0"
-                                type="button"
-                                class="crm-link"
-                                @click="viewer = { line, index: 0 }"
-                            >
-                                {{ mediaLabel(line) }}
-                            </button>
-                            <span v-else class="text-ink-3">–</span>
-                        </td>
-                        <td v-if="show.remove" class="r">
-                            <button
-                                v-if="line.received_qty === 0"
-                                type="button"
-                                class="crm-btn crm-btn-danger-outline crm-btn-sm"
-                                @click="deleteLine(line)"
-                            >
-                                Xóa dòng
-                            </button>
-                        </td>
-                    </tr>
+                            </td>
+                        </tr>
+                    </template>
                 </tbody>
                 <tfoot v-if="status === 'received' && show.profit">
                     <tr>

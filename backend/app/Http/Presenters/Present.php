@@ -510,7 +510,9 @@ final class Present
                 ? null
                 : Qty::num(Qty::toBase(max($line->expected_qty - $line->received_qty, 0), $line->unit_base_qty)),
             'default_sale_price' => $lot === null ? $line->default_sale_price : $lot->default_sale_price,
-            // Ghi chú vựa gửi kèm lúc nhận, thường là lý do nhận thiếu.
+            // Ghi chú của thương lái cho riêng dòng này, nhập lúc tạo phiếu trên CRM.
+            'note' => $line->note,
+            // Ghi chú vựa gửi kèm lúc nhận, thường là lý do nhận thiếu. Lưu riêng, không đè lên ghi chú của thương lái.
             'stall_note' => $line->stall_note,
             'lot_id' => $lot?->id,
             'bao_price' => $lot?->bao_price,

@@ -677,6 +677,20 @@
         @apply whitespace-normal;
     }
 
+    /* Dòng phụ trải hết bề ngang dưới một dòng của bảng (ghi chú của dòng): liền khối với dòng chính. */
+    .crm-table tbody tr:has(+ tr.crm-table-sub) td {
+        @apply border-b-0;
+    }
+
+    .crm-table tr.crm-table-sub td {
+        @apply pt-0 text-[13px] whitespace-normal text-ink-2;
+    }
+
+    .crm-table tbody tr:has(+ tr.crm-table-sub:hover),
+    .crm-table tbody tr:hover + tr.crm-table-sub {
+        background-color: var(--color-row-hover);
+    }
+
     .crm-table tr.is-link {
         @apply cursor-pointer;
     }

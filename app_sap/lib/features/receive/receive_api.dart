@@ -97,6 +97,7 @@ class ReceiptLine {
     this.baoPriceLocked = false,
     this.media = const [],
     this.stats,
+    this.note,
     this.stallNote,
   });
 
@@ -110,6 +111,7 @@ class ReceiptLine {
       expectedQty: j.number('expected_qty'),
       receivedQty: j.numberOrNull('received_qty'),
       defaultSalePrice: j.integerOrNull('default_sale_price'),
+      note: j.strOrNull('note'),
       stallNote: j.strOrNull('stall_note'),
       lotId: j.integerOrNull('lot_id'),
       baoPrice: j.integerOrNull('bao_price'),
@@ -136,7 +138,10 @@ class ReceiptLine {
   /// thì `null`.
   final int? defaultSalePrice;
 
-  /// Ghi chú vựa gửi kèm lúc nhận (`stall_note`), thường là lý do nhận thiếu.
+  /// Ghi chú của thương lái cho riêng dòng này (`note`), nhập lúc tạo phiếu.
+  final String? note;
+
+  /// Ghi chú vựa gửi kèm lúc nhận (`stall_note`), thường là lý do nhận thiếu. Lưu riêng với [note].
   final String? stallNote;
 
   /// Lô sinh ra khi nhận; `null` khi chưa nhận hoặc hàng không về.
@@ -204,7 +209,7 @@ class Receipt {
   final String status;
   final ReceiptState state;
 
-  /// Ghi chú của thương lái.
+  /// Ghi chú của thương lái cho cả phiếu.
   final String? note;
 
   /// Số lần thương lái sửa phiếu; gửi kèm khi nhận để biết phiếu có đổi giữa chừng.

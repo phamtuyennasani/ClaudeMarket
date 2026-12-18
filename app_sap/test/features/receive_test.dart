@@ -466,9 +466,100 @@ void main() {
       setScreenSize(tester, size);
       await pumpApp(tester, '/nhan-hang/3', routes: receiveRoutes);
       expect(find.text('Ghi chú của vựa: Dập 2 bịch'), findsOneWidget);
+      // Thương lái không ghi gì thì không có dòng ghi chú nào của thương lái.
+      expect(find.textContaining('Ghi chú của thương lái'), findsNothing);
       await unmountApp(tester);
     }
   });
+
+  testWidgets(
+    'C02 chỉ xem: hiện ghi chú của phiếu, và cả ghi chú của thương lái lẫn của vựa ở từng dòng',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/receipts/3');
+      final data = detail['data'] as Map<String, dynamic>;
+      data['note'] = 'Giao trước 5 giờ sáng';
+      final lines = (data['lines'] as List).cast<Map<String, dynamic>>();
+      lines[0]['note'] = 'Hàng loại 1';
+      lines[0]['stall_note'] = 'Dập 2 bịch';
+      lines[1]['note'] = 'Để riêng cho khách quen';
+      FakeApi.overrides['GET /receipts/3'] = (_) => _json(detail);
+      for (final size in [phoneSize, tabletSize]) {
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/nhan-hang/3', routes: receiveRoutes);
+        expect(
+          find.text(
+            'Ghi chú của thương lái cho cả phiếu: Giao trước 5 giờ sáng',
+          ),
+          findsOneWidget,
+        );
+        // Hai ghi chú của cùng một dòng lưu riêng nên hiện cả hai.
+        expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
+        expect(find.text('Ghi chú của vựa: Dập 2 bịch'), findsOneWidget);
+        expect(
+          find.text('Ghi chú của thương lái: Để riêng cho khách quen'),
+          findsOneWidget,
+        );
+        await unmountApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'C02: lúc kiểm hàng hiện ghi chú của phiếu và ghi chú thương lái ghi cho từng dòng',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/receipts/6');
+      final data = detail['data'] as Map<String, dynamic>;
+      final lines = (data['lines'] as List).cast<Map<String, dynamic>>();
+      lines[1]['note'] = 'Hàng loại 1, để riêng cho khách quen';
+      FakeApi.overrides['GET /receipts/6'] = (_) => _json(detail);
+      for (final size in [phoneSize, tabletSize]) {
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+        expect(
+          find.text(
+            'Ghi chú của thương lái cho cả phiếu: Hàng về khoảng 21 giờ',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Ghi chú của thương lái: Hàng loại 1, để riêng cho khách quen',
+          ),
+          findsOneWidget,
+        );
+        // Chỉ dòng có ghi chú mới hiện, năm dòng còn lại không có.
+        expect(
+          find.textContaining('Ghi chú của thương lái: '),
+          findsOneWidget,
+        );
+        await unmountApp(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'C02 tablet: dòng nhận thiếu vẫn giữ ghi chú của thương lái bên trên ô ghi chú phần thiếu',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/receipts/6');
+      final data = detail['data'] as Map<String, dynamic>;
+      final lines = (data['lines'] as List).cast<Map<String, dynamic>>();
+      lines[0]['note'] = 'Hàng loại 1';
+      FakeApi.overrides['GET /receipts/6'] = (_) => _json(detail);
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+
+      await _fillReceived(tester, ['48']);
+      await tester.pump();
+      expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
+      expect(_noteFields, findsOneWidget);
+
+      // Vựa gõ lý do thiếu: gửi ở trường ghi chú của vựa, ghi chú của thương lái không đổi.
+      await tester.enterText(_noteFields, 'Xe giao thiếu 2 bịch');
+      await tester.pump();
+      expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('C03: phiếu đã nhận ở máy khác thì báo lỗi và tải lại', (
     tester,

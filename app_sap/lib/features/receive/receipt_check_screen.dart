@@ -196,6 +196,51 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     return null;
   }
 
+  /// Ghi chú của thương lái cho cả phiếu, hiện đầu màn; `null` khi thương lái không ghi.
+  Widget? _receiptNote(Receipt r) {
+    final note = r.note?.trim();
+    if (note == null || note.isEmpty) return null;
+    return Callout(
+      'Ghi chú của thương lái cho cả phiếu: $note',
+      tone: CalloutTone.info,
+    );
+  }
+
+  /// Ghi chú của một dòng, mỗi ghi chú một dòng chữ: của thương lái (nhập lúc tạo phiếu) rồi
+  /// của vựa (lý do nhận thiếu). Hai ghi chú lưu riêng nên có cả hai thì hiện cả hai; `null`
+  /// khi không ai ghi.
+  Widget? _lineNotes(ReceiptLine l) {
+    final rows = [
+      for (final (label, text) in [
+        ('Ghi chú của thương lái: ', l.note?.trim()),
+        ('Ghi chú của vựa: ', l.stallNote?.trim()),
+      ])
+        if (text != null && text.isNotEmpty)
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: label,
+                  style: AppText.s(13, w: AppText.semibold, lh: 19),
+                ),
+                TextSpan(text: text, style: AppText.s(13, lh: 19)),
+              ],
+            ),
+          ),
+    ];
+    if (rows.isEmpty) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 4),
+          rows[i],
+        ],
+      ],
+    );
+  }
+
   void _submit(ReceiptCheck c) {
     final pending = c.pending;
     if (pending.isNotEmpty) {
@@ -292,7 +337,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     if (current != null) _last = current;
     final c = r.state == ReceiptState.needsReceive ? current ?? _last : null;
     if (c == null) return _readOnly(r, tablet, back, tabletActions);
-    final note = _topNote(detail.cachedAt, op);
+    final top = [?_topNote(detail.cachedAt, op), ?_receiptNote(r)];
     return AppPage(
       tab: NavTab.receive,
       title: 'Nhận hàng ${r.code}',
@@ -303,7 +348,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       background: tablet ? AppColors.bg : AppColors.surface,
       tabletActions: tabletActions,
       phoneBottom: _PhoneSubmitBar(check: c, onSubmit: () => _submit(c)),
-      body: tablet ? _tabletBody(c, note) : _phoneBody(c, note),
+      body: tablet ? _tabletBody(c, top) : _phoneBody(c, top),
     );
   }
 
@@ -350,6 +395,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
             tone: CalloutTone.warn,
           ),
           const SizedBox(height: 12),
+          if (_receiptNote(r) case final receiptNote?) ...[
+            receiptNote,
+            const SizedBox(height: 12),
+          ],
           AppCard(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Text(receiptLinesText(op), style: AppText.s(15, lh: 22)),
@@ -388,6 +437,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       _ => null,
     };
     final note = _readOnlyNote(r);
+    final receiptNote = _receiptNote(r);
     final Widget body;
     if (tablet) {
       body = Column(
@@ -400,6 +450,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
                 children: [
+                  if (receiptNote != null) ...[
+                    receiptNote,
+                    const SizedBox(height: 14),
+                  ],
                   _tabletReadOnlyTable(r),
                   const SizedBox(height: 14),
                   note,
@@ -421,6 +475,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           children: [
+            if (receiptNote != null) ...[
+              receiptNote,
+              const SizedBox(height: 12),
+            ],
             for (var i = 0; i < r.lines.length; i++) ...[
               if (i > 0) const SizedBox(height: 10),
               _phoneReadOnlyCard(r, r.lines[i]),
@@ -499,27 +557,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 kv('Ảnh, video', _mediaText(l.media)),
             ],
           ),
-          if (_stallNote(l) case final note?) ...[
+          if (_lineNotes(l) case final notes?) ...[
             const SizedBox(height: 10),
-            note,
+            notes,
           ],
-        ],
-      ),
-    );
-  }
-
-  /// "Ghi chú của vựa: ..." dưới dòng đã nhận; `null` khi vựa không ghi.
-  Widget? _stallNote(ReceiptLine l) {
-    final note = l.stallNote?.trim();
-    if (note == null || note.isEmpty) return null;
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: 'Ghi chú của vựa: ',
-            style: AppText.s(13, w: AppText.semibold, lh: 19),
-          ),
-          TextSpan(text: note, style: AppText.s(13, lh: 19)),
         ],
       ),
     );
@@ -541,7 +582,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
         for (final l in r.lines)
           FlexTableRow(
             minHeight: 63,
-            below: _stallNote(l),
+            below: _lineNotes(l),
             cells: [
               _nameBlock(l, l.packaging.label),
               Text(qty(l.expectedQty), style: cell()),
@@ -605,11 +646,13 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Điện thoại
 
-  Widget _phoneBody(ReceiptCheck c, Widget? note) {
+  /// [top] là các ghi chú đầu màn: cảnh báo mất mạng hay lần nhận bị từ chối, rồi ghi chú của
+  /// thương lái cho cả phiếu.
+  Widget _phoneBody(ReceiptCheck c, List<Widget> top) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
-        if (note != null) ...[note, const SizedBox(height: 12)],
+        for (final note in top) ...[note, const SizedBox(height: 12)],
         for (var i = 0; i < c.lines.length; i++) ...[
           if (i > 0) const SizedBox(height: 10),
           _phoneLineCard(c, c.lines[i]),
@@ -645,6 +688,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
               ),
             ],
           ),
+          if (_lineNotes(l.line) case final notes?) ...[
+            const SizedBox(height: 8),
+            notes,
+          ],
           const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -710,7 +757,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Tablet
 
-  Widget _tabletBody(ReceiptCheck c, Widget? note) {
+  Widget _tabletBody(ReceiptCheck c, List<Widget> top) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -720,7 +767,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (note != null) ...[note, const SizedBox(height: 14)],
+                for (final note in top) ...[note, const SizedBox(height: 14)],
                 _tabletTable(c),
                 const SizedBox(height: 14),
                 Callout(_checkHint(ref.watch(videoMaxMbProvider))),
@@ -747,6 +794,26 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
+  /// Phần trải dưới một dòng của bảng kiểm: ghi chú của thương lái cho dòng, rồi ô ghi chú phần
+  /// thiếu khi số thực nhận ít hơn số trên phiếu.
+  Widget? _tabletCheckBelow(ReceiptCheck c, LineCheck l) {
+    final notes = _lineNotes(l.line);
+    if (notes == null && !l.isShort) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ?notes,
+        if (notes != null && l.isShort) const SizedBox(height: 10),
+        if (l.isShort)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: _noteField(c, l),
+          ),
+      ],
+    );
+  }
+
   Widget _tabletTable(ReceiptCheck c) {
     return FlexTable(
       columns: const [
@@ -766,15 +833,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 : l.isPending
                 ? AppColors.subtle
                 : AppColors.surface,
-            below: l.isShort
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: _noteField(c, l),
-                    ),
-                  )
-                : null,
+            below: _tabletCheckBelow(c, l),
             cells: [
               _nameBlock(l.line, l.line.packaging.label),
               Text(

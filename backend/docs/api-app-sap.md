@@ -248,7 +248,8 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 
 - Hàng không về thì gửi `received_qty` bằng 0. Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu.
 - `default_sale_price` không bắt buộc: gửi thì thành giá bán mặc định của lô mới, không gửi thì giữ giá đầu mối nhập sẵn trên phiếu. Cả hai đều trống thì lô chưa có giá bán mặc định, lúc bán sạp nhập giá tay.
-- `note` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, app chỉ gửi ở dòng nhận thiếu (lý do thiếu). Lưu vào `stall_note` của dòng: chi tiết phiếu trả `lines[].stall_note`, CRM hiện ở cột Ghi chú, thông báo "Sạp nhận thiếu hàng" gửi đầu mối kèm các ghi chú này.
+- Ghi chú của đầu mối: phiếu trả `note` (ghi chú cho cả phiếu) và mỗi dòng trả `lines[].note` (ghi chú riêng cho sản phẩm đó), đều nhập lúc tạo phiếu trên CRM, không có thì `null`. App hiện cả hai trên màn kiểm hàng và màn xem lại phiếu.
+- `note` gửi lên ở `POST receive` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, app chỉ gửi ở dòng nhận thiếu (lý do thiếu). Lưu vào `stall_note` của dòng, tách khỏi `note` của đầu mối và không ghi đè lên nhau: chi tiết phiếu trả `lines[].stall_note`, CRM hiện cả hai ở cột Ghi chú, thông báo "Sạp nhận thiếu hàng" gửi đầu mối kèm các ghi chú này.
 - Cập nhật xong tồn tăng ngay và sạp không sửa lại được. Có dòng thiếu thì phiếu ở trạng thái `short`, chờ đầu mối xác nhận.
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
 - Giá báo nhập được khi phiếu đã nhận (`short` hoặc `received`). Phiếu chưa nhận hoặc đã hoàn tất: 409 `RECEIPT_BAO_PRICE_CLOSED` (`meta.status`).
