@@ -61,3 +61,19 @@ export type Flash = {
     success: string | null;
     error: string | null;
 };
+
+/** Bản APK app vựa đang có trên máy chủ (App\Support\AppRelease). */
+export type AppRelease = {
+    /** Tên phiên bản trong pubspec ("0.1.0"); null khi APK chép tay, không kèm tệp thông tin. */
+    version: string | null;
+    /** Số bản dựng, tăng theo mỗi lượt GitHub dựng. */
+    build: number | null;
+    commit: string | null;
+    built_at: string | null;
+    /** Dung lượng tệp, byte. */
+    size: number;
+    /** Đường dẫn tải APK trên chính máy chủ CRM. */
+    url: string;
+    /** Đổi mỗi khi có bản khác, để trình duyệt nhớ bản nào đã tải. */
+    key: string;
+};

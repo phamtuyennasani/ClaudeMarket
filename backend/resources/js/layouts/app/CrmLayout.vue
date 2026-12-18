@@ -6,6 +6,7 @@ import ConfirmHost from '@/components/crm/ConfirmHost.vue';
 import ConnectionToast from '@/components/crm/ConnectionToast.vue';
 import CommandSearch from '@/components/crm/shell/CommandSearch.vue';
 import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
+import AppDownload from '@/components/crm/shell/AppDownload.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
 import InstallApp from '@/components/crm/shell/InstallApp.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
@@ -161,6 +162,7 @@ onUnmounted(() => {
                 >
                     <CommandSearch data-tour="search" />
                     <CreateMenu data-tour="create" />
+                    <AppDownload />
                     <InstallApp data-tour="install" />
                     <NotificationBell data-tour="bell" />
                     <HelpMenu data-tour="help" />

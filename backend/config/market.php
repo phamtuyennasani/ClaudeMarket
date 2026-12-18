@@ -78,8 +78,14 @@ return [
         'product_image_max_kb' => 5 * 1024,
         // Ảnh khách sỉ vựa tải lên ở app. App đã thu nhỏ trước khi gửi, máy chủ thu nhỏ thêm như ảnh sản phẩm.
         'customer_image_max_kb' => 5 * 1024,
-        // Ảnh chứng từ của phiếu chi tải lên ở CRM, mỗi phiếu tối đa 5 ảnh. Máy chủ thu nhỏ còn cạnh dài 1600 điểm ảnh.
+        // Ảnh chứng từ của phiếu chi tải lên ở CRM, mỗi phiếu một ảnh. Máy chủ thu nhỏ còn cạnh dài 1600 điểm ảnh.
         'expense_image_max_kb' => 5 * 1024,
+    ],
+
+    // Bản APK app vựa để tải từ CRM (App\Support\AppRelease). Bỏ trống thì đọc ở public_html/downloads, nơi
+    // GitHub Actions chép app-sap.apk và app-sap.json lên.
+    'app_release' => [
+        'dir' => env('MARKET_APP_RELEASE_DIR'),
     ],
 
     // Báo cáo dạng danh sách (lợi nhuận theo lô, hao hụt) tải tối đa số dòng này; vượt thì trang báo rõ là chưa đủ.

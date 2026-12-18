@@ -3,6 +3,10 @@ name: Dựng APK app sạp
 # Mỗi lần push lên main có đổi mã trong app_sap/, dựng APK bản phát hành trỏ về
 # https://app.clawfree.io.vn/api/v1, ký bằng khóa phát hành và đưa lên
 # https://app.clawfree.io.vn/downloads/app-sap.apk. Cũng chạy tay được ở tab Actions.
+#
+# Thư mục downloads trên VPS chỉ giữ bản mới nhất: app-sap.apk và app-sap.json (phiên bản, số bản dựng, giờ
+# dựng). CRM đọc app-sap.json để hiện nút "App vựa" tải APK và báo thương lái khi có bản mới
+# (backend/app/Support/AppRelease.php).
 on:
   push:
     branches:
@@ -92,8 +96,23 @@ jobs:
           flutter build apk --release \
             --dart-define=API_BASE_URL="$API_BASE_URL" \
             --build-number=${{ github.run_number }} 2>&1 | tee "$RUNNER_TEMP/build-apk.log"
-          cp build/app/outputs/flutter-apk/app-release.apk app-sap.apk
-          ls -la app-sap.apk
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/app-sap.apk
+          ls -la dist/app-sap.apk
+
+      # Tệp thông tin đi kèm APK, CRM đọc để biết đang có bản nào.
+      - name: Ghi thông tin bản dựng
+        run: |
+          version=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml | head -1)
+          printf '{"version":"%s","build":%s,"commit":"%s","built_at":"%s","size":%s,"sha256":"%s"}\n' \
+            "$version" \
+            "${{ github.run_number }}" \
+            "${GITHUB_SHA::7}" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "$(stat -c %s dist/app-sap.apk)" \
+            "$(sha256sum dist/app-sap.apk | cut -d' ' -f1)" > dist/app-sap.json
+          cat dist/app-sap.json
+          python3 -c "import json; json.load(open('dist/app-sap.json'))"
 
       # Đưa đoạn báo lỗi ra trang tóm tắt của lượt chạy, khỏi phải mở cả nhật ký dài.
       - name: Nêu lý do dựng lỗi
@@ -111,7 +130,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-sap-${{ github.run_number }}
-          path: app_sap/app-sap.apk
+          path: app_sap/dist/
           retention-days: 30
 
       - name: Chuẩn bị khóa SSH
@@ -123,14 +142,26 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
-          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' "$VPS_HOST" > ~/.ssh/config
+          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  ConnectTimeout 20\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\n' "$VPS_HOST" > ~/.ssh/config
 
-      # Ghi vào tệp tạm rồi đổi tên, để người đang tải không nhận nửa tệp.
+      # Ghi vào tệp tạm rồi đổi tên cả hai tệp một lượt, để người đang tải không nhận nửa tệp và tệp thông tin
+      # không đi trước APK. --delete bỏ mọi tệp khác trong thư mục: máy chủ chỉ giữ bản mới nhất.
+      # Kết nối tới VPS có lúc rớt (lượt 18/12/2026 hỏng ở đây sau khi dựng xong) nên thử lại vài lần.
       - name: Đưa APK lên VPS
         run: |
-          rsync -t --chmod=D755,F644 --delay-updates app-sap.apk vps:/public_html/downloads/
+          ok=0
+          for attempt in 1 2 3 4; do
+            if rsync -rt --delete --delay-updates --chmod=D755,F644 dist/ vps:/public_html/downloads/; then
+              ok=1
+              break
+            fi
+            echo "Lần $attempt chưa đưa lên được, chờ rồi thử lại."
+            sleep 20
+          done
+          [ "$ok" = 1 ] || { echo "::error::Không đưa được APK lên VPS sau 4 lần thử."; exit 1; }
           sleep 2
           curl --fail --silent --show-error --head --max-time 20 "$DOWNLOAD_URL" | head -5
+          curl --fail --silent --show-error --max-time 20 "${DOWNLOAD_URL%.apk}.json"
           echo "Tải APK: $DOWNLOAD_URL"
 
       - name: Xóa khóa

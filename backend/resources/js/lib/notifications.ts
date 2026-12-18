@@ -4,6 +4,7 @@ import {
     IconClock,
     IconSend,
     IconStore,
+    IconTablet,
     IconTag,
     IconTruck,
 } from '@/lib/icons';
@@ -19,6 +20,8 @@ export type NotificationItem = {
     data: {
         schedule_id?: number;
         stall_id?: number;
+        /** Số bản dựng của app vựa (thông báo `app.release`). */
+        build?: number;
         receipt_id?: number;
         shift_id?: number;
         lot_id?: number;
@@ -28,9 +31,14 @@ export type NotificationItem = {
     created_at: string;
 };
 
+/** Thông báo "Có bản app vựa mới" và tham số đường dẫn làm bảng tải app tự mở (shell/AppDownload.vue). */
+export const APP_RELEASE_KIND = 'app.release';
+export const APP_RELEASE_QUERY = 'app_release';
+
 /** Nhóm của thông báo, dùng để ghi dòng "Hôm nay 09:00 · Ca và chốt ca". */
 export function notificationGroup(item: NotificationItem): string {
     if (item.kind === 'mam.digest') return 'Bản tin Mầm';
+    if (item.kind === APP_RELEASE_KIND) return 'App vựa';
     if (item.kind.startsWith('shift.')) {
         return 'Ca và chốt ca';
     }
@@ -51,6 +59,10 @@ export function notificationLook(item: NotificationItem): {
     icon: CrmIcon;
     box: string;
 } {
+    if (item.kind === APP_RELEASE_KIND) {
+        return { icon: IconTablet, box: 'bg-brand-soft text-brand-strong' };
+    }
+
     if (item.kind.startsWith('shift.')) {
         return { icon: IconStore, box: 'bg-warn-bg text-warn-fg' };
     }
@@ -82,6 +94,12 @@ export function notificationLook(item: NotificationItem): {
 export function notificationTarget(item: NotificationItem): string {
     if (item.kind === 'mam.digest' && item.data.schedule_id)
         return '/?mam_schedule=' + item.data.schedule_id;
+
+    // Có bản app vựa mới: mở trang Thông báo kèm bảng tải app trên thanh trên. Khớp với WebPush::target().
+    if (item.kind === APP_RELEASE_KIND) {
+        return `/notifications?${APP_RELEASE_QUERY}=1`;
+    }
+
     if (item.data.receipt_id) {
         return `/receipts/${item.data.receipt_id}`;
     }

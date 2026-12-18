@@ -31,11 +31,14 @@ Schedule::command('market:prune-sessions')->everyTenMinutes()->withoutOverlappin
 Schedule::call(static fn () => MamConversation::query()->where('updated_at', '<', now()->subDays(AssistantHistory::DAYS))->delete())
     ->name('mam:prune-history')->dailyAt('02:45')->timezone(MarketTime::tz())->withoutOverlapping();
 
+// GitHub Actions vừa chép bản APK app vựa mới lên thì báo thương lái; mỗi số bản dựng báo một lần.
+Schedule::command('market:announce-app-release')->everyFiveMinutes()->withoutOverlapping();
+
 Schedule::command('mam:deliver')->everyMinute()->withoutOverlapping(10);
 // Thẻ hiểu biết của Mầm được tính lại sau giờ bán, từ lịch sử 60 ngày.
 Schedule::command('mam:cards')->dailyAt('03:10')->timezone(MarketTime::tz())->withoutOverlapping();
 Schedule::call(static fn () => DB::table('mam_usage')->where('day', '<', MarketTime::today()->subDays(29)->toDateString())->delete())
     ->name('mam:prune-usage')->dailyAt('02:50')->timezone(MarketTime::tz())->withoutOverlapping();
 
-Schedule::call(static fn () => DB::table('mam_decisions')->where('created_at','<',now()->subDays(90))->delete())
+Schedule::call(static fn () => DB::table('mam_decisions')->where('created_at', '<', now()->subDays(90))->delete())
     ->name('mam:prune-decisions')->dailyAt('02:55')->timezone(MarketTime::tz())->withoutOverlapping();

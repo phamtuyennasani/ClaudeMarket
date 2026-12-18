@@ -5,10 +5,13 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use App\Services\Crm\AssistantAgentTools;
 use App\Services\Crm\AssistantHistory;
+use App\Services\Crm\AssistantKnowledge;
+use App\Services\Crm\AssistantSchedule;
 use App\Services\Crm\AssistantVoice;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\ReportAiSettings;
 use App\Services\Crm\TodoService;
+use App\Support\AppRelease;
 use App\Support\Push\WebPush;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -70,8 +73,8 @@ class HandleInertiaRequests extends Middleware
                     'mam_v21' => AssistantAgentTools::enabled(),
                     'mam_brief' => AssistantAgentTools::enabled() && (config('market.mam_brief') || config('market.mam_reason')),
                     'mam_v4' => AssistantAgentTools::copilot(),
-                    'mam_schedules' => \App\Services\Crm\AssistantSchedule::enabled(),
-                    'mam_knowledge' => \App\Services\Crm\AssistantKnowledge::enabled(),
+                    'mam_schedules' => AssistantSchedule::enabled(),
+                    'mam_knowledge' => AssistantKnowledge::enabled(),
                     'mam_history' => AssistantHistory::enabled(),
                     'mam_v3' => (bool) config('market.report_assistant'),
                     'report_ai_ready' => fn (): bool => $user !== null && config('market.report_assistant')
@@ -88,6 +91,8 @@ class HandleInertiaRequests extends Middleware
                 'seen' => $user->tours_seen ?? [],
                 'auto' => $user->tours_auto !== false,
             ],
+            // Bản APK app vựa mới nhất trên máy chủ, cho nút tải trên thanh trên; null khi chưa có bản nào.
+            'app_release' => fn (): ?array => $user === null ? null : AppRelease::current(),
             // Cấu hình Firebase để trình duyệt đăng ký nhận thông báo đẩy; null khi máy chủ chưa cài (lib/push.ts).
             'push' => fn (): ?array => $user === null ? null : WebPush::config(),
             'flash' => [

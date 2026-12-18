@@ -1,7 +1,7 @@
 import type { Directive } from 'vue';
 import type { PushConfig } from '@/lib/push';
 import type { ServerTourState } from '@/lib/tourRunner';
-import type { Auth, Flash, Nav } from '@/types/auth';
+import type { AppRelease, Auth, Flash, Nav } from '@/types/auth';
 
 // Extend ImportMeta interface for Vite...
 declare module 'vite/client' {
@@ -24,6 +24,8 @@ declare module '@inertiajs/core' {
             nav: Nav;
             /** Cấu hình Firebase để bật thông báo đẩy trên trình duyệt; null khi máy chủ chưa cài. */
             push: PushConfig | null;
+            /** Bản APK app vựa mới nhất trên máy chủ; null khi chưa có bản nào hoặc ở trang đăng nhập. */
+            app_release: AppRelease | null;
             flash: Flash;
             /** Hướng dẫn từng bước: các hướng dẫn đã xem, có tự mở ở trang mới không; null ở trang đăng nhập. */
             tour: ServerTourState | null;

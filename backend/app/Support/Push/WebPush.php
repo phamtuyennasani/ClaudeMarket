@@ -77,6 +77,10 @@ final class WebPush
         if ($kind === 'mam.digest' && $id('schedule_id') !== null) {
             return '/?mam_schedule='.$id('schedule_id');
         }
+        // Có bản app vựa mới: mở trang Thông báo kèm bảng tải app trên thanh trên (shell/AppDownload.vue).
+        if ($kind === 'app.release') {
+            return '/notifications?app_release=1';
+        }
         if ($id('receipt_id') !== null) {
             return '/receipts/'.$id('receipt_id');
         }
