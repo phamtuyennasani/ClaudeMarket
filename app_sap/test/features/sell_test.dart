@@ -1080,6 +1080,61 @@ void main() {
     });
 
     testWidgets(
+      'đang phóng to mã QR mà tiền về: hộp phóng to tự đóng, thấy ngay đã nhận',
+      (tester) async {
+        answerTransfer(transfer('waiting'));
+        await saveTransfer(tester);
+
+        await tester.ensureVisible(find.text('Bấm mã để phóng to'));
+        await tester.tap(find.text('Bấm mã để phóng to'));
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-qr-large')), findsOneWidget);
+
+        // Chưa thấy tiền: hộp phóng to vẫn mở.
+        await tester.pump(TransferWatch.interval);
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-qr-large')), findsOneWidget);
+
+        // Tiền về thiếu: mã phóng to đổi sang số còn thiếu, hộp vẫn mở cho khách quét tiếp.
+        answerTransfer(transfer('partial', received: 500000));
+        await tester.pump(TransferWatch.interval);
+        await _settle(tester);
+        final large = tester.widget<Image>(
+          find.descendant(
+            of: find.byKey(const Key('transfer-qr-large')),
+            matching: find.byType(Image),
+          ),
+        );
+        expect(
+          Uri.parse((large.image as NetworkImage).url).queryParameters,
+          allOf(
+            containsPair('amount', '180000'),
+            containsPair('template', 'compact'),
+            containsPair('des', 'DB-A1-081226-008'),
+          ),
+        );
+        expect(
+          find.text(
+            'Mới nhận 500.000đ trên 680.000đ. Mã này là số còn thiếu 180.000đ.',
+          ),
+          findsOneWidget,
+        );
+
+        // Tiền về đủ: hộp phóng to tự đóng, khung đã nhận bên dưới không còn bị che.
+        answerTransfer(transfer('received', received: 680000));
+        await tester.pump(TransferWatch.interval);
+        await _settle(tester);
+        expect(find.byKey(const Key('transfer-qr-large')), findsNothing);
+        expect(find.text('Mã QR chuyển khoản'), findsNothing);
+        expect(find.byKey(const Key('transfer-received')), findsOneWidget);
+        expect(find.text('Đã nhận chuyển khoản'), findsOneWidget);
+        // Hộp "Đã lưu đơn" bên dưới vẫn còn, không bị đóng theo.
+        expect(find.text('Đã lưu đơn'), findsOneWidget);
+        await unmountApp(tester);
+      },
+    );
+
+    testWidgets(
       'mất mạng hỏi không được thì vẫn hiện mã QR, có mạng hỏi tiếp',
       (tester) async {
         FakeApi.overrides['GET /sales/11/transfer'] = (_) =>

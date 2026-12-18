@@ -21,16 +21,23 @@ import 'modals.dart';
 ///
 /// Vựa chưa có tài khoản nhận tiền (`stall.bank`) thì chỉ báo một dòng. Số tiền theo ô nhập,
 /// nhưng ảnh chỉ đổi khi người bán ngừng gõ [debounce] để không tải ảnh theo từng phím.
+///
+/// Bấm ảnh thì mở hộp mã QR phóng to. Có [target] thì hộp đó theo dõi tiền về như khối này: về
+/// đủ là tự đóng, để khung "Đã nhận chuyển khoản" bên dưới không bị mã QR che.
 class TransferQrBlock extends ConsumerStatefulWidget {
   const TransferQrBlock({
     super.key,
     required this.amount,
     required this.content,
+    this.target,
     this.debounce = const Duration(milliseconds: 500),
   });
 
   final int amount;
   final String? content;
+
+  /// Chứng từ đang chờ tiền; `null` khi mã QR không gắn với đơn hay lần thu đã lưu.
+  final TransferTarget? target;
   final Duration debounce;
 
   @override
@@ -86,7 +93,7 @@ class _TransferQrBlockState extends ConsumerState<TransferQrBlock> {
             child: GestureDetector(
               key: const Key('transfer-qr-image'),
               behavior: HitTestBehavior.opaque,
-              onTap: () => _enlarge(bank, uri('compact')),
+              onTap: () => _enlarge(bank),
               child: Column(
                 children: [
                   _QrImage(uri: uri('qronly'), size: 140),
@@ -113,33 +120,17 @@ class _TransferQrBlockState extends ConsumerState<TransferQrBlock> {
     );
   }
 
-  Future<void> _enlarge(StallBank bank, Uri uri) => showAppModal<void>(
+  Future<void> _enlarge(StallBank bank) => showAppModal<void>(
     context,
     title: 'Mã QR chuyển khoản',
     subtitle: 'Đưa khách quét bằng app ngân hàng',
     tabletWidth: 480,
-    builder: (context) {
-      final side = math.min(MediaQuery.sizeOf(context).width - 64, 320.0);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: _QrImage(
-              key: const Key('transfer-qr-large'),
-              uri: uri,
-              size: side,
-            ),
-          ),
-          const SizedBox(height: 14),
-          _QrDetails(
-            bank: bank,
-            amount: _amount,
-            content: widget.content,
-            compact: false,
-          ),
-        ],
-      );
-    },
+    builder: (context) => _EnlargedQr(
+      bank: bank,
+      amount: _amount,
+      content: widget.content,
+      target: widget.target,
+    ),
     footer: (context) => ModalFooter(
       actions: [
         AppButton(
@@ -150,6 +141,80 @@ class _TransferQrBlockState extends ConsumerState<TransferQrBlock> {
       ],
     ),
   );
+}
+
+/// Nội dung hộp mã QR phóng to: ảnh lớn có biểu tượng VietQR, Napas và ngân hàng, dưới là các
+/// số bằng chữ. Có [target] thì theo dõi tiền về ([transferWatchProvider], cùng nguồn với khối
+/// mã QR bên dưới): về thiếu thì mã đổi sang số còn thiếu; về đủ thì hộp tự đóng, vì khung
+/// "Đã nhận chuyển khoản" hiện ở màn bên dưới và hộp này đang che nó.
+class _EnlargedQr extends ConsumerWidget {
+  const _EnlargedQr({
+    required this.bank,
+    required this.amount,
+    required this.content,
+    required this.target,
+  });
+
+  final StallBank bank;
+
+  /// Số tiền lúc mở hộp.
+  final int amount;
+  final String? content;
+  final TransferTarget? target;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    var amount = this.amount;
+    TransferStatus? partial;
+    final target = this.target;
+    if (target != null) {
+      final provider = transferWatchProvider(target);
+      final route = ModalRoute.of(context);
+      ref.listen(provider, (before, now) {
+        if ((before?.done ?? false) || !(now?.done ?? false)) return;
+        if (route == null || !route.isActive) return;
+        // Thường hộp này nằm trên cùng; có màn khác chồng lên thì gỡ đúng hộp này.
+        if (route.isCurrent) {
+          route.navigator?.pop();
+        } else {
+          route.navigator?.removeRoute(route);
+        }
+      });
+      final status = ref.watch(provider);
+      if (status != null && status.state == TransferState.partial) {
+        partial = status;
+        amount = status.remaining;
+      }
+    }
+    final side = math.min(MediaQuery.sizeOf(context).width - 64, 320.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: _QrImage(
+            key: const Key('transfer-qr-large'),
+            uri: transferQrUri(bank, amount: amount, content: content),
+            size: side,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _QrDetails(
+          bank: bank,
+          amount: amount,
+          content: content,
+          compact: false,
+        ),
+        if (partial != null) ...[
+          const SizedBox(height: 12),
+          Callout(
+            'Mới nhận ${money(partial.received)} trên ${money(partial.expected)}. Mã này là số còn thiếu ${money(partial.remaining)}.',
+            key: const Key('transfer-qr-large-partial'),
+            tone: CalloutTone.warn,
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// Ảnh QR trên nền trắng (đọc được cả khi app để giao diện tối). Lần đầu đang tải thì hiện
@@ -382,7 +447,8 @@ class TransferQrHint extends ConsumerWidget {
 
 /// Mã QR của một đơn hay lần thu đã lưu, kèm trạng thái tiền về: máy chủ nhận webhook SePay,
 /// app hỏi lại mỗi vài giây ([transferWatchProvider]). Tiền về đủ thì đổi sang khung "Đã nhận"
-/// (máy rung nhẹ); về thiếu thì mã QR đổi sang số còn thiếu.
+/// (máy rung nhẹ, hộp mã QR phóng to nếu đang mở thì tự đóng); về thiếu thì mã QR đổi sang số
+/// còn thiếu.
 class TransferWaitPanel extends ConsumerWidget {
   const TransferWaitPanel({
     super.key,
@@ -422,6 +488,7 @@ class TransferWaitPanel extends ConsumerWidget {
             )
           : _TransferWaiting(
               key: const Key('transfer-waiting'),
+              target: target,
               status: status,
               code: code,
               amount: amount,
@@ -434,12 +501,14 @@ class TransferWaitPanel extends ConsumerWidget {
 class _TransferWaiting extends StatelessWidget {
   const _TransferWaiting({
     super.key,
+    required this.target,
     required this.status,
     required this.code,
     required this.amount,
     required this.onRefresh,
   });
 
+  final TransferTarget target;
   final TransferStatus? status;
   final String code;
   final int amount;
@@ -452,7 +521,11 @@ class _TransferWaiting extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TransferQrBlock(amount: partial ? s.remaining : amount, content: code),
+        TransferQrBlock(
+          amount: partial ? s.remaining : amount,
+          content: code,
+          target: target,
+        ),
         const SizedBox(height: 10),
         if (partial)
           Callout(
