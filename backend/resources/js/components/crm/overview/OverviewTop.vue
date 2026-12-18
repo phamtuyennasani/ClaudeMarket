@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { router, usePage } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Combobox from '@/components/crm/Combobox.vue';
 import DateRange from '@/components/crm/DateRange.vue';
 import Segmented from '@/components/crm/Segmented.vue';
+import StallSelect from '@/components/crm/StallSelect.vue';
 import { date, dayMonth, shiftDay, time, today } from '@/lib/format';
 import { IconRefresh } from '@/lib/icons';
 import { daysOf } from '@/lib/overview';
 import type { OverviewFilters } from '@/lib/overview';
 
 // Đầu trang của các trang Tổng quan: tên trang, kỳ đang xem so với kỳ nào, giờ cập nhật, nút tải lại; dưới là
-// các nút chọn nhanh kỳ, ô khoảng ngày và chọn vựa (hoặc chọn nhà cung cấp khi trang truyền `suppliers`). Đổi bộ lọc
-// thì tải lại đúng trang $path với bộ lọc mới.
+// các nút chọn nhanh kỳ, ô khoảng ngày và ô chọn vựa (hoặc chọn nhà cung cấp khi trang truyền `suppliers`). Chọn vựa là
+// ô chọn gõ tìm được chứ không phải hàng nút: nhiều vựa thì hàng nút tràn bề ngang. Đổi bộ lọc thì tải lại đúng trang
+// $path với bộ lọc mới.
 const props = defineProps<{
     title: string;
     path: string;
@@ -20,7 +22,6 @@ const props = defineProps<{
     suppliers?: { id: number; code: string; name: string }[];
 }>();
 
-const page = usePage();
 const loadedAt = ref(new Date().toISOString());
 
 function visit(params: {
@@ -97,13 +98,6 @@ function choosePreset(value: string | null) {
     }
 }
 
-const stallOptions = computed(() => [
-    { value: null as number | null, label: 'Tất cả vựa' },
-    ...(page.props.auth.stalls ?? [])
-        .filter((s) => s.is_active || s.id === props.filters.stall_id)
-        .map((s) => ({ value: s.id as number | null, label: s.name })),
-]);
-
 const dayCount = computed(
     () => daysOf(props.filters.from, props.filters.to).length,
 );
@@ -172,10 +166,11 @@ const compareText = computed(() =>
             clearable
             @update:model-value="(id) => visit({ supplier_id: id })"
         />
-        <Segmented
+        <StallSelect
             v-else
-            :options="stallOptions"
+            class="w-[220px] [&>button]:h-9 [&>button]:rounded-[10px] [&>button]:px-3"
             :model-value="filters.stall_id"
+            active-only
             @update:model-value="(id) => visit({ stall_id: id })"
         />
     </div>
