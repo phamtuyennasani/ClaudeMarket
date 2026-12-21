@@ -21,17 +21,20 @@ async function install() {
 
     open.value = !open.value;
 }
+
+// Trên điện thoại nút này ẩn, MoreMenu gọi install() thay cho lượt bấm.
+defineExpose({ install });
 </script>
 
 <template>
     <div
         v-if="canPrompt || needsManualInstall"
         ref="root"
-        class="relative flex-none"
+        class="relative flex-none max-sm:contents"
     >
         <button
             type="button"
-            class="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover"
+            class="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover max-sm:hidden"
             title="Cài CRM thành ứng dụng trên máy này"
             :aria-expanded="needsManualInstall ? open : undefined"
             @click="install"

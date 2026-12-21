@@ -108,13 +108,16 @@ async function copyLink() {
         copied.value = false;
     }
 }
+
+// Trên điện thoại nút này ẩn, bảng mở từ nút Tiện ích (MoreMenu).
+defineExpose({ show, fresh });
 </script>
 
 <template>
-    <div v-if="release" ref="root" class="relative flex-none">
+    <div v-if="release" ref="root" class="relative flex-none max-sm:contents">
         <button
             type="button"
-            class="relative flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover"
+            class="relative flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-ink-2 hover:bg-hover max-sm:hidden"
             :title="
                 fresh
                     ? 'Có bản app vựa mới, bấm để tải APK'

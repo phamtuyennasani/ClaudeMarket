@@ -718,6 +718,7 @@ Kiểm tra: `PwaManifestTest` (2 bài). Trong khung trình duyệt của app: se
 - `APP_NAME="Sạp Rau Củ"` trong `.env.example` (và `.env` của máy đang làm): logo thanh bên, trang đăng nhập, tiêu đề tab, tên ứng dụng khi cài đều lấy theo. Đổi thêm tên dự phòng trong `app.ts`, `app.blade.php`, `PwaManifestController` và câu gửi thử của `market:push-test`. Tên trên tiêu đề tab gắn lúc dựng nên phải `npm run build` lại.
 - Giữ nguyên mã gói `vn.claudemarket.app_sap` (Firebase đăng ký theo mã này), tên cơ sở dữ liệu `claude_market`, tên kho và tên dự án trong tài liệu. Tên app sạp trên điện thoại vốn đã là "Sạp Rau Củ".
 - Máy chủ đang chạy phải sửa `APP_NAME` trong `.env` của nó, dựng lại giao diện và khởi động lại. Máy đã cài CRM thành ứng dụng có thể hiện tên cũ một thời gian.
+- **Cập nhật 21/12/2026:** tên hiển thị trong mã nguồn đã đổi tiếp thành **Nông Sản Số** từ commit `731ddcc` (15/12/2026), ở cả CRM (`.env.example`, tên dự phòng, trang lỗi, lời của Mầm) lẫn app sạp (tên dưới biểu tượng, tiêu đề, các câu nhắc). Mã nguồn `backend/` và `app_sap/` không còn chỗ nào ghi "Sạp Rau Củ". `.env` trên VPS cũng đã đổi ngày 21/12/2026 (xem mục 3). Máy đã cài CRM thành ứng dụng có thể còn hiện tên cũ cho tới khi cài lại.
 
 ### 2.36 Báo cáo Doanh thu sạp trừ chi phí phát sinh (11/12/2026)
 
@@ -1113,6 +1114,17 @@ Kiểm tra: `vue-tsc` sạch, `vp check` không thêm tệp lệch định dạn
 
 Còn lại sau lần rà (chưa làm): 22 trang có bảng phải kéo ngang trên điện thoại (rộng nhất Tồn kho, 1353px), bảng nhập dòng hàng của phiếu nhập rộng tối thiểu 1124px, ô nhập chữ 14px làm iPhone tự phóng to, vùng chạm nhỏ (nút 36px, ô tích 18px), dải số liệu và bộ lọc xếp mỗi ô một hàng, ảnh trang đăng nhập đẩy form xuống dưới, chữ hướng dẫn phím tắt và "Rê chuột" vẫn hiện trên máy cảm ứng. Hai trang Nhân sự thương lái chưa rà vì `MARKET_WHOLESALE_STAFF` đang tắt ở máy phát triển.
 
+### 2.65 CRM trên điện thoại: gom bốn nút của thanh trên vào nút Tiện ích (21/12/2026)
+
+Sau mục 2.64, thanh trên trên điện thoại vẫn có tới tám nút khi hiện đủ App vựa và Cài ứng dụng, tên trang không còn chỗ. Giờ dưới 640px bốn nút App vựa, Cài ứng dụng, Trợ giúp và Giao diện sáng, tối gom vào một nút ba chấm **Tiện ích**; thanh trên còn nút thanh bên, tên trang, kính lúp, dấu cộng, chuông và nút Tiện ích. Từ 640px trở lên giữ nguyên bốn nút riêng.
+
+- `shell/MoreMenu.vue` (mới, chỉ hiện dưới 640px): bảng có các dòng App vựa (kèm nhãn "Bản mới" và chấm đỏ trên nút khi có bản chưa xem), Cài ứng dụng, Trợ giúp, và hàng chọn Giao diện ba nút Sáng, Tối, Tự động. Dòng nào nút gốc không hiện (chưa có APK, trình duyệt không cho cài) thì ở đây cũng không hiện.
+- `AppDownload`, `InstallApp`, `HelpMenu` vẫn nằm trong trang, trên điện thoại chỉ ẩn nút bấm; mỗi cái mở ra một hàm (`show`, `install`) để `CrmLayout` gọi khi chọn dòng tương ứng, bảng của chúng mở như cũ. `ThemeToggle` ẩn trên điện thoại. Mở qua `?app_release=1` vẫn chạy.
+- Hướng dẫn từng bước (`lib/tourRunner.ts`, `lib/tours.ts`): bộ chọn của một bước ghi được nhiều nút đích, lấy nút đầu tiên đang hiện; ba bước Cài ứng dụng, Trợ giúp, Giao diện trên điện thoại trỏ sang nút Tiện ích.
+- `lib/icons.ts` thêm `IconMore`.
+
+Kiểm tra: `vue-tsc` sạch, `vp check` không thêm tệp lệch định dạng. Đã bấm thử trên CRM chạy ở máy phát triển ở 375px với một tệp APK giả đặt tạm (xem xong đã gỡ) và sự kiện cài giả: mở bảng Tiện ích, dòng App vựa mở bảng tải và chấm đỏ tắt, dòng Cài ứng dụng gọi hộp cài rồi tự ẩn, dòng Trợ giúp mở bảng trợ giúp, đổi Tối rồi trả về Tự động. Ở 768px và cỡ máy tính bốn nút riêng vẫn hiện, không có nút Tiện ích. Chưa chạy trọn hướng dẫn từng bước trên điện thoại, chưa thử trên điện thoại thật.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.
@@ -1184,7 +1196,7 @@ Thứ tự dưới đây là thứ tự nên làm.
 - [x] CRM và app hiện "bán lúc mất mạng" từ `offline_at` (11/12/2026, mục 2.37).
 - [x] Báo cáo Doanh thu sạp hiện tiền thực tế và lợi nhuận sạp sau phát sinh như Tổng quan (11/12/2026, mục 2.36).
 - [ ] Thử cài CRM thành ứng dụng thật trên Chrome, Edge, Android và iPhone, thử trang offline khi mất mạng thật (mục 2.34).
-- [ ] Máy chủ thật: chạy HTTPS để cài được PWA, sửa `APP_NAME="Sạp Rau Củ"` trong `.env` rồi dựng lại và khởi động lại (mục 2.34, 2.35).
+- [x] Máy chủ thật: đã sửa `APP_NAME="Nông Sản Số"` trong `.env` trên VPS ngày 21/12/2026, chạy `config:cache` bằng `www-data` và nạp lại `php8.5-fpm` (mục 2.35). Tiêu đề trang đăng nhập, tên ứng dụng khi cài (`manifest.webmanifest`) và trang lỗi 404 ở `app.clawfree.io.vn` đều đã hiện "Nông Sản Số". Bản sao `.env` trước khi sửa: `/root/env-app-clawfree-truoc-doi-ten-20261221`.
 - [x] Giới hạn tần suất, header bảo vệ, địa chỉ sau proxy, giới hạn ảnh, dọn bảng phình (11/12/2026, mục 2.38).
 - [x] Rà lại lượt hai: lệnh chưa đăng nhập, log, bảng cache, đăng nhập theo địa chỉ mạng, lệnh nặng (11/12/2026, mục 2.39).
 - [x] Tự dọn phiên và cache trong storage theo lịch (11/12/2026, mục 2.40).

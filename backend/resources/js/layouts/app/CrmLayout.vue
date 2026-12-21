@@ -9,6 +9,7 @@ import CreateMenu from '@/components/crm/shell/CreateMenu.vue';
 import AppDownload from '@/components/crm/shell/AppDownload.vue';
 import HelpMenu from '@/components/crm/shell/HelpMenu.vue';
 import InstallApp from '@/components/crm/shell/InstallApp.vue';
+import MoreMenu from '@/components/crm/shell/MoreMenu.vue';
 import NotificationBell from '@/components/crm/shell/NotificationBell.vue';
 import ReportAssistant from '@/components/crm/shell/ReportAssistant.vue';
 import ShortcutHint from '@/components/crm/shell/ShortcutHint.vue';
@@ -45,6 +46,10 @@ const crumbs = computed(() =>
 );
 const collapsed = ref(page.props.sidebarOpen === false);
 const mobileOpen = ref(false);
+// Trên điện thoại ba nút này ẩn, nút Tiện ích (MoreMenu) mở bảng của chúng.
+const appDownload = ref<InstanceType<typeof AppDownload> | null>(null);
+const installApp = ref<InstanceType<typeof InstallApp> | null>(null);
+const helpMenu = ref<InstanceType<typeof HelpMenu> | null>(null);
 const online = useOnline();
 const failed = ref(false);
 
@@ -167,11 +172,18 @@ onUnmounted(() => {
                 >
                     <CommandSearch data-tour="search" />
                     <CreateMenu data-tour="create" />
-                    <AppDownload />
-                    <InstallApp data-tour="install" />
+                    <AppDownload ref="appDownload" />
+                    <InstallApp ref="installApp" data-tour="install" />
                     <NotificationBell data-tour="bell" />
-                    <HelpMenu data-tour="help" />
+                    <HelpMenu ref="helpMenu" data-tour="help" />
                     <ThemeToggle data-tour="theme" />
+                    <MoreMenu
+                        data-tour="more"
+                        :app-fresh="appDownload?.fresh ?? false"
+                        @app="appDownload?.show()"
+                        @install="installApp?.install()"
+                        @help="helpMenu?.show()"
+                    />
                 </div>
             </header>
 

@@ -116,9 +116,12 @@ export function runTour(
         let element: HTMLElement | undefined;
 
         if (step.element) {
-            const found = document.querySelector(step.element);
+            // Bộ chọn có thể ghi nhiều nút đích: lấy nút đầu tiên đang hiện (trên điện thoại là nút Tiện ích).
+            const found = [...document.querySelectorAll(step.element)].find(
+                visible,
+            );
 
-            if (visible(found)) {
+            if (found) {
                 element = found;
             } else if (!step.keepWhenHidden) {
                 continue;

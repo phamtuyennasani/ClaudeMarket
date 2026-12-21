@@ -128,20 +128,20 @@ export function mainTour(auth: Auth): TourStep[] {
                 'Bật thông báo đẩy để nhận cả khi không mở CRM.',
         },
         {
-            element: '[data-tour="install"]',
+            element: '[data-tour="install"], [data-tour="more"]',
             title: 'Cài thành ứng dụng',
             side: 'bottom',
             body: 'Cài CRM lên máy tính hoặc điện thoại để mở nhanh như một ứng dụng riêng.',
         },
         {
-            element: '[data-tour="help"]',
+            element: '[data-tour="help"], [data-tour="more"]',
             title: 'Trợ giúp',
             side: 'bottom',
             align: 'end',
             body: `Bảng phím tắt và nút xem lại các hướng dẫn này. Bấm ${kbd(['?'])} ở bất kỳ đâu để mở. Đi tới một trang nhanh: bấm ${kbd(['G'])}, nhả ra rồi bấm phím của trang.`,
         },
         {
-            element: '[data-tour="theme"]',
+            element: '[data-tour="theme"], [data-tour="more"]',
             title: 'Giao diện sáng, tối',
             side: 'bottom',
             align: 'end',

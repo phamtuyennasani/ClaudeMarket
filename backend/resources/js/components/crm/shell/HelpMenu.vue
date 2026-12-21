@@ -87,13 +87,16 @@ async function runTour(which: 'page' | 'main') {
         startMainTour(page.props.auth, () => page.component);
     }
 }
+
+// Trên điện thoại nút này ẩn, bảng mở từ nút Tiện ích (MoreMenu).
+defineExpose({ show: () => (open.value = true) });
 </script>
 
 <template>
-    <div ref="root" class="relative flex-none">
+    <div ref="root" class="relative flex-none max-sm:contents">
         <button
             type="button"
-            class="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-ink-2 hover:bg-hover"
+            class="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-ink-2 hover:bg-hover max-sm:hidden"
             aria-label="Trợ giúp"
             aria-keyshortcuts="Shift+?"
             title="Trợ giúp và phím tắt (?)"

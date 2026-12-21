@@ -33,7 +33,7 @@ const label = computed(() => {
 <template>
     <button
         type="button"
-        class="flex size-10 flex-none items-center justify-center rounded-[11px] border border-field bg-hover text-brand-deep hover:bg-pick focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-sm:size-9"
+        class="flex size-10 flex-none items-center justify-center rounded-[11px] border border-field bg-hover text-brand-deep hover:bg-pick focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-sm:hidden"
         :aria-label="label"
         :title="label"
         data-test="theme-toggle"
