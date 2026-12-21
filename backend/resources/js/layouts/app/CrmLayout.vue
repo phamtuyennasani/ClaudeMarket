@@ -113,7 +113,7 @@ onUnmounted(() => {
 
         <div class="flex min-w-0 flex-1 flex-col">
             <header
-                class="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-card px-4 py-1.5 sm:px-6"
+                class="sticky top-0 z-30 flex min-h-14 items-center gap-1.5 border-b border-border bg-card px-3 py-1.5 sm:gap-3 sm:px-6"
             >
                 <button
                     type="button"
@@ -126,39 +126,44 @@ onUnmounted(() => {
                     <IconPanel width="18" height="18" />
                 </button>
 
+                <!-- Điện thoại: chỉ ghi tên trang đang mở, chữ cắt bớt để nhường chỗ cho các nút;
+                     còn dưới 56px thì ẩn hẳn thay vì để lại dấu ba chấm. -->
                 <nav
                     aria-label="Vị trí"
-                    class="flex min-w-0 items-center gap-2 text-[13.5px] text-ink-3"
+                    class="flex min-w-0 items-center gap-2 text-[13.5px] text-ink-3 max-sm:@container max-sm:flex-1"
                 >
                     <template v-for="(crumb, index) in crumbs" :key="index">
                         <span
                             v-if="index > 0"
-                            class="text-ink-5"
+                            class="text-ink-5 max-sm:hidden"
                             aria-hidden="true"
                             >/</span
                         >
                         <span
                             v-if="index === crumbs.length - 1 || !crumb.href"
                             class="truncate"
-                            :class="{
-                                'font-semibold text-ink':
-                                    index === crumbs.length - 1,
-                            }"
+                            :class="
+                                index === crumbs.length - 1
+                                    ? 'font-semibold text-ink max-sm:@max-[3.5rem]:hidden'
+                                    : 'max-sm:hidden'
+                            "
                         >
                             {{ crumb.title }}
                         </span>
                         <Link
                             v-else
                             :href="crumb.href"
-                            class="truncate text-ink-3 hover:text-ink"
+                            class="truncate text-ink-3 hover:text-ink max-sm:hidden"
                         >
                             {{ crumb.title }}
                         </Link>
                     </template>
                 </nav>
 
+                <!-- Điện thoại: nhóm nút giữ nguyên bề rộng, tên trang ở bên trái nhận phần còn lại.
+                     Từ tablet trở lên nhóm tan ra (contents) để ô tìm và tên trang cùng co trong một hàng. -->
                 <div
-                    class="ml-auto flex min-w-0 flex-1 items-center justify-end gap-3"
+                    class="ml-auto flex flex-none items-center justify-end gap-1.5 sm:contents"
                 >
                     <CommandSearch data-tour="search" />
                     <CreateMenu data-tour="create" />

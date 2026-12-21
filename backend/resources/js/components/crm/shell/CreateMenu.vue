@@ -80,7 +80,7 @@ function onKeydown(event: KeyboardEvent) {
     >
         <button
             type="button"
-            class="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13.5px] font-semibold text-white hover:brightness-95 active:translate-y-px"
+            class="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13.5px] font-semibold text-white hover:brightness-95 active:translate-y-px max-sm:w-9 max-sm:justify-center max-sm:px-0"
             aria-label="Tạo mới"
             :title="`Tạo mới (mỗi loại có phím tắt ${keys.mod} + chữ)`"
             :aria-expanded="open"
@@ -90,12 +90,12 @@ function onKeydown(event: KeyboardEvent) {
         >
             <IconPlus />
             <span class="hidden sm:inline">Tạo mới</span>
-            <IconDown width="14" height="14" />
+            <IconDown width="14" height="14" class="max-sm:hidden" />
         </button>
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[320px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[320px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)] max-md:fixed max-md:top-14 max-md:right-3 max-sm:left-3 max-sm:w-auto"
             role="menu"
             @keydown.esc="open = false"
         >

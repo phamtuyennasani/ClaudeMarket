@@ -4,7 +4,7 @@ import { onClickOutside, useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import ShortcutKeys from '@/components/crm/shell/ShortcutKeys.vue';
 import { fold } from '@/lib/format';
-import { IconSearch } from '@/lib/icons';
+import { IconSearch, IconX } from '@/lib/icons';
 import { keys } from '@/lib/keys';
 import { NAV, canOpen } from '@/lib/nav';
 import { GO_PREFIX, keyCap } from '@/lib/shortcuts';
@@ -40,7 +40,8 @@ watch(term, () => {
     cursor.value = 0;
 });
 
-onClickOutside(root, () => (open.value = false));
+// Bấm ra ngoài thì đóng và nhả con trỏ khỏi ô: trên điện thoại ô đang giữ con trỏ sẽ không mở lại được khi bấm kính lúp.
+onClickOutside(root, dismiss);
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -77,9 +78,20 @@ function go(href: string | undefined) {
 </script>
 
 <template>
-    <div ref="root" class="relative min-w-0 flex-[0_1_340px]">
+    <!-- Điện thoại: ô tìm thu thành nút kính lúp 36px; bấm vào thì mở thành thanh tìm phủ cả thanh trên.
+         Từ tablet trở lên: ô tìm co từ 340px về 160px trước (hệ số co rất lớn), hết mức đó tên trang mới bị cắt. -->
+    <div
+        ref="root"
+        class="relative flex-none max-sm:size-9 sm:ml-auto sm:min-w-40 sm:flex-[0_99999_340px]"
+    >
         <label
             class="flex h-9 items-center gap-2 rounded-lg border border-border bg-subtle pr-2 pl-3 text-ink-3 transition-[border-color,box-shadow,background-color] focus-within:border-brand focus-within:bg-card focus-within:shadow-[0_0_0_3px_var(--color-brand-ring)]"
+            :class="
+                open
+                    ? 'max-sm:fixed max-sm:inset-x-3 max-sm:top-2.5 max-sm:z-50'
+                    : 'max-sm:w-9 max-sm:cursor-pointer max-sm:justify-center max-sm:gap-0 max-sm:px-0'
+            "
+            @click="open = true"
         >
             <IconSearch />
             <input
@@ -89,7 +101,8 @@ function go(href: string | undefined) {
                 aria-label="Tìm chức năng"
                 :aria-keyshortcuts="keys.searchAria"
                 placeholder="Tìm chức năng, ví dụ: tồn kho"
-                class="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-4"
+                class="w-0 min-w-0 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-4 max-sm:text-base"
+                :class="open ? 'flex-1' : 'max-sm:flex-none sm:flex-1'"
                 @focus="open = true"
                 @keydown.down.prevent="move(1)"
                 @keydown.up.prevent="move(-1)"
@@ -101,11 +114,20 @@ function go(href: string | undefined) {
             >
                 {{ keys.search }}
             </span>
+            <button
+                v-if="open"
+                type="button"
+                class="flex size-7 flex-none items-center justify-center rounded-md text-ink-3 hover:bg-hover hover:text-ink sm:hidden"
+                aria-label="Đóng ô tìm"
+                @click.stop.prevent="dismiss"
+            >
+                <IconX width="16" height="16" />
+            </button>
         </label>
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[460px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[460px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)] max-lg:fixed max-lg:top-14 max-lg:right-3 max-sm:left-3 max-sm:w-auto"
         >
             <div
                 class="flex items-center justify-between gap-3 border-b border-border bg-canvas px-4 py-2.5"

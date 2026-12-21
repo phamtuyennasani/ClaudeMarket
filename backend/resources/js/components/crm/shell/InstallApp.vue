@@ -42,7 +42,7 @@ async function install() {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[300px] max-w-[calc(100vw-32px)] rounded-[14px] border border-border bg-card p-4 text-left text-[13px] leading-normal text-ink shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[300px] max-w-[calc(100vw-24px)] rounded-[14px] border border-border bg-card p-4 text-left text-[13px] leading-normal text-ink shadow-[0_18px_44px_rgba(16,41,31,0.2)] max-md:fixed max-md:top-14 max-md:right-3 max-sm:left-3 max-sm:w-auto"
         >
             <div class="font-semibold">Thêm CRM vào màn hình chính</div>
             <ol class="mt-2 flex list-decimal flex-col gap-1.5 pl-4 text-ink-2">

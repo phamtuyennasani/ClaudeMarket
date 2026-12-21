@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 
 // Biểu đồ đường theo bộ mẫu: trục dọc năm mốc, rê chuột để xem từng ngày; chưa rê thì ô chú thích đứng ở ngày cao nhất.
@@ -179,10 +180,60 @@ const mark = computed(() => {
 
     return {
         index,
+        ratio: left / 100,
         left: `${f1(left)}%`,
         dots: dots.map((dot) => ({ ...dot, top: `${f1(dot.top)}%` })),
         tipTop: `${f1(Math.min(78, Math.max(16, highest)))}%`,
-        tipShift: left > 62 ? 'calc(-100% - 14px)' : '14px',
+    };
+});
+
+// Ô chú thích không được tràn khỏi khung vẽ. Quá 62% bề ngang thì nằm bên trái vạch, còn lại nằm bên phải;
+// bên đó không đủ chỗ thì đổi bên, khung hẹp hơn cả hai bên (điện thoại) thì ép sát mép khung.
+const TIP_GAP = 14;
+const plot = ref<HTMLElement | null>(null);
+const tip = ref<HTMLElement | null>(null);
+const { width: plotWidth } = useElementSize(plot);
+const { width: tipWidth } = useElementSize(tip, undefined, {
+    box: 'border-box',
+});
+
+const tipStyle = computed(() => {
+    if (!mark.value) {
+        return {};
+    }
+
+    const room = plotWidth.value;
+    const width = tipWidth.value;
+
+    // Chưa đo được bề rộng (lần vẽ đầu): giấu ô ở mép trái để không đẩy trang tràn ngang.
+    if (room === 0 || width === 0) {
+        return {
+            left: '0px',
+            top: mark.value.tipTop,
+            transform: 'translateY(-50%)',
+            visibility: 'hidden' as const,
+        };
+    }
+
+    const x = mark.value.ratio * room;
+    const onRight = x + TIP_GAP;
+    const onLeft = x - TIP_GAP - width;
+    const fitsRight = onRight + width <= room;
+    const fitsLeft = onLeft >= 0;
+    const preferLeft = mark.value.ratio > 0.62;
+    const side =
+        preferLeft && fitsLeft
+            ? onLeft
+            : fitsRight
+              ? onRight
+              : fitsLeft
+                ? onLeft
+                : onRight;
+
+    return {
+        left: `${f1(Math.min(Math.max(side, 0), Math.max(room - width, 0)))}px`,
+        top: mark.value.tipTop,
+        transform: 'translateY(-50%)',
     };
 });
 
@@ -205,7 +256,7 @@ const axis = computed(() => {
             <span v-for="(tick, i) in yTicks" :key="i">{{ tick }}</span>
         </div>
         <div class="min-w-0 flex-1">
-            <div class="relative h-60" @mouseleave="hover = null">
+            <div ref="plot" class="relative h-60" @mouseleave="hover = null">
                 <div class="absolute inset-x-0 top-0 h-px bg-line" />
                 <div class="absolute inset-x-0 top-1/4 h-px bg-line" />
                 <div class="absolute inset-x-0 top-1/2 h-px bg-line" />
@@ -287,12 +338,9 @@ const axis = computed(() => {
                 </div>
                 <div
                     v-if="mark"
+                    ref="tip"
                     class="pointer-events-none absolute z-[5] min-w-[168px] rounded-[10px] border border-border bg-card px-3 py-2.5 text-xs whitespace-nowrap shadow-[0_8px_24px_rgba(16,41,31,0.14)]"
-                    :style="{
-                        left: mark.left,
-                        top: mark.tipTop,
-                        transform: `translate(${mark.tipShift}, -50%)`,
-                    }"
+                    :style="tipStyle"
                 >
                     <div class="mb-1.5 text-ink-3">
                         {{ titles[mark.index] ?? labels[mark.index] }}

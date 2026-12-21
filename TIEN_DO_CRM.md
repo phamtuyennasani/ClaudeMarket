@@ -1101,6 +1101,18 @@ Sau khi push (commit `2a4f0b9`, 19/12/2026): deploy-crm và build-apk đều đ�
 
 **Lịch chạy lệnh trên VPS (đã sửa 19/12/2026):** VPS không cài cron, tệp `/etc/cron.d/app-clawfree` nằm đó mà không có gì chạy. Trước đó chỉ có timer systemd `app-clawfree-mam.timer` chạy riêng `mam:deliver` mỗi phút và ba timer `app-clawfree-mam-retention-*`, nên các lệnh theo lịch khác của CRM (nhắc chốt ca, báo ca chưa chốt, nhắc và báo quá hạn báo giá, dọn ảnh phiếu, dọn phiên, dọn cache, `mam:cards`, `market:announce-app-release`) không tự chạy; thông báo cho bản dựng số 10 được gửi bằng cách chạy lệnh tay. Đã thêm `app-clawfree-schedule.service` và `app-clawfree-schedule.timer` (mã ở `deploy/vps/`, cài vào `/etc/systemd/system`): chạy `php artisan schedule:run` mỗi phút bằng www-data, bỏ lượt khi đang bảo trì, tự nghỉ nếu sau này cài cron. Bốn timer Mầm riêng đã tắt (`systemctl disable --now`, tệp unit còn nguyên) vì `schedule:run` đã gồm `mam:deliver` và ba lệnh dọn Mầm. Đã xem nhật ký hai lượt 17:48 và 17:50 UTC: các lệnh mỗi phút, `market:prune-sessions` và `market:announce-app-release` đều chạy xong, không lượt nào lỗi. Xem nhật ký: `journalctl -u app-clawfree-schedule.service -n 50`.
 
+### 2.64 CRM trên điện thoại: sửa thanh trên, bảng thả xuống và ô chú thích biểu đồ (21/12/2026)
+
+Rà CRM ở ba cỡ màn hình (375, 768, 1024) trên 31 trang, thấy ba lỗi chặn thao tác trên điện thoại, đã sửa cả ba. Chỉ sửa giao diện, không đổi máy chủ.
+
+- **Thanh trên** (`layouts/app/CrmLayout.vue`, `shell/CommandSearch.vue`, `shell/CreateMenu.vue`, `shell/ThemeToggle.vue`): trước đây nút Tạo mới và chuông đè lên tên trang, ô tìm co về 0px. Giờ thanh trên luôn một hàng. Dưới 640px chỉ ghi tên trang đang mở (cắt bằng dấu ba chấm, còn dưới 56px thì ẩn), ô tìm thu thành nút kính lúp, bấm vào mở thành thanh tìm phủ thanh trên (chữ 16px để iPhone không tự phóng to, có nút X để đóng), nút Tạo mới chỉ còn dấu cộng. Từ 640px trở lên ô tìm co từ 340px về 160px trước, hết mức đó tên trang mới bị cắt.
+- **Bảng thả xuống** (Tìm, Tạo mới, Thông báo, Trợ giúp, App vựa, Cài ứng dụng): trước đây neo theo mép phải của nút nên tràn ra ngoài mép trái màn hình hẹp. Dưới 768px (ô tìm: dưới 1024px) bảng neo theo màn hình, cách mép 12px; dưới 640px bảng rộng hết bề ngang.
+- **Ô chú thích biểu đồ đường** (`components/crm/LineChart.vue`): đo bề rộng khung vẽ và ô chú thích, bên định đặt không đủ chỗ thì đổi bên, khung hẹp hơn cả hai bên thì ép sát mép khung. Trước đây ở Tổng quan NCC trên điện thoại ô tràn 81px khỏi màn hình, mất cột số tiền.
+
+Kiểm tra: `vue-tsc` sạch, `vp check` không thêm tệp lệch định dạng. Đã xem trên CRM chạy ở máy phát triển: thanh trên không còn chồng ở 360 (kể cả khi hiện đủ nút App vựa và Cài ứng dụng), 375, 640, 768, 1024, 1280, 1440; mở, gõ, đóng ô tìm trên 375; ba bảng thả xuống và ô chú thích nằm trọn trong màn hình; cỡ máy tính giữ như cũ. Chưa thử trên điện thoại thật. Chưa lên VPS.
+
+Còn lại sau lần rà (chưa làm): 22 trang có bảng phải kéo ngang trên điện thoại (rộng nhất Tồn kho, 1353px), bảng nhập dòng hàng của phiếu nhập rộng tối thiểu 1124px, ô nhập chữ 14px làm iPhone tự phóng to, vùng chạm nhỏ (nút 36px, ô tích 18px), dải số liệu và bộ lọc xếp mỗi ô một hàng, ảnh trang đăng nhập đẩy form xuống dưới, chữ hướng dẫn phím tắt và "Rê chuột" vẫn hiện trên máy cảm ứng. Hai trang Nhân sự thương lái chưa rà vì `MARKET_WHOLESALE_STAFF` đang tắt ở máy phát triển.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

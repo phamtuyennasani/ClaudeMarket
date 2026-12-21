@@ -105,7 +105,7 @@ async function runTour(which: 'page' | 'main') {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 flex max-h-[calc(100vh-72px)] w-[580px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 flex max-h-[calc(100vh-72px)] w-[580px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)] max-md:fixed max-md:top-14 max-md:right-3 max-sm:left-3 max-sm:w-auto"
         >
             <div
                 class="flex flex-none items-center justify-between border-b border-border bg-canvas px-4 py-2.5"

@@ -111,7 +111,7 @@ function openItem(item: NotificationItem) {
 
         <div
             v-if="open"
-            class="crm-pop absolute top-[46px] right-0 z-50 w-[420px] max-w-[calc(100vw-32px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)]"
+            class="crm-pop absolute top-[46px] right-0 z-50 w-[420px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[14px] border border-border bg-card text-left shadow-[0_18px_44px_rgba(16,41,31,0.2)] max-md:fixed max-md:top-14 max-md:right-3 max-sm:left-3 max-sm:w-auto"
         >
             <div
                 class="flex items-center justify-between gap-3 bg-canvas px-4 py-3"
