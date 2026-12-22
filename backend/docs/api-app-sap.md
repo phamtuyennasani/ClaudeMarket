@@ -137,7 +137,7 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANG
 |---|---|
 | `GET /sales` | Đơn trong khoảng đang xem (mặc định ca đang mở), mới nhất trước, kèm `shift`, `period`, `filtered`, `summary`. |
 | `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`. |
-| `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`. |
+| `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`; hoặc `paid_amount?`, `payment_method?` để ghi lại số khách sỉ đã trả. |
 | `POST /sales/{id}/quote` | Tính thử một lần sửa đơn, không lưu. Cùng nội dung với `PUT /sales/{id}`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`, `expected_refund?` (tiền mặt sạp đã trả lại khách, xem mục "Bán và thu nợ khi mất mạng"). |
@@ -212,6 +212,16 @@ Ví dụ đơn 1.515.000đ, khách trả 1.000.000đ, ghi nợ 515.000đ, sửa 
 
 `DEBT_WOULD_BE_NEGATIVE` khi sửa giảm: khách đã trả nợ của đơn bằng một lần thu nợ riêng, và phần phải trả lại lớn hơn số tiền đã trả cho chính đơn này, hoặc sổ nợ sẽ bị âm ở một thời điểm trước đó. Sạp sửa hoặc đảo lần thu nợ đó trước, hoặc ghi khách trả hàng.
 
+Ghi lại số khách đã trả khi lúc bán bấm nhầm (thêm ngày 23/12/2026), chỉ với khách sỉ: gửi `paid_amount` là **tổng** số khách đã trả cho đơn (0 là ghi nợ cả đơn, bằng tổng đơn là trả đủ) và `payment_method` (`cash`, `transfer`; không gửi thì giữ hình thức cũ). Không gửi chung với `extra_cash` (422). Có `paid_amount` thì:
+
+- Đơn về đúng số đó, phần thiếu là nợ của đơn. Không tính trừ nợ hay trả lại tiền như khi đơn giảm, nên `cash_refund_amount`, `debt_offset_amount`, `change_amount` đều là 0. `cash_given` của đơn cũng đổi theo.
+- `paid_amount` bằng 0 thì `payment_method` về `cash`, giống đơn ghi nợ lúc bán.
+- Lúc bán khách đưa dư và phần dư đã trừ nợ cũ (lần thu nợ gắn với đơn): đổi hình thức thì lần thu đó đổi theo; bớt số đã trả thì phải đảo lần thu đó trước, nếu không 409 `SALE_HAS_DEBT_PAYMENT` (`meta.debt_payment_amount`).
+- Ngân hàng đã báo tiền về cho đơn: không đổi sang tiền mặt, ghi nợ hay ít hơn số đã về, 409 `SALE_TRANSFER_RECEIVED` (`meta.received_amount`).
+- Lớn hơn tổng đơn: 422 `PAID_EXCEEDS_TOTAL` (`meta.max_amount`). Khách lẻ: 422 `RETAIL_MUST_PAY_FULL`. Nợ của đơn đã thu ở Thu nợ rồi: 422 `DEBT_WOULD_BE_NEGATIVE`.
+
+Khách trả nợ sau khi mua thì ghi ở `POST /customers/{id}/collections`, không sửa đơn.
+
 Tính thử trước khi lưu (`POST /sales/{id}/quote`): gửi đúng nội dung sẽ gửi cho `PUT /sales/{id}`. Máy chủ chạy đúng phép sửa rồi hủy, không ghi đơn, tồn, nợ hay nhật ký, nên số trả về và lỗi báo ra giống hệt lúc lưu thật (hết hàng `LOT_INSUFFICIENT`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `SALE_SHIFT_CLOSED`...). Trả 200:
 
 ```json
@@ -223,7 +233,7 @@ Tính thử trước khi lưu (`POST /sales/{id}/quote`): gửi đúng nội dun
 }
 ```
 
-`debt_before` và `debt_after` là nợ của khách sỉ trước và sau lần sửa, khách lẻ thì `null`. App gọi lệnh này mỗi khi người bán đổi số lượng, giá, thêm bớt dòng hoặc đổi `extra_cash`, để khối tổng hiện đúng số cấn nợ và tiền trả lại trước khi bấm lưu.
+`debt_before` và `debt_after` là nợ của khách sỉ trước và sau lần sửa, khách lẻ thì `null`. App gọi lệnh này mỗi khi người bán đổi số lượng, giá, thêm bớt dòng hoặc đổi số khách đã trả, để khối tổng hiện đúng số cấn nợ và tiền trả lại trước khi bấm lưu.
 
 Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả khi đơn thuộc ca đã chốt.
 
@@ -232,7 +242,7 @@ Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả 
 - Trả hàng không đổi `total_amount`, `paid_amount`, `debt_amount`, `payment_status` của đơn. Tiền hàng trả cộng vào `returned_amount` của đơn và của từng dòng; từng lần trả nằm trong `returns`. Đơn còn phải thu = `total_amount` − `returned_amount`.
 - `note` của lần trả được lưu và trả lại trong `returns[].note`.
 
-Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`, `REFUND_AMOUNT_DIFFERS`.
+Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `PAID_EXCEEDS_TOTAL`, `SALE_HAS_DEBT_PAYMENT`, `SALE_TRANSFER_RECEIVED`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`, `REFUND_AMOUNT_DIFFERS`.
 
 ## Nhận hàng và giá báo (C01 đến C04)
 
@@ -266,7 +276,7 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 
 | Lệnh | Việc |
 |---|---|
-| `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. `summary.aging_lots` chỉ liệt kê tối đa 5 lô cũ nhất để hiện ở hộp cảnh báo; đủ số ở `aging_lots_count`, đủ danh sách là các lô có `is_aging` trong `data`. |
+| `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. `summary.aging_lots` chỉ liệt kê tối đa 5 lô cũ nhất để hiện ở hộp cảnh báo; đủ số ở `aging_lots_count`, đủ danh sách là các lô có `is_aging` trong `data`. Mỗi lô có `supplier_name` (22/12/2026): tên nhà cung cấp hàng của lô, hiện dưới ngày nhận; lô không có nhà cung cấp thì `null`. |
 | `GET /lots/{id}` | Thực nhận, đã bán, còn lại, hao hụt, giá báo, giá bán bình quân, lợi nhuận trên lô, và `adjustments` (lịch sử điều chỉnh tồn). |
 | `PUT /lots/{id}/default-price` | `default_sale_price`. Chỉ khi lô còn hàng. Trả `below_bao_price` để app cảnh báo bán lỗ. |
 

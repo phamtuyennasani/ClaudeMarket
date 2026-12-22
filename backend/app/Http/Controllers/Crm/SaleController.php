@@ -187,6 +187,9 @@ class SaleController extends CrmController
             'total_amount' => (int) ($value['total_amount'] ?? 0),
             'paid_amount' => (int) ($value['paid_amount'] ?? 0),
             'debt_amount' => (int) ($value['debt_amount'] ?? 0),
+            // Lần sửa trước 23/12/2026 chưa ghi hai mục này.
+            'cash_given' => isset($value['cash_given']) ? (int) $value['cash_given'] : null,
+            'payment_method' => $value['payment_method'] ?? null,
         ] : null;
 
         return $logs->map(function (ActivityLog $log) use ($editors, $amounts): array {
@@ -200,6 +203,7 @@ class SaleController extends CrmController
                 'after' => $amounts($p['after'] ?? null),
                 'lines_added' => (int) ($p['lines_added'] ?? 0),
                 'lines_removed' => (int) ($p['lines_removed'] ?? 0),
+                'payment_corrected' => (bool) ($p['payment_corrected'] ?? false),
                 'extra_cash' => (int) ($p['extra_cash'] ?? 0),
                 'cash_refund' => (int) ($p['cash_refund'] ?? 0),
                 'debt_offset' => (int) ($p['debt_offset'] ?? 0),

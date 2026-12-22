@@ -3,12 +3,14 @@ import 'dart:io';
 
 import 'package:app_sap/data/offline/outbox.dart';
 import 'package:app_sap/data/order_draft.dart';
+import 'package:app_sap/data/payment_method.dart';
 import 'package:app_sap/data/session.dart';
 import 'package:app_sap/data/transfer_qr.dart';
 import 'package:app_sap/features/sell/routes.dart';
 import 'package:app_sap/features/sell/widgets/order_panel.dart';
 import 'package:app_sap/features/sell/widgets/product_card.dart';
 import 'package:app_sap/widgets/buttons.dart';
+import 'package:app_sap/widgets/inputs.dart';
 import 'package:app_sap/widgets/product_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -490,7 +492,8 @@ void main() {
     await _settle(tester);
     expect(FakeApi.bodies['POST /sales/quote'], {
       'customer_id': 1,
-      'cash_given': 680000,
+      // Khách sỉ mở màn ở thẻ Ghi nợ.
+      'cash_given': 0,
       'payment_method': 'cash',
       'lines': [_eggplantLine],
     });
@@ -852,6 +855,125 @@ void main() {
     },
   );
 
+  group('khách sỉ chọn hình thức trả', () {
+    Finder tab(String label) => find.descendant(
+      of: find.byType(SegmentedTabs<PayTab>),
+      matching: find.text(label),
+    );
+
+    /// Máy chủ tính thử đơn 1.515.000đ của khách đang nợ 4.060.000đ.
+    void answerQuote() => FakeApi.overrides['POST /sales/quote'] = (req) {
+      final given = (jsonDecode(req.body) as Map)['cash_given'] as int;
+      final debt = 1515000 - given;
+      return http.Response(
+        jsonEncode({
+          ...FakeApi.fixture('POST/sales/quote'),
+          'total_amount': 1515000,
+          'cash_given': given,
+          'paid_amount': given,
+          'debt_amount': debt,
+          'change_amount': 0,
+          'payment_status': debt == 0 ? 'paid' : 'debt',
+          'payment_status_label': debt == 0 ? 'Trả đủ' : 'Ghi nợ',
+          'debt_before': 4060000,
+          'debt_after': 4060000 + debt,
+        }),
+        200,
+        headers: _json,
+      );
+    };
+
+    for (final (name, size) in [
+      ('điện thoại 360', const Size(360, 640)),
+      ('điện thoại', phoneSize),
+      ('tablet', tabletSize),
+    ]) {
+      testWidgets('$name: thẻ Ghi nợ ghi nợ nguyên đơn, không phải nhập tiền', (
+        tester,
+      ) async {
+        final errors = captureFlutterErrors();
+        _seedFigmaOrder();
+        answerQuote();
+        FakeApi.overrides['POST /sales'] = (_) =>
+            _fixtureResponse('POST/sales', 201);
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/ban-hang/thanh-toan', routes: _routes);
+        await _settle(tester);
+
+        // Ba thẻ theo thứ tự Ghi nợ, Tiền mặt, Chuyển khoản; mở màn là Ghi nợ nguyên đơn.
+        expect(tab('Ghi nợ'), findsOneWidget);
+        expect(
+          tester.getCenter(tab('Ghi nợ')).dx,
+          lessThan(tester.getCenter(tab('Tiền mặt')).dx),
+        );
+        expect(
+          tester.getCenter(tab('Tiền mặt')).dx,
+          lessThan(tester.getCenter(tab('Chuyển khoản')).dx),
+        );
+        expect((FakeApi.bodies['POST /sales/quote']! as Map)['cash_given'], 0);
+        // Chữ nào cũng cách mép thẻ của nó ít nhất 8.
+        for (final t in PayTab.values) {
+          final box = find.ancestor(
+            of: tab(t.label),
+            matching: find.byType(AnimatedContainer),
+          );
+          expect(
+            tester.getSize(box.first).width -
+                tester.getSize(tab(t.label)).width,
+            greaterThanOrEqualTo(16),
+            reason: t.label,
+          );
+        }
+
+        expect(find.byType(TextField), findsNothing);
+        expect(find.byType(NumberPad), findsNothing);
+        expect(find.text('Đủ 1.515.000đ'), findsNothing);
+        expect(find.text('Ghi nợ từ đơn này'), findsOneWidget);
+        expect(find.text('5.575.000đ'), findsOneWidget);
+
+        // Đổi ý sang tiền mặt: ô tiền về đủ đơn.
+        await tester.tap(tab('Tiền mặt'));
+        await _settle(tester);
+        expect(_fieldWithText('1.515.000'), findsOneWidget);
+        expect(find.text('Trả đủ'), findsOneWidget);
+
+        await tester.tap(tab('Ghi nợ'));
+        await _settle(tester);
+        await tester.tap(find.text('Lưu đơn'));
+        await _settle(tester);
+        final body = FakeApi.bodies['POST /sales']! as Map;
+        expect(body['customer_id'], 1);
+        expect(body['cash_given'], 0);
+        expect(body['payment_method'], 'cash');
+        expect(body['expected_change'], 0);
+        await unmountApp(tester);
+        expect(errors, isEmpty, reason: errors.join('\n\n'));
+      });
+    }
+
+    testWidgets('khách lẻ không có thẻ Ghi nợ; đang ghi nợ mà đổi sang khách '
+        'lẻ thì về tiền mặt đủ đơn', (tester) async {
+      _seedFigmaOrder();
+      answerQuote();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ban-hang/thanh-toan', routes: _routes);
+      await _settle(tester);
+      expect(find.text('Ghi nợ từ đơn này'), findsOneWidget);
+
+      _draftEdit.setCustomer(DraftCustomer.retail);
+      await _settle(tester);
+      expect(tab('Ghi nợ'), findsNothing);
+      expect(tab('Tiền mặt'), findsOneWidget);
+      expect(tab('Chuyển khoản'), findsOneWidget);
+      expect(_fieldWithText('1.515.000'), findsOneWidget);
+      expect(
+        (FakeApi.bodies['POST /sales/quote']! as Map)['cash_given'],
+        1515000,
+      );
+      await unmountApp(tester);
+    });
+  });
+
   group('mã QR chuyển khoản', () {
     /// Địa chỉ ảnh QR đang hiện trong khối mã QR.
     Uri qrUri(WidgetTester tester) {
@@ -911,7 +1033,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Ghi nợ cả đơn (khách chuyển 0đ) thì không nhắc.
+      // Khách chuyển 0đ thì không nhắc.
       await tester.enterText(find.byType(TextField).first, '');
       await _settle(tester);
       expect(find.byKey(const Key('transfer-qr-hint')), findsNothing);

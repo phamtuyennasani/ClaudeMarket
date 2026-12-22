@@ -10,6 +10,7 @@ import '../../../core/layout.dart';
 import '../../../core/riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../data/offline/network.dart';
+import '../../../data/offline/outbox.dart';
 import '../../../data/offline/snapshot.dart';
 import '../../../data/offline/sync.dart';
 import '../../../data/order_draft.dart';
@@ -53,6 +54,7 @@ class PaymentState {
     required this.given,
     required this.demoSaving,
     this.method = SalePaymentMethod.cash,
+    this.credit = false,
     this.saving = false,
     this.saved = false,
     this.quote,
@@ -68,6 +70,9 @@ class PaymentState {
 
   /// Hình thức của tiền khách đưa: tiền mặt hay chuyển khoản.
   final SalePaymentMethod method;
+
+  /// Đang chọn thẻ "Ghi nợ": ghi nợ nguyên đơn, [given] luôn là 0.
+  final bool credit;
   final bool saving;
 
   /// Khung mẫu H03 (`?demo=saving`): chỉ hiện trạng thái đang lưu, vẫn cho đóng.
@@ -99,6 +104,9 @@ class PaymentState {
 
   bool get transfer => method == SalePaymentMethod.transfer;
 
+  PayTab get tab =>
+      credit ? PayTab.debt : (transfer ? PayTab.transfer : PayTab.cash);
+
   /// Chuyển khoản không có tiền thối: tối đa tiền đơn cộng nợ cũ (`TRANSFER_OVERPAID`).
   int get transferMax => total + oldDebt;
   bool get transferOver => transfer && given > transferMax;
@@ -118,6 +126,7 @@ class PaymentState {
     int? lineCount,
     int? given,
     SalePaymentMethod? method,
+    bool? credit,
     bool? saving,
     bool? saved,
     Object? quote = _keep,
@@ -130,6 +139,7 @@ class PaymentState {
     lineCount: lineCount ?? this.lineCount,
     given: given ?? this.given,
     method: method ?? this.method,
+    credit: credit ?? this.credit,
     demoSaving: demoSaving,
     saving: saving ?? this.saving,
     saved: saved ?? this.saved,
@@ -164,31 +174,65 @@ class PaymentNotifier extends Notifier<PaymentState> {
     ref.listen(orderDraftProvider, (_, draft) => _onDraftChanged(draft));
     final draft = ref.read(orderDraftProvider);
     final demoSaving = opening.demoSaving;
+    final (tab, given) = demoSaving ? (PayTab.cash, kDemoGiven) : _start(draft);
     if (draft.lineCount > 0) unawaited(Future.microtask(_quoteNow));
     return PaymentState._(
       customer: draft.customer,
       total: draft.total,
       lineCount: draft.lineCount,
-      given: demoSaving ? kDemoGiven : draft.total,
+      given: given,
+      method: tab == PayTab.transfer
+          ? SalePaymentMethod.transfer
+          : SalePaymentMethod.cash,
+      credit: tab == PayTab.debt,
       demoSaving: demoSaving,
       saving: demoSaving,
     );
   }
 
+  /// Thẻ và tiền khách đưa lúc mở màn: khách sỉ ở Ghi nợ, khách lẻ ở tiền mặt đủ đơn.
+  ///
+  /// Đơn mở lại từ "Cần xem lại" thì theo lần bán trước: khách đã trả tiền mà màn lại mở ở
+  /// Ghi nợ thì bấm lưu là ghi nợ oan cho khách.
+  (PayTab, int) _start(OrderDraft draft) {
+    final retail = draft.customer.isRetail;
+    final replaces = draft.replaces;
+    final old = replaces == null
+        ? null
+        : ref.read(outboxProvider.notifier).byId(replaces);
+    final paid = old?.info.integerOrNull('cash_given') ?? 0;
+    if (old == null || paid == 0) {
+      return retail ? (PayTab.cash, draft.total) : (PayTab.debt, 0);
+    }
+    final transfer =
+        SalePaymentMethod.parse(old.info.strOrNull('method')) ==
+        SalePaymentMethod.transfer;
+    final short = !retail && paid < old.amount && paid < draft.total;
+    return (
+      transfer ? PayTab.transfer : PayTab.cash,
+      short ? paid : draft.total,
+    );
+  }
+
   void _onDraftChanged(OrderDraft draft) {
     if (state.saving || state.saved) return;
+    // Đang ghi nợ mà đơn đổi sang khách lẻ thì về tiền mặt, đủ tiền đơn.
+    final credit = state.credit && !draft.customer.isRetail;
     state = state._copy(
       customer: draft.customer,
       total: draft.total,
       lineCount: draft.lineCount,
-      given: state.given == state.total ? draft.total : null,
+      credit: credit,
+      given: credit
+          ? 0
+          : (state.credit || state.given == state.total ? draft.total : null),
       saveError: null,
     );
     if (draft.lineCount > 0) _quoteNow();
   }
 
   void setGiven(int value) {
-    if (value == state.given || state.saving) return;
+    if (value == state.given || state.saving || state.credit) return;
     // Lỗi nghiệp vụ của lần lưu trước không còn đúng khi đã đổi số; mất mạng thì giữ để bấm "Lưu lại".
     state = state.retrying
         ? state._copy(given: value)
@@ -197,11 +241,20 @@ class PaymentNotifier extends Notifier<PaymentState> {
     _debounce = Timer(const Duration(milliseconds: 300), _quoteNow);
   }
 
-  /// Đổi tiền mặt / chuyển khoản. Sang chuyển khoản mà số đang nhập có tiền thối
-  /// (chip làm tròn) thì đặt về đủ tiền đơn.
-  void setMethod(SalePaymentMethod method) {
-    if (method == state.method || state.saving) return;
-    var next = state._copy(method: method);
+  /// Đổi ghi nợ / tiền mặt / chuyển khoản. Ghi nợ là khách đưa 0đ, gửi máy chủ như đơn tiền mặt
+  /// chưa trả đồng nào; rời ghi nợ thì tiền khách đưa về đủ tiền đơn. Sang chuyển khoản mà số
+  /// đang nhập có tiền thối (chip làm tròn) thì cũng đặt về đủ tiền đơn.
+  void setTab(PayTab tab) {
+    if (tab == state.tab || state.saving) return;
+    final credit = tab == PayTab.debt;
+    if (credit && state.retail) return;
+    var next = state._copy(
+      credit: credit,
+      method: tab == PayTab.transfer
+          ? SalePaymentMethod.transfer
+          : SalePaymentMethod.cash,
+      given: credit ? 0 : (state.credit ? state.total : null),
+    );
     if (next.transferOver) next = next._copy(given: next.total);
     state = state.retrying ? next : next._copy(saveError: null);
     _quoteNow();
@@ -209,7 +262,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
 
   /// Phím của [NumberPad]: '0'..'9', '000', 'del'.
   void onKey(String key) {
-    if (state.saving) return;
+    if (state.saving || state.credit) return;
     var digits = state.given == 0 ? '' : '${state.given}';
     digits = key == 'del'
         ? (digits.isEmpty ? '' : digits.substring(0, digits.length - 1))
@@ -445,8 +498,9 @@ class SaveOrderButton extends ConsumerWidget {
   }
 }
 
-/// Thân màn thanh toán: tổng đơn, nợ cũ, tiền khách đưa, chip gợi ý, khối "Kết quả".
-/// Tablet có thêm bàn phím số bên phải.
+/// Thân màn thanh toán: tổng đơn, nợ cũ, hình thức trả, tiền khách đưa, chip gợi ý, khối "Kết quả".
+/// Tablet có thêm bàn phím số bên phải. Khách sỉ chọn "Ghi nợ" thì không phải nhập tiền: ẩn ô tiền,
+/// chip và bàn phím số.
 class PaymentForm extends ConsumerStatefulWidget {
   const PaymentForm({super.key, required this.opening});
 
@@ -495,7 +549,7 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
     final form = _form(tablet);
     return PopScope(
       canPop: !c.locked,
-      child: tablet
+      child: tablet && !c.credit
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -533,54 +587,50 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
         ),
         const SizedBox(height: 11),
         const FieldLabel('Hình thức trả'),
-        SegmentedTabs<SalePaymentMethod>(
-          options: SalePaymentMethod.values,
-          selected: c.method,
-          labelOf: (m) => m.label,
-          onChanged: enabled ? _payment.setMethod : (_) {},
+        SegmentedTabs<PayTab>(
+          options: PayTab.of(retail: c.retail),
+          selected: c.tab,
+          labelOf: (t) => t.label,
+          flexOf: c.retail ? null : (t) => t.flex,
+          onChanged: enabled ? _payment.setTab : (_) {},
         ),
-        const SizedBox(height: 11),
-        FieldLabel(c.transfer ? 'Tiền khách chuyển' : 'Tiền khách đưa'),
-        AppTextField(
-          controller: _given,
-          height: tablet ? 60 : 58,
-          fontSize: tablet ? 26 : 24,
-          fontWeight: AppText.semibold,
-          textAlign: TextAlign.end,
-          forceFocusStyle: true,
-          enabled: enabled,
-          keyboardType: tablet ? TextInputType.none : TextInputType.number,
-          inputFormatters: [MoneyInputFormatter()],
-          onChanged: (t) => _payment.setGiven(parseMoney(t)),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ChoiceChipButton(
-              label: 'Đủ ${money(c.total)}',
-              height: 44,
-              selected: c.given == c.total,
-              onTap: enabled ? () => _payment.setGiven(c.total) : null,
-            ),
-            for (final v in suggestions)
+        SizedBox(height: c.credit ? 12 : 11),
+        if (!c.credit) ...[
+          FieldLabel(c.transfer ? 'Tiền khách chuyển' : 'Tiền khách đưa'),
+          AppTextField(
+            controller: _given,
+            height: tablet ? 60 : 58,
+            fontSize: tablet ? 26 : 24,
+            fontWeight: AppText.semibold,
+            textAlign: TextAlign.end,
+            forceFocusStyle: true,
+            enabled: enabled,
+            keyboardType: tablet ? TextInputType.none : TextInputType.number,
+            inputFormatters: [MoneyInputFormatter()],
+            onChanged: (t) => _payment.setGiven(parseMoney(t)),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
               ChoiceChipButton(
-                label: money(v),
+                label: 'Đủ ${money(c.total)}',
                 height: 44,
-                selected: c.given == v,
-                onTap: enabled ? () => _payment.setGiven(v) : null,
+                selected: c.given == c.total,
+                onTap: enabled ? () => _payment.setGiven(c.total) : null,
               ),
-            if (!c.retail)
-              ChoiceChipButton(
-                label: 'Ghi nợ cả đơn',
-                height: 44,
-                selected: c.given == 0,
-                onTap: enabled ? () => _payment.setGiven(0) : null,
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
+              for (final v in suggestions)
+                ChoiceChipButton(
+                  label: money(v),
+                  height: 44,
+                  selected: c.given == v,
+                  onTap: enabled ? () => _payment.setGiven(v) : null,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         // Khách chuyển khoản: mã QR hiện sau khi lưu, nội dung là mã thật của đơn.
         if (c.transfer && c.given > 0) ...[
           const TransferQrHint(saveLabel: 'Lưu đơn', document: 'mã đơn'),
@@ -592,14 +642,16 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
         ],
         _result(),
         const SizedBox(height: 11),
-        Text(switch ((c.transfer, c.retail)) {
-          (false, true) =>
+        Text(switch ((c.tab, c.retail)) {
+          (PayTab.debt, _) =>
+            'Khách chưa trả tiền lúc này, cả đơn ghi vào nợ. Khách trả sau thì ghi ở Khách nợ.',
+          (PayTab.cash, true) =>
             'Khách lẻ trả đủ khi mua. Tiền dư thì trả lại khách.',
-          (false, false) =>
+          (PayTab.cash, false) =>
             'Tiền khách đưa trả cho đơn này trước. Phần dư mới trừ vào nợ cũ, còn dư nữa thì trả lại khách.',
-          (true, true) =>
+          (PayTab.transfer, true) =>
             'Khách lẻ chuyển khoản đúng số tiền đơn. Chuyển khoản không có tiền thối.',
-          (true, false) =>
+          (PayTab.transfer, false) =>
             'Tiền khách chuyển trả cho đơn này trước, phần dư trừ vào nợ cũ. Chuyển khoản không có tiền thối.',
         }, style: AppText.s(13, c: AppColors.textSecondary, lh: 19.5)),
       ],

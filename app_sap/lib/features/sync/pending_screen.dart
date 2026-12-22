@@ -873,6 +873,7 @@ class _OpCard extends StatelessWidget {
       OutboxKind.receipt => receiptLinesText(o),
       _ => '',
     };
+    final note = o.isReturn ? o.info.strOrNull('note') : null;
     final error = switch (o.status) {
       OutboxStatus.failed when waitsFor != null =>
         '${o.errorMessage ?? ''} $waitsFor'.trim(),
@@ -929,6 +930,13 @@ class _OpCard extends StatelessWidget {
               style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
             ),
           ],
+          if (note != null)
+            Text(
+              'Ghi chú: $note',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
+            ),
           if (error != null) ...[
             const SizedBox(height: 8),
             Text(

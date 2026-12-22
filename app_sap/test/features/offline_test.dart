@@ -589,69 +589,88 @@ void main() {
     },
   );
 
-  testWidgets('máy chủ không nhận đơn gửi bù: Cần xem lại, mở lại đơn để sửa', (
-    tester,
-  ) async {
-    _goOffline();
-    FakeApi.container.read(orderDraftProvider.notifier)
-      ..setCustomer(_utMuoi)
-      ..addLine(_eggplant());
-    setScreenSize(tester, phoneSize);
-    final router = await pumpApp(tester, '/ban-hang/thanh-toan');
-    await _settle(tester);
-    await tester.tap(find.text('Lưu đơn'));
-    await _settle(tester);
-    // Trả đủ: nợ của khách không đổi.
-    expect(_ops.single.debtDelta, isEmpty);
+  // Mở lại đơn thì màn Thanh toán theo đúng lần bán trước, không về Ghi nợ mặc định của khách sỉ.
+  for (final (tab, typed, given, method) in [
+    ('Ghi nợ', null, 0, 'cash'),
+    ('Tiền mặt', null, 680000, 'cash'),
+    ('Tiền mặt', '300000', 300000, 'cash'),
+    ('Chuyển khoản', null, 680000, 'transfer'),
+  ]) {
+    testWidgets('máy chủ không nhận đơn gửi bù: Cần xem lại, mở lại đơn để sửa '
+        '($tab ${typed ?? 'cả đơn'})', (tester) async {
+      _goOffline();
+      FakeApi.container.read(orderDraftProvider.notifier)
+        ..setCustomer(_utMuoi)
+        ..addLine(_eggplant());
+      setScreenSize(tester, phoneSize);
+      final router = await pumpApp(tester, '/ban-hang/thanh-toan');
+      await _settle(tester);
+      await tester.tap(find.text(tab).first);
+      await _settle(tester);
+      if (typed != null) {
+        await tester.enterText(find.byType(TextField).first, typed);
+        await _settle(tester);
+      }
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      // Trả đủ thì nợ của khách không đổi, còn thiếu bao nhiêu thì nợ thêm bấy nhiêu.
+      expect(
+        _ops.single.debtDelta,
+        given == 680000 ? isEmpty : {1: 680000 - given},
+      );
 
-    // Trong lúc mất mạng máy khác đã bán gần hết lô cà tím.
-    FakeApi.overrides['POST /sales'] = (_) => _json({
-      'message': 'Cà tím, lô nhận 05/12 chỉ còn 20 kg.',
-      'code': 'LOT_INSUFFICIENT',
-      'meta': {'lot_id': 1, 'remaining_qty': 20},
-    }, 409);
-    _goOnline();
-    await _settle(tester);
-    expect(_ops.single.status, OutboxStatus.failed);
-    expect(_ops.single.errorCode, 'LOT_INSUFFICIENT');
+      // Trong lúc mất mạng máy khác đã bán gần hết lô cà tím.
+      FakeApi.overrides['POST /sales'] = (_) => _json({
+        'message': 'Cà tím, lô nhận 05/12 chỉ còn 20 kg.',
+        'code': 'LOT_INSUFFICIENT',
+        'meta': {'lot_id': 1, 'remaining_qty': 20},
+      }, 409);
+      _goOnline();
+      await _settle(tester);
+      expect(_ops.single.status, OutboxStatus.failed);
+      expect(_ops.single.errorCode, 'LOT_INSUFFICIENT');
 
-    await tester.tap(find.text('Đơn mới'));
-    await _settle(tester);
-    expect(_path(router), '/ban-hang');
-    expect(
-      find.text('1 giao dịch lúc mất mạng chưa gửi được, cần xem lại.'),
-      findsOneWidget,
-    );
-    // Màn Chờ gửi mở chồng lên (push).
-    await tester.tap(find.text('Xem'));
-    await _settle(tester);
-    expect(find.text('Cần xem lại (1)'), findsOneWidget);
-    expect(find.text('Cà tím, lô nhận 05/12 chỉ còn 20 kg.'), findsOneWidget);
+      await tester.tap(find.text('Đơn mới'));
+      await _settle(tester);
+      expect(_path(router), '/ban-hang');
+      expect(
+        find.text('1 giao dịch lúc mất mạng chưa gửi được, cần xem lại.'),
+        findsOneWidget,
+      );
+      // Màn Chờ gửi mở chồng lên (push).
+      await tester.tap(find.text('Xem'));
+      await _settle(tester);
+      expect(find.text('Cần xem lại (1)'), findsOneWidget);
+      expect(find.text('Cà tím, lô nhận 05/12 chỉ còn 20 kg.'), findsOneWidget);
 
-    final failedId = _ops.single.id;
-    await tester.tap(find.text('Mở lại đơn'));
-    await _settle(tester);
-    final restored = FakeApi.container.read(orderDraftProvider);
-    expect(restored.customer.id, 1);
-    expect(restored.lines.single.lotId, 1);
-    expect(restored.lines.single.quantity, 2);
-    // Bản cũ còn ở "Cần xem lại" tới khi đơn sửa xong được lưu: tắt app giữa chừng không mất đơn.
-    expect(restored.replaces, failedId);
-    expect(_ops.single.id, failedId);
-    expect(_ops.single.status, OutboxStatus.failed);
-    expect(_path(router), '/ban-hang/don-dang-tao');
+      final failedId = _ops.single.id;
+      await tester.tap(find.text('Mở lại đơn'));
+      await _settle(tester);
+      final restored = FakeApi.container.read(orderDraftProvider);
+      expect(restored.customer.id, 1);
+      expect(restored.lines.single.lotId, 1);
+      expect(restored.lines.single.quantity, 2);
+      // Bản cũ còn ở "Cần xem lại" tới khi đơn sửa xong được lưu: tắt app giữa chừng không mất đơn.
+      expect(restored.replaces, failedId);
+      expect(_ops.single.id, failedId);
+      expect(_ops.single.status, OutboxStatus.failed);
+      expect(_path(router), '/ban-hang/don-dang-tao');
 
-    // Lưu lại: máy chủ nhận bản sửa, bản cũ bị thay.
-    FakeApi.overrides.remove('POST /sales');
-    unawaited(router.push('/ban-hang/thanh-toan'));
-    await _settle(tester);
-    await tester.tap(find.text('Lưu đơn'));
-    await _settle(tester);
-    expect(_ops.single.id, isNot(failedId));
-    expect(_ops.single.status, OutboxStatus.sent);
-    expect(FakeApi.container.read(orderDraftProvider).replaces, isNull);
-    await unmountApp(tester);
-  });
+      // Lưu lại: máy chủ nhận bản sửa, bản cũ bị thay.
+      FakeApi.overrides.remove('POST /sales');
+      unawaited(router.push('/ban-hang/thanh-toan'));
+      await _settle(tester);
+      await tester.tap(find.text('Lưu đơn'));
+      await _settle(tester);
+      expect(_ops.single.id, isNot(failedId));
+      expect(_ops.single.status, OutboxStatus.sent);
+      expect(FakeApi.container.read(orderDraftProvider).replaces, isNull);
+      final sent = FakeApi.bodies['POST /sales']! as Map;
+      expect(sent['cash_given'], given);
+      expect(sent['payment_method'], method);
+      await unmountApp(tester);
+    });
+  }
 
   testWidgets(
     'mất mạng: thu nợ ghi trên máy, sổ nợ hiện nợ tính trên máy, gửi bù khi có mạng',

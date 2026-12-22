@@ -104,6 +104,7 @@ class _EditRow {
 }
 
 /// B03 Sửa đơn trong ca: đổi số lượng, giá, bỏ dòng (không bỏ hết), thêm dòng; không đổi khách.
+/// Khách sỉ còn sửa được số tiền đã trả và hình thức trả khi lúc bán bấm nhầm.
 /// Điện thoại và tablet đều là trang đầy đủ. Lưu bằng `PUT /sales/{id}`.
 class OrderEditScreen extends ConsumerStatefulWidget {
   const OrderEditScreen({super.key, required this.id});
@@ -119,16 +120,25 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   Sale? _sale;
   Object? _loadError;
   final List<_EditRow> _rows = [];
-  final _extraCtrl = TextEditingController();
+
+  /// Ô "Khách đã trả" của khách sỉ. Chưa sửa tiền ([_payFixed]) thì ô theo số máy chủ sẽ tính.
+  final _paidCtrl = TextEditingController();
+  PayTab _payTab = PayTab.debt;
+
+  /// Người bán đã đổi thẻ hoặc số tiền: gửi đúng số đó (`paid_amount`).
+  bool _payFixed = false;
+
+  /// Đang chọn trả đủ: số tiền đi theo tổng đơn khi sửa hàng.
+  bool _payFull = false;
 
   bool _saving = false;
 
   /// Mã `Idempotency-Key` của lần lưu đang dở; giữ tới khi lưu được.
   String? _key;
 
-  /// Lỗi máy chủ trả về: cả đơn, ô tiền đưa thêm, từng lô.
+  /// Lỗi máy chủ trả về: cả đơn, tiền khách đã trả, từng lô.
   String? _formError;
-  String? _extraError;
+  String? _payError;
   final _lotErrors = <int, String>{};
 
   /// Lý do không sửa được do máy chủ báo (ca đã chốt, đơn đã có trả hàng).
@@ -164,6 +174,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       for (final l in sale.lines) {
         _rows.add(_EditRow.existing(l));
       }
+      _payTab = PayTab.ofPaid(sale.paid, sale.method);
+      _syncPaid();
     });
   }
 
@@ -188,7 +200,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     for (final r in _rows) {
       r.dispose();
     }
-    _extraCtrl.dispose();
+    _paidCtrl.dispose();
     super.dispose();
   }
 
@@ -214,16 +226,20 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         sale.id,
         lines: [for (final r in _visible) r.toJson()],
         extraCash: _extraCash,
+        paid: _paidFix,
       );
       if (!mounted || ticket != _quoteTicket) return;
-      setState(() => _quote = q);
+      setState(() {
+        _quote = q;
+        _syncPaid();
+      });
     } on ApiException catch (e) {
       if (!mounted || ticket != _quoteTicket) return;
       if (e.status != 422 && !e.isConflict) return;
       setState(() {
         switch (e.code) {
-          case 'EXTRA_CASH_TOO_MUCH':
-            _extraError = e.message;
+          case final code when _isPayError(code):
+            _payError = e.message;
           case 'LOT_INSUFFICIENT' when e.meta['lot_id'] is num:
             _lotErrors[(e.meta['lot_id'] as num).toInt()] = e.message;
           default:
@@ -241,18 +257,92 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
   bool get _hasErrors => _visible.any((r) => r.error != null);
   bool get _hasChanges =>
       _rows.any((r) => r.changed && !(r.isNew && r.removed));
-  bool get _canPayExtra => _delta > 0 && !_retail;
-  int get _extraPaid => _canPayExtra ? parseMoney(_extraCtrl.text) : 0;
-  bool get _extraTooBig => _canPayExtra && _extraPaid > _delta;
+
+  /// Khách đã trả bao nhiêu cho đơn sau lần sửa này. Chưa sửa tiền thì như máy chủ tính: đơn tăng
+  /// ghi thêm vào nợ, đơn giảm trừ vào nợ của khách trước ([_quote], chưa có thì app ước tính).
+  int get _paid {
+    if (_payFixed) {
+      return switch (_payTab) {
+        PayTab.debt => 0,
+        _ => _payFull ? _newTotal : parseMoney(_paidCtrl.text),
+      };
+    }
+    final sale = _sale!;
+    if (_quote?.paid case final paid?) return paid;
+    final debt = _delta > 0
+        ? sale.debt + _delta
+        : math.max(sale.debt - _estimatedOffset, 0);
+    return math.max(_newTotal - debt, 0);
+  }
+
+  /// Phần giảm của đơn trừ vào nợ của khách, app ước tính như máy chủ: đơn có ghi nợ thì cấn vào
+  /// tổng nợ hiện tại của khách trước.
+  int get _estimatedOffset => _delta < 0 && _sale!.debt > 0
+      ? math.min(-_delta, math.max(_sale!.customer?.debtBalance ?? 0, 0))
+      : 0;
+
+  /// Đã sửa tiền mà khác lúc bán. Chưa trả đồng nào thì thẻ nào cũng là ghi nợ.
+  bool get _payChanged =>
+      _payFixed &&
+      (_paid != _sale!.paid || (_paid > 0 && _payTab.method != _sale!.method));
+  bool get _paidTooBig => _payFixed && _paid > _newTotal;
   bool get _canSave =>
       _sale!.canEdit &&
       _visible.isNotEmpty &&
-      _hasChanges &&
+      (_hasChanges || _payChanged) &&
       !_hasErrors &&
-      !_extraTooBig;
+      !_paidTooBig;
 
-  /// Tiền gửi ở `extra_cash`: khách lẻ đưa đủ phần tăng, khách sỉ theo ô nhập.
-  int get _extraCash => _retail ? math.max(_delta, 0) : _extraPaid;
+  /// Tiền gửi ở `extra_cash`: khách lẻ đưa đủ phần tăng.
+  int get _extraCash => _retail ? math.max(_delta, 0) : 0;
+
+  PaidFix? get _paidFix =>
+      _payFixed ? (amount: _paid, method: _payTab.method) : null;
+
+  /// Lỗi máy chủ thuộc về số tiền đã trả: hiện ngay dưới ô tiền.
+  bool _isPayError(String? code) => switch (code) {
+    'PAID_EXCEEDS_TOTAL' ||
+    'SALE_HAS_DEBT_PAYMENT' ||
+    'SALE_TRANSFER_RECEIVED' => true,
+    'DEBT_WOULD_BE_NEGATIVE' => _payFixed,
+    _ => false,
+  };
+
+  /// Nạp lại ô "Khách đã trả" theo [_paid] khi hàng của đơn đổi hoặc máy chủ vừa tính.
+  void _syncPaid() {
+    if (_retail || (_payFixed && !_payFull)) return;
+    final paid = _paid;
+    _paidCtrl.text = paid == 0 ? '' : number(paid);
+  }
+
+  /// Đổi thẻ. Rời Ghi nợ thì tiền về đủ đơn như màn Thanh toán; đổi giữa tiền mặt và chuyển khoản
+  /// thì giữ số đang có.
+  void _setPayTab(PayTab tab) {
+    if (tab == _payTab) return;
+    final paid = _paid;
+    final full = _payTab == PayTab.debt || paid == _newTotal;
+    setState(() {
+      _payFixed = true;
+      _payTab = tab;
+      _payFull = tab != PayTab.debt && full;
+      if (_payFull) _paidCtrl.text = number(_newTotal);
+      _clearErrors();
+      _quoteLater();
+    });
+  }
+
+  void _setPaid(int amount) => setState(() {
+    _payFixed = true;
+    _payFull = amount > 0 && amount == _newTotal;
+    _clearErrors();
+    _quoteLater();
+  });
+
+  void _clearErrors() {
+    _formError = null;
+    _payError = null;
+    _lotErrors.clear();
+  }
 
   /// Trên tablet "Quay lại" về bảng đơn; trên điện thoại về chi tiết đơn.
   void _back() =>
@@ -260,18 +350,17 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   /// Người dùng sửa một ô: bỏ các lỗi máy chủ báo lần trước.
   void _touched() => setState(() {
-    _formError = null;
-    _extraError = null;
-    _lotErrors.clear();
+    _clearErrors();
     _quoteLater();
+    _syncPaid();
   });
 
   void _remove(_EditRow r) {
     setState(() {
       r.removed = true;
-      _formError = null;
-      _lotErrors.clear();
+      _clearErrors();
       _quoteLater();
+      _syncPaid();
     });
     showToast(context, 'Đã bỏ dòng ${r.name}. Bấm "Bỏ thay đổi" để lấy lại.');
   }
@@ -281,9 +370,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     if (line == null || !mounted) return;
     setState(() {
       _rows.add(_EditRow.added(line));
-      _formError = null;
-      _lotErrors.clear();
+      _clearErrors();
       _quoteLater();
+      _syncPaid();
     });
   }
 
@@ -291,6 +380,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     if (_saving || !_canSave) return;
     final sale = _sale!;
     final delta = _delta;
+    final paid = _paidFix;
     _key ??= ApiClient.newIdempotencyKey();
     // Lấy trước khi chờ máy chủ: lưu xong vẫn báo được cho kho đơn dù màn đã đóng.
     final orders = ref.read(ordersProvider.notifier);
@@ -299,15 +389,14 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     _quoteTicket++;
     setState(() {
       _saving = true;
-      _formError = null;
-      _extraError = null;
-      _lotErrors.clear();
+      _clearErrors();
     });
     try {
       final res = await updateSale(
         sale.id,
         lines: [for (final r in _visible) r.toJson()],
         extraCash: _extraCash,
+        paid: paid,
         idempotencyKey: _key!,
       );
       _key = null;
@@ -315,7 +404,11 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       if (!mounted) return;
       showToast(
         context,
-        editToast(res, collected: _retail && delta > 0 ? delta : 0),
+        editToast(
+          res,
+          collected: _retail && delta > 0 ? delta : 0,
+          paidFixed: paid != null,
+        ),
       );
       _back();
     } on ApiException catch (e) {
@@ -327,8 +420,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   void _onError(ApiException e) {
     switch (e.code) {
-      case 'EXTRA_CASH_TOO_MUCH':
-        setState(() => _extraError = e.message);
+      case final code when _isPayError(code):
+        setState(() => _payError = e.message);
+        // Lần thu nợ, tiền ngân hàng báo về vừa có ở nơi khác: lấy lại đơn mới.
+        if (e.isConflict) unawaited(_reload());
       case 'LOT_INSUFFICIENT':
         final lotId = e.meta['lot_id'];
         setState(() {
@@ -359,11 +454,15 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   String get _calloutText {
     final d = _delta;
+    if (_payFixed) {
+      return 'Ghi lại đúng số khách đã trả lúc mua, phần thiếu vào nợ. '
+          'Khách trả nợ sau khi mua thì ghi ở Thu nợ, đừng sửa ở đây.';
+    }
     if (d > 0) {
       return _retail
           ? 'Tổng đơn tăng ${money(d)}. Khách lẻ không ghi nợ nên thu thêm đủ ${money(d)}.'
-          : 'Tổng đơn tăng ${money(d)}. Với khách sỉ, phần tăng được ghi thêm vào nợ, '
-                'trừ khi nhập thêm tiền khách đưa.';
+          : 'Tổng đơn tăng ${money(d)}, ghi thêm vào nợ. '
+                'Khách trả luôn thì sửa ô Khách đã trả.';
     }
     if (d < 0) {
       return _sale!.debt > 0
@@ -371,8 +470,9 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 'khách hết nợ mới trả lại tiền.'
           : 'Tổng đơn giảm ${money(-d)}. Đơn đã trả đủ nên trả lại tiền cho khách.';
     }
-    return 'Sửa số lượng hoặc giá trên đúng lô đã bán. Với khách sỉ, phần tăng được ghi thêm vào nợ, '
-        'trừ khi nhập thêm tiền khách đưa.';
+    return _retail
+        ? 'Sửa số lượng hoặc giá trên đúng lô đã bán. Đơn tăng thì thu thêm, đơn giảm thì trả lại tiền.'
+        : 'Sửa số lượng, giá trên đúng lô đã bán, hoặc số tiền khách đã trả nếu lúc bán bấm nhầm.';
   }
 
   /// Dòng thứ ba trở đi của khối tổng: phần tăng ghi nợ / thu thêm, hoặc phần giảm trừ nợ / trả lại.
@@ -390,24 +490,19 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 
   List<(String, int)> _deltaParts(SaleEditQuote? q) {
     final d = _delta;
-    final sale = _sale!;
+    if (_payFixed) {
+      final paid = math.min(_paid, _newTotal);
+      return [('Khách đã trả', paid), ('Ghi nợ từ đơn này', _newTotal - paid)];
+    }
     if (d < 0 && q != null) {
       return [
         if (q.debtOffset > 0 || q.cashRefund == 0) ('Trừ vào nợ', q.debtOffset),
         if (q.cashRefund > 0) ('Trả lại khách', q.cashRefund),
       ];
     }
-    if (d > 0) {
-      if (_retail) return [('Khách đưa thêm', d)];
-      final extra = math.min(_extraPaid, d);
-      return [
-        if (extra > 0) ('Khách đưa thêm', extra),
-        ('Ghi nợ thêm', d - extra),
-      ];
-    }
+    if (d > 0) return [(_retail ? 'Khách đưa thêm' : 'Ghi nợ thêm', d)];
     if (d < 0) {
-      final debt = sale.customer?.debtBalance ?? 0;
-      final toDebt = sale.debt > 0 ? math.min(-d, math.max(debt, 0)) : 0;
+      final toDebt = _estimatedOffset;
       final refund = -d - toDebt;
       return [
         if (toDebt > 0 || refund == 0) ('Trừ vào nợ', toDebt),
@@ -511,7 +606,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
           const SizedBox(height: 12),
           AppCard(
             padding: const EdgeInsets.fromLTRB(14, 13.5, 14, 14),
-            child: _extraField(),
+            child: _paymentCard(),
           ),
         ],
       ),
@@ -654,7 +749,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                       Expanded(
                         child: AppCard(
                           padding: const EdgeInsets.fromLTRB(18, 13.5, 18, 14),
-                          child: _extraField(),
+                          child: _paymentCard(),
                         ),
                       ),
                       const SizedBox(width: 14),
@@ -808,38 +903,66 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     );
   }
 
-  Widget _extraField() {
-    final String hint;
-    final serverError = _extraError;
-    if (serverError != null) {
-      hint = serverError;
-    } else if (_retail) {
-      hint = 'Khách lẻ không ghi nợ: phần tăng thu đủ bằng tiền';
-    } else if (!_canPayExtra) {
-      hint = 'Chỉ nhập khi tổng đơn tăng';
-    } else if (_extraTooBig) {
-      hint = 'Không quá phần tăng ${money(_delta)}';
-    } else {
-      hint = 'Để trống thì phần tăng ghi vào nợ';
+  /// Khách sỉ: hình thức trả và số đã trả cho đơn. Khách lẻ luôn trả đủ nên không nhập gì.
+  Widget _paymentCard() {
+    if (_retail) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FieldLabel('Tiền khách đưa thêm'),
+          AppTextField(
+            controller: _paidCtrl,
+            hint: '0',
+            height: 48,
+            textAlign: TextAlign.right,
+            enabled: false,
+          ),
+          const FieldHint('Khách lẻ không ghi nợ: phần tăng thu đủ bằng tiền'),
+        ],
+      );
     }
-    final error = _extraTooBig || serverError != null;
+    final credit = _payTab == PayTab.debt;
+    final short = _newTotal - _paid;
+    final error = _paidTooBig
+        ? 'Không quá tiền đơn ${money(_newTotal)}. Phần trả nợ cũ ghi ở Thu nợ.'
+        : _payError;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const FieldLabel('Tiền khách đưa thêm'),
-        AppTextField(
-          controller: _extraCtrl,
-          hint: '0',
-          height: 48,
-          textAlign: TextAlign.right,
-          keyboardType: TextInputType.number,
-          inputFormatters: [MoneyInputFormatter()],
-          enabled: _canPayExtra && !_saving,
-          error: error,
-          onChanged: (_) => _touched(),
+        const FieldLabel('Hình thức trả'),
+        SegmentedTabs<PayTab>(
+          options: PayTab.values,
+          selected: _payTab,
+          labelOf: (t) => t.label,
+          flexOf: (t) => t.flex,
+          onChanged: _saving ? (_) {} : _setPayTab,
         ),
-        FieldHint(hint, error: error),
+        if (!credit) ...[
+          const SizedBox(height: 12),
+          const FieldLabel('Khách đã trả cho đơn này'),
+          AppTextField(
+            controller: _paidCtrl,
+            hint: '0',
+            height: 48,
+            textAlign: TextAlign.right,
+            keyboardType: TextInputType.number,
+            inputFormatters: [MoneyInputFormatter()],
+            enabled: !_saving,
+            error: error != null,
+            onChanged: (t) => _setPaid(parseMoney(t)),
+          ),
+        ],
+        FieldHint(
+          error ??
+              (credit
+                  ? 'Khách chưa trả đồng nào, cả đơn ghi vào nợ.'
+                  : (short > 0
+                        ? 'Còn thiếu ${money(short)}, ghi vào nợ.'
+                        : 'Khách trả đủ đơn.')),
+          error: error != null,
+        ),
       ],
     );
   }
@@ -857,11 +980,15 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       ),
     );
     final gap = SizedBox(height: tablet ? 6 : 3.5);
+    // Chỉ sửa tiền đã trả thì tổng không đổi, một dòng là đủ.
+    final sameTotal = _payFixed && _delta == 0;
     return [
-      row('Tổng cũ', money(_oldTotal), AppText.s(15, lh: 22), 22),
-      gap,
+      if (!sameTotal) ...[
+        row('Tổng cũ', money(_oldTotal), AppText.s(15, lh: 22), 22),
+        gap,
+      ],
       row(
-        'Tổng mới',
+        sameTotal ? 'Tổng đơn' : 'Tổng mới',
         money(_newTotal),
         AppText.s(
           tablet ? 20 : 21,
@@ -879,14 +1006,22 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
 }
 
 /// Câu báo sau khi lưu đơn đã sửa, theo kết quả máy chủ trả về.
-/// [collected]: tiền thu thêm của khách lẻ khi đơn tăng.
-String editToast(SaleEditResult r, {int collected = 0}) {
+/// [collected]: tiền thu thêm của khách lẻ khi đơn tăng. [paidFixed]: có sửa số khách đã trả.
+String editToast(
+  SaleEditResult r, {
+  int collected = 0,
+  bool paidFixed = false,
+}) {
   final parts = [
     'Đã lưu thay đổi đơn ${r.sale.code}',
+    if (paidFixed)
+      r.sale.paid > 0
+          ? 'khách đã trả ${money(r.sale.paid)} ${r.sale.method.label.toLowerCase()}'
+          : 'ghi nợ cả đơn',
     if (collected > 0) 'thu thêm ${money(collected)}',
     if (r.cashRefund > 0) 'trả lại khách ${money(r.cashRefund)}',
     if (r.debtOffset > 0) 'trừ nợ ${money(r.debtOffset)}',
-    if (r.debtChange > 0) 'ghi nợ thêm ${money(r.debtChange)}',
+    if (r.debtChange > 0 && !paidFixed) 'ghi nợ thêm ${money(r.debtChange)}',
     if (r.change > 0) 'thối ${money(r.change)}',
   ];
   final debt = r.debtAfter;

@@ -161,6 +161,7 @@ class SaleReturn {
     required this.cashRefund,
     required this.debtAfter,
     required this.lines,
+    this.note,
   });
 
   factory SaleReturn.fromJson(Json j) => SaleReturn(
@@ -171,6 +172,7 @@ class SaleReturn {
     cashRefund: j.integerOrNull('cash_refund_amount') ?? 0,
     debtAfter: j.integerOrNull('debt_after'),
     lines: j.listOf('lines', SaleReturnLine.fromJson),
+    note: j.strOrNull('note'),
   );
 
   final int id;
@@ -186,6 +188,9 @@ class SaleReturn {
   /// Nợ của khách sau lần trả; `null` với khách lẻ.
   final int? debtAfter;
   final List<SaleReturnLine> lines;
+
+  /// Ghi chú của lần trả, thường là lý do ("hàng dập").
+  final String? note;
 }
 
 /// Ca của đơn (`shift` trong `GET /sales` và `GET /sales/{id}`).
@@ -304,7 +309,7 @@ class Sale {
   /// Phần ghi nợ của đơn.
   final int debt;
 
-  /// Tiền khách đưa lúc bán (cộng phần đưa thêm khi sửa đơn).
+  /// Tiền khách đưa lúc bán (cộng phần đưa thêm, hoặc số đã ghi lại khi sửa đơn).
   final int cashGiven;
 
   /// Tiền thối lại khách.
@@ -598,6 +603,7 @@ class SaleEditResult {
 class SaleEditQuote {
   const SaleEditQuote({
     required this.total,
+    required this.paid,
     required this.cashRefund,
     required this.debtOffset,
     required this.debtChange,
@@ -606,6 +612,7 @@ class SaleEditQuote {
 
   factory SaleEditQuote.fromJson(Json j) => SaleEditQuote(
     total: j.integer('total_amount'),
+    paid: j.integerOrNull('paid_amount'),
     cashRefund: j.integerOrNull('cash_refund_amount') ?? 0,
     debtOffset: j.integerOrNull('debt_offset_amount') ?? 0,
     debtChange: j.integerOrNull('debt_change') ?? 0,
@@ -614,6 +621,9 @@ class SaleEditQuote {
 
   /// Tổng đơn sau khi sửa theo máy chủ.
   final int total;
+
+  /// Phần khách đã trả cho đơn sau khi sửa.
+  final int? paid;
   final int cashRefund;
   final int debtOffset;
 
@@ -820,16 +830,31 @@ Future<Sale> fetchSale(int id) async => Sale.fromJson(await fetchSaleJson(id));
 Future<Json> fetchSaleJson(int id) async =>
     (await _api.get(ApiPaths.sale(id))).obj('data');
 
+/// Số khách sỉ đã trả cho đơn, ghi lại khi lúc bán bấm nhầm (`paid_amount`, `payment_method`).
+typedef PaidFix = ({int amount, SalePaymentMethod method});
+
+/// Nội dung một lần sửa đơn. [extraCash] là tiền khách lẻ đưa thêm khi đơn tăng; [paid] thì đơn
+/// về đúng số đó, phần thiếu ghi nợ. `null` là để máy chủ tính theo số đã trả lúc bán.
+Json _editBody(List<Json> lines, int extraCash, PaidFix? paid) => {
+  'lines': lines,
+  if (extraCash > 0) 'extra_cash': extraCash,
+  if (paid != null) ...{
+    'paid_amount': paid.amount,
+    'payment_method': paid.method.name,
+  },
+};
+
 /// `PUT /sales/{id}`: sửa đơn. [lines] gồm dòng đang có (`id`) và dòng thêm mới.
 Future<SaleEditResult> updateSale(
   int id, {
   required List<Json> lines,
   int extraCash = 0,
+  PaidFix? paid,
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
     ApiPaths.sale(id),
-    body: {'lines': lines, if (extraCash > 0) 'extra_cash': extraCash},
+    body: _editBody(lines, extraCash, paid),
     idempotencyKey: idempotencyKey,
   );
   return SaleEditResult.fromJson(res);
@@ -840,10 +865,11 @@ Future<SaleEditQuote> quoteSaleEdit(
   int id, {
   required List<Json> lines,
   int extraCash = 0,
+  PaidFix? paid,
 }) async => SaleEditQuote.fromJson(
   await _api.post(
     ApiPaths.saleEditQuote(id),
-    body: {'lines': lines, if (extraCash > 0) 'extra_cash': extraCash},
+    body: _editBody(lines, extraCash, paid),
   ),
 );
 
@@ -853,15 +879,16 @@ Future<ReturnQuote> quoteReturn(int id, List<Json> lines) async =>
       await _api.post(ApiPaths.saleReturnQuote(id), body: {'lines': lines}),
     );
 
-/// `POST /sales/{id}/returns`: ghi nhận khách trả hàng.
+/// `POST /sales/{id}/returns`: ghi nhận khách trả hàng. [note] trống thì không gửi.
 Future<ReturnResult> createReturn(
   int id,
   List<Json> lines, {
+  String note = '',
   required String idempotencyKey,
 }) async => ReturnResult.fromJson(
   await _api.post(
     ApiPaths.saleReturns(id),
-    body: {'lines': lines},
+    body: {'lines': lines, if (note.isNotEmpty) 'note': note},
     idempotencyKey: idempotencyKey,
   ),
 );

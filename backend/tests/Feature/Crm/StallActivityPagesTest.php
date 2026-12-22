@@ -73,8 +73,9 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->signIn($this->admin)->get('/sales?sale='.$sale->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->has('sale.edits', 1)
             ->where('sale.edits.0.user_name', 'Trần Thị Mai')
-            ->where('sale.edits.0.before', ['total_amount' => 1515000, 'paid_amount' => 1000000, 'debt_amount' => 515000])
-            ->where('sale.edits.0.after', ['total_amount' => 1175000, 'paid_amount' => 1000000, 'debt_amount' => 175000])
+            ->where('sale.edits.0.before', ['total_amount' => 1515000, 'paid_amount' => 1000000, 'debt_amount' => 515000, 'cash_given' => 1000000, 'payment_method' => 'cash'])
+            ->where('sale.edits.0.after', ['total_amount' => 1175000, 'paid_amount' => 1000000, 'debt_amount' => 175000, 'cash_given' => 1000000, 'payment_method' => 'cash'])
+            ->where('sale.edits.0.payment_corrected', false)
             ->where('sale.edits.0.debt_offset', 340000)
             ->where('sale.edits.0.lines_removed', 0)
             ->has('sale.edits.0.at'));
@@ -87,6 +88,21 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('logs.data.0.before', 'Tổng 1.515.000đ, đã trả 1.000.000đ, nợ 515.000đ')
             ->where('logs.data.0.after', 'Tổng 1.175.000đ, đã trả 1.000.000đ, nợ 175.000đ')
             ->where('logs.data.1.action', 'sale.created'));
+    }
+
+    public function test_sale_detail_shows_a_corrected_payment_with_the_method_before_and_after(): void
+    {
+        $sale = $this->sell(1515000);
+        app(SaleService::class)->update($this->stall, $this->staff, $sale->id, [
+            'lines' => $sale->lines()->get()->map(fn (SaleLine $line): array => ['id' => $line->id, 'quantity' => Qty::num($line->quantity)])->all(),
+            'paid_amount' => 500000,
+            'payment_method' => 'transfer',
+        ]);
+
+        $this->signIn($this->admin)->get('/sales?sale='.$sale->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sale.edits.0.payment_corrected', true)
+            ->where('sale.edits.0.before', ['total_amount' => 1515000, 'paid_amount' => 1515000, 'debt_amount' => 0, 'cash_given' => 1515000, 'payment_method' => 'cash'])
+            ->where('sale.edits.0.after', ['total_amount' => 1515000, 'paid_amount' => 500000, 'debt_amount' => 1015000, 'cash_given' => 500000, 'payment_method' => 'transfer']));
     }
 
     public function test_sales_filter_by_payment_method(): void

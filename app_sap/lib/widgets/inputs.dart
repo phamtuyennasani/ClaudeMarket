@@ -351,6 +351,7 @@ class SegmentedTabs<T> extends StatelessWidget {
     required this.labelOf,
     this.height = 48,
     this.fill = true,
+    this.flexOf,
   });
 
   final List<T> options;
@@ -362,6 +363,10 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// Chia đều bề rộng cho các nút; `false` thì mỗi nút rộng theo chữ
   /// (cách lề 14) và thanh co theo nội dung.
   final bool fill;
+
+  /// Phần bề rộng của từng nút khi [fill], cho nhãn dài ngắn lệch nhau
+  /// ("Ghi nợ | Tiền mặt | Chuyển khoản"). Bỏ trống thì chia đều.
+  final int Function(T)? flexOf;
 
   @override
   Widget build(BuildContext context) {
@@ -378,6 +383,7 @@ class SegmentedTabs<T> extends StatelessWidget {
           for (var i = 0; i < options.length; i++) ...[
             if (i > 0) const SizedBox(width: 3),
             _fit(
+              options[i],
               GestureDetector(
                 onTap: () => onChanged(options[i]),
                 behavior: HitTestBehavior.opaque,
@@ -424,7 +430,8 @@ class SegmentedTabs<T> extends StatelessWidget {
     );
   }
 
-  Widget _fit(Widget child) => fill ? Expanded(child: child) : child;
+  Widget _fit(T option, Widget child) =>
+      fill ? Expanded(flex: flexOf?.call(option) ?? 1, child: child) : child;
 }
 
 /// Bộ tăng giảm số lượng: [−] [ 2 ] [+] kèm chú thích bên phải.

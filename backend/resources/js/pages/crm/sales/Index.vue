@@ -114,6 +114,8 @@ type SaleAmounts = {
     total_amount: number;
     paid_amount: number;
     debt_amount: number;
+    cash_given: number | null;
+    payment_method: string | null;
 };
 
 /** Một lần vựa sửa đơn: ai sửa, lúc nào, số tiền của đơn trước và sau. */
@@ -125,6 +127,7 @@ type SaleEdit = {
     after: SaleAmounts | null;
     lines_added: number;
     lines_removed: number;
+    payment_corrected: boolean;
     extra_cash: number;
     cash_refund: number;
     debt_offset: number;
@@ -153,7 +156,7 @@ const props = defineProps<{
 }>();
 
 /** Chuyển khoản thì "khách chuyển", tiền mặt thì "khách đưa". */
-const paidVerb = (sale: SaleRow) =>
+const paidVerb = (sale: { payment_method: string | null }) =>
     sale.payment_method === 'transfer' ? 'chuyển' : 'đưa';
 
 const filters = useFilters(props.filters, { keep: ['sale'] });
@@ -199,6 +202,12 @@ const tabs = computed(() => [
     })),
 ]);
 
+/** "1.000.000đ chuyển khoản", "0đ". */
+const paidText = (amounts: SaleAmounts) =>
+    amounts.paid_amount > 0
+        ? `${money(amounts.paid_amount)} ${amounts.payment_method === 'transfer' ? 'chuyển khoản' : 'tiền mặt'}`
+        : money(0);
+
 /** Dòng thời gian của một đơn: tạo đơn, lần sửa cuối, các lần khách trả hàng; mới nhất ở trên. */
 const timeline = computed(() => {
     const sale = props.sale;
@@ -209,7 +218,10 @@ const timeline = computed(() => {
 
     const stamp = (value: string) => `${dayMonth(value)} ${time(value)}`;
     const who = sale.seller?.name ? `, ${sale.seller.name}` : '';
-    const paid = `khách ${paidVerb(sale)} ${money(sale.cash_given ?? sale.paid_amount)}`;
+    // Sửa đơn đổi được tiền khách đưa: lúc tạo đơn thì theo số trước lần sửa đầu tiên.
+    const first = sale.edits[0]?.before;
+    const created = first?.payment_method ? first : sale;
+    const paid = `khách ${paidVerb(created)} ${money(created.cash_given ?? created.paid_amount)}`;
     // Đơn bán lúc mất mạng: lưu trên máy trước, máy chủ nhận khi có mạng lại.
     const events: { when: string; text: string; sub?: string; at: string }[] =
         sale.offline_at
@@ -240,6 +252,9 @@ const timeline = computed(() => {
         const parts = [
             edit.lines_added > 0 ? `thêm ${edit.lines_added} dòng` : null,
             edit.lines_removed > 0 ? `bỏ ${edit.lines_removed} dòng` : null,
+            before && after && edit.payment_corrected
+                ? `sửa khách đã trả ${paidText(before)} thành ${paidText(after)}`
+                : null,
             before && after && before.debt_amount !== after.debt_amount
                 ? `nợ của đơn ${money(before.debt_amount)} thành ${money(after.debt_amount)}`
                 : null,

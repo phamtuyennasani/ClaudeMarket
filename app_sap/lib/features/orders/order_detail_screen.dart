@@ -333,7 +333,8 @@ class OrderDetailBody extends StatelessWidget {
 
   static String _ruleText(Sale sale) {
     if (sale.canEdit) {
-      return 'Sửa được khi ca còn mở và đơn chưa có trả hàng. Không đổi khách, không xóa hết dòng.';
+      return 'Sửa được ${sale.isRetail ? '' : 'hàng và số tiền khách đã trả '}khi ca còn mở và đơn chưa có trả hàng. '
+          'Không đổi khách, không xóa hết dòng.';
     }
     final more = sale.canReturn
         ? 'Vẫn ghi nhận thêm trả hàng được.'
@@ -481,7 +482,7 @@ class _LinesTable extends StatelessWidget {
   }
 }
 
-/// Các lần khách trả hàng của đơn: giờ, giá trị, phần trừ nợ, tiền trả lại, hàng trả.
+/// Các lần khách trả hàng của đơn: giờ, giá trị, phần trừ nợ, tiền trả lại, hàng trả, ghi chú.
 class _ReturnsList extends StatelessWidget {
   const _ReturnsList({required this.sale});
   final Sale sale;
@@ -552,6 +553,11 @@ class _ReturnCard extends StatelessWidget {
             Text(
               moneyNotes.join(', '),
               style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          if (ret.note case final note? when note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Ghi chú: $note', style: AppText.s(13.5, lh: 19.5)),
             ),
         ],
       ),

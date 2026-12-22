@@ -255,7 +255,12 @@ Bộ lọc đọc được từ đường dẫn (để mở thẳng một khung 
 
 Số liệu trên màn là số thật từ API nên khác số ví dụ trong Figma. Ngoài ra:
 
-- Ô "Tiền khách đưa" ở Thanh toán mặc định bằng tổng đơn (Figma điền 1.000.000 làm ví dụ).
+- Thanh toán của khách sỉ có ba thẻ "Ghi nợ | Tiền mặt | Chuyển khoản", mở màn ở Ghi nợ (ghi nợ nguyên đơn, không
+  có ô tiền). Khách lẻ hai thẻ, mở ở Tiền mặt. Ô "Tiền khách đưa" mặc định bằng tổng đơn (Figma điền 1.000.000 làm
+  ví dụ). Sửa đơn (B03) của khách sỉ cũng có ba thẻ này và ô "Khách đã trả cho đơn này", thay ô "Tiền khách đưa
+  thêm" của Figma, để sửa khi lúc bán bấm nhầm. Đơn mở lại từ "Cần xem lại" thì theo thẻ và số tiền của lần bán trước.
+- Khách trả hàng (B04) có thêm ô "Ghi chú trả hàng" không bắt buộc (`note`), hiện lại ở chi tiết đơn, màn Chờ gửi và
+  CRM.
 - Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi máy giữ phiên khóa của đúng số
   trong ô (xem "Vân tay và khuôn mặt"). Hộp "Xác nhận để đăng nhập" trong Figma được thay bằng hộp Face ID
   hoặc vân tay của máy; các khung `?demo=bio...` ở `/mau` vẫn dùng hộp giả lập theo Figma.
@@ -276,8 +281,8 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   khoản. Tablet là năm ô một hàng, điện thoại là một khối nhiều dòng. Hộp xác nhận chốt ca (F03) ghi cùng các
   số đó, bỏ dòng "Doanh thu" gồm ghi nợ và dòng "Tiền nộp về đầu mối". "Tổng doanh thu" ở đây khác "Doanh thu"
   ở màn Ca và Đơn hàng, vốn tính cả phần khách ghi nợ.
-- Màn Thanh toán (A05, H03) và hộp Thu nợ (E03) có thêm thanh "Hình thức trả: Tiền mặt | Chuyển khoản" (mặc
-  định tiền mặt); phụ đề bỏ chữ "chỉ nhận tiền mặt" của Figma. Chọn chuyển khoản thì ô tiền đổi tên thành
+- Màn Thanh toán (A05, H03) và hộp Thu nợ (E03) có thêm thanh "Hình thức trả: Tiền mặt | Chuyển khoản"
+  (khách sỉ ở Thanh toán có thêm Ghi nợ); phụ đề bỏ chữ "chỉ nhận tiền mặt" của Figma. Chọn chuyển khoản thì ô tiền đổi tên thành
   "Tiền khách chuyển", bỏ các chip làm tròn, và không cho chuyển dư quá tiền đơn cộng nợ cũ vì chuyển khoản
   không có tiền thối. Tiền trả lại khách khi trả hàng hoặc sửa giảm đơn vẫn tính là tiền mặt.
 - Tài khoản có danh sách máy khác đang đăng nhập và hộp đổi mật khẩu.

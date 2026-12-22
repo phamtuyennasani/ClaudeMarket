@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:app_sap/data/payment_method.dart';
 import 'package:app_sap/features/orders/orders_data.dart';
 import 'package:app_sap/features/orders/routes.dart';
 import 'package:app_sap/widgets/buttons.dart';
+import 'package:app_sap/widgets/inputs.dart';
 import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -829,6 +831,233 @@ void main() {
     await unmountApp(tester);
   });
 
+  group('B03 khách sỉ sửa tiền đã trả', () {
+    Finder tab(String label) => find.descendant(
+      of: find.byType(SegmentedTabs<PayTab>),
+      matching: find.text(label),
+    );
+
+    PayTab selected(WidgetTester tester) => tester
+        .widget<SegmentedTabs<PayTab>>(find.byType(SegmentedTabs<PayTab>))
+        .selected;
+
+    /// Ô "Khách đã trả cho đơn này": ô nhập cuối của màn.
+    Finder paidField() => find.byType(TextField).last;
+    String paidText(WidgetTester tester) =>
+        tester.widget<TextField>(paidField()).controller!.text;
+
+    bool canSave(WidgetTester tester) =>
+        tester.widget<AppButton>(_button('Lưu thay đổi')).onPressed != null;
+
+    /// Đơn 9 (2.296.000đ) khách đã trả [paid] bằng [method].
+    void paidOrder(int paid, String method) =>
+        FakeApi.overrides['GET /sales/9'] = (_) {
+          final j = FakeApi.fixture('GET/sales/9');
+          (j['data'] as Map<String, dynamic>).addAll({
+            'paid_amount': paid,
+            'debt_amount': 2296000 - paid,
+            'cash_given': paid,
+            'payment_method': method,
+          });
+          return _json(j);
+        };
+
+    /// Máy chủ lưu: trả lại đơn với số đã trả vừa gửi.
+    void answerSave() => FakeApi.overrides['PUT /sales/9'] = (req) {
+      final body = jsonDecode(req.body) as Map;
+      final paid = body['paid_amount'] as int;
+      final j = FakeApi.fixture('GET/sales/9');
+      (j['data'] as Map<String, dynamic>).addAll({
+        'paid_amount': paid,
+        'debt_amount': 2296000 - paid,
+        'cash_given': paid,
+        'payment_method': body['payment_method'],
+      });
+      return _json({...j, 'debt_change': 0, 'debt_after': 2296000 - paid});
+    };
+
+    const lines = [
+      {'id': 17, 'quantity': 120, 'unit_price': 11300},
+      {'id': 18, 'quantity': 6, 'unit_price': 92000},
+      {'id': 19, 'quantity': 2, 'unit_price': 152000},
+      {'id': 20, 'quantity': 14, 'unit_price': 6000},
+    ];
+
+    for (final (name, size) in [
+      ('điện thoại 360', const Size(360, 640)),
+      ('tablet', tabletSize),
+    ]) {
+      testWidgets('$name: đơn ghi nợ thành đã trả đủ, rồi trả một phần', (
+        tester,
+      ) async {
+        final errors = captureFlutterErrors();
+        answerSave();
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/don/9/sua', routes: _routes);
+        await _settle(tester);
+
+        // Đúng thẻ lúc bán, chưa sửa gì thì chưa lưu được.
+        expect(selected(tester), PayTab.debt);
+        expect(find.text('Khách đã trả cho đơn này'), findsNothing);
+        expect(canSave(tester), isFalse);
+
+        // Rời Ghi nợ: tiền về đủ đơn. Tổng đơn không đổi nên chỉ một dòng tổng.
+        await _tap(tester, tab('Tiền mặt'));
+        expect(paidText(tester), '2.296.000');
+        expect(find.text('Khách trả đủ đơn.'), findsOneWidget);
+        expect(find.text('Tổng đơn'), findsOneWidget);
+        expect(find.text('Tổng cũ'), findsNothing);
+        expect(FakeApi.bodies['POST /sales/9/quote'], {
+          'lines': lines,
+          'paid_amount': 2296000,
+          'payment_method': 'cash',
+        });
+
+        // Chuyển khoản một phần: giữ số đang nhập, phần thiếu vào nợ.
+        await tester.enterText(paidField(), '1000000');
+        await _settle(tester);
+        await _tap(tester, tab('Chuyển khoản'));
+        expect(paidText(tester), '1.000.000');
+        expect(find.text('Còn thiếu 1.296.000đ, ghi vào nợ.'), findsOneWidget);
+        expect(find.text('1.296.000đ'), findsOneWidget);
+
+        await tester.tap(_button('Lưu thay đổi'));
+        await _settle(tester);
+        expect(FakeApi.bodies['PUT /sales/9'], {
+          'lines': lines,
+          'paid_amount': 1000000,
+          'payment_method': 'transfer',
+        });
+        expect(
+          find.textContaining('khách đã trả 1.000.000đ chuyển khoản'),
+          findsOneWidget,
+        );
+        await unmountApp(tester);
+        expect(errors, isEmpty, reason: errors.join('\n\n'));
+      });
+    }
+
+    testWidgets('đơn đã trả đủ thành ghi nợ; chọn lại như cũ thì không lưu', (
+      tester,
+    ) async {
+      paidOrder(2296000, 'transfer');
+      answerSave();
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+      expect(selected(tester), PayTab.transfer);
+      expect(paidText(tester), '2.296.000');
+
+      await _tap(tester, tab('Tiền mặt'));
+      expect(canSave(tester), isTrue);
+      await _tap(tester, tab('Chuyển khoản'));
+      expect(canSave(tester), isFalse);
+
+      await _tap(tester, tab('Ghi nợ'));
+      expect(find.text('Khách đã trả cho đơn này'), findsNothing);
+      expect(
+        find.text('Khách chưa trả đồng nào, cả đơn ghi vào nợ.'),
+        findsOneWidget,
+      );
+      await tester.tap(_button('Lưu thay đổi'));
+      await _settle(tester);
+      final body = FakeApi.bodies['PUT /sales/9']! as Map;
+      expect(body['paid_amount'], 0);
+      expect(body['payment_method'], 'cash');
+      expect(find.textContaining('ghi nợ cả đơn'), findsOneWidget);
+      await unmountApp(tester);
+    });
+
+    testWidgets('trả đủ thì đi theo tổng đơn, nhập quá tiền đơn thì báo', (
+      tester,
+    ) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+      await _tap(tester, tab('Tiền mặt'));
+
+      // Su su từ 6 xuống 4: đơn còn 2.112.000đ, khách vẫn trả đủ.
+      await tester.enterText(find.byType(TextField).at(2), '4');
+      await _settle(tester);
+      expect(paidText(tester), '2.112.000');
+      expect(find.text('Tổng cũ'), findsOneWidget);
+      expect(
+        (FakeApi.bodies['POST /sales/9/quote']! as Map)['paid_amount'],
+        2112000,
+      );
+
+      await tester.enterText(paidField(), '2296000');
+      await _settle(tester);
+      expect(
+        find.text(
+          'Không quá tiền đơn 2.112.000đ. Phần trả nợ cũ ghi ở Thu nợ.',
+        ),
+        findsOneWidget,
+      );
+      expect(canSave(tester), isFalse);
+      await unmountApp(tester);
+    });
+
+    testWidgets('chưa sửa tiền thì ô theo số máy chủ tính và không gửi', (
+      tester,
+    ) async {
+      paidOrder(2000000, 'cash');
+      FakeApi.overrides['POST /sales/9/quote'] = (_) => _json({
+        'total_before': 2296000,
+        'total_amount': 1744000,
+        'paid_amount': 1700000,
+        'debt_amount': 44000,
+        'cash_refund_amount': 300000,
+        'debt_offset_amount': 252000,
+      });
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+      expect(paidText(tester), '2.000.000');
+      expect(find.text('Còn thiếu 296.000đ, ghi vào nợ.'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Bỏ dòng này').at(1));
+      await _settle(tester);
+      expect(paidText(tester), '1.700.000');
+      expect(find.text('Trả lại khách'), findsOneWidget);
+      expect(
+        (FakeApi.bodies['POST /sales/9/quote']! as Map).keys,
+        isNot(contains('paid_amount')),
+      );
+      await unmountApp(tester);
+    });
+
+    testWidgets('máy chủ không cho sửa tiền thì báo dưới ô tiền', (
+      tester,
+    ) async {
+      const message = 'Ngân hàng đã báo nhận 1.000.000đ cho đơn này.';
+      paidOrder(2296000, 'transfer');
+      FakeApi.overrides['POST /sales/9/quote'] = (_) =>
+          _json({'message': message, 'code': 'SALE_TRANSFER_RECEIVED'}, 409);
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+      await _tap(tester, tab('Ghi nợ'));
+      expect(
+        find.descendant(
+          of: find.byType(FieldHint),
+          matching: find.text(message),
+        ),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    });
+
+    testWidgets('khách lẻ không có phần này', (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don/10/sua', routes: _routes);
+      await _settle(tester);
+      expect(find.byType(SegmentedTabs<PayTab>), findsNothing);
+      expect(find.text('Tiền khách đưa thêm'), findsOneWidget);
+      await unmountApp(tester);
+    });
+  });
+
   testWidgets('B03: mất mạng thì bấm lại gửi đúng Idempotency-Key cũ', (
     tester,
   ) async {
@@ -995,6 +1224,53 @@ void main() {
     expect(router.routerDelegate.currentConfiguration.uri.path, '/don/9');
     expect(FakeApi.calls, contains('GET /sales?range=shift&per_page=50'));
     expect(FakeApi.calls, contains('GET /me'));
+    await unmountApp(tester);
+  });
+
+  testWidgets('B04: ghi chú gửi kèm lần trả và hiện lại ở chi tiết đơn', (
+    tester,
+  ) async {
+    FakeApi.overrides['POST /sales/9/returns'] = (req) {
+      final note = (jsonDecode(req.body) as Map)['note'];
+      final j = FakeApi.fixture('POST/sales/9/returns');
+      final ret = {...j['data'] as Map<String, dynamic>, 'note': note};
+      final sale = {
+        ...j['sale'] as Map<String, dynamic>,
+        'has_returns': true,
+        'returns': [ret],
+      };
+      // Về chi tiết đơn, app tải lại đơn.
+      FakeApi.overrides['GET /sales/9'] = (_) => _json({'data': sale});
+      return _json({'data': ret, 'sale': sale}, 201);
+    };
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9/tra-hang', routes: _routes);
+    await _settle(tester);
+    expect(find.text('Ghi chú trả hàng'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).at(1), '2');
+    await _settle(tester);
+    final quotes = FakeApi.calls.where((c) => c.endsWith('/quote')).length;
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('return-note')),
+        matching: find.byType(TextField),
+      ),
+      '  Su su dập ',
+    );
+    await _settle(tester);
+    // Ghi chú không đổi số tiền: không hỏi máy chủ tính lại.
+    expect(FakeApi.calls.where((c) => c.endsWith('/quote')).length, quotes);
+
+    await tester.tap(_button('Ghi nhận trả hàng'));
+    await _settle(tester);
+    expect(FakeApi.bodies['POST /sales/9/returns'], {
+      'lines': [
+        {'sale_line_id': 18, 'quantity': 2},
+      ],
+      'note': 'Su su dập',
+    });
+    expect(find.text('Ghi chú: Su su dập'), findsOneWidget);
     await unmountApp(tester);
   });
 

@@ -176,13 +176,14 @@ class SaleController extends ApiController
 
     /**
      * Nội dung của lệnh sửa đơn. Dòng có `id` là dòng đang có của đơn. Dòng không có `id` là dòng thêm mới,
-     * chọn lô và cách bán như lúc tạo đơn.
+     * chọn lô và cách bán như lúc tạo đơn. `paid_amount` là tổng số khách sỉ đã trả cho đơn (sửa lúc bán
+     * bấm nhầm), không gửi chung với `extra_cash` là tiền đưa thêm.
      *
-     * @return array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}
+     * @return array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null}
      */
     private function validatedUpdate(Request $request): array
     {
-        /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null} $data */
+        /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.id' => ['nullable', 'integer', 'distinct'],
@@ -192,7 +193,9 @@ class SaleController extends ApiController
             'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:1', 'max:1000000000'],
-            'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000', 'prohibits:paid_amount'],
+            'paid_amount' => ['nullable', 'required_with:payment_method', 'integer', 'min:0', 'max:100000000000'],
+            'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
         ]);
 
         return $data;

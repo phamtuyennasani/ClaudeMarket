@@ -86,6 +86,7 @@ OutboxOp returnOp({
   required int userId,
   String? userName,
   required int? stallId,
+  String note = '',
   DateTime? now,
 }) {
   final lots = <int, int>{};
@@ -113,13 +114,18 @@ OutboxOp returnOp({
     stallId: stallId,
     createdAt: now ?? DateTime.now(),
     path: ApiPaths.saleReturns(sale.id),
-    body: {'lines': body, 'expected_refund': quote.cashRefund},
+    body: {
+      'lines': body,
+      if (note.isNotEmpty) 'note': note,
+      'expected_refund': quote.cashRefund,
+    },
     info: {
       'sale_id': sale.id,
       'sale_code': sale.code,
       'customer_name': sale.customerLabel,
       'amount': quote.cashRefund,
       'total': quote.total,
+      if (note.isNotEmpty) 'note': note,
       'lines': lines,
     },
     lotMilli: lots,

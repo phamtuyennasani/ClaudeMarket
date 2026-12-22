@@ -179,11 +179,11 @@ function goods(row: Row): string {
                         >
                             {{ row.customer_label }}
                         </td>
-                        <td
-                            class="wrap max-w-80"
-                            :title="row.note ?? undefined"
-                        >
+                        <td class="wrap max-w-80">
                             {{ goods(row) }}
+                            <p v-if="row.note" class="text-xs text-ink-3">
+                                Ghi chú: {{ row.note }}
+                            </p>
                         </td>
                         <td class="r">{{ money(row.total_amount) }}</td>
                         <td class="r">

@@ -1125,6 +1125,47 @@ Sau mục 2.64, thanh trên trên điện thoại vẫn có tới tám nút khi 
 
 Kiểm tra: `vue-tsc` sạch, `vp check` không thêm tệp lệch định dạng. Đã bấm thử trên CRM chạy ở máy phát triển ở 375px với một tệp APK giả đặt tạm (xem xong đã gỡ) và sự kiện cài giả: mở bảng Tiện ích, dòng App vựa mở bảng tải và chấm đỏ tắt, dòng Cài ứng dụng gọi hộp cài rồi tự ẩn, dòng Trợ giúp mở bảng trợ giúp, đổi Tối rồi trả về Tự động. Ở 768px và cỡ máy tính bốn nút riêng vẫn hiện, không có nút Tiện ích. Chưa chạy trọn hướng dẫn từng bước trên điện thoại, chưa thử trên điện thoại thật.
 
+### 2.66 App sạp: danh sách Tồn kho ghi nhà cung cấp của từng lô (22/12/2026)
+
+Theo yêu cầu của chủ CRM, mỗi lô trong danh sách Tồn kho của app (D01, cả điện thoại và tablet) ghi nhà cung cấp ngay dưới ngày nhận. Lô không có nhà cung cấp thì không có dòng này. Trước đây app chỉ ghi nhà cung cấp ở hộp Chọn lô lúc bán; quyết định 08/12/2026 "app không hiện nhà cung cấp" không còn đúng cho hai chỗ này.
+
+- Máy chủ: `GET /stock` nạp thêm `supplier` nên mỗi lô có `supplier_name` (`StockController::index`, `Present::lot`). Chi tiết lô `GET /lots/{id}` giữ nguyên.
+- App: `StockLot.supplierName`, `lotSupplierText` (`features/stock/stock_data.dart`), hiện ở `stock_screen.dart`. Dòng lô trên điện thoại sắp lại còn ba dòng: "Lô nhận 05/12", nhãn "Tồn 4 ngày" và số còn trên một hàng; "Nhà cung cấp: ..."; "Giá bán" và "Giá cho lái" trên một hàng. Trên tablet cột đầu đổi tên thành "Sản phẩm, lô, nhà cung cấp" và chỉ ghi tên. App mới gặp máy chủ cũ thì không có dòng nhà cung cấp, không lỗi.
+
+### 2.67 Nhắc chốt ca mỗi ngày cho tới khi chốt (23/12/2026)
+
+Vựa quên chốt ca thì đơn bán các ngày sau vẫn vào ca đang mở và tính doanh thu cho ngày của ca đó; chốt muộn thì ca mới mang ngày hôm nay, các ngày ở giữa không có ca. Trước đây mỗi ca chỉ nhắc vựa một lần và báo thương lái một lần, bỏ lỡ là thôi.
+
+- `market:remind-shift-close` (nhắc vựa) và `market:alert-unclosed-shifts` (báo thương lái): ca vẫn chưa chốt thì mỗi ngày gửi lại một lần, từ giờ nhắc (07:00) và giờ báo (09:00) trong Cài đặt. Ca sáng của vựa 2 ca vẫn nhắc lần đầu lúc 18:30 trong ngày, từ hôm sau nhắc lại theo hai giờ buổi sáng. Chốt ca là thôi; ca không có giao dịch không nhắc.
+- Từ lần thứ hai, nội dung ghi số ngày đã trễ (`Shift::lateDays`): "Sạp A1: ca ngày 08/12 chưa chốt, đã trễ 2 ngày. Đơn bán các ngày sau vẫn đang tính vào ca này. Hãy kiểm tồn và chốt ca."
+- Chống gửi trùng vẫn dùng bảng `market_notification_dispatches`, không có migration: `ScheduledNotificationService::sendDaily` ghi lại `sent_at` khi lần gửi gần nhất là từ hôm qua trở về trước. Đổi giờ nhắc trong Cài đặt cũng không làm một ngày nhắc hai lần. Nhắc giá cho lái giữ như cũ, mỗi phiếu một lần.
+- Chữ giải thích hai ô giờ ở Cài đặt có thêm ý nhắc lại mỗi ngày.
+
+Kiểm tra: cả bộ backend 662 bài đạt (loại các bài thông báo đẩy vì PHP trên máy này không tạo được khóa OpenSSL).
+
+### 2.68 App sạp: thẻ Ghi nợ ở bước thanh toán của khách sỉ (23/12/2026)
+
+- Khách sỉ: "Hình thức trả" có ba thẻ **Ghi nợ**, **Tiền mặt**, **Chuyển khoản**; mở màn ở **Ghi nợ**. Ghi nợ là ghi nợ nguyên đơn: ẩn ô tiền, chip và bàn phím số (tablet), khối Kết quả hiện số ghi nợ và nợ sau đơn. Đổi lại Tiền mặt hoặc Chuyển khoản thì tiền về đủ đơn. Bỏ chip "Ghi nợ cả đơn" vì đã có thẻ này; trả một phần vẫn nhập số tiền ở hai thẻ kia, phần thiếu ghi nợ như cũ.
+- Khách lẻ vẫn hai thẻ, mở ở Tiền mặt đủ đơn, không ghi nợ được.
+- Đơn mở lại từ "Cần xem lại" (`PaymentNotifier._start`) mở đúng thẻ và số tiền của lần bán trước, để đơn khách đã trả tiền không bị lưu lại thành ghi nợ.
+- Chỉ sửa app (`PayTab`, `PaymentNotifier.setTab` trong `features/sell/widgets/payment_form.dart`). Gửi máy chủ như trước: `cash_given: 0`, `payment_method: cash`; đơn ghi nợ hết không hiện hình thức trả. Bán lúc mất mạng cũng dùng được.
+- Ba thẻ chia bề rộng theo độ dài chữ (`SegmentedTabs.flexOf`) để "Chuyển khoản" không sát mép trên máy 360. Cả bộ kiểm tra app: 941 đạt; đã xem trên LDPlayer.
+
+### 2.69 Sửa đơn: ghi lại số khách sỉ đã trả khi bấm nhầm (23/12/2026)
+
+- App, màn Sửa đơn của khách sỉ có ba thẻ **Ghi nợ**, **Tiền mặt**, **Chuyển khoản** và ô **Khách đã trả cho đơn này** (thay ô "Tiền khách đưa thêm"). Đổi được cả ba chiều: đã trả thành ghi nợ, ghi nợ thành đã trả, trả một phần thành số khác. Chọn trả đủ thì tiền đi theo tổng đơn khi sửa hàng. Chưa đụng tới phần này thì sửa hàng vẫn tính nợ như trước. Khách lẻ không đổi.
+- Vẫn theo luật sửa đơn: ca còn mở, đơn chưa có trả hàng. Khách trả nợ sau khi mua thì ghi ở Thu nợ.
+- Máy chủ: `PUT /sales/{id}` và `/quote` nhận `paid_amount`, `payment_method` (`SaleService::correctPayment`). Chặn khi ngân hàng đã báo tiền về cho đơn, khi tiền dư của đơn đã trừ nợ cũ mà chưa đảo, và khi nợ của đơn đã thu ở Thu nợ.
+- CRM: Nhật ký và dòng thời gian của đơn ghi rõ số đã trả, hình thức trước và sau. Dòng "Tạo đơn" giữ đúng số lúc bán.
+- Không có migration. App mới cần máy chủ mới: máy chủ cũ bỏ qua hai trường này.
+- Kiểm tra: máy chủ 671 đạt (không tính các bài thông báo đẩy máy này không chạy được), app 951 đạt; đã xem màn Sửa đơn trên LDPlayer và dòng thời gian đơn trên CRM.
+
+### 2.70 Ghi chú khi khách trả hàng (23/12/2026)
+
+- App, màn Khách trả hàng có ô **Ghi chú trả hàng**, không bắt buộc, tối đa 500 ký tự. Ghi chú hiện lại ở phần Khách trả hàng của chi tiết đơn và ở màn Chờ gửi (trả hàng lúc mất mạng cũng gửi kèm).
+- CRM: trang Khách trả hàng hiện ghi chú ngay dưới tên hàng (trước đây chỉ hiện khi rê chuột). Lịch sử đơn đã có sẵn.
+- Máy chủ không đổi: `POST /sales/{id}/returns` vốn đã nhận `note`.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

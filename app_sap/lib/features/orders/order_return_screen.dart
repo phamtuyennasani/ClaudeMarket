@@ -214,6 +214,9 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
 
   final Sale sale;
   String? _key;
+
+  /// Ghi chú gửi kèm lần trả; không ảnh hưởng số tiền nên đổi thì không tính lại.
+  String _note = '';
   Timer? _timer;
   int _ticket = 0;
 
@@ -242,6 +245,8 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
 
   void setQty(int i, num? q) =>
       _changed(state._withLine(i, q, q == null || q > 0));
+
+  void setNote(String note) => _note = note.trim();
 
   void _changed(ReturnDraft next) {
     _timer?.cancel();
@@ -301,6 +306,7 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
           userId: who.userId ?? 0,
           userName: who.staffName,
           stallId: who.stallId,
+          note: _note,
         ),
       );
       if (ref.mounted) state = state._copy(submitting: false);
@@ -323,7 +329,12 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
     final key = _key ??= ApiClient.newIdempotencyKey();
     state = state._copy(submitting: true, submitError: null);
     try {
-      final res = await createReturn(sale.id, state.body, idempotencyKey: key);
+      final res = await createReturn(
+        sale.id,
+        state.body,
+        note: _note,
+        idempotencyKey: key,
+      );
       _key = null;
       orders.saleChanged(res.sale);
       if (ref.mounted) state = state._copy(submitting: false);
@@ -531,7 +542,7 @@ class _OrderReturnScreenState extends ConsumerState<OrderReturnScreen> {
   }
 }
 
-/// Phần nhập của B04: chọn dòng và số trả lại, khối "Xử lý tiền", ghi chú quy tắc.
+/// Phần nhập của B04: chọn dòng và số trả lại, ghi chú, khối "Xử lý tiền", câu nhắc quy tắc.
 class ReturnForm extends ConsumerStatefulWidget {
   const ReturnForm({super.key, required this.sale});
 
@@ -603,6 +614,18 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         tablet ? _table() : _cards(),
+        SizedBox(height: tablet ? 14 : 12),
+        const FieldLabel('Ghi chú trả hàng'),
+        AppTextField(
+          key: const Key('return-note'),
+          hint: 'Lý do khách trả, không bắt buộc',
+          height: 48,
+          enabled: !d.submitting,
+          textInputAction: TextInputAction.done,
+          // Máy chủ nhận tối đa 500 ký tự.
+          inputFormatters: [LengthLimitingTextInputFormatter(500)],
+          onChanged: _draft.setNote,
+        ),
         SizedBox(height: tablet ? 14 : 12),
         if (d.submitError != null) ...[
           Callout(d.submitError!, tone: CalloutTone.danger),

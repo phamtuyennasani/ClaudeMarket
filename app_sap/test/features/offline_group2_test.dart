@@ -510,9 +510,17 @@ void main() {
         var d = c.read(returnDraftProvider(sale));
         expect(d.offlineQuote, isTrue);
         expect(d.quote?.cashRefund, 160000);
+        draft.setNote(' Hàng dập ');
         final outcome = await draft.submit();
         expect(outcome, isA<ReturnQueued>());
         expect(outcome!.message, contains('trả lại khách 160.000đ'));
+        // Ghi chú nằm trong giao dịch chờ gửi, cả khi ghi lại theo số tiền của máy chủ.
+        expect(_ops.single.body['note'], 'Hàng dập');
+        expect(_ops.single.info['note'], 'Hàng dập');
+        expect(
+          returnWithRefund(_ops.single, 'x', 150000).body['note'],
+          'Hàng dập',
+        );
         sub.close();
         await pumpEventQueue();
 

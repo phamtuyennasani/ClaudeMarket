@@ -170,7 +170,10 @@ class SaleService
      * Tiền khi tổng đơn giảm xử lý như một lần trả hàng: đơn có ghi nợ thì cấn vào tổng nợ
      * của khách trước, khách hết nợ mới trả lại tiền; đơn trả đủ thì trả lại tiền, nợ khác để nguyên.
      *
-     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}  $data
+     * Khách sỉ mà lúc bán bấm nhầm tiền đã trả thì gửi `paid_amount` (và `payment_method`): đơn về đúng
+     * số đó, phần thiếu ghi nợ, không tính là trả lại tiền. Xem {@see self::correctPayment()}.
+     *
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null}  $data
      * @return array{sale: Sale, cash_refund: int, change: int, debt_offset: int, debt_change: int}
      */
     public function update(Stall $stall, User $user, int $saleId, array $data): array
@@ -216,7 +219,7 @@ class SaleService
 
             $lots = $this->stock->lockLots($stall, [...$existing->pluck('lot_id')->all(), ...array_column($adds, 'lot_id')]);
             $added = $adds === [] ? [] : $this->prepareLines($adds, $lots, checkStock: false);
-            $before = ['total_amount' => $sale->total_amount, 'paid_amount' => $sale->paid_amount, 'debt_amount' => $sale->debt_amount];
+            $before = self::amounts($sale);
             $newTotal = 0;
             $kept = 0;
             $removed = 0;
@@ -291,8 +294,13 @@ class SaleService
             $change = 0;
             $offset = 0;
             $surplus = 0;
+            $cashGiven = $sale->cash_given + $extra;
+            $corrected = isset($data['paid_amount']);
 
-            if ($customer === null) {
+            if ($corrected) {
+                $paid = (int) $data['paid_amount'];
+                $cashGiven = $this->correctPayment($sale, $newTotal, $paid, PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? $sale->payment_method);
+            } elseif ($customer === null) {
                 // Khách lẻ luôn trả đủ: tăng thì thu thêm, giảm thì trả lại tiền.
                 if ($newTotal > $oldTotal) {
                     $need = $newTotal - $oldTotal;
@@ -352,7 +360,7 @@ class SaleService
                 'total_amount' => $newTotal,
                 'paid_amount' => $paid,
                 'debt_amount' => $newDebt,
-                'cash_given' => $sale->cash_given + $extra,
+                'cash_given' => $cashGiven,
                 'change_amount' => $change,
                 'payment_status' => PaymentStatus::for($newTotal, $paid),
                 'edited_at' => now(),
@@ -366,7 +374,8 @@ class SaleService
                 $this->debts->recordCollection($customer, $surplus, $shift, $user, $sale, 'Cấn nợ cũ khi sửa giảm đơn '.$sale->code);
             }
 
-            $after = ['total_amount' => $newTotal, 'paid_amount' => $paid, 'debt_amount' => $newDebt];
+            $after = self::amounts($sale);
+            $withMethod = $before['payment_method'] !== $after['payment_method'];
 
             // Mã đơn và số tiền trước, sau ghi thành chữ để Nhật ký của CRM hiện được ngay; số liệu đủ
             // nằm ở properties cho dòng thời gian của đơn (N02).
@@ -376,12 +385,13 @@ class SaleService
                 'after' => $after,
                 'lines_added' => count($added),
                 'lines_removed' => $removed,
+                'payment_corrected' => $corrected,
                 'extra_cash' => $extra,
                 'cash_refund' => $refund,
                 'debt_offset' => $offset,
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
-            ], $sale->code, self::amountsText($before), self::amountsText($after));
+            ], $sale->code, self::amountsText($before, $withMethod), self::amountsText($after, $withMethod));
 
             return [
                 'sale' => $sale,
@@ -400,7 +410,7 @@ class SaleService
      * (lô không đủ hàng, khách lẻ chưa trả đủ, tiền đưa thêm quá nhiều...) giống hệt lúc lưu thật.
      * Tồn kho, sổ nợ, nhật ký ghi trong lúc tính đều bị hủy theo.
      *
-     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null}  $data
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null}  $data
      * @return array{total_before: int, total_amount: int, paid_amount: int, debt_amount: int, payment_status: PaymentStatus, cash_refund: int, change: int, debt_offset: int, debt_change: int, debt_before: int|null, debt_after: int|null}
      */
     public function quoteUpdate(Stall $stall, User $user, int $saleId, array $data): array
@@ -435,15 +445,101 @@ class SaleService
     }
 
     /**
-     * Ba số tiền của đơn viết thành một câu cho cột Trước, Sau của Nhật ký.
+     * Sửa số tiền khách sỉ đã trả cho đơn và hình thức trả, khi lúc bán bấm nhầm: đang trả đủ thành
+     * ghi nợ, ghi nợ thành đã trả, hoặc trả một phần. Khách trả nợ sau khi mua thì ghi ở Thu nợ.
      *
-     * @param  array{total_amount: int, paid_amount: int, debt_amount: int}  $amounts
+     * Tiền dư của đơn đã trừ vào nợ cũ (lần thu nợ gắn với đơn) là cùng một lần đưa tiền nên theo hình
+     * thức mới. Bớt số đã trả mà lần thu đó còn thì vô lý (chưa trả hết đơn mà đã trả nợ cũ): đảo trước.
+     *
+     * @return int Tiền khách đưa (`cash_given`) sau khi sửa: phần trả đơn cộng phần đã trừ nợ cũ.
      */
-    private static function amountsText(array $amounts): string
+    private function correctPayment(Sale $sale, int $total, int $paid, PaymentMethod $method): int
+    {
+        if ($sale->customer_id === null) {
+            throw DomainException::invalid('Khách lẻ luôn trả đủ nên không sửa số tiền đã trả được.', 'RETAIL_MUST_PAY_FULL');
+        }
+
+        if ($paid > $total) {
+            throw DomainException::invalid(
+                'Khách đã trả không được nhiều hơn tiền đơn. Phần trả nợ cũ hãy ghi ở Thu nợ.',
+                'PAID_EXCEEDS_TOTAL',
+                ['max_amount' => $total],
+            );
+        }
+
+        $toOldDebt = (int) $sale->debtCollections()->whereNull('reversed_at')->sum('amount');
+
+        if ($toOldDebt > 0 && $paid < $total && $paid < $sale->paid_amount) {
+            throw DomainException::conflict(
+                sprintf('Khách đưa dư ở đơn này và %sđ đã trừ vào nợ cũ. Vào Khách nợ đảo lần thu đó trước rồi mới bớt số đã trả.', number_format($toOldDebt, 0, ',', '.')),
+                'SALE_HAS_DEBT_PAYMENT',
+                ['debt_payment_amount' => $toOldDebt],
+            );
+        }
+
+        // Không trả đồng nào thì ghi như đơn ghi nợ lúc bán.
+        if ($paid + $toOldDebt === 0) {
+            $method = PaymentMethod::Cash;
+        }
+
+        $this->assertBankMoneyKept($sale, $total, $paid, $method);
+
+        if ($method !== $sale->payment_method) {
+            $sale->payment_method = $method;
+            $sale->debtCollections()->whereNull('reversed_at')->update(['payment_method' => $method]);
+        }
+
+        return $paid + $toOldDebt;
+    }
+
+    /**
+     * Ngân hàng đã báo tiền về cho đơn thì không ghi lại thành ghi nợ, tiền mặt hay ít hơn số đã về.
+     */
+    private function assertBankMoneyKept(Sale $sale, int $total, int $paid, PaymentMethod $method): void
+    {
+        if ($paid === $sale->paid_amount && $method === $sale->payment_method) {
+            return;
+        }
+
+        $received = (int) $sale->bankTransfers()->sum('amount');
+
+        if ($received > 0 && ($method !== PaymentMethod::Transfer || $paid < min($received, $total))) {
+            throw DomainException::conflict(
+                sprintf('Ngân hàng đã báo nhận %sđ chuyển khoản cho đơn này nên không sửa thành ghi nợ, tiền mặt hay ít hơn số đó được.', number_format($received, 0, ',', '.')),
+                'SALE_TRANSFER_RECEIVED',
+                ['received_amount' => $received],
+            );
+        }
+    }
+
+    /**
+     * Tiền của đơn để ghi vào nhật ký trước và sau khi sửa.
+     *
+     * @return array{total_amount: int, paid_amount: int, debt_amount: int, cash_given: int, payment_method: string}
+     */
+    private static function amounts(Sale $sale): array
+    {
+        return [
+            'total_amount' => $sale->total_amount,
+            'paid_amount' => $sale->paid_amount,
+            'debt_amount' => $sale->debt_amount,
+            'cash_given' => $sale->cash_given,
+            'payment_method' => $sale->payment_method->value,
+        ];
+    }
+
+    /**
+     * Tiền của đơn viết thành một câu cho cột Trước, Sau của Nhật ký. $withMethod: kèm hình thức trả,
+     * khi lần sửa đổi cả hình thức.
+     *
+     * @param  array{total_amount: int, paid_amount: int, debt_amount: int, cash_given: int, payment_method: string}  $amounts
+     */
+    private static function amountsText(array $amounts, bool $withMethod = false): string
     {
         $money = fn (int $value): string => number_format($value, 0, ',', '.').'đ';
+        $method = $withMethod && $amounts['cash_given'] > 0 ? ' '.mb_strtolower(PaymentMethod::from($amounts['payment_method'])->label()) : '';
 
-        return 'Tổng '.$money($amounts['total_amount']).', đã trả '.$money($amounts['paid_amount']).', nợ '.$money($amounts['debt_amount']);
+        return 'Tổng '.$money($amounts['total_amount']).', đã trả '.$money($amounts['paid_amount']).$method.', nợ '.$money($amounts['debt_amount']);
     }
 
     /**
