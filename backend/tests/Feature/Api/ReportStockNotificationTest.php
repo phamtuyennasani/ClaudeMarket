@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Enums\UserRole;
 use App\Models\Lot;
 use App\Models\Stall;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Notifications\MarketNotification;
 use App\Services\Crm\AdjustmentService;
@@ -29,6 +30,19 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonPath('data.0.remaining_units', 13)
             ->assertJsonPath('data.0.remaining_qty', 260)
             ->assertJsonCount(2, 'data.0.lots');
+    }
+
+    /** Danh sách Tồn kho hiện nhà cung cấp hàng của từng lô; lô không có nhà cung cấp thì null. */
+    public function test_stock_screen_shows_the_supplier_of_each_lot(): void
+    {
+        $supplier = Supplier::create(['code' => 'NCC-001', 'name' => 'Vườn rau Đà Lạt']);
+        $this->lots['Cà tím']->forceFill(['supplier_id' => $supplier->id])->save();
+        $this->makeLot($this->stall, 'Cà tím', 'Thùng 20 kg', 9, 340000, '2026-12-07 21:40');
+
+        $this->getJson('/api/v1/stock')
+            ->assertOk()
+            ->assertJsonPath('data.0.lots.0.supplier_name', 'Vườn rau Đà Lạt')
+            ->assertJsonPath('data.0.lots.1.supplier_name', null);
     }
 
     public function test_product_with_lots_of_different_packaging_reports_remaining_in_base_unit(): void

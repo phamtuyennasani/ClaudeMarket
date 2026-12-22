@@ -224,10 +224,6 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     );
   }
 
-  String _priceText(StockLot l) => l.defaultSalePrice == null
-      ? 'Chưa có giá bán mặc định'
-      : 'Giá bán mặc định ${money(l.defaultSalePrice!)}';
-
   // ---------------------------------------------------------------- Điện thoại
 
   Widget _phoneGroup(StockProduct p) {
@@ -276,8 +272,12 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     );
   }
 
+  /// Một lô gọn trong ba dòng:
+  /// Lô nhận 05/12 [Tồn 4 ngày]            4 thùng >
+  /// Nhà cung cấp: Vườn rau Đà Lạt
+  /// Giá bán 340.000đ   Giá cho lái 295.000đ
   Widget _phoneLotRow(StockLot l) {
-    final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 17.5);
+    final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 18);
     return Material(
       color: AppColors.subtle,
       child: InkWell(
@@ -286,50 +286,90 @@ class _StockScreenState extends ConsumerState<StockScreen> {
           decoration: BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.divider)),
           ),
-          padding: const EdgeInsets.fromLTRB(40, 11, 12, 12),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 12,
+              Row(
+                children: [
+                  // Chữ to hoặc số còn dài thì nhãn số ngày tồn xuống dòng, không tràn.
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           lotRowTitle(l),
-                          style: AppText.s(15, w: AppText.semibold, lh: 21),
+                          style: AppText.s(15, w: AppText.semibold, lh: 22),
                         ),
                         if (l.isAging)
                           StatusTag(
                             'Tồn ${l.ageDays} ngày',
                             tone: TagTone.warn,
+                            fontSize: 12,
                           ),
                       ],
                     ),
-                    Text(_priceText(l), style: sub),
-                    Text(
-                      l.baoPrice == null
-                          ? 'Chưa có giá cho lái'
-                          : 'Giá cho lái ${money(l.baoPrice!)}',
-                      style: sub,
-                    ),
-                  ],
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    lotUnits(l, l.remainingUnits),
+                    style: AppText.s(15, w: AppText.semibold, lh: 22),
+                  ),
+                  const SizedBox(width: 4),
+                  AppIcon(
+                    AppIcons.right,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              if (lotSupplierText(l) case final supplier?)
+                Text(
+                  supplier,
+                  key: ValueKey('lot-supplier-${l.id}'),
+                  style: sub,
                 ),
+              Wrap(
+                spacing: 16,
+                children: [
+                  _phonePrice(
+                    'Giá bán',
+                    l.defaultSalePrice,
+                    'Chưa có giá bán',
+                    sub,
+                  ),
+                  _phonePrice(
+                    'Giá cho lái',
+                    l.baoPrice,
+                    'Chưa có giá cho lái',
+                    sub,
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Text(
-                lotUnits(l, l.remainingUnits),
-                style: AppText.s(15, w: AppText.semibold, lh: 22),
-              ),
-              const SizedBox(width: 12),
-              AppIcon(AppIcons.right, size: 18, color: AppColors.textSecondary),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// "Giá bán 340.000đ": nhãn xám, số đậm hơn để lướt mắt thấy ngay.
+  Widget _phonePrice(String label, int? price, String none, TextStyle style) {
+    if (price == null) return Text(none, style: style);
+    return Text.rich(
+      TextSpan(
+        text: '$label ',
+        children: [
+          TextSpan(
+            text: money(price),
+            style: AppText.s(12.5, w: AppText.medium, lh: 18),
+          ),
+        ],
+      ),
+      style: style,
     );
   }
 
@@ -389,14 +429,31 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             cells: [
               Padding(
                 padding: const EdgeInsets.only(left: 26),
-                child: Text(
-                  lotRowTitle(l),
-                  style: AppText.s(
-                    15,
-                    w: AppText.semibold,
-                    c: AppColors.primaryText,
-                    lh: 22,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      lotRowTitle(l),
+                      style: AppText.s(
+                        15,
+                        w: AppText.semibold,
+                        c: AppColors.primaryText,
+                        lh: 22,
+                      ),
+                    ),
+                    // Tiêu đề cột đã ghi "nhà cung cấp" nên chỉ cần tên, vừa một dòng.
+                    if (l.supplierName case final supplier?)
+                      Text(
+                        supplier,
+                        key: ValueKey('lot-supplier-${l.id}'),
+                        style: AppText.s(
+                          13,
+                          c: AppColors.textSecondary,
+                          lh: 18,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Wrap(
@@ -435,7 +492,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     }
     return FlexTable(
       columns: const [
-        TableCol('Sản phẩm và lô', flex: 473),
+        TableCol('Sản phẩm, lô, nhà cung cấp', flex: 473),
         TableCol('Ngày nhận', flex: 483),
         TableCol('Còn lại', flex: 352),
         TableCol('Giá bán mặc định', flex: 303),

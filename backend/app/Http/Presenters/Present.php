@@ -281,7 +281,7 @@ final class Present
             'base_unit' => $lot->product->base_unit,
             'receipt_id' => $lot->receipt_id,
             'receipt_code' => $lot->relationLoaded('receipt') ? $lot->receipt?->code : null,
-            // Nhà cung cấp hàng của lô, chỉ khi đã nạp sẵn `supplier` (hộp Chọn lô lúc bán). Lô không
+            // Nhà cung cấp hàng của lô, chỉ khi đã nạp sẵn `supplier` (hộp Chọn lô lúc bán, danh sách Tồn kho). Lô không
             // có nhà cung cấp (tồn đầu kỳ, dòng phiếu chưa ghi) thì null.
             'supplier_name' => $lot->relationLoaded('supplier') ? $lot->supplier?->name : null,
             'received_at' => MarketTime::iso($lot->received_at),

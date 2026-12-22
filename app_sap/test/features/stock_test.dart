@@ -90,6 +90,61 @@ void main() {
     },
   );
 
+  testWidgets('D01: mỗi lô ghi nhà cung cấp, dòng lô trên điện thoại gọn', (
+    tester,
+  ) async {
+    final stock = FakeApi.fixture('GET/stock');
+    final first = (stock['data'] as List).first as Map<String, dynamic>;
+    final lots = (first['lots'] as List).cast<Map<String, Object?>>();
+    lots[0]['supplier_name'] = 'Vườn rau Đà Lạt';
+    lots[1]['supplier_name'] = null;
+    FakeApi.overrides['GET /stock'] = (_) => http.Response(
+      jsonEncode(stock),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+    for (final (size, text) in [
+      (const Size(360, 640), 'Nhà cung cấp: Vườn rau Đà Lạt'),
+      (phoneSize, 'Nhà cung cấp: Vườn rau Đà Lạt'),
+      (tabletSize, 'Vườn rau Đà Lạt'),
+      (narrowTabletSize, 'Vườn rau Đà Lạt'),
+    ]) {
+      setScreenSize(tester, size);
+      final errors = captureFlutterErrors();
+      await pumpApp(tester, '/ton-kho', routes: stockRoutes);
+      await _settle(tester);
+
+      final supplier = find.text(text);
+      expect(supplier, findsOneWidget);
+      final title = tester.getRect(find.text('Lô nhận 05/12'));
+      expect(tester.getRect(supplier).left, title.left);
+      expect(
+        tester.getRect(supplier).top,
+        greaterThanOrEqualTo(title.bottom - 1),
+      );
+      // Tên nhà cung cấp nằm trọn một dòng.
+      expect(tester.getSize(supplier).height, lessThan(20));
+      if (size.width < 600) {
+        // Ba dòng: ngày nhận, số ngày tồn và số còn; nhà cung cấp; hai giá.
+        final row = title.center.dy;
+        expect(tester.getCenter(find.text('Tồn 4 ngày')).dy, closeTo(row, 2));
+        expect(tester.getCenter(find.text('4 thùng')).dy, closeTo(row, 2));
+        expect(
+          tester.getCenter(find.text('Giá bán 340.000đ').first).dy,
+          closeTo(tester.getCenter(find.text('Giá cho lái 295.000đ')).dy, 1),
+        );
+      }
+      // Lô không có nhà cung cấp thì không có dòng này.
+      expect(
+        find.byKey(ValueKey('lot-supplier-${lots[1]['id']}')),
+        findsNothing,
+      );
+      await unmountApp(tester);
+      expect(errors, isEmpty, reason: errors.join('\n\n'));
+    }
+  });
+
   testWidgets('D02: chi tiết lô, đổi giá thấp hơn giá cho lái thì cảnh báo', (
     tester,
   ) async {

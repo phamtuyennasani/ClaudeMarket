@@ -70,6 +70,7 @@ class StockLot {
     required this.remainingUnits,
     this.receiptId,
     this.receiptCode,
+    this.supplierName,
     this.defaultSalePrice,
     this.baoPrice,
     this.baoPriceLocked = false,
@@ -83,6 +84,10 @@ class StockLot {
       baseUnit: j.str('base_unit'),
       receiptId: j.integerOrNull('receipt_id'),
       receiptCode: j.strOrNull('receipt_code'),
+      supplierName: switch (j.strOrNull('supplier_name')?.trim()) {
+        final s? when s.isNotEmpty => s,
+        _ => null,
+      },
       receivedAt: j.date('received_at'),
       ageDays: j.integerOrNull('age_days') ?? 0,
       isAging: j.flag('is_aging'),
@@ -106,6 +111,10 @@ class StockLot {
 
   /// "PN-051226-01".
   final String? receiptCode;
+
+  /// Nhà cung cấp hàng của lô (`supplier_name`), chỉ có ở danh sách `GET /stock`; null khi lô
+  /// không có nhà cung cấp.
+  final String? supplierName;
   final DateTime receivedAt;
   final int ageDays;
 

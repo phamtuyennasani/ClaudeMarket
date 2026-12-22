@@ -25,7 +25,7 @@ class StockController extends ApiController
         $lots = Lot::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('remaining_qty', '>', 0)
-            ->with(['product', 'receipt'])
+            ->with(['product', 'receipt', 'supplier'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();

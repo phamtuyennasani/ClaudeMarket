@@ -69,6 +69,10 @@ class StockNotifier extends Notifier<StockState> {
 /// "Lô nhận 05/12"
 String lotRowTitle(StockLot l) => 'Lô nhận ${dayMonth(l.receivedAt)}';
 
+/// "Nhà cung cấp: Vườn rau Đà Lạt"; null khi lô không có nhà cung cấp.
+String? lotSupplierText(StockLot l) =>
+    l.supplierName == null ? null : 'Nhà cung cấp: ${l.supplierName}';
+
 /// "4 thùng", "142 kg", "300 bó"
 String lotUnits(StockLot l, double n) => '${qty(n)} ${l.unitName}';
 
