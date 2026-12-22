@@ -70,13 +70,13 @@ const SECTIONS: {
             {
                 key: 'close_remind_time',
                 label: 'Giờ nhắc vựa chốt ca',
-                help: 'Gửi thông báo tới ứng dụng của vựa chưa chốt.',
+                help: 'Gửi thông báo tới ứng dụng của vựa chưa chốt, nhắc lại mỗi ngày tới khi chốt.',
                 type: 'time',
             },
             {
                 key: 'close_alert_time',
                 label: 'Giờ báo thương lái vựa chưa chốt',
-                help: 'Từ giờ này vựa chưa chốt hiện trong Việc cần xử lý.',
+                help: 'Từ giờ này vựa chưa chốt hiện trong Việc cần xử lý, thương lái được báo lại mỗi ngày tới khi chốt.',
                 type: 'time',
             },
         ],

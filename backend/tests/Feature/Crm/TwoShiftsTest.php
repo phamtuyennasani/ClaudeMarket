@@ -257,6 +257,21 @@ class TwoShiftsTest extends CrmWebTestCase
         $this->assertSame(1, $todos->dueShifts('close_remind_time')->count());
     }
 
+    /** Ca sáng nhắc lần đầu ngay chiều tối hôm đó; vẫn chưa chốt thì từ hôm sau nhắc lại theo giờ nhắc buổi sáng. */
+    public function test_a_forgotten_morning_shift_is_reminded_again_every_morning(): void
+    {
+        $this->startTwoShifts();
+        $this->sellOne();
+
+        foreach (['2026-12-09 18:30' => 1, '2026-12-09 22:00' => 1, '2026-12-10 06:59' => 1, '2026-12-10 07:00' => 2, '2026-12-10 18:30' => 2, '2026-12-11 07:00' => 3] as $time => $sent) {
+            $this->at($time);
+            $this->artisan('market:remind-shift-close')->assertSuccessful();
+            $this->assertSame($sent, $this->notified($this->staff, 'shift.close_reminder'), $time);
+        }
+
+        $this->assertTrue($this->staff->notifications()->get()->pluck('data.body')->contains(fn (string $b): bool => str_contains($b, 'ca sáng 09/12 chưa chốt, đã trễ 2 ngày.')));
+    }
+
     public function test_both_shifts_of_a_day_are_listed_newest_first_and_reported_under_that_day(): void
     {
         $this->startTwoShifts();

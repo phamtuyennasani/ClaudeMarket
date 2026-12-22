@@ -18,7 +18,7 @@ có thông báo đẩy" trong hộp soạn thông báo chung.
 | `receipt.bao_price_reminder` | Nhắc nhập giá báo trong ngày tới hạn |
 | `receipt.bao_price_changed` | Đầu mối sửa giá báo sạp đã nhập |
 | `lot.default_price_changed` | Đầu mối đổi giá bán mặc định của lô |
-| `shift.close_reminder` | Nhắc chốt ca buổi sáng |
+| `shift.close_reminder` | Nhắc chốt ca buổi sáng, nhắc lại mỗi sáng tới khi ca được chốt |
 | `shift.confirmed` | Đầu mối xác nhận ca đã chốt |
 | `announcement` | Thông báo chung soạn ở CRM (Thông báo, Soạn thông báo chung) |
 

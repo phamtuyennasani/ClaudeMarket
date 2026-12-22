@@ -72,6 +72,12 @@ class Shift extends Model
         return $this->isOpen() && MarketTime::now()->greaterThanOrEqualTo($this->dueAt());
     }
 
+    /** Số ngày lịch đã trễ kể từ ngày chốt được: ca ngày 08/12 thì cả ngày 09/12 là 0, sang ngày 10/12 là 1. */
+    public function lateDays(): int
+    {
+        return max(MarketTime::ageDays($this->dueAt()), 0);
+    }
+
     /**
      * Số thứ tự trong mã đơn, mã thu nợ. Mã chỉ ghi ngày nên ca tối đếm tiếp số của ca sáng cùng ngày
      * (ca sáng có 42 đơn thì đơn đầu ca tối là 043); $seq vẫn là số thứ tự riêng trong ca.

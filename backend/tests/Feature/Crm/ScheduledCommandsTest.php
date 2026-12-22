@@ -28,7 +28,7 @@ class ScheduledCommandsTest extends CrmTestCase
         ]);
     }
 
-    public function test_stall_is_reminded_once_to_close_yesterdays_shift(): void
+    public function test_stall_is_reminded_every_day_until_the_shift_is_closed(): void
     {
         // Ca 08/12 của Sạp A1 có giao dịch và chưa chốt. Ca của Sạp A2 rỗng.
         $this->at('2026-12-09 06:59');
@@ -45,17 +45,56 @@ class ScheduledCommandsTest extends CrmTestCase
         $this->assertSame('Nhắc chốt ca', $notification->data['title']);
         $this->assertArrayHasKey('shift_id', $notification->data['data']);
 
-        // Lệnh chạy mỗi phút: chạy lại, kể cả sang ngày sau, cũng không gửi lần hai cho cùng một ca.
-        $this->at('2026-12-09 07:01');
+        $this->assertSame('Sạp A1: ca ngày 08/12 chưa chốt. Hãy kiểm tồn và chốt ca.', $notification->data['body']);
+
+        // Lệnh chạy mỗi phút: trong ngày không gửi lần hai, sang ngày sau đợi tới giờ nhắc chứ không gửi lúc nửa đêm.
+        foreach (['2026-12-09 07:01', '2026-12-09 23:59', '2026-12-10 00:00', '2026-12-10 06:59'] as $quiet) {
+            $this->at($quiet);
+            $this->runCommand('market:remind-shift-close');
+            $this->assertSame(1, $this->notified($this->staff, 'shift.close_reminder'), $quiet);
+        }
+
+        // Vẫn chưa chốt: mỗi sáng nhắc lại đúng một lần, kèm số ngày đã trễ.
+        foreach (['2026-12-10' => 1, '2026-12-11' => 2] as $day => $late) {
+            foreach (['07:00', '07:01', '15:00'] as $time) {
+                $this->at($day.' '.$time);
+                $this->runCommand('market:remind-shift-close');
+            }
+            $this->assertSame(1 + $late, $this->notified($this->staff, 'shift.close_reminder'), $day);
+            $this->assertContains(
+                'Sạp A1: ca ngày 08/12 chưa chốt, đã trễ '.$late.' ngày. Đơn bán các ngày sau vẫn đang tính vào ca này. Hãy kiểm tồn và chốt ca.',
+                $this->staff->notifications()->get()->pluck('data.body')->all(),
+            );
+        }
+
+        // Chốt rồi thì thôi; ca kế tiếp có giao dịch mà để qua ngày thì được nhắc riêng, tính trễ lại từ đầu.
+        $this->closeShift($this->stall);
+        $this->receiptWithoutBao();
+        $this->at('2026-12-11 23:00');
         $this->runCommand('market:remind-shift-close');
-        $this->at('2026-12-10 07:00');
+        $this->assertSame(3, $this->notified($this->staff, 'shift.close_reminder'));
+        $this->at('2026-12-12 07:00');
+        $this->runCommand('market:remind-shift-close');
+        $this->assertSame(4, $this->notified($this->staff, 'shift.close_reminder'));
+        $this->assertContains('Sạp A1: ca ngày 11/12 chưa chốt. Hãy kiểm tồn và chốt ca.', $this->staff->notifications()->get()->pluck('data.body')->all());
+    }
+
+    /** Đổi giờ nhắc sang muộn hơn sau khi đã nhắc sáng nay thì hôm nay không nhắc lần nữa. */
+    public function test_moving_the_reminder_later_does_not_send_twice_in_one_day(): void
+    {
+        $this->at('2026-12-09 07:00');
+        $this->runCommand('market:remind-shift-close');
+        MarketSettings::put(['close_remind_time' => '08:00']);
+
+        $this->at('2026-12-09 08:00');
         $this->runCommand('market:remind-shift-close');
         $this->assertSame(1, $this->notified($this->staff, 'shift.close_reminder'));
 
-        // Chốt xong, ca kế tiếp có giao dịch mà để qua ngày thì được nhắc riêng.
-        $this->closeShift($this->stall);
-        $this->receiptWithoutBao();
-        $this->at('2026-12-11 07:00');
+        $this->at('2026-12-10 07:30');
+        $this->runCommand('market:remind-shift-close');
+        $this->assertSame(1, $this->notified($this->staff, 'shift.close_reminder'));
+
+        $this->at('2026-12-10 08:00');
         $this->runCommand('market:remind-shift-close');
         $this->assertSame(2, $this->notified($this->staff, 'shift.close_reminder'));
     }
@@ -96,7 +135,7 @@ class ScheduledCommandsTest extends CrmTestCase
         $this->assertSame(1, $this->notified($this->admin, 'shift.close_alert'));
     }
 
-    public function test_wholesaler_is_alerted_once_about_an_unclosed_shift(): void
+    public function test_wholesaler_is_alerted_every_day_about_an_unclosed_shift(): void
     {
         $inScope = $this->makeWholesale('warehouse', [$this->stall]);
         $outOfScope = $this->makeWholesale('warehouse', [$this->stallB]);
@@ -115,9 +154,19 @@ class ScheduledCommandsTest extends CrmTestCase
         // Cảnh báo dành cho thương lái, vựa không nhận.
         $this->assertSame(0, $this->notified($this->staff, 'shift.close_alert'));
 
-        $this->at('2026-12-10 09:00');
+        // Hôm sau vẫn chưa chốt: đợi tới giờ báo rồi báo lại một lần, vẫn đúng phạm vi vựa.
+        $this->at('2026-12-10 08:59');
         $this->runCommand('market:alert-unclosed-shifts');
         $this->assertSame(1, $this->notified($this->admin, 'shift.close_alert'));
+
+        $this->at('2026-12-10 09:00');
+        $this->runCommand('market:alert-unclosed-shifts');
+        $this->runCommand('market:alert-unclosed-shifts');
+        $this->assertSame(2, $this->notified($this->admin, 'shift.close_alert'));
+        $this->assertSame(2, $this->notified($inScope, 'shift.close_alert'));
+        $this->assertSame(0, $this->notified($outOfScope, 'shift.close_alert'));
+        $this->assertContains('Sạp A1: ca ngày 08/12 chưa được chốt, đã trễ 1 ngày. Doanh thu các ngày sau đang dồn vào ca này.',
+            $this->admin->notifications()->get()->pluck('data.body')->all());
     }
 
     public function test_stall_is_reminded_about_bao_prices_on_the_due_day(): void
