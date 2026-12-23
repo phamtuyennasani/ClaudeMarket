@@ -32,6 +32,12 @@ class DebtCollection extends Model
         return $this->reversed_at !== null;
     }
 
+    /** Thương lái thu trực tiếp trên CRM: tiền về thương lái, lần thu không thuộc ca nào của vựa. */
+    public function isByWholesaler(): bool
+    {
+        return $this->shift_id === null;
+    }
+
     /** @return BelongsTo<Customer, $this> */
     public function customer(): BelongsTo
     {

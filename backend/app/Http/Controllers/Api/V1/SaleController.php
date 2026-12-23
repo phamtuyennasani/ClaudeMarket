@@ -342,11 +342,11 @@ class SaleController extends ApiController
     }
 
     /**
-     * @return array{customer_id?: int|null, cash_given: int, payment_method?: string|null, lines: array<int, array<string, mixed>>}
+     * @return array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, note?: string|null, lines: array<int, array<string, mixed>>}
      */
     private function validated(Request $request, bool $requireCash): array
     {
-        /** @var array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, lines: array<int, array<string, mixed>>} $data */
+        /** @var array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, note?: string|null, lines: array<int, array<string, mixed>>} $data */
         $data = $request->validate([
             'customer_id' => ['nullable', 'integer'],
             // Đơn app lưu lúc mất mạng rồi gửi bù: giờ máy tạo đơn.
@@ -356,6 +356,7 @@ class SaleController extends ApiController
             'cash_given' => [$requireCash ? 'required' : 'nullable', 'integer', 'min:0', 'max:100000000000'],
             // Hình thức của tiền khách đưa. Không gửi thì là tiền mặt, như app cũ.
             'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
+            'note' => ['nullable', 'string', 'max:500'],
             'lines' => ['required', 'array', 'min:1', 'max:100'],
             'lines.*.lot_id' => ['required', 'integer'],
             'lines.*.packaging_id' => ['nullable', 'integer'],

@@ -172,6 +172,7 @@ class Receipt {
     required this.sentAt,
     required this.linesCount,
     this.note,
+    this.receiveNote,
     this.revision = 0,
     this.receivedAt,
     this.baoPriceDueAt,
@@ -188,6 +189,7 @@ class Receipt {
     status: j.str('status'),
     state: ReceiptState.parse(j.str('app_state')),
     note: j.strOrNull('note'),
+    receiveNote: j.strOrNull('receive_note'),
     revision: j.integerOrNull('revision') ?? 0,
     sentAt: j.date('sent_at'),
     receivedAt: j.dateOrNull('received_at'),
@@ -211,6 +213,10 @@ class Receipt {
 
   /// Ghi chú của thương lái cho cả phiếu.
   final String? note;
+
+  /// Ghi chú cho cả phiếu của người nhận hàng (`receive_note`): vựa, hoặc thương lái nhận thay.
+  /// Lưu riêng với [note].
+  final String? receiveNote;
 
   /// Số lần thương lái sửa phiếu; gửi kèm khi nhận để biết phiếu có đổi giữa chừng.
   final int revision;

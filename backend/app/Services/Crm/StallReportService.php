@@ -6,6 +6,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\ShiftExpenseKind;
 use App\Enums\ShiftSlot;
 use App\Models\Customer;
+use App\Models\DebtCollection;
 use App\Models\Lot;
 use App\Models\Sale;
 use App\Models\SaleLine;
@@ -61,7 +62,7 @@ class StallReportService
      * Chuỗi doanh thu cho dự báo và cảnh báo. Chỉ đọc đơn và hàng trả của các ca
      * đã giới hạn quyền. Giữ ngày có ca bán 0 đồng, bỏ ngày không có ca.
      *
-     * @param Collection<int, Shift> $shifts
+     * @param  Collection<int, Shift>  $shifts
      * @return list<array{date:string,revenue:int,orders_count:int}>
      */
     public function dailySales(Collection $shifts): array
@@ -305,6 +306,33 @@ class StallReportService
             ])
             ->sortByDesc('amount')
             ->all());
+    }
+
+    /**
+     * Tiền nợ thương lái thu trực tiếp trên CRM trong kỳ, đã trừ các lần đảo. Không thuộc ca nào nên không nằm
+     * trong các số ở summarize(); kỳ tính theo ngày thu và ngày đảo.
+     *
+     * @return array{cash: int, transfer: int, total: int}
+     */
+    public function wholesalerCollected(User $user, CarbonImmutable $from, CarbonImmutable $to, ?int $stallId = null): array
+    {
+        $sum = ['cash' => 0, 'transfer' => 0];
+
+        foreach (['created_at' => 1, 'reversed_at' => -1] as $column => $sign) {
+            $rows = CrmAccess::scope(DebtCollection::query(), $user)->toBase()
+                ->whereNull('shift_id')
+                ->when($stallId !== null, fn ($q) => $q->where('stall_id', $stallId))
+                ->where($column, '>=', $from->startOfDay()->utc())
+                ->where($column, '<', $to->addDay()->startOfDay()->utc())
+                ->groupBy('payment_method')
+                ->selectRaw('payment_method, SUM(amount) as a')
+                ->pluck('a', 'payment_method');
+
+            $sum['cash'] += $sign * (int) ($rows[PaymentMethod::Cash->value] ?? 0);
+            $sum['transfer'] += $sign * (int) ($rows[PaymentMethod::Transfer->value] ?? 0);
+        }
+
+        return $sum + ['total' => $sum['cash'] + $sum['transfer']];
     }
 
     /**

@@ -2,7 +2,11 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\PaymentMethod;
+use App\Enums\UserRole;
 use App\Models\Stall;
+use App\Models\User;
+use App\Services\DebtService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 
@@ -136,6 +140,27 @@ class DebtTest extends MarketTestCase
             ->assertJsonPath('ledger.1.collection.is_reversed', true);
 
         $this->getJson('/api/v1/shifts/current')->assertOk()->assertJsonPath('stats.debt_collected', -2500000);
+    }
+
+    public function test_a_collection_note_is_kept_changed_and_cleared(): void
+    {
+        $id = $this->postJson('/api/v1/customers/'.$this->customer->id.'/collections', ['amount' => 3000000, 'note' => 'Anh Tư trả giùm'])
+            ->assertCreated()
+            ->assertJsonPath('data.note', 'Anh Tư trả giùm')
+            ->json('data.id');
+        $ledger = fn () => $this->getJson('/api/v1/customers/'.$this->customer->id)->assertOk();
+        $ledger()->assertJsonPath('ledger.0.note', 'Anh Tư trả giùm')->assertJsonPath('ledger.0.collection.note', 'Anh Tư trả giùm');
+
+        // App cũ chỉ gửi số tiền: giữ ghi chú.
+        $this->putJson('/api/v1/collections/'.$id, ['amount' => 2500000])->assertOk()->assertJsonPath('data.note', 'Anh Tư trả giùm');
+
+        // Đổi ghi chú thì dòng sổ nợ đổi theo.
+        $this->putJson('/api/v1/collections/'.$id, ['amount' => 2500000, 'note' => 'Chị Năm trả'])->assertOk()->assertJsonPath('data.note', 'Chị Năm trả');
+        $ledger()->assertJsonPath('ledger.0.note', 'Chị Năm trả')->assertJsonPath('ledger.0.amount', -2500000);
+
+        // Xóa trống ô ghi chú thì bỏ ghi chú.
+        $this->putJson('/api/v1/collections/'.$id, ['amount' => 2500000, 'note' => ''])->assertOk()->assertJsonPath('data.note', null);
+        $ledger()->assertJsonPath('ledger.0.note', null)->assertJsonPath('ledger.0.collection.note', null);
     }
 
     public function test_reversing_the_latest_collection_moves_last_collected_back_to_the_one_still_valid(): void
@@ -284,5 +309,36 @@ class DebtTest extends MarketTestCase
             ->assertStatus(422)->assertJsonPath('code', 'CUSTOMER_NOT_FOUND');
         $this->postJson('/api/v1/sales', $this->designOrder(0, $foreign->id))
             ->assertStatus(422)->assertJsonPath('code', 'CUSTOMER_NOT_FOUND');
+    }
+
+    /** Thương lái thu nợ, điều chỉnh nợ trên CRM: vựa thấy trong sổ, không sửa và không đảo được. */
+    public function test_entries_made_by_the_wholesaler_are_read_only_on_the_app(): void
+    {
+        $owner = User::factory()->create(['name' => 'Cô Sáu']);
+        $owner->forceFill(['role' => UserRole::Admin])->save();
+        $debts = app(DebtService::class);
+        $collection = $debts->collectByWholesaler($owner, $this->customer, 1000000, PaymentMethod::Cash, 'Trả tại nhà');
+        $debts->adjust($owner, $this->customer, -400000, 'Bớt tiền hàng dập');
+
+        $this->getJson('/api/v1/customers/'.$this->customer->id)
+            ->assertOk()
+            ->assertJsonPath('data.debt_balance', 17000000)
+            ->assertJsonPath('ledger.0.type', 'adjustment')
+            ->assertJsonPath('ledger.0.label', 'Điều chỉnh nợ')
+            ->assertJsonPath('ledger.0.note', 'Bớt tiền hàng dập')
+            ->assertJsonPath('ledger.0.in_open_shift', false)
+            ->assertJsonPath('ledger.1.collection.shift_id', null)
+            ->assertJsonPath('ledger.1.collection.by_wholesaler', true)
+            ->assertJsonPath('ledger.1.collection.collected_by', 'Cô Sáu')
+            ->assertJsonPath('ledger.1.collection.can_edit', false)
+            ->assertJsonPath('ledger.1.collection.can_reverse', false)
+            // Tiền thương lái giữ không tính vào ca.
+            ->assertJsonPath('shift.collected', 0);
+
+        $this->putJson('/api/v1/collections/'.$collection->id, ['amount' => 5000])
+            ->assertStatus(409)->assertJsonPath('code', 'COLLECTION_BY_WHOLESALER');
+        $this->postJson('/api/v1/collections/'.$collection->id.'/reverse', ['reason' => 'Ghi nhầm'])
+            ->assertStatus(409)->assertJsonPath('code', 'COLLECTION_BY_WHOLESALER');
+        $this->assertSame(17000000, $this->customer->refresh()->debt_balance);
     }
 }

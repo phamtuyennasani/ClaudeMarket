@@ -616,14 +616,10 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
         tablet ? _table() : _cards(),
         SizedBox(height: tablet ? 14 : 12),
         const FieldLabel('Ghi chú trả hàng'),
-        AppTextField(
+        NoteField(
           key: const Key('return-note'),
           hint: 'Lý do khách trả, không bắt buộc',
-          height: 48,
           enabled: !d.submitting,
-          textInputAction: TextInputAction.done,
-          // Máy chủ nhận tối đa 500 ký tự.
-          inputFormatters: [LengthLimitingTextInputFormatter(500)],
           onChanged: _draft.setNote,
         ),
         SizedBox(height: tablet ? 14 : 12),

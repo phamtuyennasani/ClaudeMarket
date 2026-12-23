@@ -30,7 +30,7 @@ final class CrmAccess
         'adjustments' => ['group' => 'Nhập hàng và kho', 'label' => 'Điều chỉnh tồn', 'desc' => 'Tạo điều chỉnh tồn', 'max' => 2],
         'sales' => ['group' => 'Hoạt động của vựa', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'CRM chỉ xem, không sửa đơn và tiền của vựa', 'max' => 1],
         'shifts' => ['group' => 'Hoạt động của vựa', 'label' => 'Ca và chốt ca', 'desc' => 'Chốt ca thay vựa, nhập hao hụt', 'max' => 2],
-        'customers' => ['group' => 'Công nợ', 'label' => 'Khách của vựa', 'desc' => 'Tạo và sửa khách sỉ thay vựa', 'max' => 2],
+        'customers' => ['group' => 'Công nợ', 'label' => 'Khách của vựa', 'desc' => 'Tạo và sửa khách sỉ thay vựa. Thu nợ và điều chỉnh sổ nợ chỉ thương lái làm được', 'max' => 2],
         'payables' => ['group' => 'Công nợ', 'label' => 'Nhà cung cấp', 'desc' => 'Đánh dấu và bỏ đánh dấu đã trả', 'max' => 2, 'cost' => true],
         'expenses' => ['group' => 'Công nợ', 'label' => 'Phiếu chi', 'desc' => 'Tạo, sửa, xóa phiếu chi và ảnh chứng từ', 'max' => 2, 'cost' => true],
         'reports_stall' => ['group' => 'Báo cáo', 'label' => 'Doanh thu vựa, lợi nhuận theo lô, hao hụt', 'desc' => 'Báo cáo chỉ có mức xem', 'max' => 1],

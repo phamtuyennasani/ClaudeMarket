@@ -485,6 +485,7 @@ class CustomerActions {
     WholesaleCustomer customer,
     int amount, {
     SalePaymentMethod method = SalePaymentMethod.cash,
+    String note = '',
   }) async {
     final who = _ref.read(sessionProvider);
     final result = await _ref
@@ -494,6 +495,7 @@ class CustomerActions {
             customer: customer,
             amount: amount,
             method: method,
+            note: note,
             userId: who.userId ?? 0,
             userName: who.staffName,
             stallId: who.stallId,
@@ -513,18 +515,20 @@ class CustomerActions {
     }
   }
 
-  /// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở.
+  /// `PUT /collections/{id}`: sửa số tiền, hình thức trả, ghi chú lần thu trong ca đang mở.
   Future<CollectionResult> editCollection(
     int collectionId,
     int amount, {
     required String idempotencyKey,
     SalePaymentMethod? method,
+    String? note,
   }) async {
     final result = await api.editCollection(
       collectionId,
       amount,
       idempotencyKey: idempotencyKey,
       method: method,
+      note: note,
     );
     _afterWrite();
     return result;

@@ -192,6 +192,34 @@ class _AppTextFieldState extends State<AppTextField> {
   }
 }
 
+/// Ô ghi chú một dòng, không bắt buộc (đơn hàng, thu nợ, trả hàng).
+class NoteField extends StatelessWidget {
+  const NoteField({
+    super.key,
+    this.controller,
+    required this.hint,
+    this.enabled = true,
+    this.onChanged,
+  });
+
+  final TextEditingController? controller;
+  final String hint;
+  final bool enabled;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => AppTextField(
+    controller: controller,
+    hint: hint,
+    height: 48,
+    enabled: enabled,
+    textInputAction: TextInputAction.done,
+    // Máy chủ nhận tối đa 500 ký tự.
+    inputFormatters: [LengthLimitingTextInputFormatter(500)],
+    onChanged: onChanged,
+  );
+}
+
 /// Ô tìm kiếm có kính lúp, cao 48.
 class SearchField extends StatelessWidget {
   const SearchField({

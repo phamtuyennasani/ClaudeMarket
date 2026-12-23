@@ -35,6 +35,10 @@ extension NoticeView on AppNotice {
     'shift.confirmed' => _confirmDiff == 0 ? AppIcons.check : AppIcons.alert,
     'transfer.received' => AppIcons.check,
     'transfer.mismatch' => AppIcons.alert,
+    // Thương lái ghi vào sổ nợ của khách trên CRM.
+    'debt.collected' => AppIcons.coins,
+    'debt.adjusted' => AppIcons.edit,
+    'debt.collection_reversed' => AppIcons.undo,
     _ => AppIcons.bell,
   };
 
@@ -48,6 +52,8 @@ extension NoticeView on AppNotice {
     // Tiền chuyển khoản về (webhook SePay): đủ thì xanh lá, thiếu hoặc dư thì cam.
     'transfer.received' => TagTone.success,
     'transfer.mismatch' => TagTone.orange,
+    'debt.collected' => TagTone.success,
+    'debt.adjusted' || 'debt.collection_reversed' => TagTone.orange,
     _ => TagTone.blue,
   };
 

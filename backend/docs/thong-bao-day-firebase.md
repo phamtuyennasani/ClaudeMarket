@@ -20,6 +20,7 @@ có thông báo đẩy" trong hộp soạn thông báo chung.
 | `lot.default_price_changed` | Đầu mối đổi giá bán mặc định của lô |
 | `shift.close_reminder` | Nhắc chốt ca buổi sáng, nhắc lại mỗi sáng tới khi ca được chốt |
 | `shift.confirmed` | Đầu mối xác nhận ca đã chốt |
+| `debt.collected`, `debt.adjusted`, `debt.collection_reversed` | Thương lái thu nợ, điều chỉnh nợ, đảo lần thu của khách trên CRM |
 | `announcement` | Thông báo chung soạn ở CRM (Thông báo, Soạn thông báo chung) |
 
 Thêm loại mới chỉ cần gửi qua `Notifier::stall(...)`: kênh đẩy đi kèm hộp thư, không phải sửa gì ở đây.

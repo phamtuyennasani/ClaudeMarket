@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
+import CollectDebtDialog from '@/components/crm/dialogs/CollectDebtDialog.vue';
 import CustomerDialog from '@/components/crm/dialogs/CustomerDialog.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
@@ -12,11 +13,12 @@ import StallSelect from '@/components/crm/StallSelect.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { consumeNewFlag, useFilters } from '@/composables/useFilters';
 import { dayMonth, money, moneyShort, phone, time } from '@/lib/format';
-import { IconEdit, IconPlus, IconUsers } from '@/lib/icons';
+import { IconEdit, IconPlus, IconUsers, IconWallet } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
 import type { CustomerRow, Paged } from '@/types';
 
-// T12 Khách sỉ và công nợ của vựa. Thương lái tạo và sửa khách thay vựa được; công nợ và thu nợ chỉ xem.
+// T12 Khách sỉ và công nợ của vựa. Thương lái tạo, sửa khách thay vựa và thu nợ được;
+// điều chỉnh nợ, đảo lần thu nằm ở Sổ nợ của từng khách.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -47,6 +49,8 @@ const props = defineProps<{
 
 const page = usePage();
 const mayEdit = computed(() => canAct(page.props.auth, 'customers'));
+/** Thu nợ: chỉ thương lái, không cấp cho nhân viên thương lái. */
+const mayCollect = computed(() => page.props.auth.user?.is_owner === true);
 const filters = useFilters(props.filters);
 
 const totalDebt = computed(() =>
@@ -57,6 +61,11 @@ const totalOwing = computed(() =>
 );
 
 const dialog = ref<{ open: boolean; customer: CustomerRow | null }>({
+    open: false,
+    customer: null,
+});
+
+const collecting = ref<{ open: boolean; customer: CustomerRow | null }>({
     open: false,
     customer: null,
 });
@@ -73,7 +82,7 @@ onMounted(() => {
 
     <PageHeader
         title="Khách sỉ và công nợ của vựa"
-        :description="`Tổng ${moneyShort(totalDebt)}, ${totalOwing} khách sỉ đang nợ. Thương lái tạo và sửa khách sỉ thay vựa được; công nợ và thu nợ chỉ xem.`"
+        :description="`Tổng ${moneyShort(totalDebt)}, ${totalOwing} khách sỉ đang nợ. Mở Sổ nợ của khách để xem từng lần ghi nợ, thu nợ và điều chỉnh nợ.`"
     >
         <button
             v-if="mayEdit"
@@ -258,6 +267,24 @@ onMounted(() => {
                                     <IconEdit />
                                     Sửa
                                 </button>
+                                <button
+                                    v-if="
+                                        mayCollect &&
+                                        row.is_active &&
+                                        row.debt_balance > 0
+                                    "
+                                    type="button"
+                                    class="crm-btn crm-btn-secondary crm-btn-sm"
+                                    @click.stop="
+                                        collecting = {
+                                            open: true,
+                                            customer: row,
+                                        }
+                                    "
+                                >
+                                    <IconWallet />
+                                    Thu nợ
+                                </button>
                             </span>
                         </td>
                     </tr>
@@ -279,5 +306,10 @@ onMounted(() => {
             filters.state.stall_id ? Number(filters.state.stall_id) : null
         "
         @close="dialog.open = false"
+    />
+    <CollectDebtDialog
+        :open="collecting.open"
+        :customer="collecting.customer"
+        @close="collecting.open = false"
     />
 </template>

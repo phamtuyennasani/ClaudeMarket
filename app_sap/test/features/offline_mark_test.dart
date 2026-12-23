@@ -111,4 +111,33 @@ void main() {
     expect(online.offlineAt, isNull);
     expect(ledgerDocument(online), 'DB-A1-081226-008, ghi nợ');
   });
+
+  test(
+    'Dòng điều chỉnh nợ: tên tài khoản là "Thương lái" thì không lặp lại',
+    () {
+      LedgerEntry entry(String? user, int amount) => LedgerEntry.fromJson({
+        'id': 1,
+        'type': 'adjustment',
+        'label': 'Điều chỉnh nợ',
+        'amount': amount,
+        'balance_after': 500000,
+        'occurred_at': '2026-12-08T15:42:00+07:00',
+        'user': user,
+        'note': 'Bớt số lẻ',
+      });
+
+      expect(
+        ledgerDocument(entry('Thương lái', -1000)),
+        'Thương lái giảm nợ, Bớt số lẻ',
+      );
+      expect(
+        ledgerDocument(entry(null, 1000)),
+        'Thương lái tăng nợ, Bớt số lẻ',
+      );
+      expect(
+        ledgerDocument(entry('Cô Sáu', -1000)),
+        'Cô Sáu (thương lái) giảm nợ, Bớt số lẻ',
+      );
+    },
+  );
 }

@@ -405,6 +405,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       LedgerKind.reversal => 'lần đảo thu',
       LedgerKind.saleReturn => 'lần trả hàng',
       LedgerKind.opening => 'nợ ban đầu',
+      LedgerKind.adjustment => 'lần điều chỉnh nợ',
       LedgerKind.other => 'dòng sổ',
     };
     final when = last.inOpenShift

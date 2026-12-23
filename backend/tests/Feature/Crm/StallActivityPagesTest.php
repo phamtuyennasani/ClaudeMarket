@@ -61,6 +61,16 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->missing('sale.can_return'));
     }
 
+    public function test_sales_list_and_detail_show_the_note_of_the_stall(): void
+    {
+        $sale = $this->sell();
+        $sale->forceFill(['note' => 'Giao trước 6 giờ sáng'])->save();
+
+        $this->signIn($this->admin)->get('/sales?sale='.$sale->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sales.data.0.note', 'Giao trước 6 giờ sáng')
+            ->where('sale.note', 'Giao trước 6 giờ sáng'));
+    }
+
     public function test_sale_detail_and_activity_log_show_who_edited_an_order_and_the_amounts(): void
     {
         // Đơn mẫu: 1.515.000đ, khách đưa 1.000.000đ, ghi nợ 515.000đ. Vựa sửa Cà tím từ 2 xuống 1 thùng.

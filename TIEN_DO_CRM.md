@@ -1166,6 +1166,43 @@ Kiểm tra: cả bộ backend 662 bài đạt (loại các bài thông báo đ�
 - CRM: trang Khách trả hàng hiện ghi chú ngay dưới tên hàng (trước đây chỉ hiện khi rê chuột). Lịch sử đơn đã có sẵn.
 - Máy chủ không đổi: `POST /sales/{id}/returns` vốn đã nhận `note`.
 
+### 2.71 Ghi chú khi tạo đơn và khi thu nợ (23/12/2026)
+
+- App, màn Thanh toán có ô **Ghi chú đơn hàng**, hộp Thu nợ có ô **Ghi chú thu nợ**, không bắt buộc, tối đa 500 ký tự. Ghi chú đơn hiện lại ở chi tiết đơn; ghi chú thu nợ hiện ở sổ nợ và sửa được khi sửa lần thu trong ca. Lúc mất mạng cũng gửi kèm, hiện ở màn Chờ gửi, mở lại đơn từ "Cần xem lại" thì còn nguyên.
+- CRM: trang Đơn bán hiện ghi chú dưới tên khách và ở chi tiết đơn; Sổ nợ của khách hiện dòng "Ghi chú: ..." cho đơn ghi nợ và lần thu.
+- Máy chủ: cột `sales.note` (migration `2026_12_30_090000_add_note_to_sales_table`), `POST /sales` nhận `note`. `PUT /collections/{id}` gửi `note` để trống thì bỏ ghi chú, và dòng sổ nợ đổi ghi chú theo (trước đây dòng sổ giữ ghi chú cũ).
+- Chưa làm: sửa ghi chú của đơn đã lưu.
+- Đưa lên bằng lần push 23/12/2026 cùng mục 2.72 và 2.73: deploy-crm tự chạy migrate, build-apk dựng APK. Máy chủ phải lên trước app: máy chủ cũ bỏ qua ghi chú của đơn mà không báo.
+- Kiểm tra: máy chủ 702 đạt, app 957 đạt; đã tạo đơn và thu nợ có ghi chú trên bản web của app với dữ liệu mẫu, xem lại ở Đơn bán và Sổ nợ của CRM.
+- Máy Mac: Flutter ở đây đã lên 3.50.1. `pubspec.lock`, `analysis_options.yaml` và `ios/Podfile.lock` đã đổi theo bản này khi app được dựng cho iOS trên máy (23/12/2026), chưa commit.
+
+### 2.72 Ghi chú của vựa cho cả phiếu khi nhận hàng (23/12/2026)
+
+- App, màn kiểm và nhận hàng có ô **Ghi chú phiếu nhập** dưới các dòng hàng, không bắt buộc, tối đa 500 ký tự. Khác ô "Ghi chú phần thiếu" của từng dòng (mục 2.59). Ghi chú hiện ở hộp xác nhận và khi xem lại phiếu ("Ghi chú lúc nhận hàng: ..."). Lúc mất mạng cũng gửi kèm và hiện ở màn Chờ gửi.
+- CRM, chi tiết phiếu nhập: ghi chú của cả phiếu nằm ở khối riêng giữa dải chỉ số và bảng hàng, hai ô cạnh nhau "Ghi chú của thương lái cho vựa" và "Ghi chú của vựa lúc nhận hàng" (nhận thay thì "Ghi chú của thương lái lúc nhận thay"). Có một ghi chú thì một ô trải hết bề ngang, không có thì ẩn khối; trên điện thoại hai ô xếp dọc. Dài quá 3 dòng thì cắt bớt, có nút Xem hết (`components/crm/ClampText.vue`). Trước đây ghi chú chen ở góc phải đầu bảng hàng nên dài là vỡ bố cục.
+- Thông báo nhận hàng gửi thương lái kèm ghi chú của vựa.
+- Máy chủ: `POST /receipts/{id}/receive` nhận `note`, lưu vào cột `receipts.receive_note` có sẵn (trước đây chỉ CRM ghi khi nhận thay), nên phần này không cần migration. Phiếu trả thêm `receive_note`.
+- Vựa nhận xong thì không sửa ghi chú, giống số thực nhận.
+- Đưa lên cùng mục 2.71. Máy chủ lên trước app: máy chủ cũ bỏ qua ghi chú này mà không báo.
+- Kiểm tra: máy chủ 704 đạt, app 960 đạt; đã nhận một phiếu có ghi chú trên bản web của app với dữ liệu mẫu, xem lại ở chi tiết phiếu trên app và CRM.
+
+### 2.73 Thương lái thu nợ và điều chỉnh sổ nợ trên CRM (23/12/2026)
+
+Yêu cầu: admin điều chỉnh được sổ nợ của khách và thu nợ ngay trên CRM. Trước đây CRM chỉ xem sổ.
+
+- **Ai làm được:** chỉ thương lái (`crm.can:owner`). Nhân viên thương lái có quyền ở mục Khách của vựa vẫn chỉ xem sổ.
+- **Thu nợ:** nút ở Sổ nợ của khách và ở từng dòng của trang Khách của vựa. Nhập số tiền (có nút Thu hết), tiền mặt hoặc chuyển khoản, ghi chú không bắt buộc; không thu quá nợ.
+- **Tiền thương lái giữ:** lần thu này không thuộc ca nào (`debt_collections.shift_id` để trống), nên không cộng vào tiền đã thu và tiền phải nộp của vựa, và không mở ca. Mã riêng `TL-<vựa>-<ngày>-<số>`, đánh theo vựa và ngày.
+- **Điều chỉnh nợ:** chọn giảm hoặc tăng, số tiền, lý do bắt buộc; không giảm quá nợ. Sổ có thêm một dòng "Điều chỉnh nợ" (`DebtEntryType::Adjustment`), các dòng cũ giữ nguyên, không tính là tiền thu. Ghi nhầm thì điều chỉnh ngược lại.
+- **Đảo lần thu** ở từng dòng thu nợ, lý do bắt buộc. Lần thương lái thu thì ca của vựa không đổi; lần vựa thu thì trừ vào ca đang mở, như khi vựa tự đảo trên app.
+- Khách đã ngừng thì không thu, không điều chỉnh. Sổ nợ có thêm ô "Điều chỉnh từ 01/12" khi trong tháng có điều chỉnh.
+- **Tổng quan vựa:** khối Chi tiết dòng tiền có thêm dòng cuối "Thương lái tự thu nợ trên CRM ...", tính theo ngày thu và ngày đảo, không cộng vào bảng tiền các vựa đã thu (`StallReportService::wholesalerCollected`).
+- **App vựa:** sổ nợ hiện "Cô Sáu (thương lái) thu tiền mặt", nhãn "Điều chỉnh nợ" kèm lý do, không có nút Sửa, Đảo. Gọi thẳng API thì bị từ chối với `COLLECTION_BY_WHOLESALER`. Vựa nhận thông báo `debt.collected`, `debt.adjusted`, `debt.collection_reversed`, bấm vào mở sổ nợ của khách. APK cũ vẫn dùng được: dòng điều chỉnh hiện theo nhãn máy chủ, không báo lỗi.
+- Nhật ký ghi "Thương lái thu nợ", "Điều chỉnh nợ" và "Đảo thu nợ" kèm nợ trước và sau.
+- **Còn khác nhau:** thu nợ qua chatbot Mầm vẫn ghi vào ca đang mở của vựa như trước (mục Mầm 4.5), tức là tính vào tiền vựa phải nộp.
+- Đưa lên cùng mục 2.71. Máy phát triển phải chạy `php artisan migrate` (`2026_12_30_100000_make_shift_optional_on_debt_collections_table`); chưa chạy thì bấm Thu nợ trên CRM báo lỗi.
+- Kiểm tra: máy chủ 710 đạt, app 962 đạt; đã thu nợ, điều chỉnh nợ và đảo lần thu trên CRM với dữ liệu mẫu, xem ở nền tối, nền sáng và cỡ điện thoại. Migration đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL 8.4 nháp.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

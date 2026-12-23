@@ -29,6 +29,7 @@ class ReceiptService
      *
      * $revision là số phiên bản phiếu lúc vựa mở màn kiểm hàng: thương lái sửa phiếu sau đó thì không ghi nhận.
      * $onBehalf bật khi thương lái nhận hàng thay vựa trên CRM.
+     * $note là ghi chú của người nhận cho cả phiếu, tách khỏi ghi chú của thương lái lúc lập phiếu.
      *
      * @param  array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null, note?: string|null}>  $lines
      */
@@ -148,11 +149,14 @@ class ReceiptService
                 ], $short),
             ], $receipt->code, 'Chờ vựa nhận hàng', $short === [] ? 'Đã nhận hàng' : 'Nhận thiếu hàng, '.count($short).' dòng');
 
-            // Ghi chú vựa gửi cho các dòng thiếu, kèm vào thông báo để thương lái biết lý do.
-            $shortNotes = collect($short)
-                ->filter(fn (ReceiptLine $l): bool => $l->stall_note !== null && $l->stall_note !== '')
-                ->map(fn (ReceiptLine $l): string => $l->product->name.': '.$l->stall_note)
-                ->implode('; ');
+            // Ghi chú vựa gửi cho cả phiếu và cho các dòng thiếu, kèm vào thông báo để thương lái đọc ngay.
+            // Nhận thay thì ghi chú cả phiếu là của thương lái, không ghi thành của vựa.
+            $stallNotes = $onBehalf || $note === null || $note === '' ? [] : [$note];
+            foreach ($short as $l) {
+                if ($l->stall_note !== null && $l->stall_note !== '') {
+                    $stallNotes[] = $l->product->name.': '.$l->stall_note;
+                }
+            }
 
             $this->notifyWholesaler(
                 $stall,
@@ -161,7 +165,7 @@ class ReceiptService
                 sprintf('%s, %s: %s.', $receipt->code, $stall->name, $short === []
                     ? 'nhận đủ '.$receiptLines->count().' dòng'
                     : 'thiếu '.count($short).' trên '.$receiptLines->count().' dòng, chờ xác nhận')
-                    .($shortNotes === '' ? '' : ' Ghi chú của vựa: '.Str::limit($shortNotes, 300).'.'),
+                    .($stallNotes === [] ? '' : ' Ghi chú của vựa: '.Str::limit(implode('; ', $stallNotes), 300).'.'),
                 ['receipt_id' => $receipt->id, 'stall_id' => $stall->id],
             );
 

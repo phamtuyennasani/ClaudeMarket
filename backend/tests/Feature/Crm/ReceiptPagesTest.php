@@ -228,6 +228,7 @@ class ReceiptPagesTest extends CrmWebTestCase
             ->where('receipt.status', 'short')
             ->where('receipt.received_on_behalf', true)
             ->where('receipt.received_by', 'Thương lái')
+            ->where('receipt.receive_note', 'Vựa bận, thương lái nhận giúp')
             ->where('receipt.short_lines_count', 2)
             ->where('receipt.lines.0.received_qty', 4)
             ->where('receipt.lines.0.short_qty', 1)

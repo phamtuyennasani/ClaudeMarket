@@ -217,6 +217,7 @@ class OrderDraft {
     this.customer = DraftCustomer.retail,
     this.lines = const [],
     this.replaces,
+    this.note = '',
   });
 
   final DraftCustomer customer;
@@ -228,6 +229,10 @@ class OrderDraft {
   /// Bản cũ vẫn nằm trên máy tới khi đơn này lưu xong (`SyncNotifier.submit`); bỏ hết dòng thì
   /// thôi không thay nữa.
   final String? replaces;
+
+  /// Ghi chú của đơn, nhập ở Thanh toán; trống là không ghi. Nằm ở đơn nên quay lại thêm hàng
+  /// rồi mở lại Thanh toán vẫn còn; bỏ hết dòng thì bỏ theo.
+  final String note;
 
   int get total => lines.fold(0, (sum, l) => sum + l.total);
   bool get isEmpty => lines.isEmpty;
@@ -252,6 +257,7 @@ class OrderDraft {
     customer: customer,
     lines: List.unmodifiable(lines),
     replaces: lines.isEmpty ? null : replaces,
+    note: lines.isEmpty ? '' : note,
   );
 }
 
@@ -272,6 +278,14 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
     customer: value,
     lines: state.lines,
     replaces: state.replaces,
+    note: state.note,
+  );
+
+  void setNote(String value) => state = OrderDraft(
+    customer: state.customer,
+    lines: state.lines,
+    replaces: state.replaces,
+    note: value.trim(),
   );
 
   /// Khách của đơn đang tạo được thêm lúc mất mạng (mã tạm [temp]) vừa có mã thật [real]
@@ -331,9 +345,11 @@ class OrderDraftNotifier extends Notifier<OrderDraft> {
     DraftCustomer customer,
     List<DraftLine> lines, {
     String? replaces,
+    String note = '',
   }) => state = OrderDraft(
     customer: customer,
     lines: List.unmodifiable(lines),
     replaces: lines.isEmpty ? null : replaces,
+    note: lines.isEmpty ? '' : note,
   );
 }

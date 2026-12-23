@@ -149,6 +149,15 @@ http.Response _pagedLedger(http.Request req) {
   return _json(body, 200);
 }
 
+/// Ô số tiền của hộp Thu nợ, ngay trên ô ghi chú.
+Finder get _amountField => _field(1);
+
+/// Ô ghi chú của hộp Thu nợ.
+final _noteField = find.descendant(
+  of: find.byKey(const Key('collect-note')),
+  matching: find.byType(TextField),
+);
+
 void main() {
   setUpAppTests();
 
@@ -395,7 +404,7 @@ void main() {
 
       await tester.tap(find.text('Thu nợ').first);
       await _settle(tester);
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await tester.pump();
       // Đang tải lại: bảng vẫn hiện khách, không quay về khung đang tải.
@@ -433,7 +442,7 @@ void main() {
       offline = true;
       await tester.tap(find.text('Thu nợ').first);
       await _settle(tester);
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
 
@@ -991,7 +1000,7 @@ void main() {
       final router = await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
 
@@ -1009,6 +1018,138 @@ void main() {
       await unmountApp(tester);
     });
 
+    testWidgets('ghi chú: gửi kèm lần thu, đã bỏ khoảng trắng hai đầu', (
+      tester,
+    ) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
+      await _settle(tester);
+
+      await tester.enterText(_amountField, '1000000');
+      await tester.enterText(_noteField, ' Anh Tư trả giùm ');
+      await tester.tap(find.text('Lưu lần thu'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /customers/1/collections'], {
+        'amount': 1000000,
+        'payment_method': 'cash',
+        'note': 'Anh Tư trả giùm',
+      });
+      await unmountApp(tester);
+    });
+
+    testWidgets('sửa lần thu: đổi ghi chú thì gửi, xóa trống thì gửi trống', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /customers/1'] = (_) {
+        final body = FakeApi.fixture('GET/customers/1');
+        for (final e in (body['ledger'] as List).cast<Map<String, dynamic>>()) {
+          final c = e['collection'];
+          if (c is Map<String, dynamic> && c['id'] == 3) {
+            e['note'] = c['note'] = 'Anh Tư trả giùm';
+          }
+        }
+        return _json(body, 200);
+      };
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/khach/1', routes: _routes);
+      await _settle(tester);
+      expect(find.textContaining('Anh Tư trả giùm'), findsOneWidget);
+
+      for (final note in ['Chị Năm trả', '']) {
+        await tester.tap(find.text('Sửa'));
+        await _settle(tester);
+        expect(
+          tester.widget<TextField>(_noteField).controller!.text,
+          'Anh Tư trả giùm',
+        );
+        await tester.enterText(_noteField, note);
+        await tester.tap(find.text('Lưu thay đổi'));
+        await _settle(tester);
+        expect(FakeApi.bodies['PUT /collections/3'], {
+          'amount': 500000,
+          'payment_method': 'cash',
+          'note': note,
+        });
+      }
+      await unmountApp(tester);
+    });
+
+    testWidgets(
+      'thương lái thu và điều chỉnh trên CRM: chỉ xem, không sửa, đảo',
+      (tester) async {
+        FakeApi.overrides['GET /customers/1'] = (_) {
+          final body = FakeApi.fixture('GET/customers/1');
+          body['ledger'] = [
+            {
+              'id': 902,
+              'type': 'adjustment',
+              'label': 'Điều chỉnh nợ',
+              'amount': -400000,
+              'balance_after': 17000000,
+              'occurred_at': '2026-12-08T16:10:00+07:00',
+              'in_open_shift': false,
+              'note': 'Bớt tiền hàng dập',
+              'user': 'Cô Sáu',
+              'sale': null,
+              'collection': null,
+            },
+            {
+              'id': 901,
+              'type': 'collection',
+              'label': 'Thu nợ',
+              'amount': -1000000,
+              'balance_after': 17400000,
+              'occurred_at': '2026-12-08T16:00:00+07:00',
+              'in_open_shift': false,
+              'note': null,
+              'user': 'Cô Sáu',
+              'sale': null,
+              'collection': {
+                'id': 77,
+                'code': 'TL-A1-081226-001',
+                'customer_id': 1,
+                'shift_id': null,
+                'sale_id': null,
+                'amount': 1000000,
+                'payment_method': 'transfer',
+                'collected_by': 'Cô Sáu',
+                'created_at': '2026-12-08T16:00:00+07:00',
+                'is_reversed': false,
+                'by_wholesaler': true,
+                'can_edit': false,
+                'can_reverse': false,
+              },
+            },
+          ];
+          return _json(body, 200);
+        };
+
+        for (final size in [phoneSize, tabletSize]) {
+          setScreenSize(tester, size);
+          await pumpApp(tester, '/khach/1', routes: _routes);
+          await _settle(tester);
+
+          expect(find.text('Điều chỉnh nợ'), findsOneWidget);
+          expect(
+            find.textContaining(
+              'Cô Sáu (thương lái) giảm nợ, Bớt tiền hàng dập',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining(
+              'TL-A1-081226-001, Cô Sáu (thương lái) thu chuyển khoản',
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Sửa'), findsNothing);
+          expect(find.text('Đảo'), findsNothing);
+          await unmountApp(tester);
+        }
+      },
+    );
+
     testWidgets('mất mạng: lần thu ghi trên máy, có mạng lại tự gửi đúng mã cũ', (
       tester,
     ) async {
@@ -1023,7 +1164,7 @@ void main() {
       await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
       // Không bắt bấm lại: lần thu nằm trên máy, nợ tính trên máy.
@@ -1064,7 +1205,7 @@ void main() {
       await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
 
@@ -1081,7 +1222,7 @@ void main() {
       await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
       await _settle(tester);
 
-      await tester.enterText(_field(0), '5000000');
+      await tester.enterText(_amountField, '5000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
 
@@ -1105,7 +1246,7 @@ void main() {
       expect(find.textContaining('chỉ nhận tiền mặt'), findsNothing);
       await tester.tap(find.text('Chuyển khoản'));
       await _settle(tester);
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
 
@@ -1157,7 +1298,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        await tester.enterText(_field(0), '1000000');
+        await tester.enterText(_amountField, '1000000');
         await _settle(tester);
         await tester.tap(find.text('Lưu lần thu'));
         await _settle(tester);
@@ -1209,7 +1350,7 @@ void main() {
       await pumpApp(tester, '/khach/1/thu-no', routes: _routes);
       await _settle(tester);
       expect(find.byKey(const Key('transfer-qr-hint')), findsNothing);
-      await tester.enterText(_field(0), '1000000');
+      await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
       expect(find.text('Đã ghi lần thu'), findsNothing);
@@ -1324,7 +1465,7 @@ void main() {
 
       await tester.tap(find.text('Sửa'));
       await _settle(tester);
-      await tester.enterText(_field(0), '600000');
+      await tester.enterText(_amountField, '600000');
       await tester.tap(find.text('Lưu thay đổi'));
       await _settle(tester);
 
@@ -1346,7 +1487,7 @@ void main() {
       expect(find.text('500.000'), findsOneWidget);
       expect(find.text('Nợ trước lần thu này'), findsOneWidget);
 
-      await tester.enterText(_field(0), '600000');
+      await tester.enterText(_amountField, '600000');
       await tester.tap(find.text('Lưu thay đổi'));
       await _settle(tester);
 

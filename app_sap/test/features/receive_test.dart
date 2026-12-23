@@ -112,6 +112,12 @@ final _noteFields = find.byWidgetPredicate(
       w.decoration?.hintText == 'Ví dụ: xe giao thiếu, hàng dập hỏng',
 );
 
+/// Ô ghi chú của vựa cho cả phiếu.
+final _wholeNote = find.descendant(
+  of: find.byKey(const Key('receive-note')),
+  matching: find.byType(TextField),
+);
+
 void main() {
   setUpAppTests();
 
@@ -346,6 +352,8 @@ void main() {
 
     final body = FakeApi.bodies['POST /receipts/6/receive']! as Map;
     expect(body['revision'], 0);
+    // Không ghi chú thì không gửi trường này.
+    expect(body.containsKey('note'), isFalse);
     expect(body['lines'], [
       {'line_id': 15, 'received_qty': 50, 'default_sale_price': 95000},
       {'line_id': 16, 'received_qty': 30, 'default_sale_price': 340000},
@@ -414,6 +422,61 @@ void main() {
   );
 
   testWidgets(
+    'C02, C03: ghi chú của vựa cho cả phiếu gửi kèm lần nhận, tải lại phiếu vẫn còn',
+    (tester) async {
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+      expect(find.text('Ghi chú phiếu nhập'), findsOneWidget);
+      await tester.enterText(_wholeNote, '  Xe tới trễ 1 tiếng ');
+      await _fillReceived(tester, ['50', '30', '400', '40', '20', '300']);
+
+      // Thương lái sửa phiếu, app lấy bản mới: ghi chú đang gõ còn nguyên.
+      final checks = FakeApi.container.read(receiptChecksProvider.notifier);
+      checks.attach(FakeApi.container.read(receiptChecksProvider)[6]!.receipt);
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(_wholeNote).controller!.text,
+        '  Xe tới trễ 1 tiếng ',
+      );
+
+      await tester.tap(find.text('Cập nhật đã nhận hàng'));
+      await _settle(tester);
+      expect(find.text('Ghi chú'), findsOneWidget);
+      expect(find.text('Xe tới trễ 1 tiếng'), findsOneWidget);
+
+      await tester.tap(find.text('Cập nhật'));
+      await _settle(tester);
+      final body = FakeApi.bodies['POST /receipts/6/receive']! as Map;
+      expect(body['note'], 'Xe tới trễ 1 tiếng');
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('C02 điện thoại: ô ghi chú phiếu nhập nằm dưới các dòng hàng', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+    await _scrollToEnd(tester);
+    await tester.enterText(_wholeNote, 'Hàng để ở kho sau');
+    await tester.pump();
+
+    // Cuộn lên rồi xuống lại thì chữ vẫn còn.
+    await tester.drag(find.byType(ListView), const Offset(0, 6000));
+    await _settle(tester);
+    await _scrollToEnd(tester);
+    expect(
+      tester.widget<TextField>(_wholeNote).controller!.text,
+      'Hàng để ở kho sau',
+    );
+    expect(
+      FakeApi.container.read(receiptChecksProvider)[6]!.sentNote,
+      'Hàng để ở kho sau',
+    );
+    await unmountApp(tester);
+  });
+
+  testWidgets(
     'C02, C03: thương lái không nhập giá bán thì ô giá trống, vựa nhận được không cần giá',
     (tester) async {
       final detail = FakeApi.fixture('GET/receipts/6');
@@ -478,6 +541,7 @@ void main() {
       final detail = FakeApi.fixture('GET/receipts/3');
       final data = detail['data'] as Map<String, dynamic>;
       data['note'] = 'Giao trước 5 giờ sáng';
+      data['receive_note'] = 'Xe tới trễ 1 tiếng';
       final lines = (data['lines'] as List).cast<Map<String, dynamic>>();
       lines[0]['note'] = 'Hàng loại 1';
       lines[0]['stall_note'] = 'Dập 2 bịch';
@@ -490,6 +554,10 @@ void main() {
           find.text(
             'Ghi chú của thương lái cho cả phiếu: Giao trước 5 giờ sáng',
           ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Ghi chú lúc nhận hàng: Xe tới trễ 1 tiếng'),
           findsOneWidget,
         );
         // Hai ghi chú của cùng một dòng lưu riêng nên hiện cả hai.

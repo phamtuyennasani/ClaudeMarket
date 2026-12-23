@@ -427,7 +427,12 @@ class PendingScreen extends ConsumerWidget {
     final (customer, lines) = draftOf(o);
     ref
         .read(orderDraftProvider.notifier)
-        .restore(customer, lines, replaces: o.id);
+        .restore(
+          customer,
+          lines,
+          replaces: o.id,
+          note: o.info.strOrNull('note') ?? '',
+        );
     if (!context.mounted) return;
     _continueEditing(context);
     final given = o.info.integerOrNull('cash_given') ?? 0;
@@ -873,7 +878,7 @@ class _OpCard extends StatelessWidget {
       OutboxKind.receipt => receiptLinesText(o),
       _ => '',
     };
-    final note = o.isReturn ? o.info.strOrNull('note') : null;
+    final note = o.isCustomer ? null : o.info.strOrNull('note');
     final error = switch (o.status) {
       OutboxStatus.failed when waitsFor != null =>
         '${o.errorMessage ?? ''} $waitsFor'.trim(),

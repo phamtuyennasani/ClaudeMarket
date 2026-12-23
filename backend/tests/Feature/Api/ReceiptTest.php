@@ -146,6 +146,41 @@ class ReceiptTest extends MarketTestCase
         );
     }
 
+    public function test_stall_writes_a_note_for_the_whole_receipt_when_receiving(): void
+    {
+        $admin = User::factory()->create();
+        $admin->forceFill(['role' => UserRole::Admin])->save();
+        $this->receipt->forceFill(['note' => 'Hàng về khoảng 21 giờ'])->save();
+        $url = '/api/v1/receipts/'.$this->receipt->id;
+        $lines = $this->lines(['Su su' => [50, 95000], 'Cà tím' => [28, 340000], 'Bắp cải' => [400, 12000]]);
+        $lines[1]['note'] = 'Thiếu 2 thùng';
+
+        $this->getJson($url)->assertOk()->assertJsonPath('data.receive_note', null);
+        $this->postJson($url.'/receive', ['lines' => $lines, 'note' => str_repeat('a', 501)])
+            ->assertStatus(422);
+
+        // Ghi chú của vựa nằm ở trường riêng, ghi chú của thương lái còn nguyên.
+        $this->postJson($url.'/receive', ['lines' => $lines, 'note' => '  Xe tới trễ 1 tiếng '])
+            ->assertOk()
+            ->assertJsonPath('data.note', 'Hàng về khoảng 21 giờ')
+            ->assertJsonPath('data.receive_note', 'Xe tới trễ 1 tiếng');
+        $this->getJson($url)->assertOk()->assertJsonPath('data.receive_note', 'Xe tới trễ 1 tiếng');
+
+        $this->assertSame('Xe tới trễ 1 tiếng', $this->receipt->refresh()->receive_note);
+        $this->assertSame(
+            'PN-081226-03, Sạp A1: thiếu 1 trên 3 dòng, chờ xác nhận. Ghi chú của vựa: Xe tới trễ 1 tiếng; Cà tím: Thiếu 2 thùng.',
+            $admin->notifications()->firstOrFail()->data['body'],
+        );
+    }
+
+    public function test_blank_receive_note_is_stored_as_nothing(): void
+    {
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', [
+            'lines' => $this->lines(['Su su' => [50, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [400, 12000]]),
+            'note' => '   ',
+        ])->assertOk()->assertJsonPath('data.receive_note', null);
+    }
+
     public function test_wholesaler_line_note_reaches_the_stall_and_stays_apart_from_the_stall_note(): void
     {
         $this->receipt->forceFill(['note' => 'Hàng về khoảng 21 giờ'])->save();

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import AdjustDebtDialog from '@/components/crm/dialogs/AdjustDebtDialog.vue';
+import CollectDebtDialog from '@/components/crm/dialogs/CollectDebtDialog.vue';
 import CustomerDialog from '@/components/crm/dialogs/CustomerDialog.vue';
+import ReverseCollectionDialog from '@/components/crm/dialogs/ReverseCollectionDialog.vue';
+import type { ReversibleCollection } from '@/components/crm/dialogs/ReverseCollectionDialog.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import OfflineMark from '@/components/crm/OfflineMark.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
@@ -10,10 +14,11 @@ import StatStrip from '@/components/crm/StatStrip.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { useCrumbs } from '@/composables/useCrumbs';
 import { dayMonth, money, phone, time } from '@/lib/format';
-import { IconEdit, IconWallet } from '@/lib/icons';
+import { IconEdit, IconSliders, IconUndo, IconWallet } from '@/lib/icons';
 import type { CustomerRow, Paged } from '@/types';
 
-// T13 Sổ nợ một khách. Nợ cộng dồn theo khách, không theo từng đơn; thương lái chỉ xem.
+// T13 Sổ nợ một khách. Nợ cộng dồn theo khách, không theo từng đơn.
+// Thương lái thu nợ, điều chỉnh nợ và đảo lần thu tại đây; nhân viên thương lái chỉ xem.
 type Entry = {
     id: number;
     type: string;
@@ -29,11 +34,19 @@ type Entry = {
         payment_status_label: string;
         /** Giờ máy lúc vựa bán khi mất mạng; null là gửi ngay. */
         offline_at: string | null;
+        /** Ghi chú vựa nhập lúc tạo đơn. */
+        note: string | null;
     } | null;
     collection: {
         id: number;
-        /** Mã lần thu theo ca (TN-A1-111226-001), nội dung chuyển khoản qua mã QR. */
+        /** Vựa thu: mã theo ca (TN-A1-111226-001). Thương lái thu trên CRM: TL-A1-231226-001. */
         code: string | null;
+        amount: number;
+        payment_method_label: string;
+        /** Thương lái thu trên CRM và giữ tiền, không thuộc ca nào của vựa. */
+        by_wholesaler: boolean;
+        /** Đơn sinh ra lần thu này (tiền dư lúc thanh toán); null là vựa thu nợ riêng. */
+        sale_id: number | null;
         collected_by: string | null;
         note: string | null;
         is_reversed: boolean;
@@ -41,6 +54,7 @@ type Entry = {
         created_at: string;
         /** Giờ máy lúc vựa thu khi mất mạng; null là gửi ngay. */
         offline_at: string | null;
+        can_reverse: boolean;
     } | null;
 };
 
@@ -68,10 +82,15 @@ const props = defineProps<{
         returned: number;
         returns_count: number;
         last_return_at: string | null;
+        /** Tổng điều chỉnh từ đầu tháng: dương là tăng nợ, âm là giảm nợ. */
+        adjusted: number;
+        adjustments_count: number;
     };
     customer: CustomerRow;
     ledger: Paged<Entry>;
     can_edit: boolean;
+    /** Thu nợ và điều chỉnh sổ nợ: chỉ thương lái. */
+    can_adjust: boolean;
 }>();
 
 useCrumbs(() => [
@@ -81,6 +100,9 @@ useCrumbs(() => [
 ]);
 
 const editing = ref(false);
+const collecting = ref(false);
+const adjusting = ref(false);
+const reversing = ref<ReversibleCollection | null>(null);
 
 /** Màu nhãn của từng loại dòng trên sổ, theo bộ mẫu. */
 const LOOK: Record<string, string> = {
@@ -89,10 +111,35 @@ const LOOK: Record<string, string> = {
     collection: 'bg-brand-soft text-brand-strong',
     collection_reversal: 'bg-violet-bg text-violet-fg',
     sale_return: 'bg-teal-bg text-teal-fg',
+    adjustment: 'bg-caution-bg text-caution-fg',
 };
+
+/** Số tiền có dấu: "+150.000đ" hoặc "−400.000đ". */
+function signed(amount: number): string {
+    return `${amount > 0 ? '+' : ''}${money(amount).replace('-', '−')}`;
+}
 
 function stamp(value: string): string {
     return `${dayMonth(value)} ${time(value)}`;
+}
+
+/** Ghi chú gõ lúc tạo đơn ghi nợ, lúc thu nợ, hoặc lý do điều chỉnh, hiện thành một dòng riêng. */
+function typedNote(entry: Entry): string | null {
+    if (entry.type === 'sale') {
+        return entry.sale?.note ? `Ghi chú: ${entry.sale.note}` : null;
+    }
+
+    if (entry.type === 'collection' && !entry.collection?.sale_id) {
+        const note = entry.collection?.note ?? entry.note;
+
+        return note ? `Ghi chú: ${note}` : null;
+    }
+
+    if (entry.type === 'adjustment') {
+        return entry.note ? `Lý do: ${entry.note}` : null;
+    }
+
+    return null;
 }
 
 function detail(entry: Entry): string {
@@ -100,9 +147,13 @@ function detail(entry: Entry): string {
         return [
             entry.collection?.code ?? null,
             (entry.collection?.collected_by ?? entry.user)
-                ? `${entry.collection?.collected_by ?? entry.user} thu`
+                ? `${entry.collection?.collected_by ?? entry.user} thu${entry.collection?.by_wholesaler ? ' trên CRM' : ''}`
                 : null,
-            entry.collection?.note ?? entry.note,
+            // Lần thu sinh từ tiền dư của đơn: câu do máy chủ tự ghi.
+            entry.collection?.sale_id ? entry.collection.note : null,
+            entry.collection?.by_wholesaler
+                ? entry.collection.payment_method_label.toLowerCase()
+                : null,
             entry.collection?.is_reversed ? 'đã bị đảo' : null,
         ]
             .filter(Boolean)
@@ -116,6 +167,10 @@ function detail(entry: Entry): string {
         ]
             .filter(Boolean)
             .join(', ');
+    }
+
+    if (entry.type === 'adjustment') {
+        return `${entry.user ?? 'Thương lái'} ${entry.amount < 0 ? 'giảm nợ' : 'tăng nợ'}`;
     }
 
     return entry.note ?? '';
@@ -152,6 +207,25 @@ function detail(entry: Entry): string {
             <IconEdit />
             Sửa khách
         </button>
+        <template v-if="can_adjust && customer.is_active">
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                @click="adjusting = true"
+            >
+                <IconSliders />
+                Điều chỉnh nợ
+            </button>
+            <button
+                v-if="customer.debt_balance > 0"
+                type="button"
+                class="crm-btn crm-btn-primary"
+                @click="collecting = true"
+            >
+                <IconWallet />
+                Thu nợ
+            </button>
+        </template>
     </PageHeader>
 
     <StatStrip
@@ -186,6 +260,15 @@ function detail(entry: Entry): string {
                           ? `1 lần, ngày ${dayMonth(summary.last_return_at)}`
                           : `${summary.returns_count} lần, gần nhất ${dayMonth(summary.last_return_at)}`,
             },
+            ...(summary.adjustments_count > 0
+                ? [
+                      {
+                          label: `Điều chỉnh từ ${dayMonth(summary.since)}`,
+                          value: signed(summary.adjusted),
+                          sub: `${summary.adjustments_count} lần, thương lái ghi`,
+                      },
+                  ]
+                : []),
         ]"
     />
 
@@ -193,7 +276,8 @@ function detail(entry: Entry): string {
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
             <h2 class="crm-panel-title">Sổ nợ</h2>
             <span class="text-xs text-ink-3">
-                mới nhất ở trên; thu nợ và đảo thu do vựa làm trên ứng dụng
+                mới nhất ở trên; gồm cả dòng vựa ghi trên ứng dụng và dòng
+                thương lái ghi tại đây
             </span>
         </div>
 
@@ -213,6 +297,7 @@ function detail(entry: Entry): string {
                         <th>Chứng từ</th>
                         <th class="r">Phát sinh</th>
                         <th class="r">Nợ sau</th>
+                        <th v-if="can_adjust" />
                     </tr>
                 </thead>
                 <tbody>
@@ -256,6 +341,12 @@ function detail(entry: Entry): string {
                             >
                                 –
                             </span>
+                            <p
+                                v-if="typedNote(entry)"
+                                class="max-w-xl text-xs break-words text-ink-3"
+                            >
+                                {{ typedNote(entry) }}
+                            </p>
                             <div v-if="offline(entry)" class="mt-0.5">
                                 <OfflineMark
                                     :at="offline(entry)!.at"
@@ -274,11 +365,22 @@ function detail(entry: Entry): string {
                                       : 'text-ink-3'
                             "
                         >
-                            {{ entry.amount > 0 ? '+' : ''
-                            }}{{ money(entry.amount).replace('-', '−') }}
+                            {{ signed(entry.amount) }}
                         </td>
                         <td class="r font-semibold">
                             {{ money(entry.balance_after) }}
+                        </td>
+                        <td v-if="can_adjust" class="r">
+                            <button
+                                v-if="entry.collection?.can_reverse"
+                                type="button"
+                                class="crm-btn crm-btn-secondary crm-btn-sm"
+                                :aria-label="`Đảo lần thu ${entry.collection.code ?? ''}`"
+                                @click="reversing = entry.collection"
+                            >
+                                <IconUndo />
+                                Đảo
+                            </button>
                         </td>
                     </tr>
                 </tbody>
@@ -296,5 +398,20 @@ function detail(entry: Entry): string {
         :open="editing"
         :customer="customer"
         @close="editing = false"
+    />
+    <CollectDebtDialog
+        :open="collecting"
+        :customer="customer"
+        @close="collecting = false"
+    />
+    <AdjustDebtDialog
+        :open="adjusting"
+        :customer="customer"
+        @close="adjusting = false"
+    />
+    <ReverseCollectionDialog
+        :collection="reversing"
+        :debt="customer.debt_balance"
+        @close="reversing = null"
     />
 </template>

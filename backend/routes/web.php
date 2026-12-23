@@ -103,6 +103,13 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/customer-images/{customer}', [CustomerController::class, 'image'])->name('customer-images.show');
         Route::post('/customers', [CustomerController::class, 'store'])->middleware('crm.can:customers,act')->name('customers.store');
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->middleware('crm.can:customers,act')->name('customers.update');
+
+        // Thu nợ, điều chỉnh sổ nợ và đảo lần thu: chỉ thương lái, không cấp cho nhân viên thương lái.
+        Route::middleware('crm.can:owner')->group(function () {
+            Route::post('/customers/{customer}/collections', [CustomerController::class, 'collect'])->name('customers.collect');
+            Route::post('/customers/{customer}/adjustments', [CustomerController::class, 'adjust'])->name('customers.adjust');
+            Route::post('/collections/{collection}/reverse', [CustomerController::class, 'reverse'])->name('collections.reverse');
+        });
     });
     Route::middleware('crm.can:payables')->group(function () {
         Route::get('/payables', [PayableController::class, 'index'])->name('payables.index');

@@ -12,6 +12,7 @@ import {
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import ActivityFeed from '@/components/crm/ActivityFeed.vue';
 import Banner from '@/components/crm/Banner.vue';
+import ClampText from '@/components/crm/ClampText.vue';
 import DetailList from '@/components/crm/DetailList.vue';
 import PayDialog from '@/components/crm/dialogs/PayDialog.vue';
 import type { PayItem } from '@/components/crm/dialogs/PayDialog.vue';
@@ -503,6 +504,27 @@ const tablePad = computed(() =>
           ? '--px: 10px; --py: 11px'
           : '--px: 12px; --py: 11px',
 );
+
+/**
+ * Ghi chú cho cả phiếu: thương lái ghi lúc lập phiếu, vựa ghi lúc nhận hàng (hoặc thương lái khi nhận thay).
+ * Có khi dài tới 500 ký tự nên nằm ở khối riêng, không chen vào đầu bảng hàng.
+ */
+const receiptNotes = computed(() => {
+    const r = props.receipt;
+
+    return [
+        {
+            label: 'Ghi chú của thương lái cho vựa',
+            text: (r.note ?? '').trim(),
+        },
+        {
+            label: r.received_on_behalf
+                ? 'Ghi chú của thương lái lúc nhận thay'
+                : 'Ghi chú của vựa lúc nhận hàng',
+            text: (r.receive_note ?? '').trim(),
+        },
+    ].filter((note) => note.text !== '');
+});
 
 const panelNote = computed(() => {
     const r = props.receipt;
@@ -1197,6 +1219,24 @@ function historyLine(row: ActivityRow): string {
 
     <StatStrip :items="stats" />
 
+    <section
+        v-if="receiptNotes.length > 0"
+        class="crm-stats"
+        aria-label="Ghi chú của phiếu"
+    >
+        <div
+            v-for="note in receiptNotes"
+            :key="note.label"
+            class="crm-stat flex-[1_1_320px]"
+        >
+            <h2 class="crm-stat-label">{{ note.label }}</h2>
+            <ClampText
+                :text="note.text"
+                class="mt-0.5 max-w-[90ch] text-sm leading-[1.5] text-ink"
+            />
+        </div>
+    </section>
+
     <Banner
         v-if="
             action.message.value &&
@@ -1217,28 +1257,10 @@ function historyLine(row: ActivityRow): string {
         class="crm-panel overflow-hidden"
         :style="tablePad"
     >
-        <div
-            class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5"
-        >
-            <div class="flex items-baseline gap-2.5">
-                <h2 class="crm-panel-title">Hàng trong phiếu</h2>
-                <span v-if="panelNote" class="text-xs text-ink-3">
-                    {{ panelNote }}
-                </span>
-            </div>
-            <span
-                v-if="receipt.note || receipt.receive_note"
-                class="text-xs text-ink-3"
-            >
-                <template v-if="receipt.note">
-                    Ghi chú cho vựa: {{ receipt.note }}
-                </template>
-                <template v-if="receipt.note && receipt.receive_note">
-                    ·
-                </template>
-                <template v-if="receipt.receive_note">
-                    Ghi chú nhận hàng: {{ receipt.receive_note }}
-                </template>
+        <div class="flex flex-wrap items-baseline gap-x-2.5 px-5 py-3.5">
+            <h2 class="crm-panel-title">Hàng trong phiếu</h2>
+            <span v-if="panelNote" class="text-xs text-ink-3">
+                {{ panelNote }}
             </span>
         </div>
 

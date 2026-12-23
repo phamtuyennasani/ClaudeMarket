@@ -679,6 +679,18 @@ void main() {
       expect(collection.icon, AppIcons.alert);
       expect(collection.tone, TagTone.orange);
       expect(collection.route, '/khach/1');
+
+      // Thương lái ghi vào sổ nợ trên CRM: mở sổ nợ của khách.
+      for (final (kind, icon, tone) in [
+        ('debt.collected', AppIcons.coins, TagTone.success),
+        ('debt.adjusted', AppIcons.edit, TagTone.orange),
+        ('debt.collection_reversed', AppIcons.undo, TagTone.orange),
+      ]) {
+        final debt = notice(kind, {'customer_id': 1});
+        expect(debt.icon, icon);
+        expect(debt.tone, tone);
+        expect(debt.route, '/khach/1');
+      }
     },
   );
 

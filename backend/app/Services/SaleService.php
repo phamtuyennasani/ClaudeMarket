@@ -74,7 +74,7 @@ class SaleService
     /**
      * Lưu đơn bán: trừ tồn đúng lô đã chọn, ghi nợ nếu khách sỉ chưa trả đủ.
      *
-     * @param  array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, lines: array<int, array<string, mixed>>}  $data
+     * @param  array{customer_id?: int|null, cash_given: int, payment_method?: string|null, offline_at?: string|null, expected_change?: int|null, note?: string|null, lines: array<int, array<string, mixed>>}  $data
      */
     public function create(Stall $stall, User $user, array $data): Sale
     {
@@ -114,6 +114,7 @@ class SaleService
                 'payment_status' => $pay['status'],
                 'payment_method' => $method,
                 'offline_at' => $offlineAt,
+                'note' => $data['note'] ?? null,
             ]);
 
             foreach ($lines as $index => $line) {

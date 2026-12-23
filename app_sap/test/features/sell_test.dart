@@ -760,6 +760,54 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('ghi chú đơn: gửi kèm POST /sales, không tính lại tiền, rời màn '
+      'vẫn còn', (tester) async {
+    _addEggplant();
+    FakeApi.overrides['POST /sales'] = (_) =>
+        _fixtureResponse('POST/sales', 201);
+    final note = find.descendant(
+      of: find.byKey(const Key('order-note')),
+      matching: find.byType(TextField),
+    );
+    setScreenSize(tester, phoneSize);
+    final router = await pumpApp(
+      tester,
+      '/ban-hang/thanh-toan',
+      routes: _routes,
+    );
+    await _settle(tester);
+    int quotes() => FakeApi.calls.where((c) => c == 'POST /sales/quote').length;
+    final before = quotes();
+    await tester.enterText(note, '  Giao trước 6 giờ ');
+    await _settle(tester);
+    expect(quotes(), before);
+    expect(_draft.note, 'Giao trước 6 giờ');
+
+    // Quay lại thêm hàng rồi mở lại Thanh toán: ghi chú vẫn còn.
+    router.go('/ban-hang');
+    await _settle(tester);
+    router.go('/ban-hang/thanh-toan');
+    await _settle(tester);
+    expect(_fieldWithText('Giao trước 6 giờ'), findsOneWidget);
+
+    await tester.tap(find.text('Lưu đơn'));
+    await _settle(tester);
+    expect((FakeApi.bodies['POST /sales']! as Map)['note'], 'Giao trước 6 giờ');
+    // Đơn sau bắt đầu với ghi chú trống.
+    expect(_draft.note, isEmpty);
+    await unmountApp(tester);
+  });
+
+  test('ghi chú đơn: đổi khách thì giữ, bỏ hết dòng thì bỏ theo', () {
+    _addEggplant();
+    _draftEdit
+      ..setNote('Giao trước 6 giờ')
+      ..setCustomer(const DraftCustomer(id: 1, name: 'Quán cơm Út Mười'));
+    expect(_draft.note, 'Giao trước 6 giờ');
+    _draftEdit.removeLine(0);
+    expect(_draft.note, isEmpty);
+  });
+
   testWidgets(
     'luồng thật trên điện thoại: từ Bán hàng sang Thanh toán, lưu xong '
     'hiện hộp Đã lưu đơn và tải lại danh mục',
@@ -925,7 +973,9 @@ void main() {
           );
         }
 
-        expect(find.byType(TextField), findsNothing);
+        // Chỉ còn ô ghi chú, không có ô tiền.
+        expect(find.byType(TextField), findsOneWidget);
+        expect(find.byKey(const Key('order-note')), findsOneWidget);
         expect(find.byType(NumberPad), findsNothing);
         expect(find.text('Đủ 1.515.000đ'), findsNothing);
         expect(find.text('Ghi nợ từ đơn này'), findsOneWidget);

@@ -136,6 +136,8 @@ const props = defineProps<{
             count: number;
         }[];
         open_shifts_count: number;
+        /** Nợ thương lái tự thu trên CRM, đã trừ các lần đảo; không nằm trong totals. */
+        wholesaler_collected: { cash: number; transfer: number; total: number };
     } | null;
     stalls: (StallRef & {
         staff_count: number;
@@ -617,6 +619,13 @@ const cashflow = computed(() => {
     };
 });
 
+/** Nợ thương lái tự thu trên CRM trong kỳ: tiền thương lái giữ, không thuộc ca nào. Không có thì null. */
+const ownCollected = computed(() => {
+    const own = props.sales?.wholesaler_collected;
+
+    return own && (own.cash !== 0 || own.transfer !== 0) ? own : null;
+});
+
 function expenseShare(amount: number): number {
     const max = Math.max(
         0,
@@ -1034,6 +1043,12 @@ function activityText(row: ActivityRow): string {
                 Có {{ sales.open_shifts_count }} ca chưa chốt nên chi phí phát
                 sinh chưa đủ.
             </template>
+            <p v-if="ownCollected" class="pt-1">
+                Thương lái tự thu nợ trên CRM
+                <b class="text-ink">{{ money(ownCollected.total) }}</b>
+                (tiền mặt {{ money(ownCollected.cash) }}, chuyển khoản
+                {{ money(ownCollected.transfer) }}), không nằm trong bảng trên.
+            </p>
         </div>
     </section>
 

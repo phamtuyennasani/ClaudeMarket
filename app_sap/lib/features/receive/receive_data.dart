@@ -208,7 +208,11 @@ class LineCheck {
 /// bỏ khi nhận hàng xong.
 @immutable
 class ReceiptCheck {
-  const ReceiptCheck._({required this.receipt, required this.lines});
+  const ReceiptCheck._({
+    required this.receipt,
+    required this.lines,
+    this.note = '',
+  });
 
   /// Bản kiểm mới của [receipt]: chưa dòng nào kiểm.
   factory ReceiptCheck.of(Receipt receipt) => ReceiptCheck._(
@@ -218,6 +222,15 @@ class ReceiptCheck {
 
   final Receipt receipt;
   final List<LineCheck> lines;
+
+  /// Ghi chú của vựa cho cả phiếu, đúng như đang gõ trong ô.
+  final String note;
+
+  /// Ghi chú gửi máy chủ: bỏ khoảng trắng hai đầu; trống là `null`.
+  String? get sentNote {
+    final t = note.trim();
+    return t.isEmpty ? null : t;
+  }
 
   List<LineCheck> get pending => lines.where((l) => l.isPending).toList();
   List<LineCheck> get full => lines.where((l) => l.isFull).toList();
@@ -231,11 +244,13 @@ class ReceiptCheck {
     return null;
   }
 
-  /// Nhận bản mới từ máy chủ: giữ số đã kiểm của các dòng còn trên phiếu, lấy lại ảnh, video.
+  /// Nhận bản mới từ máy chủ: giữ ghi chú và số đã kiểm của các dòng còn trên phiếu, lấy lại
+  /// ảnh, video.
   ReceiptCheck updated(Receipt fresh) {
     final old = {for (final l in lines) l.line.id: l};
     return ReceiptCheck._(
       receipt: fresh,
+      note: note,
       lines: [
         for (final l in fresh.lines)
           old[l.id]?._copy(line: l, media: l.media) ?? LineCheck.of(l),
@@ -257,8 +272,12 @@ class ReceiptCheck {
   ReceiptCheck _withLine(int lineId, LineCheck Function(LineCheck l) change) =>
       ReceiptCheck._(
         receipt: receipt,
+        note: note,
         lines: [for (final l in lines) l.line.id == lineId ? change(l) : l],
       );
+
+  ReceiptCheck _withNote(String value) =>
+      ReceiptCheck._(receipt: receipt, lines: lines, note: value);
 }
 
 /// Các bản kiểm đang làm dở, theo id phiếu: `ref.watch(receiptChecksProvider)[id]`.
@@ -302,6 +321,10 @@ class ReceiptChecksNotifier extends Notifier<Map<int, ReceiptCheck>> {
   /// Ghi chú phần thiếu của một dòng.
   void setNote(int receiptId, int lineId, String value) =>
       _changeLine(receiptId, lineId, (l) => l._copy(note: value));
+
+  /// Ghi chú của vựa cho cả phiếu.
+  void setReceiptNote(int receiptId, String value) =>
+      _change(receiptId, (c) => c._withNote(value));
 
   /// Thêm bớt số tệp đang tải lên của một dòng.
   void addUploading(int receiptId, int lineId, int delta) => _changeLine(

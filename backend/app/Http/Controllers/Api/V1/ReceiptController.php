@@ -58,7 +58,7 @@ class ReceiptController extends ApiController
 
     public function receive(Request $request, int $receipt): JsonResponse
     {
-        /** @var array{lines: array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null, note?: string|null}>, revision?: int|string|null} $data */
+        /** @var array{lines: array<int, array{line_id: int, received_qty: int|float|string, default_sale_price?: int|null, note?: string|null}>, revision?: int|string|null, note?: string|null} $data */
         $data = $request->validate([
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.line_id' => ['required', 'integer', 'distinct'],
@@ -66,6 +66,7 @@ class ReceiptController extends ApiController
             'lines.*.default_sale_price' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'lines.*.note' => ['nullable', 'string', 'max:500'],
             'revision' => ['nullable', 'integer', 'min:0'],
+            'note' => ['nullable', 'string', 'max:500'],
         ]);
 
         $this->receipts->receive(
@@ -74,6 +75,7 @@ class ReceiptController extends ApiController
             $receipt,
             $data['lines'],
             isset($data['revision']) ? (int) $data['revision'] : null,
+            note: $data['note'] ?? null,
         );
 
         return response()->json(['data' => Present::receipt($this->find($request, $receipt), detail: true)]);

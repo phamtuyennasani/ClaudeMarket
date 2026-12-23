@@ -200,6 +200,9 @@ enum LedgerKind {
   reversal('Đảo thu nợ'),
   saleReturn('Trả hàng'),
 
+  /// Thương lái tăng hoặc giảm nợ trên CRM, có lý do ở ghi chú; không phải tiền thu.
+  adjustment('Điều chỉnh nợ'),
+
   /// Loại máy chủ mới thêm mà app chưa biết: dùng nhãn của máy chủ.
   other('');
 
@@ -212,6 +215,7 @@ enum LedgerKind {
     'collection' => collection,
     'collection_reversal' => reversal,
     'sale_return' => saleReturn,
+    'adjustment' => adjustment,
     _ => other,
   };
 }
@@ -264,6 +268,7 @@ class DebtCollection {
     this.method = SalePaymentMethod.cash,
     this.offlineAt,
     this.code,
+    this.byWholesaler = false,
   });
 
   factory DebtCollection.fromJson(Json j) => DebtCollection(
@@ -282,11 +287,13 @@ class DebtCollection {
     reversalReason: j.strOrNull('reversal_reason'),
     canEdit: j.flag('can_edit'),
     canReverse: j.flag('can_reverse'),
+    byWholesaler: j.flag('by_wholesaler'),
   );
 
   final int id;
 
   /// Mã lần thu theo ca: "TN-A1-081226-002" (máy chủ cũ không có).
+  /// Thương lái thu trên CRM: "TL-A1-081226-001".
   final String? code;
   final int customerId;
   final int? shiftId;
@@ -313,6 +320,9 @@ class DebtCollection {
 
   /// Đảo được (chưa đảo).
   final bool canReverse;
+
+  /// Thương lái thu trên CRM và giữ tiền: không thuộc ca nào, vựa không sửa, không đảo.
+  final bool byWholesaler;
 }
 
 /// Một dòng sổ nợ (`ledger` của `GET /customers/{id}`), mới nhất trước.
@@ -658,6 +668,7 @@ OutboxOp collectionOp({
   required WholesaleCustomer customer,
   required int amount,
   required SalePaymentMethod method,
+  String note = '',
   required int userId,
   String? userName,
   required int? stallId,
@@ -676,6 +687,7 @@ OutboxOp collectionOp({
     body: {
       'amount': amount,
       'payment_method': method.name,
+      if (note.isNotEmpty) 'note': note,
       if (offline) 'offline_at': apiTime(at),
     },
     info: {
@@ -690,6 +702,7 @@ OutboxOp collectionOp({
       'amount': amount,
       'method': method.name,
       'debt_before': customer.debt,
+      if (note.isNotEmpty) 'note': note,
     },
     debtDelta: {customer.id: -amount},
     // Khách thêm lúc mất mạng: lần thu xếp hàng sau lệnh thêm khách.
@@ -798,7 +811,8 @@ void checkCustomerInput({
   );
 }
 
-/// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở.
+/// `PUT /collections/{id}`: sửa số tiền lần thu trong ca đang mở. [note] là `null` thì giữ ghi
+/// chú cũ, trống thì bỏ ghi chú.
 /// Lỗi: `COLLECTION_EXCEEDS_DEBT` (`meta.max_amount`), 409 `COLLECTION_SHIFT_CLOSED`,
 /// `COLLECTION_REVERSED`, `COLLECTION_FROM_SALE`.
 Future<CollectionResult> editCollection(
@@ -806,10 +820,11 @@ Future<CollectionResult> editCollection(
   int amount, {
   required String idempotencyKey,
   SalePaymentMethod? method,
+  String? note,
 }) async {
   final res = await _api.put(
     ApiPaths.collection(collectionId),
-    body: {'amount': amount, 'payment_method': ?method?.name},
+    body: {'amount': amount, 'payment_method': ?method?.name, 'note': ?note},
     idempotencyKey: idempotencyKey,
   );
   return CollectionResult.fromJson(res);

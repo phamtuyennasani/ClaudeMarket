@@ -49,6 +49,8 @@ type SaleRow = {
     edited_at: string | null;
     /** Giờ máy lúc vựa bán khi mất mạng (đơn gửi bù); null là gửi ngay lúc bán. */
     offline_at: string | null;
+    /** Ghi chú vựa nhập lúc tạo đơn. */
+    note: string | null;
     seller: { id: number; name: string } | null;
     customer_id: number | null;
     customer_label: string;
@@ -458,6 +460,13 @@ function openSale(id: number) {
                         <td><StallCode :stall="row.stall" with-name /></td>
                         <td :class="{ 'text-ink-3': row.customer_id === null }">
                             {{ row.customer_label }}
+                            <p
+                                v-if="row.note"
+                                class="line-clamp-2 max-w-56 text-xs break-words whitespace-normal text-ink-3"
+                                :title="row.note"
+                            >
+                                Ghi chú: {{ row.note }}
+                            </p>
                         </td>
                         <td class="r">{{ row.lines_count }}</td>
                         <td class="r font-semibold">
@@ -638,6 +647,10 @@ function openSale(id: number) {
                 <div>
                     <span>Người bán</span>
                     <span>{{ sale.seller?.name ?? '–' }}</span>
+                </div>
+                <div v-if="sale.note">
+                    <span>Ghi chú</span>
+                    <span class="min-w-0 break-words">{{ sale.note }}</span>
                 </div>
             </div>
 

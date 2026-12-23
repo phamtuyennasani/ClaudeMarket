@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../api/api_client.dart';
 import '../../app/router_helpers.dart';
 import '../../core/format.dart';
 import '../../core/layout.dart';
@@ -62,6 +63,9 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   final _prices = <int, TextEditingController>{};
   final _notes = <int, TextEditingController>{};
 
+  /// Ô ghi chú của vựa cho cả phiếu.
+  final _wholeNote = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +85,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       ..._received.values,
       ..._prices.values,
       ..._notes.values,
+      _wholeNote,
     ]) {
       c.dispose();
     }
@@ -113,6 +118,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   /// Tạo ô nhập cho dòng mới và cập nhật chữ khi số đổi từ nơi khác (tích Đủ, máy chủ).
   void _syncControllers(ReceiptCheck? c) {
     if (c == null) return;
+    if (_wholeNote.text != c.note) _wholeNote.text = c.note;
     for (final l in c.lines) {
       final rec = _receivedOf(l);
       if (parseQtyInput(rec.text) != l.received) {
@@ -163,6 +169,20 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
+  /// Ô ghi chú của vựa cho cả phiếu, nằm dưới các dòng hàng. Không bắt buộc.
+  Widget _wholeNoteField(ReceiptCheck c) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const FieldLabel('Ghi chú phiếu nhập'),
+      NoteField(
+        key: const Key('receive-note'),
+        controller: _wholeNote,
+        hint: 'Giờ xe tới, không bắt buộc',
+        onChanged: (t) => _checks.setReceiptNote(c.receipt.id, t),
+      ),
+    ],
+  );
+
   /// Ảnh, video của một dòng: tải lên ngay nên cần mạng.
   void _media(Receipt r, ReceiptLine line) {
     if (!ref.read(networkProvider)) {
@@ -204,6 +224,14 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       'Ghi chú của thương lái cho cả phiếu: $note',
       tone: CalloutTone.info,
     );
+  }
+
+  /// Ghi chú cho cả phiếu ghi lúc nhận hàng, hiện khi xem lại phiếu; `null` khi không ghi.
+  /// Không nói "của vựa": phiếu thương lái nhận thay thì ghi chú này của thương lái.
+  Widget? _receiveNote(String? text) {
+    final note = text?.trim();
+    if (note == null || note.isEmpty) return null;
+    return Callout('Ghi chú lúc nhận hàng: $note', tone: CalloutTone.info);
   }
 
   /// Ghi chú của một dòng, mỗi ghi chú một dòng chữ: của thương lái (nhập lúc tạo phiếu) rồi
@@ -395,10 +423,10 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
             tone: CalloutTone.warn,
           ),
           const SizedBox(height: 12),
-          if (_receiptNote(r) case final receiptNote?) ...[
-            receiptNote,
-            const SizedBox(height: 12),
-          ],
+          for (final note in [
+            ?_receiptNote(r),
+            ?_receiveNote(op.info.strOrNull('note')),
+          ]) ...[note, const SizedBox(height: 12)],
           AppCard(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Text(receiptLinesText(op), style: AppText.s(15, lh: 22)),
@@ -437,7 +465,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
       _ => null,
     };
     final note = _readOnlyNote(r);
-    final receiptNote = _receiptNote(r);
+    final notes = [?_receiptNote(r), ?_receiveNote(r.receiveNote)];
     final Widget body;
     if (tablet) {
       body = Column(
@@ -450,10 +478,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
                 children: [
-                  if (receiptNote != null) ...[
-                    receiptNote,
-                    const SizedBox(height: 14),
-                  ],
+                  for (final n in notes) ...[n, const SizedBox(height: 14)],
                   _tabletReadOnlyTable(r),
                   const SizedBox(height: 14),
                   note,
@@ -475,10 +500,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           children: [
-            if (receiptNote != null) ...[
-              receiptNote,
-              const SizedBox(height: 12),
-            ],
+            for (final n in notes) ...[n, const SizedBox(height: 12)],
             for (var i = 0; i < r.lines.length; i++) ...[
               if (i > 0) const SizedBox(height: 10),
               _phoneReadOnlyCard(r, r.lines[i]),
@@ -658,6 +680,8 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           _phoneLineCard(c, c.lines[i]),
         ],
         const SizedBox(height: 14),
+        _wholeNoteField(c),
+        const SizedBox(height: 14),
         Callout(_checkHint(ref.watch(videoMaxMbProvider))),
       ],
     );
@@ -769,6 +793,14 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
               children: [
                 for (final note in top) ...[note, const SizedBox(height: 14)],
                 _tabletTable(c),
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: _wholeNoteField(c),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 Callout(_checkHint(ref.watch(videoMaxMbProvider))),
               ],

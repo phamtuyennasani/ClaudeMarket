@@ -342,6 +342,8 @@ final class Present
             'edited_at' => MarketTime::iso($sale->edited_at),
             // Giờ máy tạo đơn lúc mất mạng (đơn gửi bù); null là gửi ngay lúc bán.
             'offline_at' => MarketTime::iso($sale->offline_at),
+            // Ghi chú vựa nhập lúc tạo đơn.
+            'note' => $sale->note,
             'seller' => $sale->seller === null ? null : ['id' => $sale->seller->id, 'name' => $sale->seller->name],
             'customer' => $sale->customer === null ? null : self::customer($sale->customer),
             'customer_label' => $sale->customer === null ? 'Khách lẻ' : $sale->customer->name,
@@ -418,8 +420,10 @@ final class Present
             'is_reversed' => $collection->isReversed(),
             'reversed_at' => MarketTime::iso($collection->reversed_at),
             'reversal_reason' => $collection->reversal_reason,
-            'can_edit' => ! $collection->isReversed() && $collection->sale_id === null && $collection->shift_id === $openShiftId,
-            'can_reverse' => ! $collection->isReversed(),
+            // Thương lái thu trên CRM và giữ tiền: không thuộc ca nào, vựa không sửa, không đảo được.
+            'by_wholesaler' => $collection->isByWholesaler(),
+            'can_edit' => ! $collection->isReversed() && ! $collection->isByWholesaler() && $collection->sale_id === null && $collection->shift_id === $openShiftId,
+            'can_reverse' => ! $collection->isReversed() && ! $collection->isByWholesaler(),
         ];
     }
 
@@ -442,6 +446,7 @@ final class Present
                 'payment_status' => $entry->sale->payment_status->value,
                 'payment_status_label' => $entry->sale->payment_status->label(),
                 'offline_at' => MarketTime::iso($entry->sale->offline_at),
+                'note' => $entry->sale->note,
             ],
             'collection' => $entry->collection === null ? null : self::collection($entry->collection, $openShiftId),
         ];
@@ -470,6 +475,7 @@ final class Present
             'status_label' => $state === 'needs_bao_price' ? 'Cần về giá cho lái' : $receipt->status->label(),
             'app_state' => $state,
             'note' => $receipt->note,
+            'receive_note' => $receipt->receive_note,
             'revision' => $receipt->revision,
             'sent_at' => MarketTime::iso($receipt->sent_at),
             'received_at' => MarketTime::iso($receipt->received_at),

@@ -46,7 +46,7 @@ String ledgerDocument(LedgerEntry e) {
           ? 'chuyển khoản'
           : 'tiền mặt';
       final what = sale == null
-          ? '$who thu $how'
+          ? '${c?.byWholesaler ?? false ? _wholesaler(who) : who} thu $how'
           : '$who thu tiền dư đơn ${sale.code}';
       base = c?.code == null ? what : '${c!.code}, $what';
     case LedgerKind.reversal:
@@ -55,6 +55,8 @@ String ledgerDocument(LedgerEntry e) {
       base = '${e.user ?? 'Vựa'} đảo lần thu$code$when';
     case LedgerKind.opening:
       base = 'Nợ cũ ghi khi mở sổ';
+    case LedgerKind.adjustment:
+      base = '${_wholesaler(e.user)} ${e.amount < 0 ? 'giảm nợ' : 'tăng nợ'}';
     case LedgerKind.other:
       base = e.label;
   }
@@ -67,6 +69,12 @@ String ledgerDocument(LedgerEntry e) {
       ? text
       : '$text, ${e.kind == LedgerKind.collection ? 'thu' : 'bán'} lúc mất mạng ${offlineStamp(offline, e.at)}';
 }
+
+/// "Cô Sáu (thương lái)"; tài khoản đặt tên là "Thương lái" thì không lặp lại.
+String _wholesaler(String? name) =>
+    name == null || name.toLowerCase() == 'thương lái'
+    ? 'Thương lái'
+    : '$name (thương lái)';
 
 /// "lúc 11:05" nếu thu cùng ngày với lúc đảo, không thì "ngày 06/12".
 String _collectedWhen(DateTime collectedAt, DateTime reversedAt) =>
@@ -338,7 +346,7 @@ class CustomerEmptyState extends StatelessWidget {
 }
 
 /// Nhãn loại dòng sổ nợ: Đơn ghi nợ cam, Thu nợ xanh, Đảo thu nợ tím, Trả hàng xanh ngọc,
-/// Nợ ban đầu xám.
+/// Điều chỉnh nợ xanh dương, Nợ ban đầu xám.
 class LedgerTag extends StatelessWidget {
   const LedgerTag(this.entry, {super.key});
   final LedgerEntry entry;
@@ -348,6 +356,7 @@ class LedgerTag extends StatelessWidget {
     LedgerKind.collection => TagTone.success,
     LedgerKind.reversal => TagTone.purple,
     LedgerKind.saleReturn => TagTone.teal,
+    LedgerKind.adjustment => TagTone.blue,
     LedgerKind.opening || LedgerKind.other => TagTone.neutral,
   };
 

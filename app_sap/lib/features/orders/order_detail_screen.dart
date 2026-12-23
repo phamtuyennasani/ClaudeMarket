@@ -294,6 +294,10 @@ class OrderDetailBody extends StatelessWidget {
               SummaryLine('Khách đã trả hàng', money(sale.returnedAmount)),
           ],
         ),
+        if (sale.note case final note? when note.isNotEmpty) ...[
+          gap,
+          Callout('Ghi chú: $note', tone: CalloutTone.info),
+        ],
         if (sale.transfer case final transfer?) ...[
           gap,
           TransferStatusNote(

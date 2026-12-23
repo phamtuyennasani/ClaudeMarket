@@ -261,6 +261,14 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   thêm" của Figma, để sửa khi lúc bán bấm nhầm. Đơn mở lại từ "Cần xem lại" thì theo thẻ và số tiền của lần bán trước.
 - Khách trả hàng (B04) có thêm ô "Ghi chú trả hàng" không bắt buộc (`note`), hiện lại ở chi tiết đơn, màn Chờ gửi và
   CRM.
+- Thanh toán (A05) có thêm ô "Ghi chú đơn hàng", hộp Thu nợ (E03) có thêm ô "Ghi chú thu nợ", đều không bắt buộc.
+  Ghi chú đơn nằm ở đơn đang tạo (`OrderDraft.note`): quay lại thêm hàng thì vẫn còn, bỏ hết dòng thì bỏ theo; hiện
+  lại ở chi tiết đơn. Ghi chú thu nợ hiện ở sổ nợ, sửa được trong ca. Cả hai gửi bù được lúc mất mạng.
+- Nhận hàng (C02) có thêm ô "Ghi chú phiếu nhập" dưới các dòng hàng, không bắt buộc: ghi chú của vựa cho cả phiếu
+  (`ReceiptCheck.note`), khác ô ghi chú phần thiếu của từng dòng. Hiện ở hộp xác nhận (C03), màn Chờ gửi và khi xem
+  lại phiếu (`Receipt.receiveNote`); gửi bù được lúc mất mạng, nhận xong thì không sửa.
+- Sổ nợ có thêm hai loại dòng thương lái ghi trên CRM: "Điều chỉnh nợ" (`LedgerKind.adjustment`) kèm lý do, và lần thu
+  có `DebtCollection.byWholesaler` ghi "(thương lái) thu ...". Hai loại này chỉ xem, không có nút Sửa, Đảo.
 - Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi máy giữ phiên khóa của đúng số
   trong ô (xem "Vân tay và khuôn mặt"). Hộp "Xác nhận để đăng nhập" trong Figma được thay bằng hộp Face ID
   hoặc vân tay của máy; các khung `?demo=bio...` ở `/mau` vẫn dùng hộp giả lập theo Figma.

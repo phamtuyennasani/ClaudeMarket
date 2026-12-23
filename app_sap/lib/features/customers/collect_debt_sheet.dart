@@ -116,6 +116,7 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
   late final _amount = TextEditingController(
     text: widget.edit == null ? '' : number(widget.edit!.amount),
   );
+  late final _note = TextEditingController(text: widget.edit?.note);
   bool _showEmptyError = false;
 
   /// Khách trả nợ bằng tiền mặt hay chuyển khoản; sửa lần thu thì lấy hình thức cũ.
@@ -161,6 +162,7 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
   @override
   void dispose() {
     _amount.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -206,13 +208,21 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
     final actions = ref.read(customerActionsProvider);
     try {
       final edit = widget.edit;
+      final note = _note.text.trim();
       final result = edit == null
-          ? await actions.collectDebt(widget.customer, value, method: _method)
+          ? await actions.collectDebt(
+              widget.customer,
+              value,
+              method: _method,
+              note: note,
+            )
           : await actions.editCollection(
               edit.id,
               value,
               idempotencyKey: _idempotencyKey ??= ApiClient.newIdempotencyKey(),
               method: _method,
+              // Không đổi thì không gửi, máy chủ giữ ghi chú cũ.
+              note: note == (edit.note ?? '') ? null : note,
             );
       if (!mounted) return;
       Navigator.of(context).pop(result);
@@ -316,6 +326,14 @@ class _CollectBodyState extends ConsumerState<_CollectBody> {
                 onTap: () => _set(v),
               ),
           ],
+        ),
+        const SizedBox(height: 12),
+        const FieldLabel('Ghi chú thu nợ'),
+        NoteField(
+          key: const Key('collect-note'),
+          controller: _note,
+          hint: 'Ai trả, không bắt buộc',
+          enabled: !_saving,
         ),
         const SizedBox(height: 12),
         if (_transferHint) ...[

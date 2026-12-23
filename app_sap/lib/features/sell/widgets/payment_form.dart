@@ -171,7 +171,14 @@ class PaymentNotifier extends Notifier<PaymentState> {
   @override
   PaymentState build() {
     ref.onDispose(() => _debounce?.cancel());
-    ref.listen(orderDraftProvider, (_, draft) => _onDraftChanged(draft));
+    ref.listen(orderDraftProvider, (before, draft) {
+      // Chỉ gõ ghi chú: tiền không đổi, không tính lại.
+      final noteOnly =
+          before != null &&
+          identical(before.lines, draft.lines) &&
+          identical(before.customer, draft.customer);
+      if (!noteOnly) _onDraftChanged(draft);
+    });
     final draft = ref.read(orderDraftProvider);
     final demoSaving = opening.demoSaving;
     final (tab, given) = demoSaving ? (PayTab.cash, kDemoGiven) : _start(draft);
@@ -512,6 +519,9 @@ class PaymentForm extends ConsumerStatefulWidget {
 
 class _PaymentFormState extends ConsumerState<PaymentForm> {
   final _given = TextEditingController();
+  late final _note = TextEditingController(
+    text: ref.read(orderDraftProvider).note,
+  );
 
   /// Trạng thái và các dòng của đơn đang hiện, đọc ở đầu [build].
   late PaymentState c;
@@ -531,6 +541,7 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
   @override
   void dispose() {
     _given.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -631,6 +642,15 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
           ),
           const SizedBox(height: 12),
         ],
+        const FieldLabel('Ghi chú đơn hàng'),
+        NoteField(
+          key: const Key('order-note'),
+          controller: _note,
+          hint: 'Giờ giao, không bắt buộc',
+          enabled: enabled,
+          onChanged: ref.read(orderDraftProvider.notifier).setNote,
+        ),
+        const SizedBox(height: 12),
         // Khách chuyển khoản: mã QR hiện sau khi lưu, nội dung là mã thật của đơn.
         if (c.transfer && c.given > 0) ...[
           const TransferQrHint(saveLabel: 'Lưu đơn', document: 'mã đơn'),

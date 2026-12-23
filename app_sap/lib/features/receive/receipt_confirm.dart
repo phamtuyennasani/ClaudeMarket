@@ -472,6 +472,7 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
           'Chưa có giá bán',
           '${noPrice.map((l) => l.line.productName).join(', ')}. Lúc bán nhập giá tay.',
         ),
+      if (c.sentNote case final note?) ('Ghi chú', note),
       (
         'Sau khi cập nhật',
         short.isEmpty

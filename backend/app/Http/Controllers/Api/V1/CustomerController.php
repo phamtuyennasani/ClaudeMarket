@@ -191,7 +191,7 @@ class CustomerController extends ApiController
         $data = $request->validate([
             'amount' => ['required', 'integer', 'min:1', 'max:100000000000'],
             'note' => ['nullable', 'string', 'max:500'],
-            // Không gửi thì giữ hình thức cũ của lần thu.
+            // Không gửi thì giữ hình thức cũ của lần thu. Ghi chú cũng vậy; gửi để trống thì bỏ ghi chú.
             'payment_method' => ['nullable', Rule::enum(PaymentMethod::class)],
         ]);
 
@@ -200,7 +200,7 @@ class CustomerController extends ApiController
             $this->user($request),
             $collection,
             (int) $data['amount'],
-            $data['note'] ?? null,
+            array_key_exists('note', $data) ? (string) $data['note'] : null,
             PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')),
         );
 

@@ -209,7 +209,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Tiền các vựa đã thu trong kỳ chia theo nguồn (bán mới, thu nợ cũ, trả lại khách) và hình thức ' +
-                    '(tiền mặt, chuyển khoản), rồi trừ chi phí phát sinh ra tiền thực tế.',
+                    '(tiền mặt, chuyển khoản), rồi trừ chi phí phát sinh ra tiền thực tế. Nợ thương lái tự thu trên CRM ghi riêng ở cuối khung.',
             },
             {
                 element: '[data-tour="dash-stalls"]',
@@ -669,7 +669,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: TABLE,
                 title: 'Danh sách khách',
                 side: 'top',
-                body: 'Bấm <b>Sổ nợ</b> để xem các lần mua nợ và trả nợ. Công nợ và thu nợ do vựa ghi trên ứng dụng, ở đây chỉ xem.',
+                body: 'Bấm <b>Sổ nợ</b> để xem các lần mua nợ và trả nợ. Khách trả tiền cho thương lái thì bấm <b>Thu nợ</b>.',
             },
         ],
     },
@@ -681,20 +681,20 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: STATS,
                 title: 'Tóm tắt',
                 side: 'bottom',
-                body: 'Nợ hiện tại, tiền ghi nợ, tiền đã thu và trả hàng cấn nợ.',
+                body: 'Nợ hiện tại, tiền ghi nợ, tiền đã thu, trả hàng cấn nợ và điều chỉnh nợ nếu có.',
             },
             {
                 element: ACTIONS,
-                title: 'Đơn và thông tin khách',
+                title: 'Thu nợ và điều chỉnh nợ',
                 side: 'bottom',
                 align: 'end',
-                body: 'Xem các đơn của khách, hoặc sửa tên, số điện thoại của khách.',
+                body: 'Khách trả tiền cho thương lái thì bấm <b>Thu nợ</b>. Số nợ sai thì bấm <b>Điều chỉnh nợ</b>, có lý do. Hai nút này chỉ thương lái thấy.',
             },
             {
                 element: TABLE,
                 title: 'Sổ nợ',
                 side: 'top',
-                body: 'Các lần mua nợ, trả nợ và trả hàng. Nợ cộng dồn theo khách, không theo từng đơn.',
+                body: 'Các lần mua nợ, trả nợ, trả hàng và điều chỉnh. Nợ cộng dồn theo khách, không theo từng đơn. Thu nhầm thì bấm <b>Đảo</b> ở dòng đó.',
             },
         ],
     },

@@ -834,6 +834,35 @@ void main() {
     },
   );
 
+  testWidgets(
+    'ghi chú của vựa cho cả phiếu đi theo lần nhận trên máy, hiện ở Chờ gửi và phiếu',
+    (tester) async {
+      _goOffline();
+      _check();
+      final c = FakeApi.container;
+      c
+          .read(receiptChecksProvider.notifier)
+          .setReceiptNote(6, ' Xe tới trễ 1 tiếng ');
+      final op = _receiptOp(check: c.read(receiptChecksProvider)[6]!);
+      expect(op.body['note'], 'Xe tới trễ 1 tiếng');
+      await _sync.submit((_) => op);
+
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/cho-gui');
+      await _settle(tester);
+      expect(find.text('Ghi chú: Xe tới trễ 1 tiếng'), findsOneWidget);
+      await unmountApp(tester);
+
+      await pumpApp(tester, '/nhan-hang/6');
+      await _settle(tester);
+      expect(
+        find.text('Ghi chú lúc nhận hàng: Xe tới trễ 1 tiếng'),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    },
+  );
+
   test(
     'bản chụp còn bản sửa cũ của phiếu thì không dựng lô trên máy từ nó',
     () async {

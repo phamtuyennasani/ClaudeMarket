@@ -46,11 +46,13 @@ OutboxOp receiptOp({
     body: {
       'lines': [for (final l in check.payload()) l.toJson()],
       'revision': r.revision,
+      'note': ?check.sentNote,
     },
     info: {
       'receipt_id': r.id,
       'code': r.code,
       'revision': r.revision,
+      'note': ?check.sentNote,
       'lines': [
         for (final l in check.lines)
           {

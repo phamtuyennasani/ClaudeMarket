@@ -78,6 +78,7 @@ OutboxOp saleOp({
     body: {
       ...draft.saleBody(cashGiven: given, method: method),
       'expected_change': quote.changeAmount,
+      if (draft.note.isNotEmpty) 'note': draft.note,
       if (offline) 'offline_at': apiTime(at),
     },
     info: {
@@ -94,6 +95,7 @@ OutboxOp saleOp({
       'status': quote.paymentStatus,
       'status_label': quote.paymentStatusLabel,
       'debt_after': quote.debtAfter,
+      if (draft.note.isNotEmpty) 'note': draft.note,
     },
     lotMilli: lots,
     debtDelta: {

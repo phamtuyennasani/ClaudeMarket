@@ -1227,6 +1227,19 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets('B02: hiện ghi chú nhập lúc tạo đơn', (tester) async {
+    FakeApi.overrides['GET /sales/9'] = (_) {
+      final j = FakeApi.fixture('GET/sales/9');
+      (j['data'] as Map<String, dynamic>)['note'] = 'Giao trước 6 giờ';
+      return _json(j);
+    };
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/9', routes: _routes);
+    await _settle(tester);
+    expect(find.text('Ghi chú: Giao trước 6 giờ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
   testWidgets('B04: ghi chú gửi kèm lần trả và hiện lại ở chi tiết đơn', (
     tester,
   ) async {

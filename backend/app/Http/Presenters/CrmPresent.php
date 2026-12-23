@@ -54,6 +54,8 @@ final class CrmPresent
         'customer.created' => 'Thêm khách sỉ',
         'customer.updated' => 'Sửa khách sỉ',
         'debt.collected' => 'Thu nợ',
+        'debt.collected_by_wholesaler' => 'Thương lái thu nợ',
+        'debt.adjusted' => 'Điều chỉnh nợ',
         'debt.collection_updated' => 'Sửa phiếu thu nợ',
         'debt.collection_reversed' => 'Đảo phiếu thu nợ',
         'lot.default_price_changed' => 'Đổi giá bán mặc định',

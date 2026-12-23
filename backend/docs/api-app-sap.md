@@ -127,6 +127,7 @@ Nội dung `POST /sales`:
 - `payment_status`: `paid` (Trả đủ), `partial` (Trả một phần), `debt` (Ghi nợ).
 - Mã đơn dạng `DB-A1-081226-015`: mã sạp, ngày của ca, số thứ tự trong ca.
 - `expected_change` (tùy chọn): tiền trả lại khách mà màn Thanh toán đang hiện. Máy chủ tính ra số khác (nợ của khách vừa đổi ở máy khác) thì không lưu, trả 409 `CHANGE_AMOUNT_DIFFERS` với `meta.change_amount` (số đúng), `meta.expected_change`, `meta.debt_payment_amount`, `meta.debt_before`. App gửi kèm mọi đơn, để người bán không trả lại khách số tiền máy chủ không ghi.
+- `note` (tùy chọn, 23/12/2026): ghi chú của đơn, tối đa 500 ký tự. Đơn trả về có `note` (cả ở `GET /sales`), `null` khi không ghi. Sửa đơn không đổi ghi chú.
 - `offline_at` (tùy chọn): giờ máy lúc bấm lưu khi đang mất mạng (xem mục "Bán và thu nợ khi mất mạng"). Đơn trả về có `offline_at`, `null` khi lưu lúc có mạng.
 
 Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANGE_AMOUNT_DIFFERS` (409), `LOT_NOT_FOUND`, `PACKAGING_INVALID`, `FACTOR_NOT_EDITABLE`, `FACTOR_INVALID`, `QUANTITY_INVALID`, `CUSTOMER_NOT_FOUND`, `CUSTOMER_INACTIVE`.
@@ -250,7 +251,7 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 |---|---|
 | `GET /receipts?tab=todo\|done` | Danh sách phiếu và `counts`. `app_state`: `needs_receive`, `needs_bao_price`, `done`, `cancelled`. |
 | `GET /receipts/{id}` | Chi tiết, có `revision`. `default_sale_price` của dòng là giá đầu mối nhập sẵn trên phiếu, không nhập thì `null` (máy chủ không lấy giá của lần nhập trước). |
-| `POST /receipts/{id}/receive` | `revision`, `lines: [{line_id, received_qty, default_sale_price?, note?}]`, đủ mọi dòng của phiếu. |
+| `POST /receipts/{id}/receive` | `revision`, `lines: [{line_id, received_qty, default_sale_price?, note?}]`, đủ mọi dòng của phiếu. `note` (tùy chọn, 23/12/2026): ghi chú của sạp cho cả phiếu. |
 | `POST /receipts/{id}/lines/{lineId}/media` | Gửi `file` dạng multipart. Mỗi dòng tối đa 30 ảnh (`MARKET_MAX_IMAGES_PER_LINE`) và một video: dòng đã đủ ảnh thì trả 409 `MEDIA_IMAGE_LIMIT` (`meta.max_images`), dòng đã có video thì trả 409 `MEDIA_VIDEO_LIMIT`; xóa tệp cũ rồi tải lại. Gửi quá 30 tệp một phút hay 300 tệp một giờ thì trả 429 `TOO_MANY_REQUESTS`. Ảnh tối đa 15 MB. Video mặc định tối đa 200 MB, chủ đầu mối đổi được ở trang Cài đặt của CRM; quá cỡ thì trả 422 `MEDIA_TOO_LARGE` kèm `meta.max_mb` là giới hạn đang áp dụng. |
 | `GET /receipt-media/{id}`, `DELETE /receipt-media/{id}` | Xem và xóa tệp. |
 | `GET /receipts/{id}/bao-prices` | Màn giá báo. Mỗi dòng có `stats` (đã bán, giá bán bình quân) và `bao_price_locked`. |
@@ -259,7 +260,8 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 - Hàng không về thì gửi `received_qty` bằng 0. Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu.
 - `default_sale_price` không bắt buộc: gửi thì thành giá bán mặc định của lô mới, không gửi thì giữ giá đầu mối nhập sẵn trên phiếu. Cả hai đều trống thì lô chưa có giá bán mặc định, lúc bán sạp nhập giá tay.
 - Ghi chú của đầu mối: phiếu trả `note` (ghi chú cho cả phiếu) và mỗi dòng trả `lines[].note` (ghi chú riêng cho sản phẩm đó), đều nhập lúc tạo phiếu trên CRM, không có thì `null`. App hiện cả hai trên màn kiểm hàng và màn xem lại phiếu.
-- `note` gửi lên ở `POST receive` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, app chỉ gửi ở dòng nhận thiếu (lý do thiếu). Lưu vào `stall_note` của dòng, tách khỏi `note` của đầu mối và không ghi đè lên nhau: chi tiết phiếu trả `lines[].stall_note`, CRM hiện cả hai ở cột Ghi chú, thông báo "Sạp nhận thiếu hàng" gửi đầu mối kèm các ghi chú này.
+- Ghi chú của sạp cho cả phiếu: `note` ở ngoài cùng của `POST receive` (tối đa 500 ký tự), lưu vào `receive_note`, tách khỏi `note` của đầu mối. Danh sách và chi tiết phiếu trả `receive_note`, `null` khi không ghi; đầu mối nhận thay trên CRM cũng ghi vào trường này. Sạp ghi thì thông báo nhận hàng gửi đầu mối kèm ghi chú này.
+- `lines[].note` gửi lên ở `POST receive` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, app chỉ gửi ở dòng nhận thiếu (lý do thiếu). Lưu vào `stall_note` của dòng, tách khỏi `note` của đầu mối và không ghi đè lên nhau: chi tiết phiếu trả `lines[].stall_note`, CRM hiện cả hai ở cột Ghi chú, thông báo "Sạp nhận thiếu hàng" gửi đầu mối kèm các ghi chú này.
 - Cập nhật xong tồn tăng ngay và sạp không sửa lại được. Có dòng thiếu thì phiếu ở trạng thái `short`, chờ đầu mối xác nhận.
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
 - Giá báo nhập được khi phiếu đã nhận (`short` hoặc `received`). Phiếu chưa nhận hoặc đã hoàn tất: 409 `RECEIPT_BAO_PRICE_CLOSED` (`meta.status`).
@@ -298,7 +300,7 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 | `DELETE /customers/{id}/image` | Bỏ ảnh khách, trả `data` là khách. |
 | `GET /customers/{id}/image` | Tệp ảnh khách, tải kèm token. Chưa có ảnh: 404 `CUSTOMER_IMAGE_NOT_FOUND`. |
 | `POST /customers/{id}/collections` | Thu nợ: `amount`, `note?`, `payment_method?` (`cash` mặc định, `transfer`), `offline_at?` (như ở `POST /sales`). Không thu quá nợ hiện tại. Lần thu trả về có `offline_at`. |
-| `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở; gửi `payment_method` thì đổi cả hình thức, không gửi thì giữ. |
+| `PUT /collections/{id}` | Sửa số tiền lần thu khi ca của nó còn mở; gửi `payment_method` thì đổi cả hình thức, không gửi thì giữ. `note` cũng vậy: không gửi thì giữ, gửi để trống thì bỏ ghi chú (23/12/2026). |
 | `POST /collections/{id}/reverse` | Đảo thu nợ: `reason` bắt buộc. Bút toán đảo ghi vào ca đang mở. |
 
 Hai cột "Đơn ghi nợ gần nhất" và "Lần thu gần nhất" của bảng khách (chỉ có trong `GET /customers`, khách chưa có thì `null`):
@@ -310,7 +312,13 @@ Mỗi khách có `image_url` (15/12/2026): đường dẫn `GET /customers/{id}/
 
 `last_collected_at` là giờ của lần thu nợ còn hiệu lực gần nhất: đảo lần thu đó thì lùi về lần thu trước, không còn lần nào thì `null`.
 
-Mỗi dòng sổ có `type`: `opening`, `sale` (Đơn ghi nợ), `collection` (Thu nợ), `collection_reversal` (Đảo thu nợ), `sale_return` (Trả hàng trừ nợ). Dòng thu nợ kèm `collection.can_edit` và `collection.can_reverse` để app hiện nút Sửa hoặc Đảo.
+Mỗi dòng sổ có `type`: `opening`, `sale` (Đơn ghi nợ), `collection` (Thu nợ), `collection_reversal` (Đảo thu nợ), `sale_return` (Trả hàng trừ nợ), `adjustment` (Điều chỉnh nợ, 23/12/2026). Dòng thu nợ kèm `collection.can_edit` và `collection.can_reverse` để app hiện nút Sửa hoặc Đảo.
+
+Thương lái ghi vào sổ nợ trên CRM (23/12/2026), app chỉ hiện:
+
+- `adjustment`: thương lái tăng (`amount` dương) hoặc giảm nợ (âm), lý do ở `note`, người ghi ở `user`. Không phải tiền thu, không thuộc ca nào.
+- `collection` có `by_wholesaler: true`: thương lái thu và giữ tiền. `shift_id` là `null`, không tính vào số thu của ca và tiền phải nộp; `can_edit`, `can_reverse` luôn `false`. Gọi `PUT /collections/{id}` hoặc `/reverse` cho lần thu này: 409 `COLLECTION_BY_WHOLESALER`. Mã dạng `TL-<mã vựa>-<ngày thu ddmmyy>-<số thứ tự 3 chữ số>`.
+- Thông báo cho người của vựa: `debt.collected`, `debt.adjusted`, `debt.collection_reversed` (thương lái đảo một lần thu), kèm `customer_id`.
 
 Mỗi lần thu nợ có `code` (16/12/2026), đánh số theo ca như mã đơn: `TN-<mã vựa>-<ngày của ca ddmmyy>-<số thứ tự 3 chữ số>`, ví dụ `TN-A1-111226-001`. Phần tiền dư lúc thanh toán đơn cũng là một lần thu nên cũng có mã. Lần thu ghi trước ngày này được đánh mã theo thứ tự ghi trong từng ca.
 

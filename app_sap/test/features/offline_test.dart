@@ -611,6 +611,13 @@ void main() {
         await tester.enterText(find.byType(TextField).first, typed);
         await _settle(tester);
       }
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const Key('order-note')),
+          matching: find.byType(TextField),
+        ),
+        'Giao trước 6 giờ',
+      );
       await tester.tap(find.text('Lưu đơn'));
       await _settle(tester);
       // Trả đủ thì nợ của khách không đổi, còn thiếu bao nhiêu thì nợ thêm bấy nhiêu.
@@ -642,6 +649,7 @@ void main() {
       await _settle(tester);
       expect(find.text('Cần xem lại (1)'), findsOneWidget);
       expect(find.text('Cà tím, lô nhận 05/12 chỉ còn 20 kg.'), findsOneWidget);
+      expect(find.text('Ghi chú: Giao trước 6 giờ'), findsOneWidget);
 
       final failedId = _ops.single.id;
       await tester.tap(find.text('Mở lại đơn'));
@@ -650,6 +658,7 @@ void main() {
       expect(restored.customer.id, 1);
       expect(restored.lines.single.lotId, 1);
       expect(restored.lines.single.quantity, 2);
+      expect(restored.note, 'Giao trước 6 giờ');
       // Bản cũ còn ở "Cần xem lại" tới khi đơn sửa xong được lưu: tắt app giữa chừng không mất đơn.
       expect(restored.replaces, failedId);
       expect(_ops.single.id, failedId);
@@ -668,6 +677,7 @@ void main() {
       final sent = FakeApi.bodies['POST /sales']! as Map;
       expect(sent['cash_given'], given);
       expect(sent['payment_method'], method);
+      expect(sent['note'], 'Giao trước 6 giờ');
       await unmountApp(tester);
     });
   }
@@ -680,10 +690,18 @@ void main() {
       final router = await pumpApp(tester, '/khach/1/thu-no');
       await _settle(tester);
 
+      // Hai ô cuối của màn: số tiền thu và ghi chú.
       final fields = find.byType(TextField);
       await tester.enterText(
-        fields.at(fields.evaluate().length - 1),
+        fields.at(fields.evaluate().length - 2),
         '1000000',
+      );
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const Key('collect-note')),
+          matching: find.byType(TextField),
+        ),
+        'Anh Tư trả giùm',
       );
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
@@ -698,6 +716,8 @@ void main() {
       expect(op.path, '/customers/1/collections');
       expect(op.body['amount'], 1000000);
       expect(op.body['offline_at'], isA<String>());
+      expect(op.body['note'], 'Anh Tư trả giùm');
+      expect(op.info['note'], 'Anh Tư trả giùm');
       expect(
         FakeApi.container.read(offlineViewProvider)!.customerDebt(1),
         3060000,

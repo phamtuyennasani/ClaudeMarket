@@ -47,6 +47,24 @@ class SaleTest extends MarketTestCase
         $this->assertSame(80, $options['kg']['max_quantity']);
     }
 
+    public function test_an_order_keeps_the_note_typed_when_it_was_created(): void
+    {
+        $id = $this->postJson('/api/v1/sales', [...$this->designOrder(), 'note' => '  Giao trước 6 giờ sáng  '])
+            ->assertCreated()
+            ->assertJsonPath('data.note', 'Giao trước 6 giờ sáng')
+            ->json('data.id');
+
+        $this->getJson('/api/v1/sales/'.$id)->assertOk()->assertJsonPath('data.note', 'Giao trước 6 giờ sáng');
+        $this->getJson('/api/v1/sales')->assertOk()->assertJsonPath('data.0.note', 'Giao trước 6 giờ sáng');
+
+        // App cũ không gửi ghi chú, hoặc để trống ô: đơn không có ghi chú.
+        $small = ['cash_given' => 95000, 'lines' => [['lot_id' => $this->lots['Su su']->id, 'quantity' => 1, 'unit_price' => 95000]]];
+        $this->postJson('/api/v1/sales', $small)->assertCreated()->assertJsonPath('data.note', null);
+        $this->postJson('/api/v1/sales', [...$small, 'note' => ''])->assertCreated()->assertJsonPath('data.note', null);
+        $this->postJson('/api/v1/sales', [...$small, 'note' => str_repeat('a', 501)])
+            ->assertStatus(422)->assertJsonValidationErrors('note');
+    }
+
     /** Hộp Chọn lô hiện nhà cung cấp hàng của từng lô dưới mã phiếu; bản chụp mất mạng cũng có. */
     public function test_lot_picker_shows_the_supplier_of_each_lot(): void
     {
