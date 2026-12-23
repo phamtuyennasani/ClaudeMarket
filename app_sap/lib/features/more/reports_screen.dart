@@ -22,6 +22,7 @@ import 'more_data.dart';
 import 'more_providers.dart';
 import 'widgets/more_widgets.dart';
 import 'widgets/report_filters.dart';
+import '../../widgets/supplier_text.dart';
 
 const _profitNote =
     'Lợi nhuận bằng doanh thu trừ giá cho lái của phần hàng đã bán.';
@@ -959,6 +960,7 @@ class _LotCardState extends State<_LotCard> {
           lot.productName,
           style: AppText.s(15, w: AppText.semibold, lh: 19.5),
         ),
+        SupplierText(lot.supplierName),
         Text(
           'Lô nhận ${dayMonth(lot.receivedAt)}',
           style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
@@ -1224,7 +1226,7 @@ class _ProductLots extends StatelessWidget {
             many
                 ? '${lot.productName}, lô ${dayMonth(lot.receivedAt)}'
                 : 'Lô nhận ${dayMonth(lot.receivedAt)}',
-            'đã bán ${_lotSold(lot)}',
+            [?lot.supplierName, 'đã bán ${_lotSold(lot)}'].join(', '),
             _lotProfit(lot, 21),
             'lợi nhuận',
           ),
@@ -1285,11 +1287,14 @@ List<SoldQty> _sumSold(Iterable<SoldQty> list) {
 /// "Lô Xà lách và Hành lá nhận 07/12 còn chờ giá cho lái, nên lợi nhuận hai sản phẩm này
 /// đang tạm tính theo giá cho lái đã có."
 String? _missingProductsNote(StallReport r) {
-  // Tên sản phẩm (theo thứ tự xuất hiện) và ngày nhận các lô chờ giá cho lái.
+  // Tên sản phẩm kèm nhà cung cấp (theo thứ tự xuất hiện) và ngày nhận các lô chờ giá cho lái.
   final dates = <String, Set<String>>{};
+  final products = <String>{};
   for (final lot in r.lots) {
     if (lot.missingBaoPrice) {
-      (dates[lot.productName] ??= {}).add(dayMonth(lot.receivedAt));
+      products.add(lot.productName);
+      final label = productLabel(lot.productName, lot.supplierName);
+      (dates[label] ??= {}).add(dayMonth(lot.receivedAt));
     }
   }
   if (dates.isEmpty) return null;
@@ -1305,7 +1310,7 @@ String? _missingProductsNote(StallReport r) {
       for (final e in dates.entries) '${e.key} nhận ${join(e.value.toList())}',
     ]);
   }
-  final n = dates.length;
+  final n = products.length;
   const words = ['', '', 'hai', 'ba', 'bốn', 'năm'];
   final which = n == 1
       ? 'sản phẩm này'
@@ -1434,7 +1439,9 @@ class _ProductTableState extends State<_ProductTable> {
           rows: [
             for (final p in shown)
               row(
-                name: cellText(p.name, w: AppText.semibold),
+                name: p.supplierNames.isEmpty
+                    ? cellText(p.name, w: AppText.semibold)
+                    : _NameNote(p.name, p.supplierNames.join(', ')),
                 sold: soldText(p.sold),
                 revenue: p.revenue,
                 share: p.revenueShare,
@@ -1557,6 +1564,7 @@ class _ProductRow extends StatelessWidget {
             name: p.name,
             url: p.imageUrl,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
@@ -1574,6 +1582,7 @@ class _ProductRow extends StatelessWidget {
                     ),
                   ],
                 ),
+                SupplierText.all(p.supplierNames, lh: 17),
                 Row(
                   children: [
                     Expanded(

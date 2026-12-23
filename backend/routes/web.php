@@ -62,6 +62,8 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
             Route::post('/receipts/{receipt}/cancel', [ReceiptController::class, 'cancel'])->name('receipts.cancel');
             Route::post('/receipts/{receipt}/receive', [ReceiptController::class, 'receive'])->name('receipts.receive');
             Route::post('/receipts/{receipt}/confirm-short', [ReceiptController::class, 'confirmShort'])->name('receipts.confirm-short');
+            Route::post('/receipts/{receipt}/over-receipt', [ReceiptController::class, 'overReceipt'])->name('receipts.over-receipt');
+            Route::post('/receipts/{receipt}/over-dismiss', [ReceiptController::class, 'dismissOver'])->name('receipts.over-dismiss');
             Route::put('/receipts/{receipt}/prices', [ReceiptController::class, 'prices'])->name('receipts.prices');
             Route::post('/receipts/{receipt}/complete', [ReceiptController::class, 'complete'])->name('receipts.complete');
             Route::delete('/receipts/{receipt}/lines/{line}', [ReceiptController::class, 'destroyLine'])->name('receipts.lines.destroy');

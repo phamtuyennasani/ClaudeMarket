@@ -115,8 +115,10 @@ void main() {
       await pumpApp(tester, '/ton-kho', routes: stockRoutes);
       await _settle(tester);
 
-      final supplier = find.text(text);
-      expect(supplier, findsOneWidget);
+      final supplier = find.byKey(ValueKey('lot-supplier-${lots[0]['id']}'));
+      expect(tester.widget<Text>(supplier).data, text);
+      // Dòng sản phẩm cũng ghi nhà cung cấp của các lô.
+      expect(find.text('Vườn rau Đà Lạt'), findsAtLeastNWidgets(1));
       final title = tester.getRect(find.text('Lô nhận 05/12'));
       expect(tester.getRect(supplier).left, title.left);
       expect(

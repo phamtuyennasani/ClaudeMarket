@@ -5,6 +5,7 @@ import '../../data/payment_method.dart';
 import '../../data/transfer_qr.dart';
 import '../../data/period.dart';
 import '../../data/shift_name.dart';
+import '../../widgets/supplier_text.dart';
 
 export '../../data/payment_method.dart';
 
@@ -65,6 +66,7 @@ class SaleLine {
     required this.lotReceivedAt,
     required this.lotRemainingQty,
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.packagingLabel,
     required this.unitName,
@@ -83,6 +85,7 @@ class SaleLine {
     lotReceivedAt: j.dateOrNull('lot_received_at'),
     lotRemainingQty: j.numberOrNull('lot_remaining_qty'),
     productName: j.str('product_name'),
+    supplierName: j.supplierName,
     imageUrl: j.strOrNull('image_url'),
     packagingLabel: j.strOrNull('packaging_label'),
     unitName: j.str('unit_name'),
@@ -103,6 +106,9 @@ class SaleLine {
   /// Tồn của lô theo đơn vị gốc (kg, bó).
   final double? lotRemainingQty;
   final String productName;
+
+  /// Nhà cung cấp hàng của lô, null khi lô không ghi.
+  final String? supplierName;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -346,11 +352,12 @@ class Sale {
 
   bool get isRetail => customer == null;
 
-  /// Đơn của ca đã chốt: chỉ xem, không sửa, không ghi trả hàng.
-  bool get readOnly => shift != null && !shift!.isOpen;
+  /// Đơn của ca đã chốt: không sửa được nữa, khách trả hàng thì vẫn ghi được ([returnable]).
+  bool get shiftClosed => shift != null && !shift!.isOpen;
 
-  /// Còn ghi trả hàng được: hàng chưa trả hết và ca của đơn còn mở.
-  bool get returnable => canReturn && !readOnly;
+  /// Còn ghi trả hàng được: hàng chưa trả hết. Đơn của ca đã chốt cũng được, máy chủ ghi lần trả
+  /// vào ca đang mở nên số của ca cũ không đổi.
+  bool get returnable => canReturn;
 
   /// Phần tiền khách đưa dư, đã trừ vào nợ cũ của khách sỉ.
   int get oldDebtPaid {
@@ -687,6 +694,7 @@ class PickProduct {
   const PickProduct({
     required this.id,
     required this.name,
+    this.supplierNames = const [],
     this.imageUrl,
     required this.remainingUnits,
     required this.unitName,
@@ -698,6 +706,7 @@ class PickProduct {
   factory PickProduct.fromJson(Json j) => PickProduct(
     id: j.integer('id'),
     name: j.str('name'),
+    supplierNames: j.supplierNames,
     imageUrl: j.strOrNull('image_url'),
     remainingUnits: j.numberOrNull('remaining_units') ?? 0,
     unitName: j.strOrNull('unit_name') ?? j.strOrNull('base_unit') ?? '',
@@ -708,6 +717,9 @@ class PickProduct {
 
   final int id;
   final String name;
+
+  /// Nhà cung cấp của các lô còn hàng, lô cũ trước.
+  final List<String> supplierNames;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -764,6 +776,7 @@ class PickLot {
   const PickLot({
     required this.id,
     required this.receivedAt,
+    this.supplierName,
     required this.isOldest,
     required this.options,
   });
@@ -771,12 +784,16 @@ class PickLot {
   factory PickLot.fromJson(Json j) => PickLot(
     id: j.integer('id'),
     receivedAt: j.dateOrNull('received_at'),
+    supplierName: j.supplierName,
     isOldest: j.flag('is_oldest'),
     options: j.listOf('sale_options', SaleOption.fromJson),
   );
 
   final int id;
   final DateTime? receivedAt;
+
+  /// Nhà cung cấp hàng của lô, null khi lô không ghi.
+  final String? supplierName;
   final bool isOldest;
   final List<SaleOption> options;
 }

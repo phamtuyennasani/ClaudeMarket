@@ -13,6 +13,7 @@ Các mã màn hình (A01, B02...) là mã trên canvas "Mẫu giao diện app s�
 - Tồn của lô giữ theo đơn vị gốc của sản phẩm (`base_unit`, thường là `kg`). Trường tên `*_qty` là đơn vị gốc, `*_units` là số quy cách của lô (thùng, bịch).
 - Danh sách có phân trang trả `meta` gồm `current_page`, `last_page`, `per_page`, `total`. Tham số: `page`, `per_page` (tối đa 100).
 - Ảnh sản phẩm: mọi dòng có sản phẩm mà app hiện ảnh đều kèm `image_url` (`null` khi đầu mối chưa tải ảnh): sản phẩm ở Bán hàng và Tồn kho, dòng đơn (`lines` của `GET /sales/{id}`), dòng phiếu nhập (`GET /receipts/{id}`), `lines` của `GET /shifts/current/count-sheet`, `profit_by_lot` và `by_product` của `GET /reports/summary`. Tải ảnh bằng `GET /products/{id}/image?v=` (xem mục Bán hàng).
+- Nhà cung cấp (23/12/2026): mọi chỗ có sản phẩm đều kèm tên nhà cung cấp. Theo lô hay theo dòng thì có `supplier_name` (`null` khi không ghi nhà cung cấp): lô ở Bán hàng, Tồn kho và `GET /lots/{id}`, dòng đơn, dòng phiếu nhập (kể cả `bao-prices` và bản chụp offline), `lines` của `count-sheet`, `profit_by_lot`. Theo sản phẩm (gộp nhiều lô) thì có mảng `supplier_names`: `GET /sell/products`, `GET /stock`, `products` của bản chụp offline (lô cũ trước), `by_product` và `product_options` của báo cáo (bán nhiều tiền nhất trước). Câu lỗi và thông báo có tên hàng ghi dạng "Cà tím (Vườn rau Đà Lạt)".
 
 ### Lỗi
 
@@ -257,11 +258,13 @@ Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FO
 | `GET /receipts/{id}/bao-prices` | Màn giá báo. Mỗi dòng có `stats` (đã bán, giá bán bình quân) và `bao_price_locked`. |
 | `PUT /receipts/{id}/bao-prices` | `lines: [{line_id, bao_price}]`. Gửi dòng nào lưu dòng đó. |
 
-- Hàng không về thì gửi `received_qty` bằng 0. Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu.
+- Hàng không về thì gửi `received_qty` bằng 0. Nhận nhiều hơn phiếu thì gửi đúng số đã đếm: `received_qty` của dòng và tồn chỉ tính tới số trên phiếu, phần dư nằm riêng ở `over_qty`.
+- Phần nhận dư (23/12/2026): dòng trả `over_qty` (0 là không dư, `null` khi chưa nhận) và `over_state`: `pending` chờ thương lái, `receipted` đã lập phiếu riêng, `dismissed` thương lái bỏ qua, `null` khi không dư. Phiếu trả `over_lines_count`. Phần dư không đổi `status`: phiếu vẫn là `received`, hoặc `short` khi có dòng khác thiếu.
+- Thương lái lập phiếu cho phần dư trên CRM thì sạp có thêm một phiếu đã ở trạng thái `received` (không qua `needs_receive`), mang ngày nhận của phiếu gốc, tồn tăng ngay, `app_state` là `needs_bao_price` vì sạp phải tự về giá. Ghi chú của phiếu là "Phần hàng nhận dư của phiếu ...".
 - `default_sale_price` không bắt buộc: gửi thì thành giá bán mặc định của lô mới, không gửi thì giữ giá đầu mối nhập sẵn trên phiếu. Cả hai đều trống thì lô chưa có giá bán mặc định, lúc bán sạp nhập giá tay.
 - Ghi chú của đầu mối: phiếu trả `note` (ghi chú cho cả phiếu) và mỗi dòng trả `lines[].note` (ghi chú riêng cho sản phẩm đó), đều nhập lúc tạo phiếu trên CRM, không có thì `null`. App hiện cả hai trên màn kiểm hàng và màn xem lại phiếu.
 - Ghi chú của sạp cho cả phiếu: `note` ở ngoài cùng của `POST receive` (tối đa 500 ký tự), lưu vào `receive_note`, tách khỏi `note` của đầu mối. Danh sách và chi tiết phiếu trả `receive_note`, `null` khi không ghi; đầu mối nhận thay trên CRM cũng ghi vào trường này. Sạp ghi thì thông báo nhận hàng gửi đầu mối kèm ghi chú này.
-- `lines[].note` gửi lên ở `POST receive` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, app chỉ gửi ở dòng nhận thiếu (lý do thiếu). Lưu vào `stall_note` của dòng, tách khỏi `note` của đầu mối và không ghi đè lên nhau: chi tiết phiếu trả `lines[].stall_note`, CRM hiện cả hai ở cột Ghi chú, thông báo "Sạp nhận thiếu hàng" gửi đầu mối kèm các ghi chú này.
+- `lines[].note` gửi lên ở `POST receive` (tối đa 500 ký tự) là ghi chú của sạp cho dòng, dòng nào cũng gửi được: thiếu, dư hay đủ (app bản cũ chỉ gửi ở dòng thiếu hoặc dư). Lưu vào `stall_note` của dòng, tách khỏi `note` của đầu mối và không ghi đè lên nhau: chi tiết phiếu trả `lines[].stall_note`, CRM hiện cả hai ở cột Ghi chú, thông báo nhận hàng gửi đầu mối kèm các ghi chú này, dòng thiếu và dư đứng trước.
 - Cập nhật xong tồn tăng ngay và sạp không sửa lại được. Có dòng thiếu thì phiếu ở trạng thái `short`, chờ đầu mối xác nhận.
 - Hạn giá báo (`bao_price_due_at`) là hết ngày thứ hai sau ngày nhận.
 - Giá báo nhập được khi phiếu đã nhận (`short` hoặc `received`). Phiếu chưa nhận hoặc đã hoàn tất: 409 `RECEIPT_BAO_PRICE_CLOSED` (`meta.status`).
@@ -373,8 +376,8 @@ Cách app dùng:
 | `GET /shifts/current` | Ca đang mở và `stats`: số đơn, doanh thu, tiền đã thu, thu nợ, ghi nợ mới, lợi nhuận. |
 | `GET /shifts` | Các ca đã chốt, mới nhất trước. |
 | `GET /shifts/current/count-sheet` | Bảng đếm: mọi lô còn hàng kèm `book_qty` (số trên sổ, đơn vị gốc). |
-| `PUT /shifts/current/expense-draft` | Lưu nháp khoản chi của ca đang mở (thêm ngày 14/12/2026): `expenses: [{kind, name?, amount, note?}]` như lệnh chốt, gửi đủ các khoản đang nhập, lần sau thay cả bản nháp. Trả `data` dạng `expense_draft`. |
-| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`, `expenses?: [{kind, name?, amount, note?}]`, `shift_id?` (ca app đang đếm, thêm ngày 15/12/2026). Trả `closed` và `current` (ca mới). |
+| `PUT /shifts/current/expense-draft` | Lưu nháp khoản chi của ca đang mở (thêm ngày 14/12/2026): `expenses: [{kind, name?, amount, note?}]` như lệnh chốt, gửi đủ các khoản đang nhập, lần sau thay cả bản nháp. `note?` là ghi chú chốt ca đang nhập (thêm ngày 23/12/2026), không gửi thì giữ ghi chú đã lưu. Trả `data` dạng `expense_draft`. |
+| `POST /shifts/current/close` | `lines: [{lot_id, book_qty, counted_qty, note?}]`, `expenses?: [{kind, name?, amount, note?}]`, `shift_id?` (ca app đang đếm, thêm ngày 15/12/2026), `note?` (ghi chú của sạp cho cả ca, tối đa 500 ký tự, thêm ngày 23/12/2026). Trả `closed` và `current` (ca mới). |
 
 Loại ca và giờ ca (thêm ngày 15/12/2026). Vựa bán 1 ca hoặc 2 ca mỗi ngày, thương lái đặt trên máy chủ theo từng vựa. Tên ca luôn gồm loại ca, không chỉ ngày: vựa 2 ca có hai ca cùng `work_date`. App ghép tên từ `work_date` và `slot` ở một chỗ (`app_sap/lib/data/shift_name.dart`), cùng chữ với `label`.
 
@@ -393,6 +396,7 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 | `due_amount` | Tiền phải nộp về đầu mối (tiền báo cáo): tiền đã thu của ca (tiền bán cộng thu nợ, trừ tiền trả lại khách) trừ `expenses_total`, chụp lúc chốt. Âm khi sạp chi nhiều hơn tiền thu. `null` khi ca còn mở. |
 | `expenses_total` | Tổng các khoản sạp chi trong ca, ghi lúc chốt. Ca đang mở là 0. |
 | `expenses` | Các khoản chi `[{id, kind, name, amount, note}]` theo thứ tự sạp nhập. Có ở `GET /shifts` và `closed` của lệnh chốt ca; chỗ khác là `null`. |
+| `close_note` | Ghi chú của sạp cho cả ca, gửi lúc chốt (thêm ngày 23/12/2026). `null` khi sạp không ghi hoặc ca còn mở. Đầu mối thấy ở CRM và trong thông báo `shift.closed`. |
 | `received_amount`, `confirm_diff` | Tiền đầu mối thực nhận và phần chênh so với `due_amount` (âm là thiếu). `null` khi chưa xác nhận. |
 | `confirm_note`, `confirmed_at` | Ghi chú của đầu mối (bắt buộc khi có chênh lệch) và thời điểm xác nhận. |
 
@@ -400,7 +404,7 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 
 `GET /shifts/current/count-sheet` có thêm `next_shift` (thêm ngày 15/12/2026): `{work_date, slot, label}` của ca sẽ tự mở nếu chốt lúc này, để app ghi ở hộp xác nhận chốt ca. Ca mở thật là `current` trong kết quả chốt.
 
-`GET /shifts/current/count-sheet` có thêm `expense_draft` (thêm ngày 14/12/2026): khoản chi đã lưu nháp của ca, `null` khi chưa lưu lần nào; dạng `{expenses: [{kind, name, amount, note}], total, saved_at, saved_by}` (`saved_by` là tên người lưu gần nhất). Nháp chưa phải khoản chi của ca: không vào `expenses_total` hay tiền phải nộp; báo cáo của sạp chỉ hiện tạm ở `spent` của ca đang mở. Nháp không bắt đủ: khoản cố định để 0 thì bỏ, khoản khác chỉ bỏ khi trống cả tên, số tiền và ghi chú. Lúc chốt, app vẫn gửi đủ `expenses` trong lệnh chốt; chốt xong máy chủ bỏ nháp.
+`GET /shifts/current/count-sheet` có thêm `expense_draft` (thêm ngày 14/12/2026): khoản chi đã lưu nháp của ca, `null` khi chưa lưu lần nào; dạng `{expenses: [{kind, name, amount, note}], total, note, saved_at, saved_by}` (`note` là ghi chú chốt ca lưu cùng nháp, `saved_by` là tên người lưu gần nhất). Nháp chưa phải khoản chi của ca: không vào `expenses_total` hay tiền phải nộp; báo cáo của sạp chỉ hiện tạm ở `spent` của ca đang mở. Nháp không bắt đủ: khoản cố định để 0 thì bỏ, khoản khác chỉ bỏ khi trống cả tên, số tiền và ghi chú. Lúc chốt, app vẫn gửi đủ `expenses` và `note` trong lệnh chốt (gửi `note` rỗng là bỏ ghi chú; không gửi `note`, như app bản cũ, thì giữ ghi chú đã lưu nháp); chốt xong máy chủ bỏ nháp.
 
 - Mỗi ca chốt một lần, từ `due_at`. Ca cả ngày của ngày D chốt được từ ngày D+1. Chốt sớm hơn thì 409 `SHIFT_NOT_DUE` (`meta.work_date`, `meta.due_at`).
 - Có gửi `shift_id` mà ca đó không còn là ca đang mở (máy khác vừa chốt) thì 409 `SHIFT_ALREADY_CLOSED` (`meta.current_shift_id`). App nên luôn gửi: ca vừa mở có khi đã tới hạn chốt, thiếu `shift_id` thì máy thứ hai chốt nhầm ca đó.
@@ -523,7 +527,7 @@ Mỗi dòng của `profit_by_lot`:
 
 Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`.
 
-Thông báo có `kind` (ví dụ `receipt.sent`, `receipt.bao_price_changed`, `announcement`) và `data` để mở đúng chứng từ (ví dụ `receipt_id`).
+Thông báo có `kind` (ví dụ `receipt.new`, `receipt.over_created`, `receipt.bao_price_changed`, `announcement`) và `data` để mở đúng chứng từ (ví dụ `receipt_id`).
 
 ## Chạy thử ở máy phát triển
 

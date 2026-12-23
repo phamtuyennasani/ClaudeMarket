@@ -243,7 +243,7 @@ final class AssistantInsights
                     $pending = $outstanding->where('missing_cost', 0);
                     $paid = $group->whereNotNull('payment_id')->filter(fn ($p) => $p->paid_on >= $from->toDateString() && $p->paid_on <= $to->toDateString());
                     $purchased = $group->where('missing_cost', 0)->filter(fn ($p) => $p->received_at >= $start->toDateTimeString() && $p->received_at < $end->toDateTimeString());
-                    $rows[] = [$suppliers->get($id), 'Nhận trong kỳ '.$money($purchased->sum('amount')).' · trả trong kỳ '.$money($paid->sum('paid_amount')).' · còn nợ mọi kỳ '.$money($pending->sum('amount')).' · '.($outstanding->count() - $pending->count()).' khoản chờ giá vốn'];
+                    $rows[] = [$suppliers->get($id), 'Nhận trong kỳ '.$money($purchased->sum('amount')).' · trả trong kỳ '.$money($paid->sum('paid_amount')).($paid->sum('discount_amount') > 0 ? ', được bớt '.$money($paid->sum('discount_amount')) : '').' · còn nợ mọi kỳ '.$money($pending->sum('amount')).' · '.($outstanding->count() - $pending->count()).' khoản chờ giá vốn'];
                 }
                 break;
             case 'announcements':

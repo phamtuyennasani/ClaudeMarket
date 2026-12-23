@@ -7,6 +7,7 @@ use App\Enums\UserRole;
 use App\Models\Lot;
 use App\Models\Receipt;
 use App\Models\Stall;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Support\MarketSettings;
 use Illuminate\Http\UploadedFile;
@@ -103,6 +104,12 @@ class ReceiptTest extends MarketTestCase
             ->assertJsonPath('data.short_lines_count', 1)
             ->assertJsonPath('data.bao_missing_count', 3)
             ->assertJsonPath('data.lines.0.received_qty', 50)
+            // Su su về 55 trên phiếu 50: kho tính 50, 5 bịch dư chờ thương lái lập phiếu.
+            ->assertJsonPath('data.lines.0.over_qty', 5)
+            ->assertJsonPath('data.lines.0.over_state', 'pending')
+            ->assertJsonPath('data.over_lines_count', 1)
+            ->assertJsonPath('data.lines.1.over_qty', 0)
+            ->assertJsonPath('data.lines.1.over_state', null)
             ->assertJsonPath('data.lines.2.short_qty', 20)
             // Nhận 13:42 ngày 08/12 thì hạn giá cho lái là hết ngày 10/12.
             ->assertJsonPath('data.bao_price_due_at', '2026-12-10T23:59:59+07:00');
@@ -142,6 +149,48 @@ class ReceiptTest extends MarketTestCase
 
         $this->assertSame(
             'PN-081226-03, Sạp A1: thiếu 1 trên 3 dòng, chờ xác nhận. Ghi chú của vựa: Cà tím: Xe giao thiếu 2 thùng, tài xế đã ký.',
+            $admin->notifications()->firstOrFail()->data['body'],
+        );
+    }
+
+    public function test_full_lines_can_carry_a_note_too(): void
+    {
+        $admin = User::factory()->create();
+        $admin->forceFill(['role' => UserRole::Admin])->save();
+
+        $lines = $this->lines(['Su su' => [50, 95000], 'Cà tím' => [28, 340000], 'Bắp cải' => [400, 12000]]);
+        $lines[0]['note'] = 'Hàng hơi non';
+        $lines[1]['note'] = 'Thiếu 2 thùng';
+
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', ['lines' => $lines])
+            ->assertOk()
+            ->assertJsonPath('data.lines.0.received_qty', 50)
+            ->assertJsonPath('data.lines.0.stall_note', 'Hàng hơi non')
+            ->assertJsonPath('data.lines.2.stall_note', null);
+
+        // Dòng thiếu đứng trước dòng đủ.
+        $this->assertStringEndsWith(
+            'Ghi chú của vựa: Cà tím: Thiếu 2 thùng; Su su: Hàng hơi non.',
+            $admin->notifications()->firstOrFail()->data['body'],
+        );
+    }
+
+    public function test_note_on_a_receipt_received_in_full_reaches_the_wholesaler(): void
+    {
+        $admin = User::factory()->create();
+        $admin->forceFill(['role' => UserRole::Admin])->save();
+        $supplier = Supplier::create(['code' => 'NCC-001', 'name' => 'Vườn rau Đà Lạt']);
+        $this->receipt->lines()->where('product_id', $this->products['Su su']->id)->update(['supplier_id' => $supplier->id]);
+
+        $lines = $this->lines(['Su su' => [50, 95000], 'Cà tím' => [30, 340000], 'Bắp cải' => [400, 12000]]);
+        $lines[0]['note'] = 'Hàng hơi non';
+
+        $this->postJson('/api/v1/receipts/'.$this->receipt->id.'/receive', ['lines' => $lines])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'received');
+
+        $this->assertSame(
+            'PN-081226-03, Sạp A1: nhận đủ 3 dòng. Ghi chú của vựa: Su su (Vườn rau Đà Lạt): Hàng hơi non.',
             $admin->notifications()->firstOrFail()->data['body'],
         );
     }

@@ -167,7 +167,7 @@ class ReturnService
 
             if ($qty > $left) {
                 throw DomainException::invalid(
-                    sprintf('%s: chỉ còn trả được %s %s.', $line->product->name, Qty::num($left), $line->unit_name),
+                    sprintf('%s: chỉ còn trả được %s %s.', $line->lot?->productLabel() ?? $line->product->name, Qty::num($left), $line->unit_name),
                     'RETURN_EXCEEDS_SOLD',
                     ['sale_line_id' => $line->id, 'max_quantity' => Qty::num($left)],
                 );

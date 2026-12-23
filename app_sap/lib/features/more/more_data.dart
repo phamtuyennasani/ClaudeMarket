@@ -27,7 +27,9 @@ String dayTime(DateTime at) {
 /// Cách hiện và mở một thông báo theo `kind` và `data`.
 extension NoticeView on AppNotice {
   AppIcons get icon => switch (kind) {
-    'receipt.new' => AppIcons.truck,
+    // Thương lái lập phiếu cho phần hàng nhận dư: hàng đã vào kho, vựa về giá.
+    'receipt.new' || 'receipt.over_created' => AppIcons.truck,
+    'receipt.over_dismissed' => AppIcons.alert,
     'receipt.bao_price_changed' => AppIcons.edit,
     'receipt.bao_price_reminder' => AppIcons.alert,
     'lot.default_price_changed' => AppIcons.tag,
@@ -46,6 +48,7 @@ extension NoticeView on AppNotice {
   TagTone get tone => switch (kind) {
     'receipt.bao_price_changed' ||
     'receipt.bao_price_reminder' ||
+    'receipt.over_dismissed' ||
     'lot.default_price_changed' => TagTone.orange,
     // Thương lái nhận đủ thì xanh lá, nhận thiếu hoặc thừa thì cam để vựa chú ý.
     'shift.confirmed' => _confirmDiff == 0 ? TagTone.success : TagTone.orange,
@@ -68,7 +71,9 @@ extension NoticeView on AppNotice {
     final sale = data.integerOrNull('sale_id');
     final customer = data.integerOrNull('customer_id');
     switch (kind) {
-      case 'receipt.bao_price_changed' || 'receipt.bao_price_reminder'
+      case 'receipt.bao_price_changed' ||
+              'receipt.bao_price_reminder' ||
+              'receipt.over_created'
           when receipt != null:
         return '/nhan-hang/$receipt/gia-bao';
       case 'lot.default_price_changed' when lot != null:

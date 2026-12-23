@@ -184,6 +184,7 @@ final class AssistantForm extends AssistantFields
                     }
                 }
                 $this->info[] = 'Chỉ ghi nhận khoản đã thanh toán đủ trong sổ công nợ. Không chuyển tiền từ ngân hàng.';
+                $this->info[] = 'Nhà cung cấp có bớt tiền thì đánh dấu ở trang Công nợ nhà cung cấp để sửa số thực trả.';
                 $this->add('suppliers', 'Khoản đã thanh toán', [], 'multi', true, $items);
                 $this->add('paid_on', 'Ngày trả', MarketTime::today()->toDateString(), 'date', true);
                 $this->add('payment_method', 'Hình thức', null, 'select', true, ['cash' => 'Tiền mặt', 'transfer' => 'Chuyển khoản']);
@@ -338,6 +339,10 @@ final class AssistantForm extends AssistantFields
 
     private function shift(Shift $shift): void
     {
+        // Ca đã chốt: ghi chú vựa gửi lúc chốt. Ca đang mở: ghi chú vựa đã lưu nháp, chốt thay thì giữ nguyên.
+        if ($shift->close_note !== null) {
+            $this->info[] = 'Ghi chú của vựa: '.$shift->close_note;
+        }
         if ($this->tool === 'shift_confirm') {
             $this->info[] = 'Tiền phải nộp '.number_format($shift->dueAmount(), 0, ',', '.').' đ. Ghi chú nếu số thực nhận khác số này.';
             $this->add('received_amount', 'Thực nhận (đ)', null, 'money', true);

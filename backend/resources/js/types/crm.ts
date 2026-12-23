@@ -168,6 +168,8 @@ export type ShiftRow = {
     expenses_total: number;
     /** Các khoản chi của ca; chỉ có ở trang chi tiết ca. */
     expenses: ShiftExpense[] | null;
+    /** Ghi chú của vựa cho cả ca, gửi lúc chốt trên app; ca đang mở là null. */
+    close_note: string | null;
     received_amount: number | null;
     /** Thực nhận trừ phải nộp; âm là thiếu. */
     confirm_diff: number | null;

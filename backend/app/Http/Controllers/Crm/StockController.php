@@ -177,7 +177,7 @@ class StockController extends CrmController
             Activity::log($model->stall_id, $user, 'lot.default_price_changed', $model, ['before' => $before, 'after' => $price],
                 ($model->code ?? 'Lô '.$model->id).', '.$name, self::money($before), self::money($price));
             Notifier::stall($model->stall_id, 'lot.default_price_changed', 'Thương lái đổi giá bán mặc định',
-                sprintf('%s%s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $name,
+                sprintf('%s%s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $model->productLabel(),
                     $model->receipt === null ? '' : ', '.$model->receipt->code, self::money($before), self::money($price)),
                 ['lot_id' => $model->id, 'receipt_id' => $model->receipt_id]);
 

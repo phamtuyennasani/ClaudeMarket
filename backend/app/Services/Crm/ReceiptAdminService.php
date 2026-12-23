@@ -15,9 +15,11 @@ use App\Models\User;
 use App\Services\Activity;
 use App\Services\Notifier;
 use App\Services\ReceiptService;
+use App\Services\ShiftService;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -27,7 +29,10 @@ use Illuminate\Validation\ValidationException;
  */
 class ReceiptAdminService
 {
-    public function __construct(private readonly ReceiptService $receipts) {}
+    public function __construct(
+        private readonly ReceiptService $receipts,
+        private readonly ShiftService $shifts,
+    ) {}
 
     /**
      * Tạo mới hoặc sửa toàn bộ phiếu khi còn nháp hoặc đang chờ vựa nhận. $send bật thì gửi luôn cho vựa.
@@ -313,6 +318,134 @@ class ReceiptAdminService
         });
     }
 
+    /**
+     * Lập phiếu mới cho phần hàng vựa nhận dư so với phiếu gốc.
+     *
+     * Hàng đã nằm ở vựa từ lúc nhận phiếu gốc nên phiếu mới không qua bước chờ nhận: mang ngày phiếu và ngày nhận
+     * của phiếu gốc, vào kho ngay trong ca đang mở. Giá cho lái để trống cho vựa tự về, giá vốn thương lái nhập sau.
+     *
+     * @param  array<int, int>  $lineIds  Các dòng nhận dư đưa vào phiếu mới.
+     */
+    public function createOverReceipt(User $actor, Receipt $receipt, array $lineIds): Receipt
+    {
+        CrmAccess::assertStall($actor, $receipt->stall_id);
+
+        return DB::transaction(function () use ($actor, $receipt, $lineIds) {
+            // Khóa ca trước rồi mới khóa phiếu, cùng thứ tự với lúc vựa nhận hàng.
+            $shift = $this->shifts->current($receipt->stall, lock: true);
+            $parent = $this->lock($actor, $receipt);
+            $over = $this->pendingOver($parent, $lineIds);
+            $lots = Lot::query()->where('receipt_id', $parent->id)->get()->keyBy('receipt_line_id');
+            $now = now();
+
+            $child = Receipt::create([
+                'code' => self::nextCode(CarbonImmutable::instance($parent->receipt_date)),
+                'stall_id' => $parent->stall_id,
+                'parent_id' => $parent->id,
+                'status' => ReceiptStatus::Received,
+                'receipt_date' => $parent->receipt_date->toDateString(),
+                'note' => 'Phần hàng nhận dư của phiếu '.$parent->code,
+                'created_by' => $actor->id,
+                'sent_at' => $now,
+                'received_at' => $parent->received_at,
+                'received_by' => $parent->received_by,
+                'received_on_behalf' => $parent->received_on_behalf,
+                // Vựa vừa mới có phiếu để về giá nên hạn tính từ hôm nay, không tính từ ngày nhận của phiếu gốc.
+                'bao_price_due_at' => ReceiptService::baoDueAt($now),
+            ]);
+
+            foreach ($over->values() as $i => $line) {
+                $copy = ReceiptLine::create([
+                    'receipt_id' => $child->id,
+                    'product_id' => $line->product_id,
+                    'supplier_id' => $line->supplier_id,
+                    'packaging_id' => $line->packaging_id,
+                    'packaging_label' => $line->packaging_label,
+                    'unit_name' => $line->unit_name,
+                    'unit_base_qty' => $line->unit_base_qty,
+                    'expected_qty' => $line->over_qty,
+                    'received_qty' => $line->over_qty,
+                    // Giá bán mặc định đang áp dụng ở lô gốc, vựa có thể đã đổi sau khi nhận.
+                    'default_sale_price' => $lots->get($line->id)->default_sale_price ?? $line->default_sale_price,
+                    'sort_order' => $i,
+                ]);
+                $copy->setRelation('product', $line->product);
+                $this->receipts->stockIn($child, $copy, $shift, $actor, $parent->received_at ?? $now);
+
+                $line->forceFill([
+                    'over_resolved_at' => $now,
+                    'over_resolved_by' => $actor->id,
+                    'over_receipt_id' => $child->id,
+                ])->save();
+
+                $this->history($parent, $actor, 'receipt.over_receipt_created', 'qty',
+                    'Lập phiếu '.$child->code.' cho phần nhận dư của '.$line->product->name,
+                    'Dư '.self::num($line->over_qty).' '.$line->unit_name, $child->code, $line->product->name);
+            }
+
+            $text = $over->map(ReceiptService::overText(...))->implode(', ');
+            $this->history($child, $actor, 'receipt.created', 'status',
+                'Lập phiếu từ phần nhận dư của '.$parent->code.', hàng vào kho ngay: '.$text, null, 'Đã nhận hàng');
+            Notifier::stall($child->stall_id, 'receipt.over_created', 'Có phiếu cho phần hàng nhận dư',
+                sprintf('%s, phần dư của %s: %s. Hàng đã vào kho, vựa về giá cho lái cho phiếu này.', $child->code, $parent->code, $text),
+                ['receipt_id' => $child->id]);
+
+            return $child;
+        });
+    }
+
+    /**
+     * Bỏ qua phần nhận dư: vựa gõ nhầm số hoặc đã trả lại hàng dư. Kho không đổi, vựa nhận thông báo kèm lý do.
+     *
+     * @param  array<int, int>  $lineIds
+     */
+    public function dismissOver(User $actor, Receipt $receipt, array $lineIds, string $reason): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt, $lineIds, $reason) {
+            $receipt = $this->lock($actor, $receipt);
+            $over = $this->pendingOver($receipt, $lineIds);
+
+            foreach ($over as $line) {
+                $line->forceFill(['over_resolved_at' => now(), 'over_resolved_by' => $actor->id])->save();
+                $this->history($receipt, $actor, 'receipt.over_dismissed', 'qty',
+                    'Bỏ qua phần nhận dư của '.$line->product->name.': '.$reason,
+                    'Dư '.self::num($line->over_qty).' '.$line->unit_name, 'Không nhập kho', $line->product->name);
+            }
+
+            Notifier::stall($receipt->stall_id, 'receipt.over_dismissed', 'Phần hàng nhận dư không nhập kho',
+                sprintf('%s: %s. Lý do: %s', $receipt->code, $over->map(ReceiptService::overText(...))->implode(', '), $reason),
+                ['receipt_id' => $receipt->id]);
+
+            return $receipt;
+        });
+    }
+
+    /**
+     * Các dòng nhận dư chưa xử lý trong số các dòng được chọn; có dòng không hợp lệ thì từ chối cả lượt.
+     *
+     * @param  array<int, int>  $lineIds
+     * @return Collection<int, ReceiptLine>
+     */
+    private function pendingOver(Receipt $receipt, array $lineIds): Collection
+    {
+        if (! $receipt->status->isPricing()) {
+            throw DomainException::conflict('Chỉ xử lý phần nhận dư khi phiếu đã nhận và chưa hoàn tất.', 'RECEIPT_NOT_PRICING');
+        }
+
+        $ids = array_values(array_unique(array_map(intval(...), $lineIds)));
+        $lines = $receipt->lines()->with('product')->whereIn('id', $ids)->get()
+            ->filter(fn (ReceiptLine $l): bool => $l->isOverPending());
+
+        if ($ids === [] || $lines->count() !== count($ids)) {
+            throw DomainException::conflict(
+                'Có dòng không nhận dư hoặc phần dư đã xử lý rồi. Tải lại trang để xem số mới.',
+                'RECEIPT_OVER_RESOLVED',
+            );
+        }
+
+        return $lines;
+    }
+
     /** Xóa một dòng không về hàng (thực nhận bằng 0) để dòng đó không chặn việc hoàn tất. */
     public function deleteLine(User $actor, Receipt $receipt, int $lineId): void
     {
@@ -363,7 +496,7 @@ class ReceiptAdminService
                 );
             }
 
-            $lots = Lot::query()->where('receipt_id', $receipt->id)->lockForUpdate()->with(['product', 'line'])->get()->keyBy('receipt_line_id');
+            $lots = Lot::query()->where('receipt_id', $receipt->id)->lockForUpdate()->with(['product', 'supplier', 'line'])->get()->keyBy('receipt_line_id');
             $stallSetters = User::query()->whereIn('id', $lots->pluck('bao_price_set_by')->filter())->get()->keyBy('id');
             // Các lô mà vựa đã từng tự về giá cho lái; chỉ tra khi có dòng đổi giá cho lái.
             $pricedByStall = null;
@@ -386,7 +519,7 @@ class ReceiptAdminService
                         $this->history($receipt, $actor, 'receipt.default_price_changed', 'default', 'Đổi giá bán mặc định '.$name.' thay vựa',
                             self::money($lot->default_sale_price), self::money($price), $name);
                         Notifier::stall($receipt->stall_id, 'lot.default_price_changed', 'Thương lái đổi giá bán mặc định',
-                            sprintf('%s, %s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $name, $receipt->code, self::money($lot->default_sale_price), self::money($price)),
+                            sprintf('%s, %s: %s thành %s. Giá mới áp dụng cho các đơn tạo sau.', $lot->productLabel(), $receipt->code, self::money($lot->default_sale_price), self::money($price)),
                             ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
                         $lot->default_sale_price = $price;
                     }
@@ -407,7 +540,7 @@ class ReceiptAdminService
                             self::money($lot->bao_price), self::money($price), $name);
                         if ($byStall) {
                             Notifier::stall($receipt->stall_id, 'receipt.bao_price_changed', 'Thương lái sửa giá cho lái',
-                                sprintf('%s, %s: %s thành %s.', $name, $receipt->code, self::money($lot->bao_price), self::money($price)),
+                                sprintf('%s, %s: %s thành %s.', $lot->productLabel(), $receipt->code, self::money($lot->bao_price), self::money($price)),
                                 ['receipt_id' => $receipt->id, 'lot_id' => $lot->id]);
                         }
                         $lot->forceFill(['bao_price' => $price, 'bao_price_set_at' => now(), 'bao_price_set_by' => $actor->id]);
@@ -469,6 +602,14 @@ class ReceiptAdminService
                 throw DomainException::invalid(
                     'Còn dòng không về hàng: '.$empty->map(fn (ReceiptLine $l): string => $l->product->name)->implode(', ').'. Xóa các dòng này khỏi phiếu rồi hoàn tất.',
                     'RECEIPT_HAS_EMPTY_LINES',
+                );
+            }
+
+            $over = $lines->filter(fn (ReceiptLine $l): bool => $l->isOverPending());
+            if ($over->isNotEmpty()) {
+                throw DomainException::invalid(
+                    'Còn phần nhận dư chưa xử lý: '.$over->map(ReceiptService::overText(...))->implode(', ').'. Lập phiếu cho phần dư hoặc bỏ qua rồi hoàn tất.',
+                    'RECEIPT_OVER_UNRESOLVED',
                 );
             }
 

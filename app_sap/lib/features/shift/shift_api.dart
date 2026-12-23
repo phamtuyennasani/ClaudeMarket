@@ -2,6 +2,7 @@ import '../../api/api_client.dart';
 import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/shift_name.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Loại khoản vựa chi trong ca. Ba khoản cố định ([fixed]) vựa chỉ nhập số tiền;
 /// khoản khác ([other]) vựa tự đặt tên.
@@ -48,14 +49,15 @@ class ShiftExpense {
   final String? note;
 }
 
-/// Khoản chi đã lưu nháp trên máy chủ cho ca đang mở (`expense_draft`): bấm "Lưu nháp" ở màn
-/// chốt ca, máy nào mở màn chốt ca của ca đó cũng điền sẵn. Chưa phải khoản chi của ca.
+/// Khoản chi và ghi chú đã lưu nháp trên máy chủ cho ca đang mở (`expense_draft`): bấm "Lưu nháp"
+/// ở màn chốt ca, máy nào mở màn chốt ca của ca đó cũng điền sẵn. Chưa phải khoản chi của ca.
 class ExpenseDraft {
   const ExpenseDraft({
     required this.expenses,
     required this.total,
     required this.savedAt,
     required this.savedAtRaw,
+    this.note,
     this.savedBy,
   });
 
@@ -64,6 +66,7 @@ class ExpenseDraft {
     total: j.integerOrNull('total') ?? 0,
     savedAt: j.dateOrNull('saved_at'),
     savedAtRaw: j.strOrNull('saved_at'),
+    note: j.strOrNull('note'),
     savedBy: j.strOrNull('saved_by'),
   );
 
@@ -74,6 +77,9 @@ class ExpenseDraft {
 
   /// `saved_at` nguyên văn của máy chủ: nháp trên máy ghi lại để biết đã có ai lưu bản mới hơn.
   final String? savedAtRaw;
+
+  /// Ghi chú chốt ca lưu cùng bản nháp.
+  final String? note;
 
   /// Tên người lưu gần nhất.
   final String? savedBy;
@@ -96,6 +102,7 @@ class ShiftInfo {
     this.shrinkByUnit,
     this.expensesTotal = 0,
     this.expenses,
+    this.closeNote,
     this.confirmStatus,
     this.dueAmount,
     this.receivedAmount,
@@ -124,6 +131,7 @@ class ShiftInfo {
     expenses: j['expenses'] == null
         ? null
         : j.listOf('expenses', ShiftExpense.fromJson),
+    closeNote: j.strOrNull('close_note'),
     confirmStatus: j.strOrNull('confirm_status'),
     dueAmount: j.integerOrNull('due_amount'),
     receivedAmount: j.integerOrNull('received_amount'),
@@ -160,6 +168,9 @@ class ShiftInfo {
 
   /// Các khoản chi của ca đã chốt, theo thứ tự vựa nhập. `null` khi máy chủ không trả.
   final List<ShiftExpense>? expenses;
+
+  /// Ghi chú của vựa cho cả ca, gửi lúc chốt. `null` khi không ghi, ca đang mở hoặc máy chủ cũ.
+  final String? closeNote;
 
   /// Thương lái xác nhận ca: `pending` khi ca đã chốt và chờ thương lái nhận tiền,
   /// `confirmed` khi đã xác nhận. `null` với ca đang mở hoặc máy chủ cũ.
@@ -306,6 +317,7 @@ class CountSheetLine {
   const CountSheetLine({
     required this.lotId,
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.baseUnit,
     required this.receivedAt,
@@ -315,6 +327,7 @@ class CountSheetLine {
   factory CountSheetLine.fromJson(Json j) => CountSheetLine(
     lotId: j.integer('lot_id'),
     productName: j.str('product_name'),
+    supplierName: j.supplierName,
     imageUrl: j.strOrNull('image_url'),
     baseUnit: j.strOrNull('base_unit') ?? 'kg',
     receivedAt: j.date('received_at'),
@@ -323,6 +336,9 @@ class CountSheetLine {
 
   final int lotId;
   final String productName;
+
+  /// Nhà cung cấp hàng của lô, null khi lô không ghi.
+  final String? supplierName;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -495,18 +511,24 @@ Future<CountSheet> fetchCountSheet() async {
 }
 
 /// `PUT /shifts/current/expense-draft`: lưu nháp các khoản chi đang nhập (cùng dạng `expenses` của
-/// lệnh chốt, khoản khác còn thiếu tên hay số tiền vẫn gửi), thay cả bản nháp trước.
-Future<ExpenseDraft> saveExpenseDraft(List<ExpenseLine> expenses) async {
+/// lệnh chốt, khoản khác còn thiếu tên hay số tiền vẫn gửi) và ghi chú chốt ca [note], thay cả
+/// bản nháp trước.
+Future<ExpenseDraft> saveExpenseDraft(
+  List<ExpenseLine> expenses, {
+  String note = '',
+}) async {
   final res = await ApiClient.instance.put(
     ApiPaths.expenseDraft,
     body: {
       'expenses': [for (final e in expenses) e.toJson()],
+      'note': note.trim(),
     },
   );
   return ExpenseDraft.fromJson(res.obj('data'));
 }
 
-/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm và các khoản vựa chi trong ca.
+/// `POST /shifts/current/close`. Gửi đủ mọi lô của bảng đếm, các khoản vựa chi trong ca và ghi chú
+/// [note] của vựa cho cả ca (để trống là không ghi).
 ///
 /// [shiftId] là ca đang đếm: ca đó đã chốt ở máy khác thì 409 `SHIFT_ALREADY_CLOSED`, không
 /// chốt nhầm ca vừa mở.
@@ -517,6 +539,7 @@ Future<CloseShiftResult> closeShift(
   List<CountedLine> lines, {
   required int shiftId,
   List<ExpenseLine> expenses = const [],
+  String note = '',
   required String idempotencyKey,
 }) async {
   final res = await ApiClient.instance.post(
@@ -525,6 +548,7 @@ Future<CloseShiftResult> closeShift(
       'shift_id': shiftId,
       'lines': [for (final l in lines) l.toJson()],
       'expenses': [for (final e in expenses) e.toJson()],
+      'note': note.trim(),
     },
     idempotencyKey: idempotencyKey,
   );

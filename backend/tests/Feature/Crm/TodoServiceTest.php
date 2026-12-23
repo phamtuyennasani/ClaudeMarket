@@ -20,7 +20,8 @@ class TodoServiceTest extends CrmTestCase
     }
 
     /**
-     * Mỗi nhóm một phiếu: quá hạn giá cho lái (A1, nhận 05/12), chờ nhận (A1), nhận thiếu (A1), thiếu giá vốn (A2).
+     * Mỗi nhóm một phiếu: quá hạn giá cho lái (A1, nhận 05/12), chờ nhận (A1), nhận thiếu (A1), nhận dư mà đã đủ giá (A1),
+     * thiếu giá vốn (A2).
      *
      * @return array<string, Receipt>
      */
@@ -41,6 +42,7 @@ class TodoServiceTest extends CrmTestCase
                 ['Cà tím', 'Thùng 20 kg', 10, 'Đà Lạt', 340000],
                 ['Bắp cải', 'Ký', 100, 'Đà Lạt', 12000],
             ], ['Cà tím' => 8]),
+            'over' => $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 4, 'Đà Lạt', 95000, 80000, 60000]], ['Su su' => 6]),
             'missing_cost' => $this->receivedReceipt($this->stallB, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000]]),
         ];
     }
@@ -50,7 +52,7 @@ class TodoServiceTest extends CrmTestCase
         $receipts = $this->oneReceiptPerGroup();
 
         $this->assertSame(
-            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
+            ['waiting' => 1, 'short' => 1, 'over' => 1, 'bao_overdue' => 1, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($this->admin),
         );
 
@@ -130,7 +132,7 @@ class TodoServiceTest extends CrmTestCase
 
         $counts = $this->todos->counts($warehouse);
 
-        $this->assertSame(['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0], $counts);
+        $this->assertSame(['waiting' => 1, 'short' => 1, 'over' => 1, 'bao_overdue' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0], $counts);
         $this->assertArrayNotHasKey('missing_cost', $this->todos->lists($warehouse));
         $this->assertSame(0, $this->todos->receiptQuery('missing_cost', $warehouse)->count());
 
@@ -145,11 +147,11 @@ class TodoServiceTest extends CrmTestCase
         $onlyA = $this->makeWholesale('accountant', [$this->stall]);
 
         $this->assertSame(
-            ['waiting' => 0, 'short' => 0, 'bao_overdue' => 0, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
+            ['waiting' => 0, 'short' => 0, 'over' => 0, 'bao_overdue' => 0, 'missing_cost' => 1, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($onlyB),
         );
         $this->assertSame(
-            ['waiting' => 1, 'short' => 1, 'bao_overdue' => 1, 'missing_cost' => 0, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
+            ['waiting' => 1, 'short' => 1, 'over' => 1, 'bao_overdue' => 1, 'missing_cost' => 0, 'unclosed_shifts' => 0, 'unconfirmed_shifts' => 0],
             $this->todos->counts($onlyA),
         );
     }
@@ -163,7 +165,7 @@ class TodoServiceTest extends CrmTestCase
         $this->assertSame(0, $this->todos->receiptQuery('waiting', $noReceipts)->count());
 
         $noShifts = $this->makeWholesale('viewer', levels: ['shifts' => 0]);
-        $this->assertSame(['waiting' => 1, 'short' => 1, 'bao_overdue' => 1], $this->todos->counts($noShifts));
+        $this->assertSame(['waiting' => 1, 'short' => 1, 'over' => 1, 'bao_overdue' => 1], $this->todos->counts($noShifts));
         $this->assertArrayNotHasKey('unclosed_shifts', $this->todos->lists($noShifts));
 
         $this->assertSame([], $this->todos->counts($this->staff));

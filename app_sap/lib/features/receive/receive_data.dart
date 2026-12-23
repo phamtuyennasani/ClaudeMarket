@@ -49,9 +49,14 @@ Future<void> refreshReceiveBadges(SessionNotifier session) async {
   }
 }
 
-/// "Bịch 10 kg, trên phiếu 50"
-String lineSubtitle(ReceiptLine l) =>
-    '${l.packaging.label}, trên phiếu ${qty(l.expectedQty)}';
+/// "2 ảnh", "1 video"; có cả hai thì "3 tệp", chưa có thì "Ảnh". Chữ trong nút vuông
+/// [MediaSquareButton].
+String mediaShortText(List<ReceiptMedia> media) {
+  if (media.isEmpty) return 'Ảnh';
+  final videos = media.where((m) => m.isVideo).length;
+  if (videos == 0) return '${media.length} ảnh';
+  return videos == media.length ? '$videos video' : '${media.length} tệp';
+}
 
 /// Số lượng để điền vào ô nhập: "50", "380,5" (không có dấu chấm nghìn).
 String qtyInput(double? v) {
@@ -147,14 +152,13 @@ class LineCheck {
   /// giá tay.
   final int? price;
 
-  /// Ghi chú của vựa cho phần thiếu, gõ ở ô hiện khi số thực nhận ít hơn số trên phiếu.
-  /// Giữ cả khi dòng thôi thiếu, nhưng chỉ gửi khi dòng còn thiếu ([sentNote]).
+  /// Ghi chú của vựa cho dòng, đúng như đang gõ trong ô. Dòng nào cũng ghi được: thiếu, dư hay đủ.
   final String note;
 
-  /// Ghi chú gửi máy chủ: chỉ dòng thiếu, bỏ khoảng trắng hai đầu; trống là `null`.
+  /// Ghi chú gửi máy chủ: bỏ khoảng trắng hai đầu; trống là `null`.
   String? get sentNote {
     final t = note.trim();
-    return isShort && t.isNotEmpty ? t : null;
+    return t.isEmpty ? null : t;
   }
 
   /// Ảnh, video đã tải lên máy chủ.
@@ -164,9 +168,21 @@ class LineCheck {
   final int uploading;
 
   bool get isPending => received == null;
-  bool get isFull => received != null && received! >= line.expectedQty;
+  bool get isFull => received != null && received! == line.expectedQty;
   bool get isShort => received != null && received! < line.expectedQty;
   double get shortage => isShort ? line.expectedQty - received! : 0;
+
+  /// Nhận nhiều hơn phiếu: kho tăng theo số trên phiếu, phần dư ([surplus]) chờ thương lái lập
+  /// phiếu riêng. Vẫn gửi đúng số đã đếm.
+  bool get isOver => received != null && received! > line.expectedQty;
+
+  /// Phần dư, làm tròn 3 chữ số lẻ như ô nhập (55,3 trừ 50 là 5,3).
+  double get surplus => isOver
+      ? ((received! - line.expectedQty) * 1000).roundToDouble() / 1000
+      : 0;
+
+  /// Số thực nhận khác số trên phiếu: tô cam và có dòng nói thiếu, dư bao nhiêu.
+  bool get isOff => isShort || isOver;
 
   /// Có hàng về mà chưa có giá bán mặc định (vẫn nhận được, lô chưa có giá).
   bool get noPrice =>
@@ -175,16 +191,6 @@ class LineCheck {
   int get photos => media.where((m) => !m.isVideo).length;
   int get videos => media.where((m) => m.isVideo).length;
   bool get hasVideo => videos > 0;
-
-  /// "2 ảnh", "1 video", "2 ảnh, 1 video" hoặc "Thêm".
-  String get mediaLabel {
-    if (uploading > 0) return 'Đang tải';
-    final parts = [
-      if (photos > 0) '$photos ảnh',
-      if (videos > 0) '$videos video',
-    ];
-    return parts.isEmpty ? 'Thêm' : parts.join(', ');
-  }
 
   LineCheck _copy({
     ReceiptLine? line,
@@ -235,6 +241,7 @@ class ReceiptCheck {
   List<LineCheck> get pending => lines.where((l) => l.isPending).toList();
   List<LineCheck> get full => lines.where((l) => l.isFull).toList();
   List<LineCheck> get short => lines.where((l) => l.isShort).toList();
+  List<LineCheck> get over => lines.where((l) => l.isOver).toList();
   int get checkedCount => lines.length - pending.length;
 
   LineCheck? byLine(int lineId) {
@@ -258,7 +265,8 @@ class ReceiptCheck {
     );
   }
 
-  /// Nội dung gửi `POST /receipts/{id}/receive`: đủ mọi dòng, dòng thiếu kèm ghi chú nếu có.
+  /// Nội dung gửi `POST /receipts/{id}/receive`: đủ mọi dòng, dòng nào có ghi chú thì kèm
+  /// theo.
   List<ReceiveLineInput> payload() => [
     for (final l in lines)
       ReceiveLineInput(
@@ -318,7 +326,7 @@ class ReceiptChecksNotifier extends Notifier<Map<int, ReceiptCheck>> {
   void setPrice(int receiptId, int lineId, int? value) =>
       _changeLine(receiptId, lineId, (l) => l._copy(price: value));
 
-  /// Ghi chú phần thiếu của một dòng.
+  /// Ghi chú của vựa cho một dòng.
   void setNote(int receiptId, int lineId, String value) =>
       _changeLine(receiptId, lineId, (l) => l._copy(note: value));
 

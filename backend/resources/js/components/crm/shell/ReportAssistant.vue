@@ -217,6 +217,7 @@ function chooseRead(key: string) {
             'receipts_overdue',
             'receipts_waiting',
             'receipts_short',
+            'receipts_over',
             'receipts_missing_cost',
             'settings',
             'account',

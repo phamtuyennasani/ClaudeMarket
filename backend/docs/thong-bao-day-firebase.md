@@ -15,6 +15,8 @@ có thông báo đẩy" trong hộp soạn thông báo chung.
 | Loại (`kind`) | Khi nào |
 |---|---|
 | `receipt.new` | Đầu mối gửi phiếu nhập hàng cho sạp |
+| `receipt.over_created` | Thương lái lập phiếu cho phần hàng sạp nhận dư, hàng đã vào kho, chờ sạp về giá |
+| `receipt.over_dismissed` | Thương lái bỏ qua phần hàng nhận dư, kèm lý do |
 | `receipt.bao_price_reminder` | Nhắc nhập giá báo trong ngày tới hạn |
 | `receipt.bao_price_changed` | Đầu mối sửa giá báo sạp đã nhập |
 | `lot.default_price_changed` | Đầu mối đổi giá bán mặc định của lô |

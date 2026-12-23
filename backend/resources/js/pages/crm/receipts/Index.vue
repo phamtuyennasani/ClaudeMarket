@@ -16,7 +16,7 @@ import { useFilters } from '@/composables/useFilters';
 import { date, dayMonth, money } from '@/lib/format';
 import { IconPlus, IconTruck } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
-import { RECEIPT_ORDER, RECEIPT_STATUS } from '@/lib/status';
+import { RECEIPT_ORDER, RECEIPT_OVER, RECEIPT_STATUS } from '@/lib/status';
 import type { Paged, ReceiptStatus, StallRef, SupplierOption } from '@/types';
 
 // T03 Danh sách phiếu nhập hàng.
@@ -38,6 +38,10 @@ type Row = {
     note: string | null;
     lines_count: number;
     short_lines_count: number;
+    /** Số dòng nhận dư còn chờ thương lái xử lý. */
+    over_lines_count: number;
+    /** Phiếu gốc, chỉ có ở phiếu lập cho phần nhận dư. */
+    parent: { id: number; code: string } | null;
     suppliers: string[];
     created_by: string | null;
     received_at: string | null;
@@ -54,6 +58,7 @@ type Row = {
 const props = defineProps<{
     receipts: Paged<Row>;
     counts: Record<ReceiptStatus, number>;
+    over_count: number;
     suppliers: SupplierOption[];
     filters: {
         q: string | null;
@@ -75,13 +80,26 @@ const total = computed(() =>
     Object.values(props.counts).reduce((sum, n) => sum + n, 0),
 );
 
+// Thẻ "Nhận dư hàng" đứng sau "Nhận thiếu hàng". Phiếu ở thẻ này vẫn nằm trong thẻ trạng thái của nó
+// nên số đếm không cộng vào "Tất cả".
 const tabs = computed(() => [
     { value: null, label: 'Tất cả', count: total.value },
-    ...RECEIPT_ORDER.map((status) => ({
-        value: status as string,
-        label: RECEIPT_STATUS[status].label,
-        count: props.counts[status] ?? 0,
-    })),
+    ...RECEIPT_ORDER.flatMap((status) => [
+        {
+            value: status as string,
+            label: RECEIPT_STATUS[status].label,
+            count: props.counts[status] ?? 0,
+        },
+        ...(status === 'short'
+            ? [
+                  {
+                      value: RECEIPT_OVER.value,
+                      label: RECEIPT_OVER.label,
+                      count: props.over_count,
+                  },
+              ]
+            : []),
+    ]),
 ]);
 
 const supplierOptions = computed(() =>
@@ -252,6 +270,12 @@ function supplierText(names: string[]): string {
                             >
                                 {{ row.code }}
                             </Link>
+                            <div
+                                v-if="row.parent"
+                                class="text-[13px] text-ink-3"
+                            >
+                                Phần dư của {{ row.parent.code }}
+                            </div>
                         </td>
                         <td>{{ date(row.receipt_date) }}</td>
                         <td><StallCode :stall="row.stall" with-name /></td>
@@ -259,11 +283,19 @@ function supplierText(names: string[]): string {
                             {{ supplierText(row.suppliers) }}
                         </td>
                         <td>
-                            <StatusBadge
-                                :tone="RECEIPT_STATUS[row.status].tone"
-                            >
-                                {{ RECEIPT_STATUS[row.status].label }}
-                            </StatusBadge>
+                            <span class="flex flex-wrap items-center gap-1.5">
+                                <StatusBadge
+                                    :tone="RECEIPT_STATUS[row.status].tone"
+                                >
+                                    {{ RECEIPT_STATUS[row.status].label }}
+                                </StatusBadge>
+                                <StatusBadge
+                                    v-if="row.over_lines_count > 0"
+                                    :tone="RECEIPT_OVER.tone"
+                                >
+                                    {{ RECEIPT_OVER.label }}
+                                </StatusBadge>
+                            </span>
                         </td>
                         <td>
                             <span

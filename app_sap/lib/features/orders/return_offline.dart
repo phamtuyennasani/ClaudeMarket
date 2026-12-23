@@ -101,6 +101,7 @@ OutboxOp returnOp({
     lines.add({
       'sale_line_id': id,
       'product_name': line.productName,
+      'supplier_name': line.supplierName,
       'unit_name': line.unitName,
       'quantity': q,
       'amount': quote.lineAmounts[id] ?? 0,

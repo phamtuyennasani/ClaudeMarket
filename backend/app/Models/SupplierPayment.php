@@ -6,13 +6,14 @@ use App\Enums\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** Khoản phải trả đã đánh dấu trả. `amount` là số thực trả, `discount_amount` là phần nhà cung cấp bớt. */
 class SupplierPayment extends Model
 {
     protected $guarded = [];
 
     protected function casts(): array
     {
-        return ['amount' => 'integer', 'paid_on' => 'date', 'payment_method' => PaymentMethod::class];
+        return ['amount' => 'integer', 'discount_amount' => 'integer', 'paid_on' => 'date', 'payment_method' => PaymentMethod::class];
     }
 
     /** @return BelongsTo<Receipt, $this> */

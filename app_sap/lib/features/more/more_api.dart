@@ -7,6 +7,7 @@ import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/period.dart';
 import '../../data/shift_name.dart';
+import '../../widgets/supplier_text.dart';
 
 // ---------------------------------------------------------------------------
 // Báo cáo (G01): GET /reports/summary
@@ -42,6 +43,7 @@ class LotProfit {
   const LotProfit({
     required this.lotId,
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.receivedAt,
     required this.unitName,
@@ -52,6 +54,7 @@ class LotProfit {
   factory LotProfit.fromJson(Json j) => LotProfit(
     lotId: j.integer('lot_id'),
     productName: j.str('product_name'),
+    supplierName: j.supplierName,
     imageUrl: j.strOrNull('image_url'),
     receivedAt: j.date('received_at'),
     unitName: j.strOrNull('unit_name') ?? j.strOrNull('base_unit') ?? '',
@@ -62,6 +65,9 @@ class LotProfit {
 
   final int lotId;
   final String productName;
+
+  /// Nhà cung cấp hàng của lô, null khi lô không ghi.
+  final String? supplierName;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -101,6 +107,7 @@ class ProductReport {
   const ProductReport({
     required this.id,
     required this.name,
+    this.supplierNames = const [],
     this.imageUrl,
     required this.sold,
     required this.revenue,
@@ -113,6 +120,7 @@ class ProductReport {
   factory ProductReport.fromJson(Json j) => ProductReport(
     id: j.integer('product_id'),
     name: j.str('name'),
+    supplierNames: j.supplierNames,
     imageUrl: j.strOrNull('image_url'),
     sold: j.listOf('sold_units', SoldQty.fromJson),
     revenue: j.integerOrNull('revenue') ?? 0,
@@ -124,6 +132,9 @@ class ProductReport {
 
   final int id;
   final String name;
+
+  /// Nhà cung cấp của các lô đã bán, bán nhiều tiền nhất trước.
+  final List<String> supplierNames;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -239,17 +250,20 @@ class ProductOption {
   const ProductOption({
     required this.id,
     required this.name,
+    this.supplierNames = const [],
     required this.sold,
   });
 
   factory ProductOption.fromJson(Json j) => ProductOption(
     id: j.integer('id'),
     name: j.str('name'),
+    supplierNames: j.supplierNames,
     sold: j.listOf('sold_units', SoldQty.fromJson),
   );
 
   final int id;
   final String name;
+  final List<String> supplierNames;
   final List<SoldQty> sold;
 }
 

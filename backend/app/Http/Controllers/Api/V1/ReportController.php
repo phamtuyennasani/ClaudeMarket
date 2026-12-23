@@ -100,7 +100,7 @@ class ReportController extends ApiController
         $truncatedAt = count($byLot) > $limit ? $limit : null;
         $byLot = array_slice($byLot, 0, $limit, true);
 
-        $lots = Lot::query()->whereIn('id', array_keys($byLot))->with('product')->get()->keyBy('id');
+        $lots = Lot::query()->whereIn('id', array_keys($byLot))->with(['product', 'supplier'])->get()->keyBy('id');
         $lifetime = $this->lotStats->forLots(array_keys($byLot));
 
         $profitByLot = [];
@@ -111,6 +111,7 @@ class ReportController extends ApiController
                 'lot_id' => $lot->id,
                 'lot_code' => $lot->code,
                 'product_name' => $lot->product->name,
+                'supplier_name' => $lot->supplier?->name,
                 'image_url' => ProductImage::urlFor($lot->product),
                 'base_unit' => $lot->product->base_unit,
                 'received_at' => MarketTime::iso($lot->received_at),

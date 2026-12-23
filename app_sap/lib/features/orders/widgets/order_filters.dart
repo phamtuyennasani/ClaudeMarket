@@ -19,7 +19,7 @@ import '../orders_api.dart';
 
 /// Ghi chú chung của các hộp lọc đơn.
 const closedShiftNote =
-    'Đơn của ca đã chốt chỉ xem, không sửa và không ghi trả hàng.';
+    'Đơn của ca đã chốt không sửa được. Khách trả hàng vẫn ghi được, tính vào ca đang mở.';
 
 /// Nhãn nút thời gian trên thanh lọc tablet: "Ca 08/12, đang mở",
 /// "7 ngày, 02/12 đến 08/12", "Tháng 11/2026". [info] là khoảng máy chủ trả về.

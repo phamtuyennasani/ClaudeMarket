@@ -104,6 +104,8 @@ final class Present
             // Hiện số thì dùng shrink_by_unit.
             'shrink_qty' => Qty::num($shift->shrink_qty),
             'shrink_by_unit' => $shift->relationLoaded('counts') ? self::shrinkByUnit($shift) : null,
+            // Ghi chú của vựa cho cả ca, gửi lúc chốt. Ca đang mở để null: ghi chú còn nháp nằm ở expense_draft.
+            'close_note' => $open ? null : $shift->close_note,
         ] + self::shiftConfirmation($shift);
     }
 
@@ -151,9 +153,10 @@ final class Present
     /**
      * Khoản chi vựa lưu nháp cho ca đang mở (nút "Lưu nháp" ở màn chốt ca); `null` khi chưa lưu lần nào.
      * Khoản khác có thể còn thiếu tên hoặc số tiền: lúc chốt app gửi lại đủ trong `expenses` của lệnh chốt.
-     * saved_by là tên người lưu gần nhất (nạp sẵn `draftSaver` để khỏi truy vấn thêm).
+     * note là ghi chú chốt ca lưu cùng bản nháp. saved_by là tên người lưu gần nhất (nạp sẵn `draftSaver` để khỏi
+     * truy vấn thêm).
      *
-     * @return array{expenses: list<array{kind: string, name: string, amount: int, note: string|null}>, total: int, saved_at: string|null, saved_by: string|null}|null
+     * @return array{expenses: list<array{kind: string, name: string, amount: int, note: string|null}>, total: int, note: string|null, saved_at: string|null, saved_by: string|null}|null
      */
     public static function expenseDraft(Shift $shift): ?array
     {
@@ -174,6 +177,7 @@ final class Present
         return [
             'expenses' => $expenses,
             'total' => array_sum(array_column($expenses, 'amount')),
+            'note' => $shift->close_note,
             'saved_at' => MarketTime::iso($shift->expense_draft_at),
             'saved_by' => $shift->draftSaver?->name,
         ];
@@ -281,7 +285,7 @@ final class Present
             'base_unit' => $lot->product->base_unit,
             'receipt_id' => $lot->receipt_id,
             'receipt_code' => $lot->relationLoaded('receipt') ? $lot->receipt?->code : null,
-            // Nhà cung cấp hàng của lô, chỉ khi đã nạp sẵn `supplier` (hộp Chọn lô lúc bán, danh sách Tồn kho). Lô không
+            // Nhà cung cấp hàng của lô, chỉ khi đã nạp sẵn `supplier` (hộp Chọn lô lúc bán, Tồn kho, chi tiết lô). Lô không
             // có nhà cung cấp (tồn đầu kỳ, dòng phiếu chưa ghi) thì null.
             'supplier_name' => $lot->relationLoaded('supplier') ? $lot->supplier?->name : null,
             'received_at' => MarketTime::iso($lot->received_at),
@@ -315,6 +319,8 @@ final class Present
             'lot_remaining_qty' => $line->relationLoaded('lot') ? Qty::num($line->lot?->remaining_qty) : null,
             'product_id' => $line->product_id,
             'product_name' => $line->product->name,
+            // Nhà cung cấp hàng của lô đã bán, chỉ khi đã nạp sẵn `lot.supplier`.
+            'supplier_name' => $line->relationLoaded('lot') && $line->lot?->relationLoaded('supplier') ? $line->lot->supplier?->name : null,
             'image_url' => ProductImage::urlFor($line->product),
             'packaging_id' => $line->packaging_id,
             'packaging_label' => $line->packaging_label,
@@ -483,6 +489,8 @@ final class Present
             'bao_price_overdue' => $baoMissing > 0 && $receipt->bao_price_due_at !== null && $receipt->bao_price_due_at->isPast(),
             'lines_count' => $lines->count(),
             'short_lines_count' => $short->count(),
+            // Số dòng vựa báo nhận nhiều hơn phiếu, kể cả dòng thương lái đã xử lý xong phần dư.
+            'over_lines_count' => $lines->filter(fn (ReceiptLine $l): bool => (int) $l->over_qty > 0)->count(),
             'bao_missing_count' => $baoMissing,
         ];
 
@@ -501,6 +509,8 @@ final class Present
             'id' => $line->id,
             'product_id' => $line->product_id,
             'product_name' => $line->product->name,
+            // Nhà cung cấp của dòng, chỉ khi đã nạp sẵn `lines.supplier`; dòng chưa ghi nhà cung cấp thì null.
+            'supplier_name' => $line->relationLoaded('supplier') ? $line->supplier?->name : null,
             'image_url' => ProductImage::urlFor($line->product),
             'base_unit' => $line->product->base_unit,
             'packaging' => [
@@ -515,10 +525,18 @@ final class Present
             'short_base_qty' => $line->received_qty === null
                 ? null
                 : Qty::num(Qty::toBase(max($line->expected_qty - $line->received_qty, 0), $line->unit_base_qty)),
+            // Phần nhận nhiều hơn phiếu: không nằm trong received_qty và chưa vào kho, chờ thương lái lập phiếu.
+            'over_qty' => $line->received_qty === null ? null : Qty::num((int) $line->over_qty),
+            'over_state' => match (true) {
+                (int) $line->over_qty === 0 => null,
+                $line->isOverPending() => 'pending',
+                $line->over_receipt_id !== null => 'receipted',
+                default => 'dismissed',
+            },
             'default_sale_price' => $lot === null ? $line->default_sale_price : $lot->default_sale_price,
             // Ghi chú của thương lái cho riêng dòng này, nhập lúc tạo phiếu trên CRM.
             'note' => $line->note,
-            // Ghi chú vựa gửi kèm lúc nhận, thường là lý do nhận thiếu. Lưu riêng, không đè lên ghi chú của thương lái.
+            // Ghi chú vựa gửi kèm lúc nhận, dòng nào cũng ghi được (thiếu, dư hay đủ). Lưu riêng, không đè lên ghi chú của thương lái.
             'stall_note' => $line->stall_note,
             'lot_id' => $lot?->id,
             'bao_price' => $lot?->bao_price,

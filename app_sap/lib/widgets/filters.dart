@@ -672,7 +672,7 @@ class SelectOption<T> {
   /// Chữ nhỏ bên phải ("98 thùng").
   final String? trailing;
 
-  /// Dòng phụ dưới tên ("0908 555 214").
+  /// Dòng phụ dưới tên ("0908 555 214", tên nhà cung cấp).
   final String? subtitle;
 }
 
@@ -715,7 +715,7 @@ class _MultiSelectListState<T> extends State<MultiSelectList<T>> {
         : [
             for (final o in widget.options)
               if (foldVietnamese(o.label).contains(q) ||
-                  (o.subtitle?.contains(q) ?? false))
+                  foldVietnamese(o.subtitle ?? '').contains(q))
                 o,
           ];
     Widget row(SelectOption<T> o) => _OptionRow<T>(

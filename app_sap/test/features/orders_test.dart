@@ -451,27 +451,28 @@ void main() {
     },
   );
 
-  testWidgets('B06: đơn 7 ngày của một khách, đơn ca đã chốt mở ra chỉ xem', (
-    tester,
-  ) async {
-    setScreenSize(tester, phoneSize);
-    await pumpApp(tester, '/don?ky=7d&khach=1', routes: _routes);
-    await _settle(tester);
+  testWidgets(
+    'B06: đơn 7 ngày của một khách, đơn ca đã chốt mở ra không có nút sửa',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/don?ky=7d&khach=1', routes: _routes);
+      await _settle(tester);
 
-    expect(
-      FakeApi.calls,
-      contains('GET /sales?range=7d&customer=1&per_page=50'),
-    );
-    // Tên khách lấy từ đơn đầu tiên khi tải xong (đường dẫn chỉ có id).
-    expect(find.textContaining('Quán cơm Út Mười'), findsWidgets);
-    expect(find.text('DB-A1-071226-002'), findsOneWidget);
+      expect(
+        FakeApi.calls,
+        contains('GET /sales?range=7d&customer=1&per_page=50'),
+      );
+      // Tên khách lấy từ đơn đầu tiên khi tải xong (đường dẫn chỉ có id).
+      expect(find.textContaining('Quán cơm Út Mười'), findsWidgets);
+      expect(find.text('DB-A1-071226-002'), findsOneWidget);
 
-    await _tap(tester, find.text('DB-A1-051226-001'));
-    expect(find.text('Đơn DB-A1-051226-001'), findsOneWidget);
-    expect(_button('Sửa đơn'), findsNothing);
-    expect(_button('Khách trả hàng'), findsNothing);
-    await unmountApp(tester);
-  });
+      await _tap(tester, find.text('DB-A1-051226-001'));
+      expect(find.text('Đơn DB-A1-051226-001'), findsOneWidget);
+      expect(_button('Sửa đơn'), findsNothing);
+      expect(_button('Khách trả hàng'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
 
   testWidgets('I09: tìm mã đơn không có thì báo không tìm thấy', (
     tester,
@@ -616,7 +617,7 @@ void main() {
     await unmountApp(tester);
   });
 
-  testWidgets('B07: đơn của ca đã chốt chỉ xem, không sửa, không trả hàng', (
+  testWidgets('B07: đơn của ca đã chốt không sửa được nhưng vẫn ghi trả hàng', (
     tester,
   ) async {
     setScreenSize(tester, phoneSize);
@@ -624,12 +625,41 @@ void main() {
     await _settle(tester);
 
     expect(_button('Sửa đơn'), findsNothing);
-    expect(_button('Khách trả hàng'), findsNothing);
     expect(find.textContaining('đã chốt lúc 07/12 06:05'), findsOneWidget);
-    expect(
-      find.textContaining('không sửa và không ghi trả hàng'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('tiền tính vào ca đang mở'), findsOneWidget);
+
+    await _tap(tester, _button('Khách trả hàng'));
+    expect(_button('Ghi nhận trả hàng'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B07 tablet: ngăn đơn của ca đã chốt có nút Khách trả hàng', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    await pumpApp(tester, '/don/1', routes: _routes);
+    await _settle(tester);
+
+    expect(_button('Sửa đơn'), findsNothing);
+    expect(_button('Đóng'), findsOneWidget);
+    await _tap(tester, _button('Khách trả hàng'));
+    expect(_button('Ghi nhận trả hàng'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('B07: đơn của ca đã chốt đã trả hết hàng thì không còn nút nào', (
+    tester,
+  ) async {
+    final sale = FakeApi.fixture('GET/sales/1')['data'] as Map<String, dynamic>;
+    sale['can_return'] = false;
+    FakeApi.overrides['GET /sales/1'] = (_) => _json({'data': sale});
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/don/1', routes: _routes);
+    await _settle(tester);
+
+    expect(_button('Sửa đơn'), findsNothing);
+    expect(_button('Khách trả hàng'), findsNothing);
+    expect(find.textContaining('Hàng của đơn đã trả hết'), findsOneWidget);
     await unmountApp(tester);
   });
 

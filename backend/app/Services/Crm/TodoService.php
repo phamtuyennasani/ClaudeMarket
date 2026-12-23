@@ -17,9 +17,10 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * Các việc đang chờ của thương lái, dùng chung cho Tổng quan, số đếm ở thanh bên và các lệnh nhắc theo lịch.
  *
- * Bốn nhóm phiếu:
+ * Năm nhóm phiếu:
  * - waiting: đã gửi, chờ vựa nhận.
  * - short: vựa nhận thiếu, chờ thương lái xác nhận.
+ * - over: vựa nhận dư so với phiếu, chờ thương lái lập phiếu cho phần dư hoặc bỏ qua.
  * - bao_overdue: đã quá hạn mà còn lô chưa có giá cho lái.
  * - missing_cost: còn lô đã có giá cho lái nhưng chưa có giá vốn. Chỉ người được xem giá vốn mới thấy.
  *
@@ -27,7 +28,7 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class TodoService
 {
-    public const GROUPS = ['waiting', 'short', 'bao_overdue', 'missing_cost'];
+    public const GROUPS = ['waiting', 'short', 'over', 'bao_overdue', 'missing_cost'];
 
     /**
      * Phiếu thuộc một nhóm việc. Không truyền $user thì lấy mọi vựa và bỏ qua quyền, dành cho lệnh chạy theo lịch.
@@ -53,6 +54,9 @@ class TodoService
         return match ($group) {
             'waiting' => $query->where('status', ReceiptStatus::Waiting),
             'short' => $query->where('status', ReceiptStatus::Short),
+            'over' => $query
+                ->whereIn('status', [ReceiptStatus::Short, ReceiptStatus::Received])
+                ->whereHas('lines', fn (Builder $lines) => $this->constrainLines($lines, 'over')),
             'bao_overdue' => $this->missingBao($query)->where('bao_price_due_at', '<', MarketTime::now()->utc()),
             default => $query
                 ->whereIn('status', [ReceiptStatus::Short, ReceiptStatus::Received])
@@ -242,6 +246,7 @@ class TodoService
     {
         match ($group) {
             'short' => $lines->whereColumn('receipt_lines.received_qty', '<', 'receipt_lines.expected_qty'),
+            'over' => $lines->where('receipt_lines.over_qty', '>', 0)->whereNull('receipt_lines.over_resolved_at'),
             'bao_overdue' => $lines->whereHas('lot', fn (Builder $lot) => $lot->whereNull('bao_price')),
             'missing_cost' => $lines->whereHas('lot', fn (Builder $lot) => $lot->whereNotNull('bao_price')->whereNull('cost_price')),
             default => null,

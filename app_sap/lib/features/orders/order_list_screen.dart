@@ -107,7 +107,7 @@ enum _TableMode {
 /// mặc định ca đang mở; xem được cả ca đã chốt và khoảng nhiều ngày (B05, B06).
 /// Kèm H02 `?demo=loading`, I03 `?demo=empty`, I09 `?demo=no-result`.
 ///
-/// Tablet: bấm một dòng mở chi tiết ở ngăn phải (B02, hoặc B07 chỉ xem khi ca đã chốt);
+/// Tablet: bấm một dòng mở chi tiết ở ngăn phải (B02, hoặc B07 khi ca đã chốt);
 /// [openId] mở sẵn ngăn đó (đường dẫn `/don/:id`), thêm [openReturn] thì mở sẵn hộp B04
 /// (`/don/:id/tra-hang`). [openFilter] mở sẵn hộp chọn thời gian (tablet) hoặc
 /// ngăn "Lọc đơn" (điện thoại), đường dẫn `/don/loc`.
@@ -802,7 +802,7 @@ class _OrderCard extends StatelessWidget {
     final pay = offline == null
         ? sale.paymentNote
         : '$offline. ${sale.paymentNote}';
-    final note = sale.readOnly ? 'Ca đã chốt. $pay' : pay;
+    final note = sale.shiftClosed ? 'Ca đã chốt. $pay' : pay;
     return AppCard(
       selected: selected,
       color: selected ? OrderColors.selectedCardBg : AppColors.surface,
@@ -852,7 +852,7 @@ class _OrderCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (sale.readOnly) ...[
+              if (sale.shiftClosed) ...[
                 Padding(
                   padding: EdgeInsets.only(top: 2),
                   child: AppIcon(
@@ -928,7 +928,7 @@ class _TabletBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final highlightRow = sales.indexWhere((o) => o.id == highlight);
-    final anyClosed = sales.any((s) => s.readOnly);
+    final anyClosed = sales.any((s) => s.shiftClosed);
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),

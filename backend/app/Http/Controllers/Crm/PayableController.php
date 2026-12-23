@@ -17,7 +17,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T14 Công nợ nhà cung cấp: mỗi khoản là một cặp phiếu nhập và nhà cung cấp, trả đủ một lần.
+ * T14 Công nợ nhà cung cấp: mỗi khoản là một cặp phiếu nhập và nhà cung cấp, trả xong một lần (có thể được bớt).
  * Cả trang cần quyền Công nợ nhà cung cấp, vốn chỉ có khi tài khoản được xem giá vốn.
  */
 class PayableController extends CrmController
@@ -71,6 +71,7 @@ class PayableController extends CrmController
                 'waiting_count' => $unpaid->count() - $ready->count(),
                 'paid_count' => $paid->count(),
                 'paid_amount' => (int) $paid->sum('paid_amount'),
+                'discount_amount' => (int) $paid->sum('discount_amount'),
                 'paid_from' => $from?->toDateString(),
                 'oldest' => $oldest === null || $unpaid[0]->received_at === null ? null : [
                     'days' => MarketTime::ageDays(new \DateTimeImmutable($unpaid[0]->received_at.' UTC')),
@@ -88,16 +89,19 @@ class PayableController extends CrmController
     /** H09 Đánh dấu đã trả một hoặc nhiều khoản trong một lần. */
     public function pay(Request $request): RedirectResponse
     {
-        /** @var array{items: array<int, array{receipt_id: int, supplier_id: int}>, paid_on: string, payment_method?: string, note?: string|null} $data */
+        /** @var array{items: array<int, array{receipt_id: int, supplier_id: int, paid_amount?: int|null, owed_amount?: int|null}>, paid_on: string, payment_method?: string, note?: string|null} $data */
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.receipt_id' => ['required', 'integer'],
             'items.*.supplier_id' => ['required', 'integer'],
+            // Số thực trả khi nhà cung cấp bớt tiền; bỏ trống là trả đúng số phải trả (owed_amount, số đang thấy).
+            'items.*.paid_amount' => ['nullable', 'integer', 'min:1', 'max:999999999999'],
+            'items.*.owed_amount' => ['nullable', 'integer'],
             'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.MarketTime::today()->toDateString()],
             // Bỏ trống thì coi là tiền mặt, như các lần trả ghi trước khi có ô này.
             'payment_method' => ['sometimes', Rule::enum(PaymentMethod::class)],
             'note' => ['nullable', 'string', 'max:500'],
-        ], [], ['payment_method' => 'hình thức trả']);
+        ], [], ['payment_method' => 'hình thức trả', 'items.*.paid_amount' => 'số thực trả']);
 
         $payments = $this->payables->markPaid(
             $this->user($request),
@@ -107,10 +111,13 @@ class PayableController extends CrmController
             PaymentMethod::from($data['payment_method'] ?? PaymentMethod::Cash->value),
         );
 
+        $discount = array_sum(array_map(fn (SupplierPayment $p): int => $p->discount_amount, $payments));
+
         return back()->with('success', sprintf(
-            'Đã đánh dấu trả %d khoản, tổng %sđ.',
+            'Đã đánh dấu trả %d khoản, tổng %sđ%s.',
             count($payments),
             number_format(array_sum(array_map(fn (SupplierPayment $p): int => $p->amount, $payments)), 0, ',', '.'),
+            $discount > 0 ? ', được bớt '.number_format($discount, 0, ',', '.').'đ' : '',
         ));
     }
 

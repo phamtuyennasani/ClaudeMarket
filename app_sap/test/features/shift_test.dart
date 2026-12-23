@@ -34,10 +34,11 @@ const _closeKey = 'POST /shifts/current/close';
 
 const _draftKey = 'PUT /shifts/current/expense-draft';
 
-/// Máy chủ lưu nháp khoản chi: trả lại đúng các khoản đã gửi, lưu lúc 10:20 ngày 08/12.
+/// Máy chủ lưu nháp khoản chi và ghi chú: trả lại đúng các khoản đã gửi, lưu lúc 10:20 ngày 08/12.
 http.Response _savedDraft(http.Request req) {
-  final sent = ((jsonDecode(req.body) as Map)['expenses'] as List)
-      .cast<Map<String, dynamic>>();
+  final body = jsonDecode(req.body) as Map;
+  final sent = (body['expenses'] as List).cast<Map<String, dynamic>>();
+  final note = body['note'] as String;
   const labels = {'loading': 'Bốc xếp', 'freight': 'Cước xe', 'wage': 'Lương'};
   final expenses = [
     for (final e in sent)
@@ -52,6 +53,7 @@ http.Response _savedDraft(http.Request req) {
     'data': {
       'expenses': expenses,
       'total': expenses.fold<int>(0, (s, e) => s + (e['amount']! as int)),
+      'note': note.isEmpty ? null : note,
       'saved_at': '2026-12-08T10:20:00+07:00',
       'saved_by': 'Trần Thị Mai',
     },
@@ -162,6 +164,12 @@ Finder _fixedExpense(String label, {bool tablet = false}) => find.descendant(
 /// Ô nhập có chữ gợi ý [hint] (ô của dòng chi khác).
 Finder _hinted(String hint) => find.byWidgetPredicate(
   (w) => w is TextField && w.decoration?.hintText == hint,
+);
+
+/// Ô ghi chú cho cả ca ở cuối màn đếm.
+final _closeNote = find.descendant(
+  of: find.byKey(const Key('close-note')),
+  matching: find.byType(TextField),
 );
 
 List<Map<String, dynamic>> _sentExpenses() =>
@@ -856,6 +864,7 @@ void main() {
         {'kind': 'loading', 'amount': 120000},
         {'kind': 'other', 'name': '', 'amount': 50000},
       ],
+      'note': '',
     });
     expect(keys, isEmpty);
     expect(
@@ -951,7 +960,7 @@ void main() {
     );
     await tester.tap(save);
     await _settle(tester);
-    expect(FakeApi.bodies[_draftKey], {'expenses': <Object>[]});
+    expect(FakeApi.bodies[_draftKey], {'expenses': <Object>[], 'note': ''});
     expect(find.text('Đã lưu nháp: chưa có khoản chi nào.'), findsOneWidget);
     await _waitToast(tester);
 
@@ -960,7 +969,7 @@ void main() {
     await _settle(tester);
     expect(
       find.text(
-        'Mất mạng: khoản chi vẫn giữ trên máy này. Có mạng lại thì bấm Lưu nháp để máy khác cũng thấy.',
+        'Mất mạng: khoản chi và ghi chú vẫn giữ trên máy này. Có mạng lại thì bấm Lưu nháp để máy khác cũng thấy.',
       ),
       findsOneWidget,
     );
@@ -968,6 +977,150 @@ void main() {
     await _waitToast(tester);
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'ghi chú chốt ca: nhập ở cuối màn, hộp xác nhận nhắc lại rồi gửi',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      FakeApi.overrides[_draftKey] = _savedDraft;
+      _captureClose(_closed);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+
+      await tester.scrollUntilVisible(_closeNote, 300, scrollable: _listScroll);
+      await _settle(tester);
+      expect(find.text('Ghi chú chốt ca'), findsOneWidget);
+      await tester.enterText(_closeNote, ' Anh Bảy hẹn mai trả ');
+      await _settle(tester);
+
+      // Lưu nháp gửi cả ghi chú, chưa có khoản chi nào vẫn lưu được.
+      await tester.tap(find.text('Lưu nháp'));
+      await _settle(tester);
+      expect(FakeApi.bodies[_draftKey], {
+        'expenses': <Object>[],
+        'note': 'Anh Bảy hẹn mai trả',
+      });
+      expect(
+        find.text('Đã lưu nháp ghi chú. Lúc chốt ca app điền sẵn.'),
+        findsOneWidget,
+      );
+      await _waitToast(tester);
+
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect(_inDialog('Ghi chú'), findsOneWidget);
+      expect(_inDialog('Anh Bảy hẹn mai trả'), findsOneWidget);
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect(
+        (FakeApi.bodies[_closeKey]! as Map)['note'],
+        'Anh Bảy hẹn mai trả',
+      );
+      await _waitToast(tester);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets(
+    'không ghi chú vẫn chốt được, hộp xác nhận không có dòng ghi chú',
+    (tester) async {
+      setScreenSize(tester, phoneSize);
+      _captureClose(_closed);
+      await pumpApp(tester, '/ca/chot', routes: _routes);
+
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect(_inDialog('Ghi chú'), findsNothing);
+      await tester.tap(find.text('Chốt ca').last);
+      await _settle(tester);
+      expect((FakeApi.bodies[_closeKey]! as Map)['note'], '');
+      await _waitToast(tester);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('ghi chú dài: hộp xác nhận chỉ nhắc đoạn đầu, gửi đủ cả đoạn', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    _captureClose(_closed);
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+    await _settle(tester);
+
+    final long = List.filled(12, 'Xe về trễ').join(', ');
+    await tester.ensureVisible(_closeNote);
+    await tester.enterText(_closeNote, long);
+    await _settle(tester);
+    await tester.tap(find.text('Chốt ca').last);
+    await _settle(tester);
+    expect(_inDialog('${long.substring(0, 60).trimRight()}…'), findsOneWidget);
+    await tester.tap(find.text('Chốt ca').last);
+    await _settle(tester);
+    expect((FakeApi.bodies[_closeKey]! as Map)['note'], long);
+    await _waitToast(tester);
+    await unmountApp(tester);
+  });
+
+  testWidgets('tablet: ghi chú đã lưu nháp ở máy khác được điền sẵn', (
+    tester,
+  ) async {
+    setScreenSize(tester, tabletSize);
+    FakeApi.overrides['GET /shifts/current/count-sheet'] = (_) => _json({
+      ...FakeApi.fixture('GET/shifts/current/count-sheet'),
+      'expense_draft': {
+        'expenses': <Object>[],
+        'total': 0,
+        'note': 'Xe về trễ',
+        'saved_at': '2026-12-08T10:20:00+07:00',
+        'saved_by': 'Nguyễn Văn Hùng',
+      },
+    }, 200);
+    await pumpApp(tester, '/ca/chot', routes: _routes);
+    await _settle(tester);
+
+    expect(tester.widget<TextField>(_closeNote).controller!.text, 'Xe về trễ');
+    expect(
+      find.text('Đã lưu nháp lúc 10:20 08/12, Nguyễn Văn Hùng.'),
+      findsOneWidget,
+    );
+    // Sửa ghi chú cũng là thay đổi chưa lưu nháp.
+    await tester.ensureVisible(_closeNote);
+    await tester.enterText(_closeNote, 'Xe về trễ 2 tiếng');
+    await _settle(tester);
+    expect(find.textContaining('Có thay đổi chưa lưu nháp.'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  for (final (name, size) in [
+    ('điện thoại', phoneSize),
+    ('tablet', tabletSize),
+  ]) {
+    testWidgets('$name: ca trước hiện ghi chú của vựa lúc chốt', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /shifts'] = (_) {
+        final body = FakeApi.fixture('GET/shifts');
+        final first = (body['data'] as List).first as Map<String, dynamic>;
+        first['close_note'] = 'Anh Bảy hẹn mai trả';
+        return _json(body, 200);
+      };
+      setScreenSize(tester, size);
+      await pumpApp(tester, '/ca', routes: _routes);
+
+      final note = find.textContaining('Anh Bảy hẹn mai trả');
+      if (size == phoneSize) {
+        await tester.scrollUntilVisible(note, 200);
+        expect(
+          find.text('Ghi chú chốt ca: Anh Bảy hẹn mai trả'),
+          findsOneWidget,
+        );
+      } else {
+        expect(note, findsOneWidget);
+        // Tên người chốt vẫn ở dòng trên.
+        expect(find.text('Nguyễn Văn Hùng'), findsWidgets);
+      }
+      await unmountApp(tester);
+    });
+  }
 
   testWidgets('chi khác thiếu tên thì không gửi; bỏ dòng đó thì chốt được', (
     tester,

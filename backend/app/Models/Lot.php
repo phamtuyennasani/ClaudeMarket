@@ -3,11 +3,14 @@
 namespace App\Models;
 
 use App\Casts\QtyCast;
+use App\Models\Concerns\HasProductLabel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Lot extends Model
 {
+    use HasProductLabel;
+
     protected $guarded = [];
 
     protected function casts(): array

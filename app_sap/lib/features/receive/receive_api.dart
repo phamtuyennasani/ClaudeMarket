@@ -1,5 +1,7 @@
 import '../../api/api_client.dart';
+import '../../core/format.dart';
 import '../../core/paged.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Trạng thái phiếu theo cách app hiện (`app_state` của API).
 enum ReceiptState {
@@ -25,15 +27,25 @@ enum ReceiptState {
 
 /// Quy cách nhập của một dòng: "Bịch 10 kg", "Ký", "Bó".
 class ReceiptPackaging {
-  const ReceiptPackaging({required this.label, required this.unitName});
+  const ReceiptPackaging({
+    required this.label,
+    required this.unitName,
+    this.baseQty,
+  });
 
-  factory ReceiptPackaging.fromJson(Json j) =>
-      ReceiptPackaging(label: j.str('label'), unitName: j.str('unit_name'));
+  factory ReceiptPackaging.fromJson(Json j) => ReceiptPackaging(
+    label: j.str('label'),
+    unitName: j.str('unit_name'),
+    baseQty: j.numberOrNull('base_qty'),
+  );
 
   final String label;
 
   /// Đơn vị ngắn đi sau số: "bịch", "thùng", "kg", "bó".
   final String unitName;
+
+  /// Một quy cách bằng bao nhiêu đơn vị gốc: thùng 20 kg là 20.
+  final double? baseQty;
 }
 
 /// Ảnh hoặc video kèm một dòng khi kiểm hàng.
@@ -87,10 +99,14 @@ class ReceiptLine {
   const ReceiptLine({
     required this.id,
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.packaging,
+    this.baseUnit,
     required this.expectedQty,
     this.receivedQty,
+    this.overQty = 0,
+    this.overState,
     this.defaultSalePrice,
     this.lotId,
     this.baoPrice,
@@ -106,10 +122,14 @@ class ReceiptLine {
     return ReceiptLine(
       id: j.integer('id'),
       productName: j.str('product_name'),
+      supplierName: j.supplierName,
       imageUrl: j.strOrNull('image_url'),
       packaging: ReceiptPackaging.fromJson(j.obj('packaging')),
+      baseUnit: j.strOrNull('base_unit'),
       expectedQty: j.number('expected_qty'),
       receivedQty: j.numberOrNull('received_qty'),
+      overQty: j.numberOrNull('over_qty') ?? 0,
+      overState: j.strOrNull('over_state'),
       defaultSalePrice: j.integerOrNull('default_sale_price'),
       note: j.strOrNull('note'),
       stallNote: j.strOrNull('stall_note'),
@@ -124,15 +144,28 @@ class ReceiptLine {
   final int id;
   final String productName;
 
+  /// Nhà cung cấp hàng của dòng, null khi phiếu không ghi.
+  final String? supplierName;
+
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
   final ReceiptPackaging packaging;
 
+  /// Đơn vị gốc của sản phẩm: "kg", "bó".
+  final String? baseUnit;
+
   /// Số trên phiếu.
   final double expectedQty;
 
-  /// Số vựa đã nhận; `null` khi phiếu còn chờ nhận.
+  /// Số vựa đã nhận, nhiều nhất bằng số trên phiếu; `null` khi phiếu còn chờ nhận.
   final double? receivedQty;
+
+  /// Phần vựa nhận nhiều hơn phiếu (`over_qty`): không nằm trong [receivedQty] và chưa vào kho.
+  final double overQty;
+
+  /// Phần dư đang ở đâu (`over_state`): `pending` chờ thương lái lập phiếu, `receipted` đã lập phiếu
+  /// riêng, `dismissed` thương lái bỏ qua; `null` khi không dư.
+  final String? overState;
 
   /// Giá bán mặc định của lô (một quy cách). Phiếu chờ nhận: giá thương lái nhập sẵn, không nhập
   /// thì `null`.
@@ -141,7 +174,7 @@ class ReceiptLine {
   /// Ghi chú của thương lái cho riêng dòng này (`note`), nhập lúc tạo phiếu.
   final String? note;
 
-  /// Ghi chú vựa gửi kèm lúc nhận (`stall_note`), thường là lý do nhận thiếu. Lưu riêng với [note].
+  /// Ghi chú vựa gửi kèm lúc nhận (`stall_note`), dòng nào cũng ghi được. Lưu riêng với [note].
   final String? stallNote;
 
   /// Lô sinh ra khi nhận; `null` khi chưa nhận hoặc hàng không về.
@@ -156,10 +189,23 @@ class ReceiptLine {
   final LineStats? stats;
 
   String get unit => packaging.unitName;
+
+  /// Đổi [n] quy cách ra đơn vị gốc: 12 thùng 10 kg là "120 kg". `null` khi nhập thẳng theo đơn
+  /// vị gốc (ký, bó), đổi ra cũng là số đó.
+  String? inBaseUnit(double n) {
+    final base = baseUnit;
+    final each = packaging.baseQty;
+    if (base == null || each == null || base == unit) return null;
+    return '${qty((n * each * 1000).roundToDouble() / 1000)} $base';
+  }
+
+  /// "Cà tím (Vườn rau Đà Lạt)", dùng trong câu báo.
+  String get label => productLabel(productName, supplierName);
   bool get isShort => receivedQty != null && receivedQty! < expectedQty;
 
   /// Số thiếu so với phiếu.
   double get shortage => isShort ? expectedQty - receivedQty! : 0;
+  bool get isOver => overQty > 0;
 }
 
 /// Phiếu nhập hàng thương lái gửi cho vựa.
@@ -178,6 +224,7 @@ class Receipt {
     this.baoPriceDueAt,
     this.baoPriceOverdue = false,
     this.shortLinesCount = 0,
+    this.overLinesCount = 0,
     this.baoMissingCount = 0,
     this.lines = const [],
     this.canEditBaoPrice = false,
@@ -197,6 +244,7 @@ class Receipt {
     baoPriceOverdue: j.flag('bao_price_overdue'),
     linesCount: j.integer('lines_count'),
     shortLinesCount: j.integerOrNull('short_lines_count') ?? 0,
+    overLinesCount: j.integerOrNull('over_lines_count') ?? 0,
     baoMissingCount: j.integerOrNull('bao_missing_count') ?? 0,
     lines: j.listOf('lines', ReceiptLine.fromJson),
     canEditBaoPrice: j.flag('can_edit'),
@@ -228,6 +276,9 @@ class Receipt {
   final bool baoPriceOverdue;
   final int linesCount;
   final int shortLinesCount;
+
+  /// Số dòng vựa nhận nhiều hơn phiếu.
+  final int overLinesCount;
   final int baoMissingCount;
 
   /// Chỉ có ở chi tiết phiếu.
@@ -330,7 +381,7 @@ class ReceiveLineInput {
   final double receivedQty;
   final int? defaultSalePrice;
 
-  /// Ghi chú của vựa cho dòng (lý do nhận thiếu); `null` là không có.
+  /// Ghi chú của vựa cho dòng; `null` là không có.
   final String? note;
 
   Json toJson() => {

@@ -5,10 +5,11 @@ import '../../../core/theme.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/product_photo.dart';
+import '../../../widgets/supplier_text.dart';
 import '../sell_api.dart';
 
-/// Thẻ sản phẩm còn hàng ở lưới Bán hàng trên tablet (A02): 325 × 98, ảnh 76 bên trái,
-/// tên, số còn và giá bên phải. Có dòng trong đơn thì viền xanh và nhãn "Trong đơn".
+/// Thẻ sản phẩm còn hàng ở lưới Bán hàng trên tablet (A02): 325 × 128, ảnh 76 bên trái,
+/// tên, nhà cung cấp, số còn và giá bên phải. Có dòng trong đơn thì viền xanh và nhãn "Trong đơn".
 /// Sản phẩm chưa có ảnh hiện nền nhạt có hình lá để lưới thẳng hàng.
 class ProductCard extends StatelessWidget {
   const ProductCard({
@@ -22,8 +23,9 @@ class ProductCard extends StatelessWidget {
   final bool inOrder;
   final VoidCallback onTap;
 
-  /// Chiều cao thẻ trong lưới.
-  static const double height = 98;
+  /// Chiều cao thẻ trong lưới, đủ cho tên nhà cung cấp hai dòng: thẻ trên tablet nhỏ chỉ rộng cỡ 246
+  /// nên một dòng thì "Hợp tác xã Lâm Đồng" đã bị cắt.
+  static const double height = 128;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +60,7 @@ class ProductCard extends StatelessWidget {
                     ],
                   ],
                 ),
+                SupplierText.all(p.supplierNames),
                 const SizedBox(height: 1.5),
                 Text(
                   p.caption,
@@ -65,7 +68,8 @@ class ProductCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
                 ),
-                const SizedBox(height: 6),
+                // Giá nằm sát đáy để các thẻ cùng hàng thẳng nhau.
+                const Spacer(),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
@@ -103,7 +107,7 @@ class ProductCard extends StatelessWidget {
   }
 }
 
-/// Một dòng sản phẩm trong danh sách Bán hàng trên điện thoại (A02): ảnh 56, tên và số còn,
+/// Một dòng sản phẩm trong danh sách Bán hàng trên điện thoại (A02): ảnh 56, tên, nhà cung cấp và số còn,
 /// giá bên phải. Dòng có trong đơn nền xanh nhạt, vạch xanh bên trái và nhãn "Trong đơn".
 /// Các dòng nằm chung một khung viền ([ProductList]); dòng sau có đường kẻ trên.
 class ProductRow extends StatelessWidget {
@@ -166,6 +170,7 @@ class ProductRow extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 3),
+                    SupplierText.all(p.supplierNames, lh: 18),
                     Text(
                       p.caption,
                       maxLines: 1,

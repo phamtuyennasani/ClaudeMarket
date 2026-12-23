@@ -12,6 +12,7 @@ import '../../../widgets/display.dart';
 import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
+import '../../../widgets/supplier_text.dart';
 import '../orders_api.dart';
 import '../orders_data.dart';
 
@@ -19,6 +20,7 @@ import '../orders_data.dart';
 class NewSaleLine {
   const NewSaleLine({
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.lotId,
     required this.lotReceivedAt,
@@ -28,6 +30,9 @@ class NewSaleLine {
   });
 
   final String productName;
+
+  /// Nhà cung cấp hàng của lô đã chọn, null khi lô không ghi.
+  final String? supplierName;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -138,6 +143,7 @@ class AddLineState {
 
   NewSaleLine get result => NewSaleLine(
     productName: product!.name,
+    supplierName: lot!.supplierName,
     imageUrl: product!.imageUrl,
     lotId: lot!.id,
     lotReceivedAt: lot!.receivedAt,
@@ -510,6 +516,7 @@ class _ProductRow extends StatelessWidget {
                     p.name,
                     style: AppText.s(15, w: AppText.semibold, lh: 20),
                   ),
+                  SupplierText.all(p.supplierNames, lh: 17),
                   Text(
                     'Còn ${qty(p.remainingUnits)} ${p.unitName}, ${p.lotsCount} lô',
                     style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
@@ -560,6 +567,7 @@ class _LotCard extends StatelessWidget {
                   at == null ? 'Lô #${lot.id}' : 'Lô nhận ${dayMonth(at)}',
                   style: AppText.s(15, w: AppText.semibold, lh: 20),
                 ),
+                SupplierText(lot.supplierName, lh: 17),
                 if (own != null)
                   Text(
                     'Còn ${qty(own.maxQuantity)} ${own.unitName}, ${own.label}',

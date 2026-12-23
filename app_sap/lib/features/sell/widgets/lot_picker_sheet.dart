@@ -362,6 +362,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     final line = DraftLine(
       productId: d.productId,
       productName: d.productName,
+      supplierName: s.lot.supplierName,
       imageUrl: d.imageUrl,
       lotId: s.lot.id,
       lotReceivedAt: s.lot.receivedAt,

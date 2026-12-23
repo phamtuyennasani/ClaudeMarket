@@ -258,7 +258,14 @@ class _ProductPanel extends StatelessWidget {
         final list = MultiSelectList<int>(
           options: [
             for (final p in products)
-              SelectOption(p.id, p.name, trailing: soldText(p.sold)),
+              SelectOption(
+                p.id,
+                p.name,
+                trailing: soldText(p.sold),
+                subtitle: p.supplierNames.isEmpty
+                    ? null
+                    : p.supplierNames.join(', '),
+              ),
           ],
           selected: selected.value.keys.toSet(),
           searchHint: 'Tìm sản phẩm, gõ không dấu',

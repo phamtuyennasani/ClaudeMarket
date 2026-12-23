@@ -92,7 +92,7 @@ class ReceiptPagesTest extends CrmWebTestCase
         $this->signIn($this->makeWholesale('viewer'))->get('/receipts/'.$receipt->id)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
             ->component('crm/receipts/Show')
             ->where('can', [
-                'edit' => false, 'cancel' => false, 'receive' => false, 'confirm_short' => false,
+                'edit' => false, 'cancel' => false, 'receive' => false, 'confirm_short' => false, 'resolve_over' => false,
                 'set_prices' => false, 'set_cost' => false, 'delete_line' => false, 'complete' => false,
                 'expenses' => false,
             ]));

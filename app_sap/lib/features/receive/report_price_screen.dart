@@ -21,6 +21,7 @@ import '../../widgets/modals.dart';
 import 'receive_api.dart';
 import 'receive_data.dart';
 import 'widgets/receive_widgets.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Phiếu đang về giá cho lái ở C04.
 @immutable
@@ -358,16 +359,16 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
     );
   }
 
-  Widget _priceField(ReceiptLine l, {double? width}) => SizedBox(
-    width: width,
-    child: CompactNumberField(
-      controller: _controllers[l.id]!,
-      hint: 'Nhập giá',
-      warn: _isMissing(l),
-      inputFormatters: [MoneyInputFormatter()],
-      onChanged: (_) => setState(() {}),
-    ),
-  );
+  Widget _priceField(ReceiptLine l, {String? suffix, double height = 46}) =>
+      CompactNumberField(
+        controller: _controllers[l.id]!,
+        hint: 'Nhập giá',
+        suffix: suffix,
+        height: height,
+        warn: _isMissing(l),
+        inputFormatters: [MoneyInputFormatter()],
+        onChanged: (_) => setState(() {}),
+      );
 
   Widget _nameBlock(ReceiptLine l) => ThumbRow(
     name: l.productName,
@@ -380,6 +381,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
           l.productName,
           style: AppText.s(15, w: AppText.semibold, lh: 19.5),
         ),
+        SupplierText(l.supplierName),
         Text(
           l.packaging.label,
           style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),
@@ -532,7 +534,11 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
   // ---------------------------------------------------------------- Tablet
 
   Widget _tabletBody(Receipt r, Widget? saveButton) {
-    final cell = AppText.s(15, lh: 22);
+    Widget amount(ReceiptLine l, double n) =>
+        TwoLineCell('${qty(n)} ${l.unit}', sub: l.inBaseUnit(n));
+    Widget price(ReceiptLine l, int? value, String none) => value == null
+        ? TwoLineCell(none, muted: true)
+        : TwoLineCell(money(value), sub: 'một ${l.unit}');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -545,38 +551,41 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
               children: [
                 _deadlineCallout(r),
                 const SizedBox(height: 14),
+                // Cùng khung với bảng kiểm hàng (C02): cột canh trái, ô nhập lấp hết cột.
                 FlexTable(
+                  gap: 16,
+                  edge: 16,
                   columns: const [
-                    TableCol('Sản phẩm', flex: 416),
-                    TableCol('Thực nhận', flex: 230, align: TextAlign.right),
-                    TableCol('Đã bán', flex: 172, align: TextAlign.right),
-                    TableCol(
-                      'Giá bán bình quân',
-                      flex: 345,
-                      align: TextAlign.right,
-                    ),
-                    TableCol(
-                      'Giá bán mặc định',
-                      flex: 334,
-                      align: TextAlign.right,
-                    ),
-                    TableCol('Giá về cho lái', flex: 594),
+                    TableCol('Sản phẩm', flex: 26),
+                    TableCol('Thực nhận', flex: 13),
+                    TableCol('Đã bán', flex: 13),
+                    TableCol('Bán bình quân', flex: 14),
+                    TableCol('Giá bán', flex: 14),
+                    TableCol('Giá về cho lái', flex: 20),
                   ],
                   rows: [
                     for (final l in r.lines)
                       FlexTableRow(
-                        minHeight: _controllers.containsKey(l.id) ? 73 : 63,
+                        minHeight: 73,
                         color: _isMissing(l)
                             ? AppColors.attentionRow
                             : AppColors.surface,
                         cells: [
                           _nameBlock(l),
-                          Text(qty(l.receivedQty ?? 0), style: cell),
-                          Text(qty(l.stats?.soldUnits ?? 0), style: cell),
-                          Text(_avgText(l), style: cell),
-                          Text(_defaultText(l), style: cell),
+                          amount(l, l.receivedQty ?? 0),
+                          amount(l, l.stats?.soldUnits ?? 0),
+                          price(l, l.stats?.avgSalePrice, 'Chưa bán'),
+                          price(l, l.defaultSalePrice, 'Chưa có'),
                           if (_controllers.containsKey(l.id))
-                            _priceField(l, width: 140)
+                            LayoutBuilder(
+                              builder: (context, box) => _priceField(
+                                l,
+                                height: 48,
+                                suffix: box.maxWidth >= 160
+                                    ? 'đ/${l.unit}'
+                                    : 'đ',
+                              ),
+                            )
                           else
                             _tabletFixedBao(r, l),
                         ],
@@ -588,7 +597,7 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           child: Row(
             children: [
               Expanded(
@@ -621,24 +630,30 @@ class _ReportPriceScreenState extends ConsumerState<ReportPriceScreen> {
 
   Widget _tabletFixedBao(Receipt r, ReceiptLine l) {
     final (fixed, note) = _fixedBao(r, l);
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(fixed, style: AppText.s(15, w: AppText.semibold, lh: 22)),
-        if (note != null) ...[
-          const SizedBox(width: 8),
-          if (l.baoPriceLocked) ...[
-            AppIcon(AppIcons.lock, size: 14, color: AppColors.textSecondary),
-            const SizedBox(width: 6),
-          ],
-          Flexible(
-            child: Text(
-              note,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
-            ),
+        Text(fixed, style: AppText.s(15, w: AppText.semibold, lh: 21)),
+        if (note != null)
+          Row(
+            children: [
+              if (l.baoPriceLocked) ...[
+                AppIcon(
+                  AppIcons.lock,
+                  size: 13,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(width: 5),
+              ],
+              Flexible(
+                child: Text(
+                  note,
+                  style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
+                ),
+              ),
+            ],
           ),
-        ],
       ],
     );
   }

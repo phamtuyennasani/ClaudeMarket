@@ -22,6 +22,7 @@ import {
     IconCheck,
     IconClock,
     IconCoins,
+    IconPackage,
     IconRight,
     IconStore,
     IconTag,
@@ -98,6 +99,7 @@ const props = defineProps<{
     todo: {
         waiting?: TodoReceipt[];
         short?: TodoReceipt[];
+        over?: TodoReceipt[];
         bao_overdue?: TodoReceipt[];
         missing_cost?: TodoReceipt[];
         unclosed_shifts?: {
@@ -429,6 +431,7 @@ type TodoRow = {
 const TODO_LOOK: Record<string, { icon: CrmIcon; box: string }> = {
     waiting: { icon: IconTruck, box: 'bg-info-bg text-info-fg' },
     short: { icon: IconAlert, box: 'bg-warn-bg text-warn-strong' },
+    over: { icon: IconPackage, box: 'bg-amber-bg text-amber-fg' },
     bao_overdue: { icon: IconClock, box: 'bg-danger-bg text-danger-fg' },
     missing_cost: { icon: IconTag, box: 'bg-brand-soft text-brand-strong' },
 };
@@ -439,6 +442,7 @@ const todoRows = computed(() => {
     for (const key of [
         'waiting',
         'short',
+        'over',
         'bao_overdue',
         'missing_cost',
     ] as const) {
@@ -454,6 +458,8 @@ const todoRows = computed(() => {
 
         if (key === 'short' && list.length === 1) {
             detail += `, thiếu ${first.lines_count} dòng`;
+        } else if (key === 'over' && list.length === 1) {
+            detail += `, dư ${first.lines_count} dòng`;
         } else if (key === 'missing_cost') {
             detail = `${list.length} phiếu, ${lines} dòng hàng`;
         } else if (list.length > 1) {

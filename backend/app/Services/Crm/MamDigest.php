@@ -104,10 +104,14 @@ final class MamDigest
         if ($has('receipts')) {
             $waiting = $visible($this->todo->receiptQuery('waiting', $user))->count();
             $short = $visible($this->todo->receiptQuery('short', $user))->count();
+            $over = $visible($this->todo->receiptQuery('over', $user))->count();
             $prices = $visible($this->todo->receiptQuery('bao_overdue', $user))->count();
             $lines[] = 'Hiện có '.$waiting.' phiếu chờ nhận.';
             if ($short) {
                 $alerts[] = $short.' phiếu nhận thiếu chờ xác nhận.';
+            }
+            if ($over) {
+                $alerts[] = $over.' phiếu nhận dư hàng chờ lập phiếu cho phần dư.';
             }
             if ($prices) {
                 $alerts[] = $prices.' phiếu quá hạn báo giá cho lái.';

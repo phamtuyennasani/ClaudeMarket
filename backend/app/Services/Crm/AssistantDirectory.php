@@ -24,6 +24,7 @@ final class AssistantDirectory
     private const RECEIPT_TASKS = [
         'receipts_waiting' => ['waiting', 'Phiếu chờ nhận hàng'],
         'receipts_short' => ['short', 'Phiếu nhận thiếu hàng'],
+        'receipts_over' => ['over', 'Phiếu nhận dư hàng'],
         'receipts_overdue' => ['bao_overdue', 'Phiếu quá hạn báo giá'],
         'receipts_missing_cost' => ['missing_cost', 'Phiếu thiếu giá vốn'],
     ];

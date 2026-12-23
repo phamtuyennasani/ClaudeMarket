@@ -192,19 +192,22 @@ class _AppTextFieldState extends State<AppTextField> {
   }
 }
 
-/// Ô ghi chú một dòng, không bắt buộc (đơn hàng, thu nợ, trả hàng).
+/// Ô ghi chú không bắt buộc (đơn hàng, thu nợ, trả hàng, chốt ca). Mặc định một dòng; ghi chú hay
+/// dài thì đặt [maxLines] để chữ tự xuống dòng thay vì trôi ngang.
 class NoteField extends StatelessWidget {
   const NoteField({
     super.key,
     this.controller,
     required this.hint,
     this.enabled = true,
+    this.maxLines = 1,
     this.onChanged,
   });
 
   final TextEditingController? controller;
   final String hint;
   final bool enabled;
+  final int maxLines;
   final ValueChanged<String>? onChanged;
 
   @override
@@ -213,6 +216,9 @@ class NoteField extends StatelessWidget {
     hint: hint,
     height: 48,
     enabled: enabled,
+    maxLines: maxLines,
+    // Bàn phím thường kể cả khi nhiều dòng: phím cuối là "Xong", không chèn dấu xuống dòng.
+    keyboardType: TextInputType.text,
     textInputAction: TextInputAction.done,
     // Máy chủ nhận tối đa 500 ký tự.
     inputFormatters: [LengthLimitingTextInputFormatter(500)],

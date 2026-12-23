@@ -22,6 +22,7 @@ import 'orders_api.dart';
 import 'orders_data.dart';
 import 'widgets/add_line_sheet.dart';
 import 'widgets/order_bits.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Một dòng đang sửa: dòng đang có của đơn ([line]) hoặc dòng thêm mới ([added]).
 class _EditRow {
@@ -44,6 +45,8 @@ class _EditRow {
 
   bool get isNew => added != null;
   String get name => line?.productName ?? added!.productName;
+  String? get supplierName =>
+      line != null ? line!.supplierName : added!.supplierName;
   String? get imageUrl => line != null ? line!.imageUrl : added!.imageUrl;
   String get unit => line?.unitName ?? added!.option.unitName;
   int get lotId => line?.lotId ?? added!.lotId;
@@ -362,7 +365,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
       _quoteLater();
       _syncPaid();
     });
-    showToast(context, 'Đã bỏ dòng ${r.name}. Bấm "Bỏ thay đổi" để lấy lại.');
+    showToast(
+      context,
+      'Đã bỏ dòng ${productLabel(r.name, r.supplierName)}. Bấm "Bỏ thay đổi" để lấy lại.',
+    );
   }
 
   Future<void> _addLine() async {
@@ -627,7 +633,11 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 child: ThumbRow(
                   name: r.name,
                   url: r.imageUrl,
-                  child: TwoLineText(r.name, _lotNote(r)),
+                  child: TwoLineText(
+                    r.name,
+                    _lotNote(r),
+                    supplier: r.supplierName,
+                  ),
                 ),
               ),
               if (r.changed) _changedTag(r),
@@ -813,6 +823,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
               child: TwoLineText(
                 r.name,
                 _lotNote(r),
+                supplier: r.supplierName,
                 below: r.changed || _rowError(r) != null
                     ? Padding(
                         padding: const EdgeInsets.only(top: 4),

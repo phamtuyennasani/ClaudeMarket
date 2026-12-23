@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { computed, onMounted, ref } from 'vue';
 import Banner from '@/components/crm/Banner.vue';
+import ClampText from '@/components/crm/ClampText.vue';
 import DetailList from '@/components/crm/DetailList.vue';
 import Field from '@/components/crm/Field.vue';
 import Modal from '@/components/crm/Modal.vue';
@@ -225,6 +226,9 @@ const confirmRows = computed(() => [
                 : 'Không có',
     },
     { label: 'Tiền phải nộp', value: money(due.value) },
+    ...(props.shift.close_note
+        ? [{ label: 'Ghi chú của vựa', value: props.shift.close_note }]
+        : []),
 ]);
 
 // Danh sách ca mở trang này kèm ?confirm=1 khi bấm nút Xác nhận ở một dòng.
@@ -316,6 +320,21 @@ onMounted(() => {
     </Banner>
 
     <StatStrip :items="items" />
+
+    <section
+        v-if="shift.close_note"
+        class="crm-stats"
+        aria-label="Ghi chú của vựa"
+        data-section="close-note"
+    >
+        <div class="crm-stat flex-[1_1_320px]">
+            <h2 class="crm-stat-label">Ghi chú của vựa lúc chốt ca</h2>
+            <ClampText
+                :text="shift.close_note"
+                class="mt-0.5 max-w-[90ch] text-sm leading-[1.5] text-ink"
+            />
+        </div>
+    </section>
 
     <section
         v-if="closed"

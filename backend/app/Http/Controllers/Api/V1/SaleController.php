@@ -260,7 +260,7 @@ class SaleController extends ApiController
     {
         $sale = Sale::query()
             ->where('stall_id', $this->stall($request)->id)
-            ->with(['customer', 'seller', 'shift.closer', 'lines.product', 'lines.lot', 'returns.lines'])
+            ->with(['customer', 'seller', 'shift.closer', 'lines.product', 'lines.lot.supplier', 'returns.lines'])
             ->find($id);
 
         if ($sale === null) {

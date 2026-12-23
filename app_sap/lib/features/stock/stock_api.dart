@@ -1,4 +1,5 @@
 import '../../api/api_client.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Lô tồn quá số ngày cho phép (gắn nhãn "Tồn n ngày").
 class AgingLot {
@@ -84,10 +85,7 @@ class StockLot {
       baseUnit: j.str('base_unit'),
       receiptId: j.integerOrNull('receipt_id'),
       receiptCode: j.strOrNull('receipt_code'),
-      supplierName: switch (j.strOrNull('supplier_name')?.trim()) {
-        final s? when s.isNotEmpty => s,
-        _ => null,
-      },
+      supplierName: j.supplierName,
       receivedAt: j.date('received_at'),
       ageDays: j.integerOrNull('age_days') ?? 0,
       isAging: j.flag('is_aging'),
@@ -112,8 +110,7 @@ class StockLot {
   /// "PN-051226-01".
   final String? receiptCode;
 
-  /// Nhà cung cấp hàng của lô (`supplier_name`), chỉ có ở danh sách `GET /stock`; null khi lô
-  /// không có nhà cung cấp.
+  /// Nhà cung cấp hàng của lô (`supplier_name`), null khi lô không có nhà cung cấp.
   final String? supplierName;
   final DateTime receivedAt;
   final int ageDays;
@@ -173,6 +170,11 @@ class StockProduct {
   final double remainingUnits;
   final String unitName;
   final List<StockLot> lots;
+
+  /// Nhà cung cấp của các lô, lô cũ trước, không lặp.
+  List<String> get supplierNames => [
+    ...{for (final l in lots) ?l.supplierName},
+  ];
 }
 
 class StockData {

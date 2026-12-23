@@ -72,6 +72,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('by_product.0', [
                 'product_id' => $this->products['Cà tím']->id,
                 'name' => 'Cà tím',
+                'supplier_names' => [],
                 'image_url' => null,
                 'base_unit' => 'kg',
                 'sold_units' => [['unit' => 'thùng', 'qty' => 2]],
@@ -108,6 +109,7 @@ class ReportFilterTest extends MarketTestCase
             ->assertJsonPath('product_options.0', [
                 'id' => $this->products['Cà tím']->id,
                 'name' => 'Cà tím',
+                'supplier_names' => [],
                 'base_unit' => 'kg',
                 'sold_units' => [['unit' => 'thùng', 'qty' => 2]],
                 'sold_base_qty' => 40,

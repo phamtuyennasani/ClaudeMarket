@@ -154,7 +154,7 @@ class StockController extends ApiController
     {
         $lot = Lot::query()
             ->where('stall_id', $this->stall($request)->id)
-            ->with(['product', 'receipt'])
+            ->with(['product', 'receipt', 'supplier'])
             ->find($id);
 
         if ($lot === null) {

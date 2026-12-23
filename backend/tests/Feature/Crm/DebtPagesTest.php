@@ -394,7 +394,7 @@ class DebtPagesTest extends CrmWebTestCase
             ->where('payables.1.amount', null)
             ->where('summary', [
                 'unpaid_count' => 1, 'unpaid_amount' => 300000, 'unpaid_suppliers' => 1, 'waiting_count' => 1,
-                'paid_count' => 0, 'paid_amount' => 0, 'paid_from' => null,
+                'paid_count' => 0, 'paid_amount' => 0, 'discount_amount' => 0, 'paid_from' => null,
                 // Khoản chưa trả lâu nhất, kể cả khoản còn chờ giá vốn.
                 'oldest' => ['days' => 0, 'receipt_code' => $receipt->code, 'supplier_name' => 'Vườn rau Đà Lạt'],
             ])
@@ -455,6 +455,46 @@ class DebtPagesTest extends CrmWebTestCase
         $this->act('post', '/payables/'.$payment->id.'/unmark')->assertSessionHasErrors('reason');
         $this->act('post', '/payables/'.$payment->id.'/unmark', ['reason' => 'Đánh dấu nhầm khoản'])->assertSessionHas('success');
         $this->assertSame(0, SupplierPayment::query()->count());
+    }
+
+    public function test_a_payable_can_be_paid_with_a_supplier_discount(): void
+    {
+        $receipt = $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000, 60000]]);
+        $item = ['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Đà Lạt']->id, 'owed_amount' => 300000];
+        $this->signIn($this->admin);
+
+        // Số thực trả phải lớn hơn 0 và không vượt số phải trả.
+        $this->act('post', '/payables/pay', ['items' => [[...$item, 'paid_amount' => 0]], 'paid_on' => '2026-12-08'])
+            ->assertSessionHasErrors('items.0.paid_amount');
+        $this->act('post', '/payables/pay', ['items' => [[...$item, 'paid_amount' => 300001]], 'paid_on' => '2026-12-08'])
+            ->assertSessionHas('error');
+        $this->assertSame(0, SupplierPayment::query()->count());
+
+        $this->act('post', '/payables/pay', ['items' => [[...$item, 'paid_amount' => 280000]], 'paid_on' => '2026-12-08'])
+            ->assertSessionHas('success', 'Đã đánh dấu trả 1 khoản, tổng 280.000đ, được bớt 20.000đ.');
+
+        $this->get('/payables?tab=paid')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('payables.0.amount', 280000)
+            ->where('payables.0.discount_amount', 20000)
+            ->where('summary.paid_amount', 280000)
+            ->where('summary.discount_amount', 20000)
+            ->where('summary.unpaid_count', 0));
+        $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('payables.0.amount', 280000)
+            ->where('payables.0.discount_amount', 20000));
+
+        // Tổng quan: phần bớt đứng riêng, không cộng vào số đã trả và không đổi lợi nhuận theo giá vốn.
+        $this->get('/overview/suppliers')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('summary.paid_amount', 280000)
+            ->where('summary.discount_amount', 20000)
+            ->where('suppliers.0.discount_amount', 20000));
+        $this->get('/overview/hub')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hub.profit', 100000)
+            ->where('hub.supplier_discount', 20000));
+        $this->get('/overview/hub?stall_id='.$this->stallB->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hub.supplier_discount', 0));
+        $this->get('/overview/hub?from=2026-12-01&to=2026-12-07')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('hub.supplier_discount', 0));
     }
 
     public function test_payables_need_cost_permission_and_stay_in_scope(): void

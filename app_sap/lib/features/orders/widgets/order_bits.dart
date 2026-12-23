@@ -8,6 +8,7 @@ import '../../../widgets/display.dart';
 import '../../../widgets/load_states.dart';
 import '../orders_api.dart';
 import '../orders_data.dart';
+import '../../../widgets/supplier_text.dart';
 
 /// Nhãn trạng thái của đơn: "Trả đủ" / "Trả một phần" / "Ghi nợ", kèm "Có trả hàng".
 class OrderTags extends StatelessWidget {
@@ -46,18 +47,23 @@ class OrderTags extends StatelessWidget {
   }
 }
 
-/// Tên sản phẩm (15, đậm) và dòng phụ (12.5, xám): "Cà tím / Lô nhận 05/12".
+/// Tên sản phẩm (15, đậm), nhà cung cấp nếu có và dòng phụ (12.5, xám):
+/// "Cà tím / Vườn rau Đà Lạt / Lô nhận 05/12".
 class TwoLineText extends StatelessWidget {
   const TwoLineText(
     this.title,
     this.subtitle, {
     super.key,
+    this.supplier,
     this.end = false,
     this.below,
   });
 
   final String title;
   final String subtitle;
+
+  /// Nhà cung cấp hàng của dòng, hiện ngay dưới tên.
+  final String? supplier;
 
   /// Căn phải (cột tiền bên phải ở B02 điện thoại).
   final bool end;
@@ -74,6 +80,7 @@ class TwoLineText extends StatelessWidget {
           : CrossAxisAlignment.start,
       children: [
         Text(title, style: AppText.s(15, w: AppText.semibold, lh: 19.5)),
+        SupplierText(supplier),
         Text(
           subtitle,
           style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5),

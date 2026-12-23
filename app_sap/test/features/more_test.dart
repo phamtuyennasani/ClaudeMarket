@@ -694,6 +694,28 @@ void main() {
     },
   );
 
+  test('Thông báo phần hàng nhận dư: có phiếu mới thì mở thẳng màn về giá', () {
+    AppNotice notice(String kind) => AppNotice(
+      id: 'n1',
+      kind: kind,
+      title: '',
+      body: '',
+      data: {'receipt_id': 12},
+      readAt: null,
+      createdAt: DateTime(2026, 12, 9),
+    );
+
+    final created = notice('receipt.over_created');
+    expect(created.icon, AppIcons.truck);
+    expect(created.tone, TagTone.blue);
+    expect(created.route, '/nhan-hang/12/gia-bao');
+
+    final dismissed = notice('receipt.over_dismissed');
+    expect(dismissed.icon, AppIcons.alert);
+    expect(dismissed.tone, TagTone.orange);
+    expect(dismissed.route, '/nhan-hang/12');
+  });
+
   testWidgets('Thông báo: phiếu mới mở đúng phiếu nhập', (tester) async {
     setScreenSize(tester, tabletSize);
     final router = await pumpApp(tester, '/thong-bao', routes: _routes);

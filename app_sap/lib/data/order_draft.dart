@@ -74,6 +74,7 @@ class DraftLine {
   const DraftLine({
     required this.productId,
     required this.productName,
+    this.supplierName,
     this.imageUrl,
     required this.lotId,
     required this.lotReceivedAt,
@@ -91,6 +92,9 @@ class DraftLine {
 
   final int productId;
   final String productName;
+
+  /// Nhà cung cấp hàng của lô, null khi lô không ghi.
+  final String? supplierName;
 
   /// Ảnh sản phẩm (`image_url`), null khi thương lái chưa tải ảnh.
   final String? imageUrl;
@@ -150,6 +154,7 @@ class DraftLine {
   Json toStorage() => {
     'product_id': productId,
     'product_name': productName,
+    'supplier_name': supplierName,
     'image_url': imageUrl,
     'lot_id': lotId,
     'lot_received_at': lotReceivedAt.toIso8601String(),
@@ -168,6 +173,7 @@ class DraftLine {
   factory DraftLine.fromStorage(Json j) => DraftLine(
     productId: j.integer('product_id'),
     productName: j.str('product_name'),
+    supplierName: j.strOrNull('supplier_name'),
     imageUrl: j.strOrNull('image_url'),
     lotId: j.integer('lot_id'),
     lotReceivedAt: DateTime.parse(j.str('lot_received_at')),
@@ -186,6 +192,7 @@ class DraftLine {
   DraftLine copyWith({num? quantity, int? unitPrice, int? lotId}) => DraftLine(
     productId: productId,
     productName: productName,
+    supplierName: supplierName,
     imageUrl: imageUrl,
     lotId: lotId ?? this.lotId,
     lotReceivedAt: lotReceivedAt,

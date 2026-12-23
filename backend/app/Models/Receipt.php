@@ -43,6 +43,16 @@ class Receipt extends Model
         return $this->belongsTo(Stall::class);
     }
 
+    /**
+     * Phiếu gốc, chỉ có ở phiếu lập cho phần hàng nhận dư.
+     *
+     * @return BelongsTo<Receipt, $this>
+     */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
     /** @return HasMany<ReceiptLine, $this> */
     public function lines(): HasMany
     {

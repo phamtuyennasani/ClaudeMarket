@@ -62,7 +62,7 @@ class ShiftController extends ApiController
         $lots = Lot::query()
             ->where('stall_id', $stall->id)
             ->where('remaining_qty', '>', 0)
-            ->with('product')
+            ->with(['product', 'supplier'])
             ->orderBy('product_id')
             ->orderBy('received_at')
             ->orderBy('id')
@@ -89,6 +89,7 @@ class ShiftController extends ApiController
                 'lot_id' => $lot->id,
                 'product_id' => $lot->product_id,
                 'product_name' => $lot->product->name,
+                'supplier_name' => $lot->supplier?->name,
                 'image_url' => ProductImage::urlFor($lot->product),
                 'base_unit' => $lot->product->base_unit,
                 'received_at' => MarketTime::iso($lot->received_at),
@@ -107,12 +108,12 @@ class ShiftController extends ApiController
     }
 
     /**
-     * Lưu nháp các khoản chi của ca đang mở, chưa chốt. App gửi đủ các khoản đang nhập (cùng dạng `expenses`
-     * của lệnh chốt), lần lưu sau thay cả bản nháp; gửi rỗng là bỏ hết.
+     * Lưu nháp các khoản chi và ghi chú của ca đang mở, chưa chốt. App gửi đủ các khoản đang nhập (cùng dạng
+     * `expenses` của lệnh chốt), lần lưu sau thay cả bản nháp; gửi rỗng là bỏ hết.
      */
     public function saveExpenseDraft(Request $request): JsonResponse
     {
-        /** @var array{expenses: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>} $data */
+        /** @var array{expenses: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>, note?: string|null} $data */
         $data = $request->validate([
             'expenses' => ['present', 'array', 'max:50'],
             'expenses.*.kind' => ['required', Rule::enum(ShiftExpenseKind::class)],
@@ -120,20 +121,22 @@ class ShiftController extends ApiController
             'expenses.*.name' => ['nullable', 'string', 'max:100'],
             'expenses.*.amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
             'expenses.*.note' => ['nullable', 'string', 'max:500'],
+            'note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $shift = $this->shifts->saveExpenseDraft($this->stall($request), $this->user($request), $data['expenses']);
+        $shift = $this->shifts->saveExpenseDraft($this->stall($request), $this->user($request), $data['expenses'], self::sentNote($data));
 
         return response()->json(['data' => Present::expenseDraft($shift)]);
     }
 
     /**
-     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được, cùng các khoản vựa chi trong ca.
+     * Chốt ca. App gửi cho mỗi lô số trên sổ đã thấy (book_qty) và số đếm được, cùng các khoản vựa chi trong ca
+     * và ghi chú của vựa cho cả ca (không bắt buộc).
      * Nếu sổ đã đổi vì có đơn mới, máy chủ trả 409 STOCK_CHANGED kèm các lô cần đếm lại.
      */
     public function close(Request $request): JsonResponse
     {
-        /** @var array{shift_id?: int|string|null, lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null} $data */
+        /** @var array{shift_id?: int|string|null, lines: array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>, expenses?: array<int, array{kind: string, name?: string|null, amount: int, note?: string|null}>|null, note?: string|null} $data */
         $data = $request->validate([
             // Ca app đang đếm. App bản cũ không gửi thì chốt ca đang mở như trước.
             'shift_id' => ['nullable', 'integer'],
@@ -148,13 +151,33 @@ class ShiftController extends ApiController
             'expenses.*.name' => ['nullable', 'required_if:expenses.*.kind,other', 'string', 'max:100'],
             'expenses.*.amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
             'expenses.*.note' => ['nullable', 'string', 'max:500'],
+            // Ghi chú của vựa cho cả ca, về CRM cùng ca đã chốt.
+            'note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $result = $this->shifts->close($this->stall($request), $this->user($request), $data['lines'], $data['expenses'] ?? [], isset($data['shift_id']) ? (int) $data['shift_id'] : null);
+        $result = $this->shifts->close(
+            $this->stall($request),
+            $this->user($request),
+            $data['lines'],
+            $data['expenses'] ?? [],
+            isset($data['shift_id']) ? (int) $data['shift_id'] : null,
+            self::sentNote($data),
+        );
 
         return response()->json([
             'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product', 'expenses'])),
             'current' => Present::shift($result['next']->refresh()),
         ]);
+    }
+
+    /**
+     * Ghi chú app gửi: ô để trống tới đây là null nên đổi lại thành chuỗi rỗng (vựa bỏ ghi chú). App bản cũ không
+     * gửi trường này thì null.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function sentNote(array $data): ?string
+    {
+        return array_key_exists('note', $data) ? (string) $data['note'] : null;
     }
 }

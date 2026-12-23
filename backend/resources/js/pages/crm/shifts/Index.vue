@@ -217,6 +217,8 @@ type ExpenseDraft = {
         note: string | null;
     }[];
     total: number;
+    /** Ghi chú chốt ca vựa lưu cùng bản nháp; chốt thay thì giữ nguyên ghi chú này. */
+    note: string | null;
     saved_at: string | null;
     saved_by: string | null;
 };
@@ -253,8 +255,13 @@ const draftNote = computed(() => {
     }
 
     const by = draft.saved_by ? `, ${draft.saved_by}` : '';
+    // Vựa có thể chỉ lưu nháp ghi chú, chưa có khoản chi nào.
+    const what =
+        draft.expenses.length > 0
+            ? 'Đã điền sẵn khoản chi vựa lưu nháp'
+            : 'Vựa lưu nháp';
 
-    return `Đã điền sẵn khoản chi vựa lưu nháp ${dateTime(draft.saved_at).toLowerCase()}${by}.`;
+    return `${what} ${dateTime(draft.saved_at).toLowerCase()}${by}.`;
 });
 
 const expensesTotal = computed(
@@ -523,6 +530,14 @@ function reloadSheet() {
                                 {{ shift.closed_by }}
                             </template>
                             <span v-else class="text-ink-3">–</span>
+                            <div
+                                v-if="shift.close_note"
+                                class="max-w-[200px] truncate text-xs text-ink-3"
+                                :title="shift.close_note"
+                                data-test="close-note"
+                            >
+                                {{ shift.close_note }}
+                            </div>
                         </td>
                         <td class="r">{{ number(shift.orders_count) }}</td>
                         <td class="r">{{ money(shift.revenue) }}</td>
@@ -785,6 +800,9 @@ function reloadSheet() {
                     data-test="expense-draft"
                 >
                     {{ draftNote }}
+                    <template v-if="closing.expense_draft?.note">
+                        Ghi chú của vựa: {{ closing.expense_draft.note }}
+                    </template>
                 </div>
                 <div class="grid gap-3 sm:grid-cols-3">
                     <label

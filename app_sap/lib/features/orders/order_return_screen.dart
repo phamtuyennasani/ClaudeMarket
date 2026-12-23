@@ -676,6 +676,7 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
                         child: TwoLineText(
                           lines[i].productName,
                           lines[i].lotLabel,
+                          supplier: lines[i].supplierName,
                           below: Text(
                             _boughtLabel(i),
                             style: AppText.s(
@@ -776,7 +777,11 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
               ThumbRow(
                 name: lines[i].productName,
                 url: lines[i].imageUrl,
-                child: TwoLineText(lines[i].productName, lines[i].lotLabel),
+                child: TwoLineText(
+                  lines[i].productName,
+                  lines[i].lotLabel,
+                  supplier: lines[i].supplierName,
+                ),
               ),
               d.returnedOf(i) > 0
                   ? TwoLineText(

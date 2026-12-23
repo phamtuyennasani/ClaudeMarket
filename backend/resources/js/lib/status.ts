@@ -18,6 +18,16 @@ export const RECEIPT_STATUS: Record<
     cancelled: { label: 'Hủy', short: 'Hủy', tone: 'danger' },
 };
 
+/**
+ * Nhãn "Nhận dư hàng": vựa nhận nhiều hơn phiếu mà thương lái chưa xử lý phần dư. Đi kèm trạng thái
+ * Nhận thiếu hàng hoặc Đã nhận hàng, không phải một trạng thái riêng của phiếu.
+ */
+export const RECEIPT_OVER: { value: string; label: string; tone: Tone } = {
+    value: 'over',
+    label: 'Nhận dư hàng',
+    tone: 'amber',
+};
+
 export const RECEIPT_ORDER: ReceiptStatus[] = [
     'draft',
     'waiting',
@@ -53,6 +63,11 @@ export const TODO_GROUPS: Record<
         label: 'Nhận thiếu, chờ xác nhận',
         tone: 'warn',
         href: '/receipts?status=short',
+    },
+    over: {
+        label: 'Nhận dư, chờ lập phiếu cho phần dư',
+        tone: 'amber',
+        href: '/receipts?status=over',
     },
     bao_overdue: {
         label: 'Quá hạn chưa có giá cho lái',

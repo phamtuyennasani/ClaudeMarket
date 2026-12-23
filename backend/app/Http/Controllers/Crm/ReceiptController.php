@@ -32,6 +32,9 @@ class ReceiptController extends CrmController
 {
     private const PRICE = ['nullable', 'integer', 'min:0', 'max:1000000000'];
 
+    /** Giá trị của ô lọc trạng thái cho thẻ "Nhận dư hàng". */
+    private const OVER = 'over';
+
     public function __construct(
         private readonly ReceiptAdminService $receipts,
         private readonly PayableService $payables,
@@ -58,11 +61,16 @@ class ReceiptController extends CrmController
 
         // Số đếm trên các thẻ trạng thái theo đúng bộ lọc đang chọn, trừ chính ô trạng thái.
         $counts = (clone $base)->toBase()->groupBy('status')->selectRaw('status, COUNT(*) as c')->pluck('c', 'status');
-        $status = ReceiptStatus::tryFrom($request->string('status')->toString());
+        // Thẻ "Nhận dư hàng" không phải trạng thái riêng: phiếu nhận thiếu hay đã nhận đều có thể còn phần dư chờ xử lý.
+        $onlyOver = $request->string('status')->toString() === self::OVER;
+        $status = $onlyOver ? null : ReceiptStatus::tryFrom($request->string('status')->toString());
+        $over = fn ($q) => $q->whereIn('id', $this->todo->receiptQuery('over', $user)->select('receipts.id'));
+        $overCount = (clone $base)->tap($over)->count();
 
         $page = $base
             ->when($status !== null, fn ($q) => $q->where('status', $status))
-            ->with(['stall', 'creator', 'lines.supplier', 'lots'])
+            ->when($onlyOver, $over)
+            ->with(['stall', 'creator', 'parent', 'lines.supplier', 'lots'])
             ->orderByDesc('receipt_date')
             ->orderByDesc('id')
             ->paginate($this->perPage($request))
@@ -72,6 +80,7 @@ class ReceiptController extends CrmController
             'receipts' => $this->paged($page, fn (Receipt $r): array => CrmPresent::receiptRow($r, CrmAccess::seesCost($user))),
             'counts' => collect(ReceiptStatus::cases())
                 ->mapWithKeys(fn (ReceiptStatus $s): array => [$s->value => (int) ($counts[$s->value] ?? 0)])->all(),
+            'over_count' => $overCount,
             'statuses' => CrmPresent::receiptStatuses(),
             'suppliers' => $this->supplierOptions($supplierId > 0 ? [$supplierId] : []),
             'filters' => $this->filters($request, ['q', 'status', 'supplier_id', 'stall_id', 'from', 'to']) + ['overdue' => $request->boolean('overdue')],
@@ -106,7 +115,10 @@ class ReceiptController extends CrmController
             return redirect()->route('crm.receipts.edit', $receipt);
         }
 
-        $receipt->load(['stall', 'creator', 'receiver', 'canceller', 'lines.product', 'lines.supplier', 'lines.media', 'lots']);
+        $receipt->load([
+            'stall', 'creator', 'receiver', 'canceller', 'parent', 'lines.product', 'lines.supplier', 'lines.media',
+            'lines.overReceipt', 'lines.overResolver', 'lots',
+        ]);
         $seesCost = CrmAccess::seesCost($user);
         $status = $receipt->status;
         $paid = SupplierPayment::query()->where('receipt_id', $receipt->id)->pluck('supplier_id')->map(fn ($id): int => (int) $id)->all();
@@ -123,6 +135,7 @@ class ReceiptController extends CrmController
                 'cancel' => $canAct && $status->isEditable(),
                 'receive' => $canAct && $status === ReceiptStatus::Waiting,
                 'confirm_short' => $canAct && $status === ReceiptStatus::Short,
+                'resolve_over' => $canAct && $status->isPricing() && $receipt->lines->contains(fn (ReceiptLine $l): bool => $l->isOverPending()),
                 'set_prices' => $canAct && $status->isPricing(),
                 'set_cost' => $canAct && $seesCost && $status->isPricing(),
                 'delete_line' => $canAct && $status->isPricing(),
@@ -209,9 +222,41 @@ class ReceiptController extends CrmController
 
         $receipt = $this->receipts->receiveOnBehalf($this->user($request), $receipt, $data['lines'], $data['note'] ?? null);
 
-        return back()->with('success', $receipt->status === ReceiptStatus::Short
+        $message = $receipt->status === ReceiptStatus::Short
             ? 'Đã nhận hàng thay vựa. Phiếu có dòng thiếu, cần xác nhận phần thiếu.'
-            : 'Đã nhận hàng thay vựa. Tồn kho của vựa đã tăng.');
+            : 'Đã nhận hàng thay vựa. Tồn kho của vựa đã tăng.';
+        $over = $receipt->lines()->where('over_qty', '>', 0)->exists();
+
+        return back()->with('success', $message.($over ? ' Có dòng nhận dư, cần lập phiếu cho phần dư.' : ''));
+    }
+
+    /** Lập phiếu mới cho phần hàng nhận dư của các dòng đã chọn; phiếu mới tự vào kho. */
+    public function overReceipt(Request $request, Receipt $receipt): RedirectResponse
+    {
+        /** @var array{line_ids: array<int, int>} $data */
+        $data = $request->validate([
+            'line_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'line_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $child = $this->receipts->createOverReceipt($this->user($request), $receipt, $data['line_ids']);
+
+        return back()->with('success', 'Đã lập phiếu '.$child->code.' cho phần nhận dư. Hàng đã vào kho, chờ vựa về giá cho lái.');
+    }
+
+    /** Bỏ qua phần nhận dư, bắt buộc có lý do vì vựa nhận thông báo. */
+    public function dismissOver(Request $request, Receipt $receipt): RedirectResponse
+    {
+        /** @var array{line_ids: array<int, int>, reason: string} $data */
+        $data = $request->validate([
+            'line_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'line_ids.*' => ['integer', 'distinct'],
+            'reason' => ['required', 'string', 'max:300'],
+        ]);
+
+        $this->receipts->dismissOver($this->user($request), $receipt, $data['line_ids'], trim($data['reason']));
+
+        return back()->with('success', 'Đã bỏ qua phần nhận dư và báo cho vựa.');
     }
 
     /** H06 Xác nhận phiếu thiếu hàng, kèm xóa các dòng không về hàng nếu có chọn. */

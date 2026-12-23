@@ -26,6 +26,7 @@ import '../orders/return_offline.dart';
 import '../receive/receive_api.dart';
 import '../receive/receive_offline.dart';
 import '../sell/sell_offline.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Chờ gửi (`/cho-gui`): các đơn bán, lần thu nợ, khách sỉ, lần nhận hàng và lần khách trả
 /// hàng lưu trên máy lúc mất mạng.
@@ -873,7 +874,7 @@ class _OpCard extends StatelessWidget {
     final goods = switch (o.kind) {
       OutboxKind.sale || OutboxKind.saleReturn => [
         for (final l in lines)
-          '${l['product_name']} ${qty(l['quantity'] as num)} ${l['unit_name']}',
+          '${productLabel(l.str('product_name'), l.supplierName)} ${qty(l['quantity'] as num)} ${l['unit_name']}',
       ].join(', '),
       OutboxKind.receipt => receiptLinesText(o),
       _ => '',
@@ -930,7 +931,7 @@ class _OpCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               goods,
-              maxLines: 2,
+              maxLines: 4,
               overflow: TextOverflow.ellipsis,
               style: AppText.s(13.5, c: AppColors.textSecondary, lh: 19.5),
             ),

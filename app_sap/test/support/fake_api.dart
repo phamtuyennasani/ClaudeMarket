@@ -39,6 +39,9 @@ class FakeApi {
   /// Trả lời riêng cho một lệnh, ví dụ `overrides['POST /sales'] = (req) => ...`.
   static final overrides = <String, http.Response Function(http.Request)>{};
 
+  /// Sửa nội dung của mọi tệp mẫu trước khi trả, ví dụ thêm nhà cung cấp vào mọi dòng có sản phẩm.
+  static void Function(Object? body)? decorate;
+
   /// Mất mạng: mọi lệnh đều không tới máy chủ (vẫn ghi vào [calls]).
   static bool offline = false;
 
@@ -80,6 +83,7 @@ class FakeApi {
     calls.clear();
     bodies.clear();
     overrides.clear();
+    decorate = null;
     offline = false;
     ApiClient.instance = ApiClient(
       client: MockClient(_handle),
@@ -154,8 +158,14 @@ class FakeApi {
     for (final f in candidates) {
       final file = File(f);
       if (file.existsSync()) {
+        var bytes = file.readAsBytesSync();
+        if (decorate case final edit?) {
+          final body = jsonDecode(utf8.decode(bytes));
+          edit(body);
+          bytes = utf8.encode(jsonEncode(body));
+        }
         return http.Response.bytes(
-          file.readAsBytesSync(),
+          bytes,
           req.method == 'POST' && !path.endsWith('/quote') ? 201 : 200,
           headers: {'content-type': 'application/json; charset=utf-8'},
         );

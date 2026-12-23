@@ -1203,6 +1203,84 @@ Yêu cầu: admin điều chỉnh được sổ nợ của khách và thu nợ n
 - Đưa lên cùng mục 2.71. Máy phát triển phải chạy `php artisan migrate` (`2026_12_30_100000_make_shift_optional_on_debt_collections_table`); chưa chạy thì bấm Thu nợ trên CRM báo lỗi.
 - Kiểm tra: máy chủ 710 đạt, app 962 đạt; đã thu nợ, điều chỉnh nợ và đảo lần thu trên CRM với dữ liệu mẫu, xem ở nền tối, nền sáng và cỡ điện thoại. Migration đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL 8.4 nháp.
 
+### 2.74 Trả hàng cho đơn của ca đã chốt (23/12/2026)
+
+Yêu cầu: khách mang hàng trả lại sau 1 đến 2 ngày, lúc đó ca bán đã chốt.
+
+- App: chi tiết đơn của ca đã chốt có nút **Khách trả hàng** (điện thoại và tablet). Sửa đơn vẫn khóa sau khi chốt ca, màn ghi rõ lý do. Hết hàng để trả thì ẩn nút.
+- Máy chủ không đổi: `ReturnService` vốn đã nhận trả hàng ở mọi ca. Hàng về đúng lô cũ, trừ nợ trước rồi mới trả tiền mặt, tính vào **ca đang mở**; số đã chốt của ca cũ giữ nguyên.
+- Lưu ý: chưa giới hạn số ngày được trả. Ca đang mở bán ít mà trả nhiều thì tiền phải nộp của ca đó có thể âm.
+
+### 2.75 Nhận dư hàng so với phiếu nhập (23/12/2026)
+
+Trước đây vựa nhập số thực nhận lớn hơn phiếu thì phần dư bị bỏ, không ai thấy.
+
+- **Vựa nhận:** nhập đúng số đếm được. Kho chỉ tăng bằng số trên phiếu, phần dư ghi ở `receipt_lines.over_qty`. App tô cam dòng dư, có ô ghi chú phần dư. APK cũ cũng được, vì app vốn đã gửi số chưa cắt.
+- **CRM:** phiếu có nhãn **Nhận dư hàng** đi kèm trạng thái đang có (phiếu vừa thiếu vừa dư thì hiện cả hai), thẻ lọc riêng ở danh sách, nhóm việc "Nhận dư, chờ lập phiếu cho phần dư" ở Tổng quan, thông báo `receipt.over`.
+- **Tạo phiếu mới:** nút ở từng dòng nhận dư, hoặc gom nhiều dòng từ dải báo đầu trang. Phiếu mới gửi về đúng vựa, mang ngày phiếu và ngày nhận của phiếu gốc (`receipts.parent_id`), trạng thái Đã nhận hàng luôn, tồn tăng ngay trong ca đang mở. Giá cho lái để trống cho vựa tự về, hạn tính từ lúc lập phiếu; giá vốn để trống, thương lái nhập sau. Hai phiếu có liên kết qua lại.
+- **Bỏ qua:** khi vựa gõ nhầm số hoặc đã trả lại hàng dư; bắt buộc lý do, vựa nhận thông báo.
+- Còn phần dư chưa xử lý thì chưa hoàn tất phiếu gốc được (`RECEIPT_OVER_UNRESOLVED`).
+- Khi chưa lập phiếu cho phần dư, vựa không bán và không đếm phần đó lúc chốt ca được (đếm nhiều hơn sổ thì bị từ chối), nên cần xử lý sớm.
+- Nhận hàng thay trên CRM cũng nhập được số lớn hơn phiếu. Mầm tra được "phiếu nhận dư hàng".
+- Migration `2026_12_31_090000_add_over_received_to_receipts`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Phiếu nhận trước bản này không có phần dư vì số dư lúc đó không được lưu.
+- Đưa lên: máy chủ trước, app sau; APK cũ vẫn dùng được. Máy phát triển phải chạy `php artisan migrate`, chưa chạy thì nhận hàng báo lỗi.
+- Kiểm tra (mục 2.74 và 2.75): máy chủ 691 đạt (không tính các bài thông báo đẩy máy này không chạy được), app 970 đạt; đã nhận dư, tạo phiếu cho phần dư và bỏ qua phần dư trên CRM với dữ liệu mẫu.
+
+### 2.76 Admin sửa đơn trên CRM: chưa làm
+
+Chủ CRM hỏi hệ lụy ngày 23/12/2026. Đề nghị: chỉ cho sửa khi ca còn mở và đơn chưa có trả hàng (đi qua `SaleService::update`), bắt buộc lý do và báo vựa. Ca đã chốt thì không sửa đơn, dùng Khách trả hàng (mục 2.74) hoặc Điều chỉnh nợ (mục 2.73).
+
+### 2.77 Ghi chú của vựa khi chốt ca (23/12/2026)
+
+- **App:** cuối màn đếm chốt ca có ô "Ghi chú chốt ca", không bắt buộc, tối đa 500 ký tự. Có ghi thì hộp xác nhận nhắc lại trước khi chốt. "Lưu nháp" lưu cả ghi chú, mất mạng hay rời màn thì ghi chú còn trên máy. Bảng "Các ca trước" hiện ghi chú đã gửi.
+- **CRM:** ghi chú hiện ở trang chi tiết ca (trên khối Đối chiếu và xác nhận), trong hộp Xác nhận ca, dưới tên người chốt ở danh sách ca, và kèm trong thông báo "Vựa đã chốt ca". Ghi chú này tách với ghi chú xác nhận của thương lái.
+- **Chốt thay trên CRM:** ngăn chốt thay hiện ghi chú vựa đã lưu nháp và giữ nguyên khi chốt; CRM không sửa ghi chú của vựa.
+- Chốt xong thì ghi chú không sửa được, như khoản chi.
+- API: `note` ở lệnh chốt ca và lưu nháp, `close_note` ở ca trả về, `note` trong `expense_draft`. APK cũ không gửi `note` vẫn chốt như trước.
+- Migration `2026_12_31_100000_add_close_note_to_shifts_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Đưa lên: máy chủ trước, app sau.
+- Kiểm tra: máy chủ 698 đạt (không tính các bài thông báo đẩy máy này không chạy được), app 976 đạt; đã ghi chú, lưu nháp và chốt ca trên app web rồi đọc lại ở CRM với dữ liệu mẫu.
+
+### 2.78 Nhà cung cấp bớt tiền lúc trả (23/12/2026)
+
+- **Đánh dấu đã trả** (Công nợ nhà cung cấp và chi tiết phiếu) có ô Số thực trả cho từng khoản, điền sẵn bằng số phải trả. Sửa nhỏ lại thì phần chênh ghi là nhà cung cấp bớt: phải trả 10.281.600đ, trả 10.000.000đ, được bớt 281.600đ. Khoản coi như trả xong, không còn nợ phần bớt.
+- Không cho nhập 0đ hay lớn hơn số phải trả. Giá vốn hoặc tồn vừa đổi làm số phải trả khác số đang thấy thì không ghi, báo tải lại trang, để phần chênh không bị hiểu nhầm là được bớt.
+- Phần bớt hiện ở bảng Công nợ nhà cung cấp, chi tiết phiếu, hộp Bỏ đánh dấu, nhật ký, Tổng quan NCC và câu trả lời của Mầm. Số "Đã trả" chỉ là tiền thực trả.
+- **Lợi nhuận không đổi:** bớt trên cả khoản chứ không theo từng lô nên giá vốn và lợi nhuận theo lô giữ nguyên. Tổng quan thương lái có dòng riêng dưới biểu đồ lợi nhuận: "Nhà cung cấp bớt … khi trả tiền trong kỳ, chưa cộng vào lợi nhuận."
+- Bỏ đánh dấu thì nợ lại đủ số ban đầu. Chưa có trả nhiều lần cho một khoản: mới trả một phần mà còn nợ thì chưa đánh dấu.
+- Migration `2026_12_31_110000_add_discount_to_supplier_payments_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Các lần trả cũ có phần bớt bằng 0.
+- Kiểm tra: máy chủ 701 đạt (không tính các bài thông báo đẩy máy này không chạy được); đã đánh dấu hai khoản một lần, xem lại ở các trang trên rồi bỏ đánh dấu trên CRM xem thử.
+
+### 2.79 App sạp: tên nhà cung cấp ở mọi chỗ có sản phẩm (23/12/2026)
+
+- Tên nhà cung cấp nằm ngay dưới tên sản phẩm ở: Bán hàng, chọn lô, đơn đang tạo, chi tiết đơn, sửa đơn (cả lúc thêm dòng), khách trả hàng, nhận hàng, về giá cho lái, tồn kho và chi tiết lô, chốt ca, báo cáo (theo sản phẩm, lợi nhuận theo lô, bộ lọc sản phẩm), đơn chờ gửi lúc mất mạng.
+- Sản phẩm gộp nhiều lô của nhiều nhà cung cấp thì ghi đủ các tên, cách nhau bằng dấu phẩy. Tên dài xuống tối đa hai dòng; thẻ sản phẩm trên tablet cao thêm từ 98 lên 128. Lô không ghi nhà cung cấp thì không có dòng này.
+- Câu báo có tên sản phẩm (không đủ hàng, lô đã khóa giá, nhận dư…) ghi kèm nhà cung cấp trong ngoặc: "Cà tím (Vườn rau Đà Lạt)". Trong bộ lọc báo cáo gõ tên nhà cung cấp cũng tìm ra sản phẩm.
+- API thêm `supplier_name` cho lô, dòng đơn, dòng phiếu, dòng kiểm ca và `supplier_names` cho sản phẩm (`docs/api-app-sap.md`). App bản cũ bỏ qua trường mới; app bản mới gặp máy chủ cũ thì không hiện tên. Không có migration.
+- Chưa thêm ở dòng tóm tắt "Tồn quá 2 ngày" đầu màn Tồn kho vì chỉ có một dòng ngắn; bảng lô bên dưới đã có tên.
+- Kiểm tra: máy chủ 705 đạt (không tính các bài thông báo đẩy), app 1040 đạt; đã xem trên app web ở cỡ điện thoại và tablet.
+
+### 2.80 App sạp: thẻ sản phẩm ở màn Nhận hàng gọn lại (23/12/2026)
+
+- Thẻ kiểm hàng trên điện thoại còn hai tầng. Trên: ảnh, tên, nhà cung cấp, số trên phiếu đổi luôn ra kg ("Phiếu 12 thùng × 10 kg = 120 kg"), nút ảnh vuông ở góc. Dưới: ô Thực nhận có đơn vị và nút Đủ gắn liền, ô Giá bán ghi rõ giá của một thùng hay một ký. Nhãn nằm trong ô nên bớt một hàng, thẻ thấp hơn mà chữ gợi ý không còn bị cắt.
+- Dòng thiếu, dư ghi kèm số kg: "Thiếu 2 bịch (20 kg) so với phiếu".
+- Thẻ xem lại phiếu đã nhận trên điện thoại cùng kiểu: thêm giá cho lái, nút ảnh không còn đè lên chữ "Giá bán mặc định". Bảng trên tablet giữ nguyên.
+- Chỉ sửa app; hệ số quy đổi và đơn vị gốc máy chủ đã gửi sẵn (`packaging.base_qty`, `base_unit`).
+- Kiểm tra: app 1042 đạt; đã xem ở cỡ 360 và 375, giao diện sáng và tối.
+
+### 2.81 Nhận hàng: dòng nào cũng ghi chú được (24/12/2026)
+
+- Ô ghi chú của từng sản phẩm hiện sẵn ở mọi dòng, không đợi thiếu hay dư. Tên ô chỉ còn "Ghi chú", nằm ngay trong ô; ô cao một hàng, ghi dài thì tự cao thêm, tối đa ba hàng. Điện thoại và tablet như nhau.
+- Hộp xác nhận nhận hàng nhắc lại ghi chú của cả dòng đủ; ghi chú cho cả phiếu ở hộp này đổi tên thành "Ghi chú phiếu" cho khỏi lẫn.
+- Máy chủ vốn đã lưu ghi chú của mọi dòng (`stall_note`), chi tiết phiếu trên CRM hiện đủ. Thông báo nhận hàng gửi thương lái nay kèm cả ghi chú của dòng đủ, dòng thiếu và dư đứng trước, tên hàng có kèm nhà cung cấp.
+- Kiểm tra: máy chủ 707 đạt (không tính các bài thông báo đẩy), app 1042 đạt; đã xem ở cỡ điện thoại và tablet.
+
+### 2.82 App sạp trên iPad: ba bảng nhận hàng trải đều (24/12/2026)
+
+- Bảng kiểm hàng, bảng xem lại phiếu và bảng về giá cho lái dùng chung một khung: cột nào cũng canh trái, khoảng cách bằng nhau, ô nhập lấp hết cột và ra tới mép bảng. Trước đây ô có bề rộng cố định, chỗ canh phải chỗ canh trái nên hở lỗ chỗ.
+- Bảng kiểm hàng: ghi chú thành một cột cùng hàng với các ô khác, nút Đủ gắn liền ô Thực nhận, ô có ghi đơn vị (thùng, đ/thùng). "Trên phiếu" ghi cả số kg. Dòng thiếu cũng có câu "Thiếu 2 bịch (20 kg) so với phiếu" như điện thoại.
+- Ô ghi chú phiếu nhập rộng bằng bảng.
+- Kiểm tra: app 1046 đạt, có bài đo khoảng cách các ô ở bốn bề rộng 900, 1024, 1180, 1366; đã xem ở 1024, 1180 và 1366, giao diện sáng và tối.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

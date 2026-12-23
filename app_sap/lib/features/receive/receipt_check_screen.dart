@@ -1,6 +1,5 @@
 import '../../widgets/product_photo.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -26,14 +25,20 @@ import 'receive_api.dart';
 import 'receive_data.dart';
 import 'receive_offline.dart';
 import 'widgets/receive_widgets.dart';
+import '../../widgets/supplier_text.dart';
 
-/// Chữ cam đậm "Thiếu 20 kg so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
-Color get _shortText => AppColors.orangeText;
+/// Bề ngang cột ảnh của hai bảng trên tablet: nút 48, nửa khoảng cách cột và lề bảng.
+const double _mediaColumn = 48 + 8 + 16;
+
+/// Chữ cam đậm "Thiếu 20 kg so với phiếu", "Dư 5 bịch so với phiếu" (#9A3412, cùng màu chữ nhãn cam).
+Color get _offText => AppColors.orangeText;
 
 String _checkHint(int videoMaxMb) =>
-    'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0; '
-    'dòng thiếu có ô ghi chú để báo lý do cho thương lái. Giá bán mặc định không bắt buộc, để trống thì lúc bán nhập giá tay. '
-    'Nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Ảnh và video không bắt buộc, video tối đa $videoMaxMb MB.';
+    'Tích Đủ khi nhận đúng số trên phiếu. Dòng thiếu thì nhập số thực nhận, hàng không về thì nhập 0. '
+    'Nhận nhiều hơn phiếu thì nhập đúng số đếm được: '
+    'kho tăng theo số trên phiếu, phần dư thương lái lập phiếu riêng. '
+    'Giá bán không bắt buộc, để trống thì lúc bán nhập giá tay. Ảnh, video và ghi chú không bắt buộc, video tối đa $videoMaxMb MB. '
+    'Ghi chú gửi về cho thương lái.';
 
 /// C02 Kiểm và nhận hàng (`/nhan-hang/:id`). Phiếu đã nhận thì hiện chỉ xem; phiếu đã nhận trên
 /// máy lúc mất mạng (chờ gửi) thì hiện lần nhận đó.
@@ -144,30 +149,14 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     _checks.setPrice(c.receipt.id, l.line.id, p > 0 ? p : null);
   }
 
-  /// Ô ghi chú phần thiếu, hiện khi số thực nhận ít hơn số trên phiếu. Không bắt buộc.
-  Widget _noteField(ReceiptCheck c, LineCheck l) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text(
-            'Ghi chú phần thiếu, không bắt buộc',
-            style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
-          ),
-        ),
-        AppTextField(
-          controller: _noteOf(l),
-          hint: 'Ví dụ: xe giao thiếu, hàng dập hỏng',
-          maxLines: 2,
-          fontSize: 15,
-          textInputAction: TextInputAction.done,
-          inputFormatters: [LengthLimitingTextInputFormatter(500)],
-          onChanged: (t) => _checks.setNote(c.receipt.id, l.line.id, t),
-        ),
-      ],
-    );
-  }
+  /// Ô ghi chú của vựa cho một dòng, luôn hiện: hàng đủ cũng có khi cần dặn thương lái.
+  Widget _noteField(ReceiptCheck c, LineCheck l, {bool inTable = false}) =>
+      LineNoteField(
+        key: ValueKey('line-note-${l.line.id}'),
+        controller: _noteOf(l),
+        inTable: inTable,
+        onChanged: (t) => _checks.setNote(c.receipt.id, l.line.id, t),
+      );
 
   /// Ô ghi chú của vựa cho cả phiếu, nằm dưới các dòng hàng. Không bắt buộc.
   Widget _wholeNoteField(ReceiptCheck c) => Column(
@@ -235,13 +224,14 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
   }
 
   /// Ghi chú của một dòng, mỗi ghi chú một dòng chữ: của thương lái (nhập lúc tạo phiếu) rồi
-  /// của vựa (lý do nhận thiếu). Hai ghi chú lưu riêng nên có cả hai thì hiện cả hai; `null`
-  /// khi không ai ghi.
+  /// của vựa (ghi lúc nhận hàng). Hai ghi chú lưu riêng nên có cả hai thì hiện cả hai;
+  /// dòng nhận dư có thêm một dòng nói phần dư đang ở đâu. `null` khi không có gì để ghi.
   Widget? _lineNotes(ReceiptLine l) {
     final rows = [
       for (final (label, text) in [
         ('Ghi chú của thương lái: ', l.note?.trim()),
         ('Ghi chú của vựa: ', l.stallNote?.trim()),
+        ('Phần dư: ', _overStateText(l)),
       ])
         if (text != null && text.isNotEmpty)
           Text.rich(
@@ -274,7 +264,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     if (pending.isNotEmpty) {
       showToast(
         context,
-        'Còn ${pending.map((l) => l.line.productName).join(', ')} chưa kiểm. Tích Đủ hoặc nhập số thực nhận.',
+        'Còn ${pending.map((l) => l.line.label).join(', ')} chưa kiểm. Tích Đủ hoặc nhập số thực nhận.',
         tone: ToastTone.warn,
       );
       return;
@@ -488,7 +478,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           ),
           if (baoButton != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               child: Align(alignment: Alignment.centerRight, child: baoButton),
             ),
         ],
@@ -528,57 +518,65 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
-  /// Phiếu đã nhận mà thương lái chưa hoàn tất: thêm ảnh, video được (kể cả lúc nhận bị mất mạng).
-  Widget? _readOnlyMedia(Receipt r, ReceiptLine l) => r.isPricing
-      ? MediaButton(
-          label: l.media.isEmpty ? 'Thêm' : _mediaText(l.media),
-          height: 40,
-          onTap: () => _media(r, l),
-        )
-      : null;
-
   Widget _phoneReadOnlyCard(Receipt r, ReceiptLine l) {
-    Widget kv(String label, String value) => Expanded(
+    Widget kv(String label, String? value) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(12, c: AppColors.textSecondary, lh: 16),
           ),
           const SizedBox(height: 2),
-          Text(value, style: AppText.s(15, w: AppText.semibold, lh: 21)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value ?? 'Chưa có',
+              style: value == null
+                  ? AppText.s(14, c: AppColors.textSecondary, lh: 21)
+                  : AppText.s(15, w: AppText.semibold, lh: 21),
+            ),
+          ),
         ],
       ),
     );
+    final sale = l.defaultSalePrice;
+    final bao = l.baoPrice;
     return AppCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(child: _nameBlock(l, lineSubtitle(l))),
-              const SizedBox(width: 8),
-              _lineStatusTag(l),
-            ],
-          ),
+          _phoneNameBlock(l, tag: _lineStatusTag(l)),
+          const SizedBox(height: 10),
+          const HDivider(),
           const SizedBox(height: 10),
           Row(
             children: [
               kv('Thực nhận', '${qty(l.receivedQty ?? 0)} ${l.unit}'),
-              kv(
-                'Giá bán mặc định',
-                l.defaultSalePrice == null
-                    ? 'Chưa có'
-                    : money(l.defaultSalePrice!),
-              ),
-              if (_readOnlyMedia(r, l) case final media?)
-                Expanded(child: media)
-              else
-                kv('Ảnh, video', _mediaText(l.media)),
+              const SizedBox(width: 8),
+              kv('Giá bán', sale == null ? null : money(sale)),
+              const SizedBox(width: 8),
+              kv('Giá cho lái', bao == null ? null : money(bao)),
+              // Thương lái chưa hoàn tất phiếu thì còn thêm ảnh, video được.
+              if (r.isPricing) ...[
+                const SizedBox(width: 8),
+                MediaSquareButton(
+                  label: mediaShortText(l.media),
+                  onTap: () => _media(r, l),
+                ),
+              ],
             ],
           ),
+          if (!r.isPricing && l.media.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Ảnh, video: ${_mediaText(l.media)}',
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          ],
           if (_lineNotes(l) case final notes?) ...[
             const SizedBox(height: 10),
             notes,
@@ -588,44 +586,60 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
+  /// Cùng khung với bảng kiểm hàng ([_tabletTable]): mọi cột canh trái, trải hết bề ngang.
   Widget _tabletReadOnlyTable(Receipt r) {
-    TextStyle cell() => AppText.s(15, lh: 22);
+    Widget price(ReceiptLine l, int? value) => value == null
+        ? const TwoLineCell('Chưa có', muted: true)
+        : TwoLineCell(money(value), sub: 'một ${l.unit}');
     return FlexTable(
+      gap: 16,
+      edge: 16,
       columns: const [
-        TableCol('Sản phẩm', flex: 200),
-        TableCol('Trên phiếu', flex: 130, align: TextAlign.right),
-        TableCol('Thực nhận', flex: 130, align: TextAlign.right),
-        TableCol('Giá bán mặc định', flex: 190, align: TextAlign.right),
-        TableCol('Giá cho lái', flex: 190, align: TextAlign.right),
-        TableCol('Tình trạng', flex: 208),
-        TableCol('Ảnh, video', flex: 170),
+        TableCol('Sản phẩm', flex: 26),
+        TableCol('Trên phiếu', flex: 13),
+        TableCol('Thực nhận', flex: 13),
+        TableCol('Giá bán', flex: 14),
+        TableCol('Giá cho lái', flex: 14),
+        TableCol('Tình trạng', flex: 18),
+        TableCol('Ảnh', width: _mediaColumn),
       ],
       rows: [
         for (final l in r.lines)
           FlexTableRow(
-            minHeight: 63,
-            below: _lineNotes(l),
+            minHeight: 73,
+            below: _belowName(_lineNotes(l)),
             cells: [
               _nameBlock(l, l.packaging.label),
-              Text(qty(l.expectedQty), style: cell()),
-              Text(qty(l.receivedQty ?? 0), style: cell()),
-              Text(
-                l.defaultSalePrice == null
-                    ? 'Chưa có'
-                    : money(l.defaultSalePrice!),
-                style: cell(),
-              ),
-              Text(
-                l.baoPrice == null ? 'Chưa có' : money(l.baoPrice!),
-                style: cell(),
-              ),
+              _amountCell(l, l.expectedQty),
+              _amountCell(l, l.receivedQty ?? 0),
+              price(l, l.defaultSalePrice),
+              price(l, l.baoPrice),
               _lineStatusTag(l),
-              _readOnlyMedia(r, l) ?? Text(_mediaText(l.media), style: cell()),
+              // Thương lái chưa hoàn tất phiếu thì còn thêm ảnh, video được.
+              if (r.isPricing)
+                MediaSquareButton(
+                  label: mediaShortText(l.media),
+                  onTap: () => _media(r, l),
+                )
+              else
+                Text(
+                  l.media.isEmpty ? '–' : mediaShortText(l.media),
+                  style: AppText.s(14, c: AppColors.textSecondary, lh: 21),
+                ),
             ],
           ),
       ],
     );
   }
+
+  /// "12 thùng", dưới là "120 kg".
+  Widget _amountCell(ReceiptLine l, double n) =>
+      TwoLineCell('${qty(n)} ${l.unit}', sub: l.inBaseUnit(n));
+
+  /// Phần trải dưới một dòng của bảng, thẳng hàng với tên sản phẩm (sau ảnh 40 và khoảng cách 12).
+  Widget? _belowName(Widget? child) => child == null
+      ? null
+      : Padding(padding: const EdgeInsets.only(left: 52), child: child);
 
   Widget _lineStatusTag(ReceiptLine l) {
     if (l.receivedQty == null) {
@@ -634,8 +648,17 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     if (l.receivedQty == 0) {
       return const StatusTag('Không về', tone: TagTone.orange);
     }
-    return l.isShort
-        ? StatusTag('Thiếu ${qty(l.shortage)} ${l.unit}', tone: TagTone.orange)
+    if (l.isShort) {
+      return StatusTag(
+        'Thiếu ${qty(l.shortage)} ${l.unit}',
+        tone: TagTone.orange,
+      );
+    }
+    return l.isOver
+        ? StatusTag(
+            'Dư ${qty(l.overQty)} ${l.unit}',
+            tone: l.overState == 'pending' ? TagTone.orange : TagTone.neutral,
+          )
         : const StatusTag('Đủ');
   }
 
@@ -687,28 +710,25 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
+  /// Thẻ kiểm một dòng:
+  /// [ảnh] tên, nhà cung cấp, "Phiếu 12 thùng × 10 kg = 120 kg"      [máy ảnh]
+  /// [Thực nhận: 12 thùng | Đủ]  [Giá bán một thùng: 250.000 đ]
+  /// [Ghi chú ...]
   Widget _phoneLineCard(ReceiptCheck c, LineCheck l) {
-    Widget fieldLabel(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        text,
-        style: AppText.s(12, c: AppColors.textSecondary, lh: 17.5),
-      ),
-    );
     return AppCard(
-      attention: l.isShort,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      attention: l.isOff,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: _nameBlock(l.line, lineSubtitle(l.line))),
+              Expanded(child: _phoneNameBlock(l.line)),
               const SizedBox(width: 8),
-              _FullCheck(
-                value: l.isFull,
-                size: 28,
-                onChanged: (v) => _toggleFull(c, l, v),
+              MediaSquareButton(
+                label: mediaShortText(l.media),
+                busy: l.uploading > 0,
+                onTap: () => _media(c.receipt, l.line),
               ),
             ],
           ),
@@ -718,62 +738,42 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           ],
           const SizedBox(height: 10),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                flex: 96,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    fieldLabel('Thực nhận'),
-                    CompactNumberField(
-                      controller: _receivedOf(l),
-                      hint: 'Nhập số',
-                      warn: l.isShort,
-                      decimal: true,
-                      onChanged: (t) => _onReceived(c, l, t),
-                    ),
-                  ],
+                flex: 158,
+                child: CompactNumberField(
+                  controller: _receivedOf(l),
+                  height: 54,
+                  label: 'Thực nhận',
+                  hint: 'Nhập',
+                  suffix: l.line.unit,
+                  warn: l.isOff,
+                  decimal: true,
+                  onChanged: (t) => _onReceived(c, l, t),
+                  trailing: FullSegment(
+                    value: l.isFull,
+                    onChanged: (v) => _toggleFull(c, l, v),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                flex: 132,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    fieldLabel('Giá bán mặc định'),
-                    CompactNumberField(
-                      controller: _priceOf(l),
-                      hint: 'Nhập giá',
-                      inputFormatters: [MoneyInputFormatter()],
-                      onChanged: (t) => _onPrice(c, l, t),
-                    ),
-                  ],
+                flex: 142,
+                child: CompactNumberField(
+                  controller: _priceOf(l),
+                  height: 54,
+                  label: 'Giá bán một ${l.line.unit}',
+                  hint: 'Nhập giá',
+                  suffix: 'đ',
+                  inputFormatters: [MoneyInputFormatter()],
+                  onChanged: (t) => _onPrice(c, l, t),
                 ),
-              ),
-              const SizedBox(width: 8),
-              MediaButton(
-                label: l.mediaLabel,
-                busy: l.uploading > 0,
-                onTap: () => _media(c.receipt, l.line),
               ),
             ],
           ),
-          if (l.isShort) ...[
-            const SizedBox(height: 9.5),
-            Text(
-              _shortageText(l),
-              style: AppText.s(
-                12.5,
-                w: AppText.semibold,
-                c: _shortText,
-                lh: 18,
-              ),
-            ),
-            const SizedBox(height: 10),
-            _noteField(c, l),
-          ],
+          if (l.isOff) ...[const SizedBox(height: 8), _offNote(l)],
+          const SizedBox(height: 8),
+          _noteField(c, l),
         ],
       ),
     );
@@ -794,13 +794,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
                 for (final note in top) ...[note, const SizedBox(height: 14)],
                 _tabletTable(c),
                 const SizedBox(height: 14),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: _wholeNoteField(c),
-                  ),
-                ),
+                _wholeNoteField(c),
                 const SizedBox(height: 14),
                 Callout(_checkHint(ref.watch(videoMaxMbProvider))),
               ],
@@ -808,7 +802,7 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           child: Row(
             children: [
               Expanded(child: _summaryText(c, tablet: true)),
@@ -826,78 +820,75 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
     );
   }
 
-  /// Phần trải dưới một dòng của bảng kiểm: ghi chú của thương lái cho dòng, rồi ô ghi chú phần
-  /// thiếu khi số thực nhận ít hơn số trên phiếu.
-  Widget? _tabletCheckBelow(ReceiptCheck c, LineCheck l) {
+  /// Phần trải dưới một dòng của bảng kiểm: ghi chú của thương lái cho dòng, rồi câu thiếu, dư.
+  Widget? _tabletCheckBelow(LineCheck l) {
     final notes = _lineNotes(l.line);
-    if (notes == null && !l.isShort) return null;
+    if (notes == null && !l.isOff) return null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ?notes,
-        if (notes != null && l.isShort) const SizedBox(height: 10),
-        if (l.isShort)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: _noteField(c, l),
-          ),
+        if (notes != null && l.isOff) const SizedBox(height: 4),
+        if (l.isOff) _offNote(l),
       ],
     );
   }
 
+  /// Bảng kiểm trên tablet: mỗi dòng một hàng ô cao bằng nhau, ô nào cũng lấp hết cột của nó nên
+  /// bảng trải đều từ mép trái sang mép phải ở mọi cỡ iPad.
   Widget _tabletTable(ReceiptCheck c) {
     return FlexTable(
+      gap: 16,
+      edge: 16,
       columns: const [
-        TableCol('Sản phẩm', flex: 466),
-        TableCol('Trên phiếu', flex: 257, align: TextAlign.right),
-        TableCol('Đủ', flex: 158),
-        TableCol('Thực nhận', flex: 363),
-        TableCol('Giá bán mặc định', flex: 451),
-        TableCol('Ảnh, video', flex: 396),
+        TableCol('Sản phẩm', flex: 25),
+        TableCol('Trên phiếu', flex: 12),
+        TableCol('Thực nhận', flex: 23),
+        TableCol('Giá bán', flex: 19),
+        TableCol('Ghi chú', flex: 21),
+        TableCol('Ảnh', width: _mediaColumn),
       ],
       rows: [
         for (final l in c.lines)
           FlexTableRow(
             minHeight: 73,
-            color: l.isShort
+            color: l.isOff
                 ? AppColors.attentionRow
                 : l.isPending
                 ? AppColors.subtle
                 : AppColors.surface,
-            below: _tabletCheckBelow(c, l),
+            below: _belowName(_tabletCheckBelow(l)),
             cells: [
               _nameBlock(l.line, l.line.packaging.label),
-              Text(
-                qty(l.line.expectedQty),
-                style: AppText.s(15, w: AppText.semibold, lh: 22),
-              ),
-              AppCheckbox(
-                value: l.isFull,
-                size: 30,
-                onChanged: (v) => _toggleFull(c, l, v),
-              ),
-              SizedBox(
-                width: 100,
-                child: CompactNumberField(
-                  controller: _receivedOf(l),
-                  hint: 'Nhập số',
-                  warn: l.isShort,
-                  decimal: true,
-                  onChanged: (t) => _onReceived(c, l, t),
+              _amountCell(l.line, l.line.expectedQty),
+              CompactNumberField(
+                controller: _receivedOf(l),
+                height: 48,
+                hint: 'Nhập',
+                suffix: l.line.unit,
+                warn: l.isOff,
+                decimal: true,
+                onChanged: (t) => _onReceived(c, l, t),
+                trailing: FullSegment(
+                  value: l.isFull,
+                  onChanged: (v) => _toggleFull(c, l, v),
                 ),
               ),
-              SizedBox(
-                width: 130,
-                child: CompactNumberField(
+              // Cột đủ rộng thì ghi rõ giá của một thùng hay một ký.
+              LayoutBuilder(
+                builder: (context, box) => CompactNumberField(
                   controller: _priceOf(l),
+                  height: 48,
                   hint: 'Nhập giá',
+                  suffix: box.maxWidth >= 160 ? 'đ/${l.line.unit}' : 'đ',
                   inputFormatters: [MoneyInputFormatter()],
                   onChanged: (t) => _onPrice(c, l, t),
                 ),
               ),
-              MediaButton(
-                label: l.mediaLabel,
+              _noteField(c, l, inTable: true),
+              MediaSquareButton(
+                label: mediaShortText(l.media),
                 busy: l.uploading > 0,
                 onTap: () => _media(c.receipt, l.line),
               ),
@@ -909,22 +900,42 @@ class _ReceiptCheckScreenState extends ConsumerState<ReceiptCheckScreen> {
 
   // ---------------------------------------------------------------- Dùng chung
 
-  /// Ảnh sản phẩm, tên và dòng phụ ("Bịch 10 kg, trên phiếu 50").
-  Widget _nameBlock(ReceiptLine l, String sub) => ThumbRow(
-    name: l.productName,
-    url: l.imageUrl,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          l.productName,
-          style: AppText.s(15, w: AppText.semibold, lh: 19.5),
-        ),
-        Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5)),
-      ],
-    ),
+  /// Ảnh sản phẩm, tên, nhà cung cấp và quy cách ("Bịch 10 kg"), dùng ở bảng trên tablet.
+  Widget _nameBlock(ReceiptLine l, String sub) => _nameRow(
+    l,
+    Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 16.5)),
   );
+
+  /// Như [_nameBlock] cho thẻ trên điện thoại: dòng cuối là số trên phiếu, đổi ra đơn vị gốc.
+  /// [tag] là nhãn tình trạng đứng cùng hàng với tên.
+  Widget _phoneNameBlock(ReceiptLine l, {Widget? tag}) =>
+      _nameRow(l, _ExpectedText(l), size: 48, tag: tag);
+
+  Widget _nameRow(ReceiptLine l, Widget sub, {double size = 40, Widget? tag}) =>
+      ThumbRow(
+        name: l.productName,
+        url: l.imageUrl,
+        size: size,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l.productName,
+                    style: AppText.s(15, w: AppText.semibold, lh: 19.5),
+                  ),
+                ),
+                if (tag != null) ...[const SizedBox(width: 8), tag],
+              ],
+            ),
+            SupplierText(l.supplierName),
+            sub,
+          ],
+        ),
+      );
 }
 
 /// "2 ảnh, 1 video" hoặc "Không có".
@@ -938,20 +949,85 @@ String _mediaText(List<ReceiptMedia> media) {
   return parts.isEmpty ? 'Không có' : parts.join(', ');
 }
 
-String _shortageText(LineCheck l) => l.received == 0
-    ? 'Hàng không về, thiếu ${qty(l.line.expectedQty)} ${l.line.unit} so với phiếu'
-    : 'Thiếu ${qty(l.shortage)} ${l.line.unit} so với phiếu';
+/// "2 thùng (20 kg)"; nhập theo ký hay bó thì chỉ "20 kg".
+String _amount(ReceiptLine l, double n) {
+  final base = l.inBaseUnit(n);
+  return '${qty(n)} ${l.unit}${base == null ? '' : ' ($base)'}';
+}
+
+/// "Phiếu 12 thùng × 10 kg = 120 kg", số đậm để so với hàng đang đếm. Nhập theo ký hay bó thì
+/// chỉ "Phiếu 80 kg". Quy cách có tên riêng ("Thùng xốp 10 kg") thì ghi tên đó ra.
+class _ExpectedText extends StatelessWidget {
+  const _ExpectedText(this.line);
+  final ReceiptLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = line;
+    final strong = AppText.s(12.5, w: AppText.semibold, lh: 17);
+    // Số và đơn vị không tách ra hai dòng.
+    String keep(String text) => text.replaceAll(' ', '\u00A0');
+    final each = l.inBaseUnit(1);
+    final total = l.inBaseUnit(l.expectedQty);
+    final plain =
+        each != null &&
+        l.packaging.label.toLowerCase() == '${l.unit} $each'.toLowerCase();
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: each == null || plain
+                ? 'Phiếu '
+                : '${l.packaging.label}, phiếu ',
+          ),
+          TextSpan(
+            text: keep('${qty(l.expectedQty)} ${l.unit}'),
+            style: strong,
+          ),
+          if (total != null) ...[
+            TextSpan(text: plain ? ' × ${keep(each)} = ' : ' = '),
+            TextSpan(text: keep(total), style: strong),
+          ],
+        ],
+      ),
+      style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17),
+    );
+  }
+}
+
+Widget _offNote(LineCheck l) => Text(
+  l.isOver
+      ? 'Dư ${_amount(l.line, l.surplus)} so với phiếu, chờ thương lái lập phiếu riêng'
+      : l.received == 0
+      ? 'Hàng không về, thiếu ${_amount(l.line, l.line.expectedQty)} so với phiếu'
+      : 'Thiếu ${_amount(l.line, l.shortage)} so với phiếu',
+  style: AppText.s(12.5, w: AppText.semibold, c: _offText, lh: 18),
+);
+
+/// Phần dư của dòng đã nhận đang ở đâu; `null` khi dòng không dư.
+String? _overStateText(ReceiptLine l) => !l.isOver
+    ? null
+    : switch (l.overState) {
+        'receipted' =>
+          '${qty(l.overQty)} ${l.unit}, thương lái đã lập phiếu riêng.',
+        'dismissed' =>
+          '${qty(l.overQty)} ${l.unit}, thương lái bỏ qua nên không nhập kho.',
+        _ =>
+          '${qty(l.overQty)} ${l.unit}, chưa vào kho, chờ thương lái lập phiếu riêng.',
+      };
 
 /// "Đã kiểm 5 trên 6 dòng. 4 đủ, 1 thiếu, còn Hành lá."
 Widget _summaryText(ReceiptCheck c, {required bool tablet}) {
   final full = c.full.length;
   final short = c.short.length;
+  final over = c.over.length;
   final pending = c.pending;
   final parts = [
     if (full > 0) tablet ? '$full dòng đủ' : '$full đủ',
     if (short > 0) tablet ? '$short dòng thiếu' : '$short thiếu',
+    if (over > 0) tablet ? '$over dòng dư' : '$over dư',
     if (pending.isNotEmpty)
-      'còn ${pending.map((l) => l.line.productName).join(', ')}',
+      'còn ${pending.map((l) => l.line.label).join(', ')}',
   ];
   final size = tablet ? 15.0 : 14.0;
   final lh = tablet ? 22.0 : 20.5;
@@ -972,34 +1048,6 @@ Widget _summaryText(ReceiptCheck c, {required bool tablet}) {
     maxLines: 2,
     overflow: TextOverflow.ellipsis,
   );
-}
-
-/// Ô tích "Đủ" kèm chữ, bấm cả cụm.
-class _FullCheck extends StatelessWidget {
-  const _FullCheck({
-    required this.value,
-    required this.onChanged,
-    this.size = 28,
-  });
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onChanged(!value),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppCheckbox(value: value, size: size, onChanged: onChanged),
-          const SizedBox(width: 8),
-          Text('Đủ', style: AppText.s(14.5, w: AppText.medium, lh: 21)),
-        ],
-      ),
-    );
-  }
 }
 
 /// Thanh dưới của C02 trên điện thoại: dòng tóm tắt và nút cập nhật.

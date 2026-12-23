@@ -70,6 +70,8 @@ const props = defineProps<{
         paid_count: number;
         paid_transfer_amount: number;
         previous_paid_amount: number;
+        /** Nhà cung cấp bớt lúc trả, không nằm trong paid_amount. */
+        discount_amount: number;
     };
     by_day: Day[];
     previous_by_day: Day[];
@@ -82,6 +84,7 @@ const props = defineProps<{
         oldest_received_at: string | null;
         bought_amount: number;
         paid_amount: number;
+        discount_amount: number;
     }[];
 }>();
 
@@ -278,6 +281,13 @@ const totals = computed(() => ({
             :scale="chart.unit.scale"
             :unit="chart.unit.name"
         />
+        <div
+            v-if="summary.discount_amount > 0"
+            class="border-t border-line px-5 py-2.5 text-xs text-ink-3"
+        >
+            Nhà cung cấp bớt {{ money(summary.discount_amount) }} khi trả tiền
+            trong kỳ, không tính vào số Đã trả.
+        </div>
     </section>
 
     <section
@@ -361,6 +371,12 @@ const totals = computed(() => ({
                                     ? moneyShort(row.paid_amount)
                                     : '–'
                             }}
+                            <div
+                                v-if="row.discount_amount > 0"
+                                class="text-xs text-ink-3"
+                            >
+                                được bớt {{ money(row.discount_amount) }}
+                            </div>
                         </td>
                     </tr>
                     <tr v-if="suppliers.length === 0">

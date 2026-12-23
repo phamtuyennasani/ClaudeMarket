@@ -265,8 +265,21 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   Ghi chú đơn nằm ở đơn đang tạo (`OrderDraft.note`): quay lại thêm hàng thì vẫn còn, bỏ hết dòng thì bỏ theo; hiện
   lại ở chi tiết đơn. Ghi chú thu nợ hiện ở sổ nợ, sửa được trong ca. Cả hai gửi bù được lúc mất mạng.
 - Nhận hàng (C02) có thêm ô "Ghi chú phiếu nhập" dưới các dòng hàng, không bắt buộc: ghi chú của vựa cho cả phiếu
-  (`ReceiptCheck.note`), khác ô ghi chú phần thiếu của từng dòng. Hiện ở hộp xác nhận (C03), màn Chờ gửi và khi xem
-  lại phiếu (`Receipt.receiveNote`); gửi bù được lúc mất mạng, nhận xong thì không sửa.
+  (`ReceiptCheck.note`), khác ô Ghi chú nằm sẵn ở từng dòng (`LineNoteField`, `LineCheck.note`; dòng đủ cũng ghi
+  được). Hiện ở hộp xác nhận (C03), màn Chờ gửi và khi xem lại phiếu (`Receipt.receiveNote`); gửi bù được lúc mất
+  mạng, nhận xong thì không sửa.
+- Nhận hàng (C02): số thực nhận lớn hơn phiếu thì dòng tô cam, ghi "Dư 5 bịch so với phiếu, chờ thương lái lập phiếu
+  riêng" (`LineCheck.isOver`, `surplus`). App gửi đúng số đã đếm; kho chỉ tăng theo số trên phiếu. Xem lại phiếu thì dòng có nhãn "Dư ..." và câu phần dư đang ở đâu (`ReceiptLine.overState`). Phiếu thương lái
+  lập cho phần dư về thẳng thẻ Cần làm ở dạng cần về giá cho lái.
+- Thẻ kiểm hàng trên điện thoại (C02) khác Figma cho gọn: số trên phiếu đổi ra đơn vị gốc nằm dưới tên
+  (`ReceiptLine.inBaseUnit`), nhãn và đơn vị nằm trong ô nhập (`CompactNumberField` có `label`, `suffix`), nút Đủ gắn
+  liền ô Thực nhận (`FullSegment`), nút ảnh vuông ở góc thẻ (`MediaSquareButton`).
+- Ba bảng nhận hàng trên tablet (C02 kiểm, C02 xem lại, C04) khác Figma cho đều: `FlexTable` với `gap: 16`, `edge: 16`,
+  cột nào cũng canh trái, ô nhập không đặt bề rộng cố định mà lấp hết cột. Số lượng, giá dùng `TwoLineCell`.
+- Mọi chỗ có tên sản phẩm có thêm dòng nhà cung cấp ngay bên dưới (`lib/widgets/supplier_text.dart`), Figma chưa vẽ.
+  Một lô, một dòng đơn hay một dòng phiếu đọc `supplier_name`; sản phẩm gộp nhiều lô đọc `supplier_names`, ghi cách
+  nhau bằng dấu phẩy, tối đa hai dòng. Không có nhà cung cấp thì không chiếm chỗ. Chữ viết liền dùng `productLabel`:
+  "Cà tím (Vườn rau Đà Lạt)". Thẻ sản phẩm trên tablet cao 128 thay vì 98. Làm màn mới có sản phẩm thì thêm dòng này.
 - Sổ nợ có thêm hai loại dòng thương lái ghi trên CRM: "Điều chỉnh nợ" (`LedgerKind.adjustment`) kèm lý do, và lần thu
   có `DebtCollection.byWholesaler` ghi "(thương lái) thu ...". Hai loại này chỉ xem, không có nút Sửa, Đảo.
 - Đăng nhập (A01): nút vân tay hoặc khuôn mặt và dòng "hoặc" chỉ hiện khi máy giữ phiên khóa của đúng số
@@ -289,6 +302,8 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   khoản. Tablet là năm ô một hàng, điện thoại là một khối nhiều dòng. Hộp xác nhận chốt ca (F03) ghi cùng các
   số đó, bỏ dòng "Doanh thu" gồm ghi nợ và dòng "Tiền nộp về đầu mối". "Tổng doanh thu" ở đây khác "Doanh thu"
   ở màn Ca và Đơn hàng, vốn tính cả phần khách ghi nợ.
+- Cuối màn đếm chốt ca (F02) có ô "Ghi chú chốt ca", không bắt buộc, gửi về đầu mối cùng lệnh chốt (`note`). Có ghi
+  thì hộp xác nhận (F03) nhắc lại, "Lưu nháp" lưu cả ghi chú, và bảng "Các ca trước" hiện `close_note` của ca.
 - Màn Thanh toán (A05, H03) và hộp Thu nợ (E03) có thêm thanh "Hình thức trả: Tiền mặt | Chuyển khoản"
   (khách sỉ ở Thanh toán có thêm Ghi nợ); phụ đề bỏ chữ "chỉ nhận tiền mặt" của Figma. Chọn chuyển khoản thì ô tiền đổi tên thành
   "Tiền khách chuyển", bỏ các chip làm tròn, và không cho chuyển dư quá tiền đơn cộng nợ cũ vì chuyển khoản
@@ -302,8 +317,9 @@ Số liệu trên màn là số thật từ API nên khác số ví dụ trong F
   đòi Flutter 3.47) để chọn ngày đầu rồi ngày cuối trên cùng một lịch. Lịch không cho chọn ngày sau hôm nay;
   khoảng dài hơn một năm thì ô báo lỗi.
 - Khung chờ của bảng đơn (H02) giữ bề rộng cột như bảng thật (Figma vẽ hơi khác) để cột không nhảy khi tải xong.
-- Đơn của ca đã chốt chỉ xem (B07), không có nút trả hàng, theo Figma. API vẫn cho ghi trả hàng
-  với các đơn này (`can_return`), nên muốn mở lại thì chỉ cần sửa app.
+- Đơn của ca đã chốt (B07) không sửa được nhưng vẫn có nút Khách trả hàng khi hàng chưa trả hết (`can_return`),
+  khác Figma (chỉ xem): khách hay trả hàng sau một, hai ngày. Hàng về đúng lô cũ, tiền trả lại và phần trừ nợ
+  tính vào ca đang mở nên số của ca đã chốt không đổi.
 - Báo cáo: ô chọn Khách (Figma chưa vẽ riêng) làm giống ô chọn sản phẩm: ô tìm, chọn nhiều bằng ô tích,
   gồm Khách lẻ, Tất cả khách sỉ và từng khách sỉ. Chọn "Tất cả khách sỉ" thì bỏ các khách sỉ lẻ đã chọn.
 - Báo cáo, thẻ Theo khách khi đang lọc sản phẩm: số đơn và doanh thu chỉ tính sản phẩm đã chọn, còn trả lúc mua,
@@ -450,7 +466,7 @@ hàng trước khi chốt ca được: giao dịch ghi xuống máy, có mạng 
   đơn (`queuedReturns`). Đơn có ghi nợ vẫn cần mạng.
 - **Đếm hàng trước khi chốt ca** (`features/shift/shift_data.dart`): mất mạng thì màn Ca có "Đếm hàng trước";
   bảng đếm dựng trên máy từ bản chụp (`CountSheetModel.offlineAt`, số trên sổ đã trừ các đơn chờ gửi, có lô nhận
-  trên máy), chưa có số tiền của ca. Số đếm, ghi chú hao hụt và khoản chi lưu nháp trên máy mỗi lần đổi
+  trên máy), chưa có số tiền của ca. Số đếm, ghi chú hao hụt, khoản chi và ghi chú chốt ca lưu nháp trên máy mỗi lần đổi
   (`offline.count_draft.v1`, đã mã hóa, theo tài khoản, sạp và ca), nên rời màn hay tắt app vẫn còn, cả lúc có
   mạng. Mở lại màn, hoặc có mạng lại trong lúc đang đếm, thì bảng của máy chủ về và số đã đếm được điền lại; lô
   nào số trên sổ đã đổi so với lúc đếm thì phải đếm lại (như `STOCK_CHANGED`). Tải lại bảng đang hiện thì xét

@@ -71,7 +71,7 @@ export function notificationLook(item: NotificationItem): {
         return { icon: IconClock, box: 'bg-danger-bg text-danger-fg' };
     }
 
-    if (item.kind.includes('short')) {
+    if (item.kind.includes('short') || item.kind === 'receipt.over') {
         return { icon: IconAlert, box: 'bg-amber-bg text-amber-fg' };
     }
 

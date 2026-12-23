@@ -8,6 +8,7 @@ import '../../../widgets/buttons.dart';
 import '../../../widgets/customer_avatar.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/product_photo.dart';
+import '../../../widgets/supplier_text.dart';
 import '../sell_data.dart';
 
 /// Ô khách của đơn đang tạo: [ÚM] Quán cơm Út Mười / Khách sỉ, đang nợ ... [›].
@@ -78,7 +79,7 @@ class CustomerSelectTile extends StatelessWidget {
   }
 }
 
-/// Một dòng của đơn đang tạo: tên, "Lô nhận 05/12, 2 thùng × 340.000đ", thành tiền, nút xóa.
+/// Một dòng của đơn đang tạo: tên, nhà cung cấp, "Lô nhận 05/12, 2 thùng × 340.000đ", thành tiền, nút xóa.
 class OrderLineRow extends StatelessWidget {
   const OrderLineRow({
     super.key,
@@ -126,6 +127,7 @@ class OrderLineRow extends StatelessWidget {
                       line.productName,
                       style: AppText.s(15, w: AppText.semibold, lh: 19.5),
                     ),
+                    SupplierText(line.supplierName),
                     Text(
                       lineCaption(line),
                       style: AppText.s(

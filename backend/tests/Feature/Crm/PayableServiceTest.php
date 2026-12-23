@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Models\ActivityLog;
 use App\Models\Receipt;
 use App\Models\SupplierPayment;
 use App\Services\Crm\AdjustmentService;
@@ -116,6 +117,57 @@ class PayableServiceTest extends CrmTestCase
         $this->assertTrue(PayableService::isPaid($receipt->id, $this->suppliers['Đà Lạt']->id));
         $this->assertFalse(PayableService::isPaid($receipt->id, $this->suppliers['Lâm Đồng']->id));
         $this->assertFalse(PayableService::isPaid($receipt->id, null));
+    }
+
+    public function test_a_supplier_discount_settles_the_payable_with_less_money(): void
+    {
+        $receipt = $this->receipt();
+        $this->setPrices($receipt, ['Cà tím' => ['cost' => 250000], 'Bắp cải' => ['cost' => 8000], 'Su su' => ['cost' => 70000]]);
+
+        // Phải trả 3.300.000đ, nhà cung cấp bớt 100.000đ; khoản kia không gửi số thực trả nên trả đủ.
+        [$daLat, $lamDong] = $this->service->markPaid($this->admin, [
+            [...$this->item($receipt, 'Đà Lạt'), 'paid_amount' => 3200000, 'owed_amount' => 3300000],
+            [...$this->item($receipt, 'Lâm Đồng'), 'paid_amount' => null, 'owed_amount' => 1400000],
+        ], '2026-12-08', null);
+
+        $this->assertSame([3200000, 100000], [$daLat->amount, $daLat->discount_amount]);
+        $this->assertSame([1400000, 0], [$lamDong->amount, $lamDong->discount_amount]);
+
+        // Khoản coi như trả xong, hiện số thực trả và phần được bớt; giá vốn của lô giữ nguyên.
+        $row = $this->payable($receipt, 'Đà Lạt');
+        $this->assertSame('paid', $row['status']);
+        $this->assertSame(3200000, $row['amount']);
+        $this->assertSame(100000, $row['discount_amount']);
+        $this->assertSame(250000, $this->lotOf($receipt, 'Cà tím')->cost_price);
+
+        $log = ActivityLog::query()->where('action', 'payable.paid')->where('subject_id', $daLat->id)->firstOrFail();
+        $this->assertSame('Đã trả 3.200.000đ, tiền mặt, được bớt 100.000đ', $log->after_text);
+
+        // Bỏ đánh dấu thì nợ lại đủ số ban đầu, không trừ phần đã bớt.
+        $this->service->unmark($this->admin, $daLat, 'Ghi nhầm số được bớt');
+        $row = $this->payable($receipt, 'Đà Lạt');
+        $this->assertSame('unpaid', $row['status']);
+        $this->assertSame(3300000, $row['amount']);
+        $this->assertSame(0, $row['discount_amount']);
+    }
+
+    public function test_the_paid_amount_must_fit_the_amount_owed(): void
+    {
+        $receipt = $this->receipt();
+        $this->setPrices($receipt, ['Cà tím' => ['cost' => 250000], 'Bắp cải' => ['cost' => 8000]]);
+        $item = $this->item($receipt, 'Đà Lạt');
+
+        $this->assertDomainError('PAYABLE_OVERPAID', fn () => $this->service->markPaid($this->admin, [
+            [...$item, 'paid_amount' => 3300001, 'owed_amount' => 3300000],
+        ], '2026-12-08', null));
+
+        // Người bấm đang thấy số cũ (giá vốn vừa sửa): không ghi, để phần chênh không thành khoản bớt.
+        $changed = $this->assertDomainError('PAYABLE_AMOUNT_CHANGED', fn () => $this->service->markPaid($this->admin, [
+            [...$item, 'paid_amount' => 3000000, 'owed_amount' => 3000000],
+        ], '2026-12-08', null));
+        $this->assertSame(409, $changed->status);
+
+        $this->assertSame(0, SupplierPayment::query()->count());
     }
 
     public function test_invalid_payables_cannot_be_marked_paid(): void

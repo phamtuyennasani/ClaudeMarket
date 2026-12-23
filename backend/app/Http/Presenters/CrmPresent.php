@@ -71,6 +71,8 @@ final class CrmPresent
         'receipt.received' => 'Vựa nhận hàng',
         'receipt.received_on_behalf' => 'Nhận hàng thay vựa',
         'receipt.short_confirmed' => 'Xác nhận phiếu thiếu hàng',
+        'receipt.over_receipt_created' => 'Lập phiếu cho phần nhận dư',
+        'receipt.over_dismissed' => 'Bỏ qua phần nhận dư',
         'receipt.line_deleted' => 'Xóa dòng không về hàng',
         'receipt.bao_prices_saved' => 'Vựa về giá cho lái',
         'receipt.bao_price_entered' => 'Về giá cho lái',
@@ -128,7 +130,7 @@ final class CrmPresent
     }
 
     /**
-     * Một dòng ở danh sách phiếu. Cần nạp sẵn stall, creator, lines.supplier và lots.
+     * Một dòng ở danh sách phiếu. Cần nạp sẵn stall, creator, parent, lines.supplier và lots.
      * Số dòng đã có giá vốn và lợi nhuận thương lái chỉ trả khi người xem có quyền giá vốn.
      *
      * @return array<string, mixed>
@@ -170,6 +172,10 @@ final class CrmPresent
             'lines_count' => $receipt->lines->count(),
             'short_lines_count' => $receipt->lines
                 ->filter(fn (ReceiptLine $l): bool => $l->received_qty !== null && $l->received_qty < $l->expected_qty)->count(),
+            // Số dòng nhận dư còn chờ thương lái xử lý; lớn hơn 0 thì phiếu hiện nhãn "Nhận dư hàng".
+            'over_lines_count' => $receipt->lines->filter(fn (ReceiptLine $l): bool => $l->isOverPending())->count(),
+            // Phiếu gốc, chỉ có ở phiếu lập cho phần nhận dư.
+            'parent' => self::receiptRef($receipt->parent),
             'suppliers' => $receipt->lines->map(fn (ReceiptLine $l): ?string => $l->supplier?->name)->filter()->unique()->values()->all(),
             'created_by' => $receipt->creator?->name,
             'sent_at' => MarketTime::iso($receipt->sent_at),
@@ -181,8 +187,15 @@ final class CrmPresent
         ];
     }
 
+    /** @return array{id: int, code: string}|null */
+    private static function receiptRef(?Receipt $receipt): ?array
+    {
+        return $receipt === null ? null : ['id' => $receipt->id, 'code' => $receipt->code];
+    }
+
     /**
-     * Chi tiết phiếu. Cần nạp sẵn stall, creator, receiver, canceller, lines.product, lines.supplier, lines.media, lots.
+     * Chi tiết phiếu. Cần nạp sẵn stall, creator, receiver, canceller, parent, lots và các quan hệ product, supplier,
+     * media, overReceipt, overResolver của lines.
      *
      * @param  array<int, array{sold_base_qty: int, sold_amount: int}>  $stats  Số đã bán của từng lô.
      * @param  array<int, int>  $paidSupplierIds  Nhà cung cấp đã được đánh dấu trả trên phiếu này.
@@ -216,6 +229,12 @@ final class CrmPresent
                 'expected_qty' => Qty::num($line->expected_qty),
                 'received_qty' => Qty::num($line->received_qty),
                 'short_qty' => Qty::num($short),
+                // Phần vựa báo nhận nhiều hơn phiếu, chưa vào kho của phiếu này; 0 là không dư.
+                'over_qty' => Qty::num((int) $line->over_qty),
+                'over_pending' => $line->isOverPending(),
+                'over_receipt' => self::receiptRef($line->overReceipt),
+                'over_resolved_at' => MarketTime::iso($line->over_resolved_at),
+                'over_resolved_by' => $line->overResolver?->name,
                 'note' => $line->note,
                 'stall_note' => $line->stall_note,
                 'default_sale_price' => $lot === null ? $line->default_sale_price : $lot->default_sale_price,

@@ -47,6 +47,7 @@ export type Nav = {
         Record<
             | 'waiting'
             | 'short'
+            | 'over'
             | 'bao_overdue'
             | 'missing_cost'
             | 'unclosed_shifts'

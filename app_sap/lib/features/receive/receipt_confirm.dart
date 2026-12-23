@@ -214,9 +214,12 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         }
         showToast(
           context,
-          r.shortLinesCount > 0
-              ? 'Đã cập nhật nhận hàng ${r.code}. Tồn kho đã tăng, phần thiếu chờ thương lái xác nhận.'
-              : 'Đã cập nhật nhận hàng ${r.code}. Tồn kho của vựa đã tăng.',
+          'Đã cập nhật nhận hàng ${r.code}. ${switch ((r.shortLinesCount > 0, r.overLinesCount > 0)) {
+            (true, true) => 'Tồn kho đã tăng, phần thiếu và phần dư chờ thương lái xử lý.',
+            (true, false) => 'Tồn kho đã tăng, phần thiếu chờ thương lái xác nhận.',
+            (false, true) => 'Tồn kho tăng theo số trên phiếu, phần dư chờ thương lái lập phiếu.',
+            (false, false) => 'Tồn kho của vựa đã tăng.',
+          }}',
         );
         context.go(
           r.state == ReceiptState.needsBaoPrice
@@ -317,7 +320,7 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         _header(
           tablet,
           'Còn dòng chưa kiểm',
-          'Tích Đủ hoặc nhập số thực nhận cho ${pending.map((l) => l.line.productName).join(', ')} '
+          'Tích Đủ hoặc nhập số thực nhận cho ${pending.map((l) => l.line.label).join(', ')} '
               'rồi mới cập nhật. Hàng không về thì nhập 0.',
         ),
         SizedBox(height: tablet ? 16 : 14),
@@ -330,7 +333,7 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
         tablet,
         'Cập nhật đã nhận hàng?',
         online
-            ? 'Tồn kho của vựa tăng ngay theo số thực nhận. Sau khi cập nhật, vựa không sửa lại số nhận trên phiếu được.'
+            ? 'Tồn kho của vựa tăng ngay theo số thực nhận${c.over.isEmpty ? '' : ', dòng dư thì theo số trên phiếu'}. Sau khi cập nhật, vựa không sửa lại số nhận trên phiếu được.'
             : 'Mất mạng: lần nhận được ghi trên máy, hàng bán được ngay và app tự gửi khi có mạng. '
                   'Thương lái sửa hoặc hủy phiếu trước lúc đó thì máy chủ không nhận, app báo để kiểm lại.',
       ),
@@ -445,12 +448,20 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
 
   List<(String, String)> _rows(ReceiptCheck c, bool tablet) {
     final short = c.short;
+    final over = c.over;
     final noPrice = c.lines.where((l) => l.noPrice).toList();
     String unit(LineCheck l) => l.line.unit;
     String note(LineCheck l) =>
         l.sentNote == null ? '' : '\nGhi chú: ${l.sentNote}';
     return [
-      ('Dòng đủ', '${c.full.length} dòng'),
+      (
+        'Dòng đủ',
+        [
+          '${c.full.length} dòng',
+          for (final l in c.full)
+            if (l.sentNote case final text?) '${l.line.label}: $text',
+        ].join('\n'),
+      ),
       (
         'Dòng thiếu',
         short.isEmpty
@@ -459,23 +470,37 @@ class _ConfirmReceiptDialogState extends ConsumerState<ConfirmReceiptDialog> {
                   .map(
                     (l) =>
                         (l.received == 0
-                            ? '${l.line.productName}, không về (0 trên ${qty(l.line.expectedQty)} ${unit(l)})'
+                            ? '${l.line.label}, không về (0 trên ${qty(l.line.expectedQty)} ${unit(l)})'
                             : tablet
-                            ? '${l.line.productName}, nhận ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}'
-                            : '${l.line.productName}, ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}') +
+                            ? '${l.line.label}, nhận ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}'
+                            : '${l.line.label}, ${qty(l.received!)} trên ${qty(l.line.expectedQty)} ${unit(l)}') +
                         note(l),
                   )
                   .join('\n'),
       ),
+      if (over.isNotEmpty)
+        (
+          'Dòng dư',
+          over
+              .map(
+                (l) =>
+                    '${l.line.label}, dư ${qty(l.surplus)} ${unit(l)}${note(l)}',
+              )
+              .join('\n'),
+        ),
       if (noPrice.isNotEmpty)
         (
           'Chưa có giá bán',
-          '${noPrice.map((l) => l.line.productName).join(', ')}. Lúc bán nhập giá tay.',
+          '${noPrice.map((l) => l.line.label).join(', ')}. Lúc bán nhập giá tay.',
         ),
-      if (c.sentNote case final note?) ('Ghi chú', note),
+      if (c.sentNote case final note?) ('Ghi chú phiếu', note),
       (
         'Sau khi cập nhật',
-        short.isEmpty
+        short.isNotEmpty && over.isNotEmpty
+            ? 'Chờ thương lái xử lý phần thiếu và phần dư'
+            : over.isNotEmpty
+            ? 'Chờ về giá cho lái, phần dư chờ thương lái lập phiếu'
+            : short.isEmpty
             ? (tablet
                   ? 'Phiếu chuyển sang chờ về giá cho lái'
                   : 'Chờ về giá cho lái')

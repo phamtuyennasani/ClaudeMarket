@@ -435,6 +435,13 @@ class _PhoneHistoryRow extends StatelessWidget {
               ),
             ),
           ],
+          if (shift.closeNote case final note?) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Ghi chú chốt ca: $note',
+              style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
+            ),
+          ],
           if (shift.isConfirmed && shift.confirmNote != null) ...[
             const SizedBox(height: 2),
             Text(
@@ -584,7 +591,7 @@ class _TabletBody extends StatelessWidget {
                         _closedTagOf(s),
                         _cellText(_dateTime(s.openedAt)),
                         _cellText(_dateTime(s.closedAt)),
-                        _cellText(s.closedBy ?? ''),
+                        _CloserCell(shift: s),
                         _cellText('${s.ordersCount}'),
                         _cellText(money(s.revenue)),
                         _cellText(
@@ -609,6 +616,36 @@ class _TabletBody extends StatelessWidget {
     overflow: TextOverflow.ellipsis,
     style: AppText.s(15, lh: 22),
   );
+}
+
+/// Ô "Người chốt" của bảng ca trước: tên người chốt, dưới là ghi chú chốt ca nếu có. Ghi chú dài
+/// thì cắt một dòng, nhấn giữ (hoặc rê chuột) để đọc hết.
+class _CloserCell extends StatelessWidget {
+  const _CloserCell({required this.shift});
+  final ShiftInfo shift;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = shift.closeNote;
+    final name = _TabletBody._cellText(shift.closedBy ?? '');
+    if (note == null) return name;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        name,
+        Tooltip(
+          message: note,
+          child: Text(
+            note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.s(12, c: AppColors.textSecondary, lh: 16),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Ô "Tiền nộp" của bảng ca trước: chờ xác nhận thì ghi tiền phải nộp, đã xác nhận

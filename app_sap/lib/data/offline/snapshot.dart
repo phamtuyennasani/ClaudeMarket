@@ -424,6 +424,12 @@ class OfflineView {
       ...p,
       'lots': left,
       'lots_count': left.length,
+      'supplier_names': [
+        ...{
+          for (final l in left)
+            if (l['supplier_name'] case final String name) name,
+        },
+      ],
       'remaining_qty': qtyNum(total),
       'remaining_units': qtyNum(sameUnit ? toUnits(total, unitBase) : total),
       'unit_name': sameUnit ? first['unit_name'] : p['base_unit'],

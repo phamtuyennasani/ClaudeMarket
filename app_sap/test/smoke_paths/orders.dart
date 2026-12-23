@@ -1,5 +1,5 @@
 /// B01 đến B07, I03, I09. `:id` là id đơn trong tệp mẫu `test/fixtures/GET/sales/`:
-/// 10 khách lẻ trả đủ, 9 Quán phở Hồng ghi nợ, 1 đơn của ca đã chốt (chỉ xem).
+/// 10 khách lẻ trả đủ, 9 Quán phở Hồng ghi nợ, 1 đơn của ca đã chốt (còn ghi trả hàng).
 const orderSmokePaths = [
   '/don',
   '/don?demo=loading',

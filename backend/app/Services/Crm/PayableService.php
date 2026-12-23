@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Công nợ nhà cung cấp. Một khoản phải trả là toàn bộ hàng của một nhà cung cấp trên một phiếu đã nhận.
- * Số tiền bằng giá vốn nhân số thực nhận sau điều chỉnh. Chỉ đánh dấu trả đủ cả khoản.
+ * Số tiền bằng giá vốn nhân số thực nhận sau điều chỉnh. Đánh dấu là trả xong cả khoản: trả ít hơn thì phần chênh
+ * là nhà cung cấp bớt, không còn nợ. Khoản bớt không đổi giá vốn của các lô.
  */
 class PayableService
 {
@@ -46,10 +47,10 @@ class PayableService
             })
             ->whereNotNull('lots.supplier_id')
             ->groupBy('lots.receipt_id', 'lots.supplier_id', 'receipts.code', 'receipts.stall_id', 'receipts.received_at',
-                'sp.id', 'sp.amount', 'sp.paid_on', 'sp.payment_method', 'sp.note', 'sp.paid_by')
+                'sp.id', 'sp.amount', 'sp.discount_amount', 'sp.paid_on', 'sp.payment_method', 'sp.note', 'sp.paid_by')
             ->select([
                 'lots.receipt_id', 'lots.supplier_id', 'receipts.code', 'receipts.stall_id', 'receipts.received_at',
-                'sp.id as payment_id', 'sp.amount as paid_amount', 'sp.paid_on', 'sp.payment_method as paid_method',
+                'sp.id as payment_id', 'sp.amount as paid_amount', 'sp.discount_amount', 'sp.paid_on', 'sp.payment_method as paid_method',
                 'sp.note as paid_note', 'sp.paid_by',
                 DB::raw('COUNT(lots.id) as lines_count'),
                 DB::raw('SUM(CASE WHEN lots.cost_price IS NULL THEN 1 ELSE 0 END) as missing_cost'),
@@ -90,6 +91,8 @@ class PayableService
                 'waiting' => null,
                 default => (int) round((float) $row->amount),
             },
+            // Khoản đã trả: amount là số thực trả, đây là phần nhà cung cấp bớt.
+            'discount_amount' => $status === 'paid' ? (int) $row->discount_amount : 0,
             'payment_id' => $row->payment_id === null ? null : (int) $row->payment_id,
             'paid_on' => $row->paid_on === null ? null : substr((string) $row->paid_on, 0, 10),
             'paid_method' => $row->paid_method,
@@ -109,7 +112,11 @@ class PayableService
     /**
      * Đánh dấu đã trả nhiều khoản trong một lần.
      *
-     * @param  array<int, array{receipt_id: int, supplier_id: int}>  $items
+     * paid_amount là số thực trả, bỏ trống thì trả đúng số phải trả; ít hơn thì phần chênh ghi là nhà cung cấp bớt.
+     * owed_amount là số phải trả người bấm đang thấy: giá vốn hoặc tồn vừa đổi làm số này khác thì không ghi, để
+     * phần chênh không bị hiểu nhầm là khoản bớt.
+     *
+     * @param  array<int, array{receipt_id: int, supplier_id: int, paid_amount?: int|null, owed_amount?: int|null}>  $items
      * @return array<int, SupplierPayment>
      */
     public function markPaid(User $actor, array $items, string $paidOn, ?string $note, PaymentMethod $method = PaymentMethod::Cash): array
@@ -138,12 +145,25 @@ class PayableService
                     throw DomainException::invalid($label.': còn dòng chưa có giá vốn nên chưa tính được số tiền.', 'PAYABLE_MISSING_COST');
                 }
 
-                $amount = (int) $lots->sum(fn (Lot $lot): int => (int) self::lotValue($lot, $lot->cost_price));
+                $owed = (int) $lots->sum(fn (Lot $lot): int => (int) self::lotValue($lot, $lot->cost_price));
+                if (isset($item['owed_amount']) && (int) $item['owed_amount'] !== $owed) {
+                    throw DomainException::conflict(
+                        $label.': số phải trả vừa đổi thành '.self::money($owed).'. Tải lại trang rồi đánh dấu lại.',
+                        'PAYABLE_AMOUNT_CHANGED',
+                    );
+                }
+
+                $amount = isset($item['paid_amount']) ? (int) $item['paid_amount'] : $owed;
+                if ($amount > $owed) {
+                    throw DomainException::invalid($label.': số thực trả không được lớn hơn số phải trả '.self::money($owed).'.', 'PAYABLE_OVERPAID');
+                }
+                $discount = $owed - $amount;
 
                 $payments[] = $payment = SupplierPayment::create([
                     'receipt_id' => $receipt->id,
                     'supplier_id' => $supplier->id,
                     'amount' => $amount,
+                    'discount_amount' => $discount,
                     'paid_on' => $paidOn,
                     'payment_method' => $method,
                     'note' => $note,
@@ -151,9 +171,10 @@ class PayableService
                 ]);
 
                 Activity::log($receipt->stall_id, $actor, 'payable.paid', $payment, [
-                    'receipt_id' => $receipt->id, 'supplier_id' => $supplier->id, 'amount' => $amount, 'paid_on' => $paidOn,
-                    'payment_method' => $method->value,
-                ], $label, 'Chưa trả', 'Đã trả '.number_format($amount, 0, ',', '.').'đ, '.mb_strtolower($method->label()));
+                    'receipt_id' => $receipt->id, 'supplier_id' => $supplier->id, 'amount' => $amount,
+                    'discount_amount' => $discount, 'paid_on' => $paidOn, 'payment_method' => $method->value,
+                ], $label, 'Chưa trả', 'Đã trả '.self::money($amount).', '.mb_strtolower($method->label())
+                    .($discount > 0 ? ', được bớt '.self::money($discount) : ''));
             }
 
             return $payments;
@@ -171,12 +192,19 @@ class PayableService
             Activity::log($receipt->stall_id, $actor, 'payable.unpaid', $receipt, [
                 'supplier_id' => $payment->supplier_id,
                 'amount' => $payment->amount,
+                'discount_amount' => $payment->discount_amount,
                 'paid_on' => $payment->paid_on->format('Y-m-d'),
                 'payment_method' => $payment->payment_method->value,
                 'reason' => $reason,
-            ], $receipt->code.', '.($supplier->name ?? ''), 'Đã trả '.number_format($payment->amount, 0, ',', '.').'đ', 'Chưa trả. Lý do: '.$reason);
+            ], $receipt->code.', '.($supplier->name ?? ''), 'Đã trả '.self::money($payment->amount)
+                .($payment->discount_amount > 0 ? ', được bớt '.self::money($payment->discount_amount) : ''), 'Chưa trả. Lý do: '.$reason);
 
             $payment->delete();
         });
+    }
+
+    private static function money(int $amount): string
+    {
+        return number_format($amount, 0, ',', '.').'đ';
     }
 }

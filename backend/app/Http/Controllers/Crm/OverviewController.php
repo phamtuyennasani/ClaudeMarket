@@ -106,6 +106,8 @@ class OverviewController extends CrmController
                 'paid_count' => $paid->count(),
                 'paid_transfer_amount' => (int) $paid->where('paid_method', PaymentMethod::Transfer->value)->sum('paid_amount'),
                 'previous_paid_amount' => (int) $prevPaid->sum('paid_amount'),
+                // Phần nhà cung cấp bớt lúc trả, không nằm trong paid_amount.
+                'discount_amount' => (int) $paid->sum('discount_amount'),
             ],
             'by_day' => $this->moneyByDay($bought, $paid, $from, $to),
             'previous_by_day' => $this->moneyByDay($prevBought, $prevPaid, $prevFrom, $prevTo),
@@ -146,6 +148,13 @@ class OverviewController extends CrmController
             'previous_bao_value' => $priced($previous['rows'], 'bao_value'),
             'cost_value' => $priced($current['rows'], 'cost_value'),
             'previous_cost_value' => $priced($previous['rows'], 'cost_value'),
+            // Tiền nhà cung cấp bớt lúc trả, theo ngày trả. Bớt trên cả khoản chứ không theo lô nên không cộng vào profit.
+            'supplier_discount' => (int) $this->paidBetween(
+                CrmAccess::scope(DB::table('supplier_payments as sp')->join('receipts', 'receipts.id', '=', 'sp.receipt_id'), $user, 'receipts.stall_id')
+                    ->when($stallId !== null, fn (Builder $q) => $q->where('receipts.stall_id', $stallId)),
+                $from,
+                $to,
+            )->sum('sp.discount_amount'),
             'by_day' => $current['by_day'],
             'previous_by_day' => $previous['by_day'],
             'by_stall' => $byProfit($current['by_stall']),
@@ -387,6 +396,7 @@ class OverviewController extends CrmController
                 'oldest_received_at' => $first?->received_at === null ? null : MarketTime::iso(new \DateTimeImmutable($first->received_at.' UTC')),
                 'bought_amount' => self::sum($in->filter(fn (\stdClass $row): bool => self::priced($row))),
                 'paid_amount' => (int) $paidBy->get($id, collect())->sum('paid_amount'),
+                'discount_amount' => (int) $paidBy->get($id, collect())->sum('discount_amount'),
             ];
         })->sortBy([
             fn (array $a, array $b): int => $b['unpaid_amount'] <=> $a['unpaid_amount'],

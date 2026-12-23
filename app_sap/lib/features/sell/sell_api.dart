@@ -11,6 +11,7 @@ import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/order_draft.dart';
 import '../../data/payment_method.dart';
+import '../../widgets/supplier_text.dart';
 
 ApiClient get _api => ApiClient.instance;
 
@@ -20,6 +21,7 @@ class SellProduct {
   const SellProduct({
     required this.id,
     required this.name,
+    this.supplierNames = const [],
     required this.lotsCount,
     required this.remaining,
     required this.unitName,
@@ -31,6 +33,7 @@ class SellProduct {
   factory SellProduct.fromJson(Json j) => SellProduct(
     id: j.integer('id'),
     name: j.str('name'),
+    supplierNames: j.supplierNames,
     lotsCount: j.integer('lots_count'),
     // Các lô khác quy cách thì `unit_name` là đơn vị gốc; máy chủ cũ gửi
     // `remaining_units` là null, khi đó hiện theo `remaining_qty`.
@@ -43,6 +46,9 @@ class SellProduct {
 
   final int id;
   final String name;
+
+  /// Nhà cung cấp của các lô còn hàng, lô cũ trước.
+  final List<String> supplierNames;
   final int lotsCount;
 
   /// Còn bao nhiêu, tính theo [unitName].
@@ -132,10 +138,7 @@ class SellLot {
   factory SellLot.fromJson(Json j) => SellLot(
     id: j.integer('id'),
     receiptCode: j.strOrNull('receipt_code'),
-    supplierName: switch (j.strOrNull('supplier_name')?.trim()) {
-      final name? when name.isNotEmpty => name,
-      _ => null,
-    },
+    supplierName: j.supplierName,
     receivedAt: j.date('received_at'),
     ageDays: j.integerOrNull('age_days') ?? 0,
     isOldest: j.flag('is_oldest'),

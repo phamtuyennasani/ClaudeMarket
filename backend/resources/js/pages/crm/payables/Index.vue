@@ -43,7 +43,9 @@ type Row = {
     received_at: string | null;
     lines_count: number;
     status: 'paid' | 'waiting' | 'unpaid';
+    /** Khoản đã trả thì là số thực trả, phần nhà cung cấp bớt nằm ở discount_amount. */
     amount: number | null;
+    discount_amount: number;
     payment_id: number | null;
     paid_on: string | null;
     paid_method: 'cash' | 'transfer' | null;
@@ -65,6 +67,7 @@ const props = defineProps<{
         waiting_count: number;
         paid_count: number;
         paid_amount: number;
+        discount_amount: number;
         paid_from: string | null;
         oldest: {
             days: number;
@@ -104,7 +107,10 @@ const stats = computed(() => [
             ? `Đã trả từ ${dayMonth(props.summary.paid_from)}`
             : 'Đã trả',
         value: money(props.summary.paid_amount),
-        sub: `${props.summary.paid_count} khoản`,
+        sub:
+            props.summary.discount_amount > 0
+                ? `${props.summary.paid_count} khoản, được bớt ${money(props.summary.discount_amount)}`
+                : `${props.summary.paid_count} khoản`,
     },
     {
         label: 'Khoản chưa trả lâu nhất',
@@ -214,7 +220,7 @@ function submitUnmark() {
         :description="
             tab === 'paid'
                 ? 'Các khoản đã đánh dấu trả. Muốn sửa giá vốn hoặc điều chỉnh tồn của khoản đã trả thì bỏ đánh dấu trước.'
-                : 'Mỗi khoản là toàn bộ dòng của một nhà cung cấp trên một phiếu. Chỉ đánh dấu trả đủ cả khoản.'
+                : 'Mỗi khoản là toàn bộ dòng của một nhà cung cấp trên một phiếu. Nhà cung cấp bớt tiền thì sửa số thực trả lúc đánh dấu.'
         "
     />
 
@@ -429,6 +435,12 @@ function submitUnmark() {
                             <span v-else class="font-semibold">
                                 {{ money(row.amount) }}
                             </span>
+                            <div
+                                v-if="row.discount_amount > 0"
+                                class="text-xs text-ink-3"
+                            >
+                                được bớt {{ money(row.discount_amount) }}
+                            </div>
                         </td>
                         <td v-if="tab !== 'paid'">
                             <span
@@ -548,7 +560,18 @@ function submitUnmark() {
                         label: 'Khoản',
                         value: `${unmarking.receipt_code}, ${unmarking.supplier_name}`,
                     },
-                    { label: 'Số tiền', value: money(unmarking.amount) },
+                    {
+                        label: 'Số thực trả',
+                        value: money(unmarking.amount),
+                    },
+                    ...(unmarking.discount_amount > 0
+                        ? [
+                              {
+                                  label: 'Nhà cung cấp bớt',
+                                  value: money(unmarking.discount_amount),
+                              },
+                          ]
+                        : []),
                     {
                         label: 'Đã đánh dấu',
                         value: `${date(unmarking.paid_on)}, ${(unmarking.paid_method_label ?? 'tiền mặt').toLowerCase()}, bởi ${unmarking.paid_by_name ?? 'không rõ'}`,

@@ -33,7 +33,7 @@ class SellController extends ApiController
                 $query->where('is_active', true)
                     ->when($q !== '', fn ($p) => $p->where('search_name', 'like', '%'.$q.'%'));
             })
-            ->with('product')
+            ->with(['product', 'supplier'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -113,7 +113,7 @@ class SellController extends ApiController
     }
 
     /**
-     * @param  Collection<int, Lot>  $lots  Các lô còn hàng của một sản phẩm, cũ trước.
+     * @param  Collection<int, Lot>  $lots  Các lô còn hàng của một sản phẩm, cũ trước; nạp sẵn `product` và `supplier`.
      * @return array<string, mixed>
      */
     public static function productSummary(Collection $lots): array
@@ -129,6 +129,8 @@ class SellController extends ApiController
             'base_unit' => $first->product->base_unit,
             // Ảnh do thương lái tải lên ở CRM; tải kèm token như các lệnh API khác.
             'image_url' => ProductImage::url($first->product, 'api.v1.products.image'),
+            // Nhà cung cấp của các lô còn hàng, lô cũ trước, không lặp.
+            'supplier_names' => $lots->map(fn (Lot $l): ?string => $l->supplier?->name)->filter()->unique()->values()->all(),
             'lots_count' => $lots->count(),
             'remaining_qty' => Qty::num($remaining),
             // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng. Các lô khác quy cách

@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import LineChart from '@/components/crm/LineChart.vue';
 import KpiStrip from '@/components/crm/overview/KpiStrip.vue';
 import OverviewTop from '@/components/crm/overview/OverviewTop.vue';
-import { moneyShort, number } from '@/lib/format';
+import { money, moneyShort, number } from '@/lib/format';
 import {
     IconAlert,
     IconBanknote,
@@ -62,6 +62,8 @@ const props = defineProps<{
         previous_bao_value: number;
         cost_value: number;
         previous_cost_value: number;
+        /** Nhà cung cấp bớt lúc trả tiền trong kỳ, chưa cộng vào lợi nhuận. */
+        supplier_discount: number;
         by_day: (Summary & { date: string })[];
         previous_by_day: (Summary & { date: string })[];
         by_stall: (Summary & { stall_id: number; stall_name: string })[];
@@ -375,6 +377,13 @@ function linesText(row: Summary): string {
             >
                 Chưa tính {{ hub.missing_prices }} dòng thiếu giá cho lái hoặc
                 giá vốn.
+            </div>
+            <div
+                v-if="hub.supplier_discount > 0"
+                class="border-t border-line px-5 py-2.5 text-xs text-ink-3"
+            >
+                Nhà cung cấp bớt {{ money(hub.supplier_discount) }} khi trả tiền
+                trong kỳ, chưa cộng vào lợi nhuận.
             </div>
         </section>
 

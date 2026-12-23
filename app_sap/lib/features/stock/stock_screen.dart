@@ -18,6 +18,7 @@ import 'lot_detail.dart';
 import 'stock_api.dart';
 import 'stock_data.dart';
 import 'widgets/stat_strip.dart';
+import '../../widgets/supplier_text.dart';
 
 /// D01 Tồn kho của vựa (`GET /stock`). Kèm I05 (`?demo=empty`) và khung đang tải (`?demo=loading`).
 ///
@@ -242,23 +243,43 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   const SizedBox(width: 10),
                   ProductThumb(name: p.name, url: p.imageUrl, radius: 9),
                   const SizedBox(width: 10),
-                  Text(
-                    p.name,
-                    style: AppText.s(16, w: AppText.semibold, lh: 23),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${p.lots.length} lô',
-                    style: AppText.s(12.5, c: AppColors.textSecondary, lh: 18),
-                  ),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      productQtyText(p),
-                      textAlign: TextAlign.right,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.s(14, w: AppText.semibold, lh: 20.5),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              p.name,
+                              style: AppText.s(16, w: AppText.semibold, lh: 23),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${p.lots.length} lô',
+                              style: AppText.s(
+                                12.5,
+                                c: AppColors.textSecondary,
+                                lh: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                productQtyText(p),
+                                textAlign: TextAlign.right,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.s(
+                                  14,
+                                  w: AppText.semibold,
+                                  lh: 20.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SupplierText.all(p.supplierNames),
+                      ],
                     ),
                   ),
                 ],
@@ -391,18 +412,35 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                 const SizedBox(width: 10),
                 ProductThumb(name: p.name, url: p.imageUrl, radius: 9),
                 const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.s(16, w: AppText.semibold, lh: 23),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.s(16, w: AppText.semibold, lh: 23),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${p.lots.length} lô',
+                            style: AppText.s(
+                              13,
+                              c: AppColors.textSecondary,
+                              lh: 19,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SupplierText.all(p.supplierNames, size: 13, lh: 18),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '${p.lots.length} lô',
-                  style: AppText.s(13, c: AppColors.textSecondary, lh: 19),
                 ),
               ],
             ),

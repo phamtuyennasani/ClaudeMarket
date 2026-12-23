@@ -21,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Ca làm việc của vựa. Mỗi vựa luôn có đúng một ca đang mở:
@@ -237,13 +238,15 @@ class ShiftService
      * @param  array<int, array{lot_id: int, book_qty: int|float|string, counted_qty: int|float|string, note?: string|null}>  $lines
      * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
      * @param  int|null  $shiftId  Ca người chốt đang xem; khác ca đang mở (máy khác vừa chốt) thì không chốt.
+     * @param  string|null  $note  Ghi chú của vựa cho cả ca, rỗng là không ghi. Null (app bản cũ, thương lái chốt
+     *                             thay) thì giữ ghi chú vựa đã lưu nháp.
      * @return array{closed: Shift, next: Shift}
      */
-    public function close(Stall $stall, User $user, array $lines, array $expenses = [], ?int $shiftId = null): array
+    public function close(Stall $stall, User $user, array $lines, array $expenses = [], ?int $shiftId = null, ?string $note = null): array
     {
         $expenseRows = self::expenseRows($expenses);
 
-        return DB::transaction(function () use ($stall, $user, $lines, $expenseRows, $shiftId) {
+        return DB::transaction(function () use ($stall, $user, $lines, $expenseRows, $shiftId, $note) {
             $shift = $this->current($stall, lock: true);
 
             if ($shiftId !== null && $shiftId !== $shift->id) {
@@ -323,18 +326,18 @@ class ShiftService
 
                 if ($counted < 0 || $counted > $book) {
                     throw DomainException::invalid(
-                        sprintf('%s: số đếm phải từ 0 tới tồn trên sổ. Nếu thừa hàng, báo thương lái điều chỉnh tồn.', $lot->product->name),
+                        sprintf('%s: số đếm phải từ 0 tới tồn trên sổ. Nếu thừa hàng, báo thương lái điều chỉnh tồn.', $lot->productLabel()),
                         'COUNT_OUT_OF_RANGE',
                         ['lot_id' => $lot->id, 'book_qty' => Qty::num($book)],
                     );
                 }
 
                 $shrink = $book - $counted;
-                $note = isset($line['note']) && trim((string) $line['note']) !== '' ? trim((string) $line['note']) : null;
+                $lotNote = isset($line['note']) && trim((string) $line['note']) !== '' ? trim((string) $line['note']) : null;
 
-                if ($shrink > 0 && $note === null) {
+                if ($shrink > 0 && $lotNote === null) {
                     throw DomainException::invalid(
-                        sprintf('%s: lô có hao hụt thì phải ghi chú.', $lot->product->name),
+                        sprintf('%s: lô có hao hụt thì phải ghi chú.', $lot->productLabel()),
                         'SHRINK_NOTE_REQUIRED',
                         ['lot_id' => $lot->id],
                     );
@@ -346,11 +349,11 @@ class ShiftService
                     'book_qty' => $book,
                     'counted_qty' => $counted,
                     'shrink_qty' => $shrink,
-                    'note' => $note,
+                    'note' => $lotNote,
                 ]);
 
                 if ($shrink > 0) {
-                    $this->stock->adjust($lot, -$shrink, StockMovementType::Shrinkage, $shift, $user, $shift, $note);
+                    $this->stock->adjust($lot, -$shrink, StockMovementType::Shrinkage, $shift, $user, $shift, $lotNote);
                     $shrinkTotal += $shrink;
                 }
             }
@@ -361,6 +364,7 @@ class ShiftService
 
             $stats = $this->metrics->forShift($shift);
             $expensesTotal = array_sum(array_column($expenseRows, 'amount'));
+            $closeNote = self::closeNote($shift, $note);
 
             $shift->forceFill([
                 'status' => ShiftStatus::Closed,
@@ -371,6 +375,7 @@ class ShiftService
                 'collected' => $stats['collected'],
                 'expenses_total' => $expensesTotal,
                 'shrink_qty' => $shrinkTotal,
+                'close_note' => $closeNote,
                 // Khoản chi đã ghi thật ở trên: bỏ nháp.
                 'expense_draft' => null,
                 'expense_draft_at' => null,
@@ -386,6 +391,7 @@ class ShiftService
                 'expenses_total' => $expensesTotal,
                 'due_amount' => $shift->dueAmount(),
                 'shrink_qty' => Qty::num($shrinkTotal),
+                'close_note' => $closeNote,
                 'next_shift_id' => $next->id,
             ], $shift->shortLabel(), 'Đang mở', $shrinkTotal > 0
                 ? 'Đã chốt, hao hụt '.rtrim(rtrim(number_format($shrinkTotal / Qty::SCALE, 3, ',', '.'), '0'), ',')
@@ -394,11 +400,13 @@ class ShiftService
             // Vựa tự chốt thì báo thương lái để nhận tiền và xác nhận. Thương lái chốt thay thì chính họ đã biết.
             if ($user->isStallStaff()) {
                 Notifier::wholesaler($stall->id, 'shift.closed', 'Vựa đã chốt ca', sprintf(
-                    '%s: %s đã chốt, %stiền nộp về thương lái %s. Chờ xác nhận.',
+                    '%s: %s đã chốt, %stiền nộp về thương lái %s. Chờ xác nhận.%s',
                     $stall->name,
                     lcfirst($shift->label()),
                     $expensesTotal > 0 ? 'chi '.self::money($expensesTotal).', ' : '',
                     self::money($shift->dueAmount()),
+                    // Kèm ghi chú của vựa để thương lái đọc ngay, trang chi tiết ca có đủ cả đoạn.
+                    $closeNote === null ? '' : ' Ghi chú của vựa: '.Str::limit($closeNote, 300),
                 ), ['shift_id' => $shift->id]);
             }
 
@@ -474,17 +482,19 @@ class ShiftService
     /**
      * Lưu nháp các khoản chi của ca đang mở, thay cả bản nháp trước. Vựa ghi chi trong ngày mà chưa
      * phải chốt: máy nào mở màn chốt ca cũng điền sẵn bản nháp, lúc chốt mới thành khoản chi của ca.
+     * Ghi chú chốt ca lưu cùng bản nháp; null (app bản cũ không gửi) thì giữ ghi chú đang có.
      *
      * @param  array<int, array{kind: string, name?: string|null, amount: int|string, note?: string|null}>  $expenses
      */
-    public function saveExpenseDraft(Stall $stall, User $user, array $expenses): Shift
+    public function saveExpenseDraft(Stall $stall, User $user, array $expenses, ?string $note = null): Shift
     {
         $rows = self::draftRows($expenses);
 
-        return DB::transaction(function () use ($stall, $user, $rows) {
+        return DB::transaction(function () use ($stall, $user, $rows, $note) {
             $shift = $this->current($stall, lock: true);
 
             $shift->forceFill([
+                'close_note' => self::closeNote($shift, $note),
                 'expense_draft' => $rows,
                 'expense_draft_at' => now(),
                 'expense_draft_by' => $user->id,
@@ -492,6 +502,18 @@ class ShiftService
 
             return $shift->setRelation('draftSaver', $user);
         });
+    }
+
+    /** Ghi chú chốt ca sẽ lưu: chữ vừa gửi (rỗng là bỏ), không gửi thì giữ ghi chú đang có của ca. */
+    private static function closeNote(Shift $shift, ?string $note): ?string
+    {
+        if ($note === null) {
+            return $shift->close_note;
+        }
+
+        $note = trim($note);
+
+        return $note === '' ? null : $note;
     }
 
     /**

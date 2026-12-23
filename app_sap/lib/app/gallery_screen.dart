@@ -51,7 +51,7 @@ const _groups = <(String, List<_Frame>)>[
       _Frame('B04', 'Khách trả hàng', '/don/10/tra-hang'),
       _Frame('B05', 'Chọn thời gian, lọc đơn', '/don/loc'),
       _Frame('B06', 'Đơn các ca trước của một khách', '/don?ky=7d&khach=1'),
-      _Frame('B07', 'Đơn của ca đã chốt, chỉ xem', '/don/1'),
+      _Frame('B07', 'Đơn của ca đã chốt, còn ghi trả hàng', '/don/1'),
     ],
   ),
   (

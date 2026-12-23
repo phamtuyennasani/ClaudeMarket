@@ -57,7 +57,7 @@ class StockService
             throw DomainException::conflict(
                 sprintf(
                     '%s, lô nhận %s chỉ còn %s %s.',
-                    $lot->product->name ?? 'Lô hàng',
+                    $lot->product === null ? 'Lô hàng' : $lot->productLabel(),
                     $lot->received_at->setTimezone(config('market.timezone'))->format('d/m'),
                     rtrim(rtrim(number_format($lot->remaining_qty / Qty::SCALE, 3, ',', '.'), '0'), ','),
                     $lot->product->base_unit ?? '',

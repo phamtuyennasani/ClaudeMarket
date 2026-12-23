@@ -4,7 +4,10 @@ namespace Tests\Feature\Api;
 
 use App\Models\ActivityLog;
 use App\Models\Sale;
+use App\Models\SaleReturn;
+use App\Models\Shift;
 use App\Models\StockMovement;
+use Illuminate\Support\Facades\Date;
 
 class SaleEditReturnTest extends MarketTestCase
 {
@@ -272,6 +275,36 @@ class SaleEditReturnTest extends MarketTestCase
         $this->putJson('/api/v1/sales/'.$this->sale['id'], [
             'lines' => $this->lines(['Cà tím' => 1, 'Su su' => 5, 'Bắp cải' => 30]),
         ])->assertStatus(409)->assertJsonPath('code', 'SALE_SHIFT_CLOSED');
+    }
+
+    /** Khách mang hàng trả lại sau một hai ngày: đơn của ca đã chốt không sửa được nhưng vẫn ghi trả hàng được. */
+    public function test_goods_of_a_closed_shift_can_still_be_returned_into_the_open_shift(): void
+    {
+        $this->closeShiftCleanly();
+        $closed = Shift::query()->where('status', 'closed')->sole();
+        $before = [$closed->orders_count, $closed->revenue, $closed->collected, $closed->shrink_qty];
+
+        // Thêm một ngày nữa mới có khách trả.
+        Date::setTestNow(now()->addDay());
+
+        $this->getJson('/api/v1/sales/'.$this->sale['id'])->assertOk()
+            ->assertJsonPath('data.can_edit', false)
+            ->assertJsonPath('data.can_return', true);
+
+        $this->postJson('/api/v1/sales/'.$this->sale['id'].'/returns', [
+            'lines' => [['sale_line_id' => $this->sale['lines'][0]['id'], 'quantity' => 1]],
+        ])->assertCreated()->assertJsonPath('data.debt_offset_amount', 340000);
+
+        // Hàng về đúng lô cũ, nợ giảm ngay.
+        $this->assertSame(60000, $this->remaining('Cà tím'));
+        $this->assertSame(18575000, $this->customer->refresh()->debt_balance);
+
+        // Lần trả thuộc ca đang mở; số đã chốt của ca cũ giữ nguyên.
+        $open = Shift::query()->where('stall_id', $this->stall->id)->where('status', 'open')->sole();
+        $this->assertSame($open->id, SaleReturn::query()->sole()->shift_id);
+        $closed->refresh();
+        $this->assertSame($before, [$closed->orders_count, $closed->revenue, $closed->collected, $closed->shrink_qty]);
+        $this->getJson('/api/v1/shifts/current')->assertOk()->assertJsonPath('stats.revenue', -340000);
     }
 
     public function test_return_on_a_partly_paid_order_reduces_debt_and_restocks_the_same_lot(): void

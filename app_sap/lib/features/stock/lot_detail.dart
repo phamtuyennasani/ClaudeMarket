@@ -17,6 +17,7 @@ import '../receive/widgets/receive_widgets.dart';
 import 'stock_api.dart';
 import 'stock_data.dart';
 import 'widgets/stat_strip.dart';
+import '../../widgets/supplier_text.dart';
 
 const _changeHint =
     'Đổi được bất cứ lúc nào khi lô còn hàng. Bán thấp hơn giá cho lái thì vựa lỗ trên phần đó.';
@@ -169,7 +170,7 @@ class LotEditorNotifier extends Notifier<LotEditor> {
         state = state._copy(lot: fresh, saving: false);
       }
       final what =
-          '${l.productName} lô ${dayMonth(l.receivedAt)} thành ${money(price)}';
+          '${productLabel(l.productName, l.supplierName)} lô ${dayMonth(l.receivedAt)} thành ${money(price)}';
       final warn = belowBao && l.baoPrice != null;
       return (
         message: warn
@@ -255,6 +256,8 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
     );
     final box = SummaryBox(
       lines: [
+        if (l.supplierName case final supplier?)
+          SummaryLine('Nhà cung cấp', supplier),
         SummaryLine(
           'Giá cho lái',
           l.baoPrice == null

@@ -165,7 +165,8 @@ export function mainTour(auth: Auth): TourStep[] {
 
 const RECEIPT_FLOW =
     '<b>Lưu nháp</b> → <b>Chờ vựa nhận hàng</b> → vựa nhận trên ứng dụng (thiếu hàng thì sang <b>Nhận thiếu hàng</b>, ' +
-    'chờ thương lái xác nhận) → <b>Đã nhận hàng</b> → <b>Hoàn tất</b> khi đủ giá cho lái và giá vốn.';
+    'chờ thương lái xác nhận) → <b>Đã nhận hàng</b> → <b>Hoàn tất</b> khi đủ giá cho lái và giá vốn. ' +
+    'Vựa nhận nhiều hơn phiếu thì phiếu có thêm nhãn <b>Nhận dư hàng</b>: mở phiếu để tạo phiếu mới cho phần dư.';
 
 export const PAGE_TOURS: Record<string, PageTour> = {
     'crm/Dashboard': {
@@ -728,7 +729,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Mỗi khoản là toàn bộ hàng của một nhà cung cấp trên một phiếu. Chọn các khoản đã chuyển tiền rồi bấm ' +
-                    '<b>Đánh dấu đã trả</b>. Khoản thiếu giá vốn thì nhập giá vốn trước. Đánh dấu nhầm thì <b>Bỏ đánh dấu</b> kèm lý do.',
+                    '<b>Đánh dấu đã trả</b>; nhà cung cấp bớt tiền thì sửa Số thực trả. Khoản thiếu giá vốn thì nhập giá vốn trước. Đánh dấu nhầm thì <b>Bỏ đánh dấu</b> kèm lý do.',
             },
         ],
     },

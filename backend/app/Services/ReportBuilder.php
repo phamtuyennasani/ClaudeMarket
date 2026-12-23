@@ -44,7 +44,7 @@ class ReportBuilder
         $collected = $this->collections($shiftIds);
         $refunds = $this->refunds($shiftIds);
 
-        $lots = Lot::query()->whereIn('id', array_unique(array_column($rows, 'lot_id')))->get()->keyBy('id');
+        $lots = Lot::query()->whereIn('id', array_unique(array_column($rows, 'lot_id')))->with('supplier')->get()->keyBy('id');
         $products = Product::query()->whereIn('id', array_unique(array_column($rows, 'product_id')))->get()->keyBy('id');
 
         $productSet = $productIds === null ? null : array_flip($productIds);
@@ -111,6 +111,7 @@ class ReportBuilder
             'product_options' => array_map(fn (array $p): array => [
                 'id' => $p['product_id'],
                 'name' => $p['name'],
+                'supplier_names' => $p['supplier_names'],
                 'base_unit' => $p['base_unit'],
                 'sold_units' => $p['sold_units'],
                 'sold_base_qty' => $p['sold_base_qty'],
@@ -345,6 +346,15 @@ class ReportBuilder
             $revenue = array_sum(array_column($items, 'amount'));
             $profit = null;
             $missing = [];
+            $suppliers = [];
+
+            foreach ($items as $row) {
+                $supplier = $lots->get($row['lot_id'])?->supplier?->name;
+                if ($supplier !== null) {
+                    $suppliers[$supplier] = ($suppliers[$supplier] ?? 0) + $row['amount'];
+                }
+            }
+            arsort($suppliers);
 
             foreach ($this->lotRows($items, $lots) as $row) {
                 if ($row['profit'] === null) {
@@ -357,6 +367,8 @@ class ReportBuilder
             $out[] = [
                 'product_id' => $productId,
                 'name' => $product === null ? '' : $product->name,
+                // Nhà cung cấp của các lô đã bán, bán nhiều tiền nhất trước.
+                'supplier_names' => array_map(strval(...), array_keys($suppliers)),
                 'image_url' => $product === null ? null : ProductImage::urlFor($product),
                 'base_unit' => $product === null ? '' : $product->base_unit,
                 'sold_units' => $this->units($items, $lots),

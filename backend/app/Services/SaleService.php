@@ -685,7 +685,7 @@ class SaleService
 
             if ($checkStock && $needed[$lot->id] > $lot->remaining_qty) {
                 throw DomainException::conflict(
-                    sprintf('%s không đủ hàng trong lô đã chọn.', $lot->product->name),
+                    sprintf('%s không đủ hàng trong lô đã chọn.', $lot->productLabel()),
                     'LOT_INSUFFICIENT',
                     ['lot_id' => $lot->id, 'remaining_qty' => Qty::num($lot->remaining_qty)],
                 );

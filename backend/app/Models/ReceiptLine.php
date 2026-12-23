@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\QtyCast;
+use App\Models\Concerns\HasProductLabel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ReceiptLine extends Model
 {
+    use HasProductLabel;
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -18,6 +21,8 @@ class ReceiptLine extends Model
             'unit_base_qty' => QtyCast::class,
             'expected_qty' => QtyCast::class,
             'received_qty' => QtyCast::class,
+            'over_qty' => QtyCast::class,
+            'over_resolved_at' => 'datetime',
             'default_sale_price' => 'integer',
             'bao_price' => 'integer',
             'cost_price' => 'integer',
@@ -28,6 +33,28 @@ class ReceiptLine extends Model
     public function receipt(): BelongsTo
     {
         return $this->belongsTo(Receipt::class);
+    }
+
+    /** Vựa báo nhận dư mà thương lái chưa lập phiếu cho phần dư, cũng chưa bỏ qua. */
+    public function isOverPending(): bool
+    {
+        return (int) $this->over_qty > 0 && $this->over_resolved_at === null;
+    }
+
+    /**
+     * Phiếu đã lập cho phần nhận dư của dòng này.
+     *
+     * @return BelongsTo<Receipt, $this>
+     */
+    public function overReceipt(): BelongsTo
+    {
+        return $this->belongsTo(Receipt::class, 'over_receipt_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function overResolver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'over_resolved_by');
     }
 
     /** @return BelongsTo<Product, $this> */

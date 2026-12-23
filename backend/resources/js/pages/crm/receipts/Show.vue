@@ -52,8 +52,8 @@ import {
 } from '@/lib/icons';
 import { keys } from '@/lib/keys';
 import { canAct } from '@/lib/nav';
-import { PAYABLE_STATUS, RECEIPT_STATUS } from '@/lib/status';
-import type { ActivityRow, ReceiptStatus, StallRef } from '@/types';
+import { PAYABLE_STATUS, RECEIPT_OVER, RECEIPT_STATUS } from '@/lib/status';
+import type { ActivityRow, ReceiptStatus, StallRef, Tone } from '@/types';
 
 // T05 Chi tiết phiếu nhập hàng, cùng các hộp H06, H07, H08, H09, H13, H14 và ngăn N04.
 // Mỗi trạng thái của phiếu có một bộ chỉ số, một bộ cột và các nút riêng, theo đúng năm màn của bộ mẫu.
@@ -76,6 +76,13 @@ type Line = {
     expected_qty: number;
     received_qty: number | null;
     short_qty: number | null;
+    /** Phần vựa báo nhận nhiều hơn phiếu, chưa vào kho của phiếu này; 0 là không dư. */
+    over_qty: number;
+    /** Còn chờ thương lái lập phiếu cho phần dư hoặc bỏ qua. */
+    over_pending: boolean;
+    over_receipt: { id: number; code: string } | null;
+    over_resolved_at: string | null;
+    over_resolved_by: string | null;
     note: string | null;
     stall_note: string | null;
     default_sale_price: number | null;
@@ -114,7 +121,9 @@ type Payable = {
     supplier_name: string;
     lines_count: number;
     status: string;
+    /** Khoản đã trả thì là số thực trả, phần nhà cung cấp bớt nằm ở discount_amount. */
     amount: number | null;
+    discount_amount: number;
     paid_on: string | null;
     paid_method_label: string | null;
 };
@@ -130,6 +139,9 @@ const props = defineProps<{
         note: string | null;
         lines_count: number;
         short_lines_count: number;
+        over_lines_count: number;
+        /** Phiếu gốc, chỉ có ở phiếu lập cho phần nhận dư. */
+        parent: { id: number; code: string } | null;
         suppliers: string[];
         created_by: string | null;
         created_at: string | null;
@@ -158,6 +170,7 @@ const props = defineProps<{
         cancel: boolean;
         receive: boolean;
         confirm_short: boolean;
+        resolve_over: boolean;
         set_prices: boolean;
         set_cost: boolean;
         delete_line: boolean;
@@ -224,6 +237,20 @@ const costDone = computed(
 const shortLines = computed(() =>
     props.receipt.lines.filter((l) => (l.short_qty ?? 0) > 0),
 );
+
+/** Các dòng vựa nhận dư mà chưa lập phiếu cho phần dư, cũng chưa bỏ qua. */
+const overLines = computed(() =>
+    props.receipt.lines.filter((l) => l.over_pending),
+);
+
+function overText(line: Line): string {
+    return `${line.product_name} dư ${qty(line.over_qty, line.packaging.unit_name)}`;
+}
+
+/** Số vựa đã đếm lúc nhận hàng: phần vào kho theo phiếu cộng phần dư. */
+function countedQty(line: Line): number {
+    return Number(((line.received_qty ?? 0) + line.over_qty).toFixed(3));
+}
 
 const headline = computed(() => {
     const r = props.receipt;
@@ -334,12 +361,14 @@ const stats = computed<Stat[]>(() => {
                 {
                     label: 'Vựa nhận',
                     value: stallName.value,
-                    sub: `Gửi ${full(r.sent_at)}`,
+                    sub: r.parent
+                        ? `Phần nhận dư của ${r.parent.code}`
+                        : `Gửi ${full(r.sent_at)}`,
                 },
                 {
                     label: 'Nhận hàng',
                     value: full(r.received_at),
-                    sub: `${r.received_on_behalf ? `${r.received_by ?? 'Thương lái'} nhận thay vựa` : `${r.received_by ?? 'Vựa'} nhận`}${shortLines.value.length > 0 ? `, thiếu ${shortLines.value.length} dòng đã xác nhận` : ', đủ hàng'}`,
+                    sub: `${r.received_on_behalf ? `${r.received_by ?? 'Thương lái'} nhận thay vựa` : `${r.received_by ?? 'Vựa'} nhận`}${shortLines.value.length > 0 ? `, thiếu ${shortLines.value.length} dòng đã xác nhận` : ', đủ hàng'}${overLines.value.length > 0 ? `, dư ${overLines.value.length} dòng` : ''}`,
                 },
                 {
                     label: 'Giá cho lái',
@@ -531,7 +560,9 @@ const panelNote = computed(() => {
 
     switch (r.status) {
         case 'short':
-            return 'dòng thiếu được tô nền';
+            return overLines.value.length > 0
+                ? 'dòng thiếu và dòng dư được tô nền'
+                : 'dòng thiếu được tô nền';
         case 'completed':
             return r.suppliers.join(', ');
         case 'cancelled':
@@ -699,7 +730,7 @@ function nextRow(event: KeyboardEvent, row: number, field: PriceField) {
 }
 
 /**
- * Ghi chú của một dòng: thương lái ghi cho sản phẩm lúc tạo phiếu, vựa ghi lý do lúc nhận thiếu.
+ * Ghi chú của một dòng: thương lái ghi cho sản phẩm lúc tạo phiếu, vựa ghi lúc nhận hàng (dòng nào cũng ghi được).
  * Hai ghi chú lưu riêng nên có cái nào hiện cái đó, có cả hai thì hiện cả hai.
  */
 function lineNotes(line: Line): { by: string; text: string }[] {
@@ -709,9 +740,7 @@ function lineNotes(line: Line): { by: string; text: string }[] {
     ].filter((note) => note.text !== '');
 }
 
-function result(
-    line: Line,
-): { text: string; tone: 'ok' | 'warn' | 'danger' } | null {
+function result(line: Line): { text: string; tone: Tone } | null {
     if (line.received_qty === null) {
         return null;
     }
@@ -720,9 +749,69 @@ function result(
         return { text: 'Không về hàng', tone: 'danger' };
     }
 
+    if (line.over_qty > 0) {
+        return {
+            text: `Dư ${qty(line.over_qty)}`,
+            tone: line.over_pending ? 'amber' : 'idle',
+        };
+    }
+
     return (line.short_qty ?? 0) > 0
         ? { text: `Thiếu ${qty(line.short_qty)}`, tone: 'warn' }
         : { text: 'Đủ', tone: 'ok' };
+}
+
+/** ", Trần Hoài 09/12 08:20" ghi sau việc đã xử lý phần dư. */
+function overResolvedText(line: Line): string {
+    if (!line.over_resolved_at) {
+        return '';
+    }
+
+    return `, ${line.over_resolved_by ? `${line.over_resolved_by} ` : ''}${stamp(line.over_resolved_at)}`;
+}
+
+// Phần nhận dư: kho chỉ tăng theo số trên phiếu, thương lái lập phiếu mới cho phần dư hoặc bỏ qua.
+const overOpen = ref(false);
+const overPicked = ref<number[]>([]);
+
+function openOver(lines: Line[]) {
+    action.clear();
+    overPicked.value = lines.map((l) => l.id);
+    overOpen.value = true;
+}
+
+function submitOver() {
+    action.run(
+        'post',
+        `/receipts/${props.receipt.id}/over-receipt`,
+        { line_ids: overPicked.value },
+        () => (overOpen.value = false),
+    );
+}
+
+const dismissing = ref<Line | null>(null);
+const dismissReason = ref('');
+
+function openDismiss(line: Line) {
+    action.clear();
+    dismissReason.value = '';
+    dismissing.value = line;
+}
+
+function submitDismiss() {
+    if (!dismissing.value) {
+        return;
+    }
+
+    action.run(
+        'post',
+        `/receipts/${props.receipt.id}/over-dismiss`,
+        {
+            line_ids: [dismissing.value.id],
+            reason: dismissReason.value.trim(),
+        },
+        () => (dismissing.value = null),
+    );
 }
 
 // X04 Xóa dòng không về hàng
@@ -787,24 +876,54 @@ function receivedOf(line: Line): number {
         return line.expected_qty;
     }
 
-    return Math.min(Math.max(Number(row.qty) || 0, 0), line.expected_qty);
+    return Math.max(Number(row.qty) || 0, 0);
+}
+
+/** Phần nhận nhiều hơn phiếu của dòng, 0 khi đủ hoặc thiếu. */
+function receivedOver(line: Line): number {
+    return Math.max(
+        Number((receivedOf(line) - line.expected_qty).toFixed(3)),
+        0,
+    );
+}
+
+function receiveResult(line: Line): {
+    text: string;
+    tone: Tone;
+} {
+    const got = receivedOf(line);
+
+    if (receivedOver(line) > 0) {
+        return { text: `Dư ${qty(receivedOver(line))}`, tone: 'amber' };
+    }
+
+    if (got >= line.expected_qty) {
+        return { text: 'Đủ', tone: 'ok' };
+    }
+
+    return got === 0
+        ? { text: 'Không về hàng', tone: 'danger' }
+        : { text: `Thiếu ${qty(line.expected_qty - got)}`, tone: 'warn' };
 }
 
 const receiveShort = computed(() =>
     props.receipt.lines.filter((l) => receivedOf(l) < l.expected_qty),
+);
+const receiveOver = computed(() =>
+    props.receipt.lines.filter((l) => receivedOver(l) > 0),
 );
 
 async function submitReceive() {
     // X06
     const ok = await confirm({
         title: `Xác nhận nhận hàng thay ${stallName.value}?`,
-        body: 'Tồn kho của vựa tăng ngay theo số thực nhận. Sau bước này số thực nhận không sửa trên phiếu được, chỉ sửa bằng điều chỉnh tồn.',
+        body: 'Tồn kho của vựa tăng ngay theo số thực nhận, nhiều nhất bằng số trên phiếu. Sau bước này số thực nhận không sửa trên phiếu được, chỉ sửa bằng điều chỉnh tồn.',
         tone: 'yellow',
         confirmText: 'Xác nhận đã nhận',
         details: [
             {
                 label: 'Dòng đủ',
-                value: `${props.receipt.lines.length - receiveShort.value.length} dòng`,
+                value: `${props.receipt.lines.length - receiveShort.value.length - receiveOver.value.length} dòng`,
             },
             {
                 label: 'Dòng thiếu',
@@ -818,6 +937,19 @@ async function submitReceive() {
                               )
                               .join('; '),
             },
+            ...(receiveOver.value.length > 0
+                ? [
+                      {
+                          label: 'Dòng dư, chờ lập phiếu',
+                          value: receiveOver.value
+                              .map(
+                                  (l) =>
+                                      `${l.product_name}, dư ${qty(receivedOver(l), l.packaging.unit_name)}`,
+                              )
+                              .join('; '),
+                      },
+                  ]
+                : []),
         ],
     });
 
@@ -871,11 +1003,18 @@ const baoReady = computed(() => baoDone.value === lots.value.length);
 const costReady = computed(
     () => !seesCost.value || costDone.value === lots.value.length,
 );
-const readyToComplete = computed(() => baoReady.value && costReady.value);
+const overReady = computed(() => overLines.value.length === 0);
+const readyToComplete = computed(
+    () => baoReady.value && costReady.value && overReady.value,
+);
 
 const completeHint = computed(() => {
     if (readyToComplete.value) {
         return '';
+    }
+
+    if (!overReady.value) {
+        return `Cần xử lý phần nhận dư ở ${overLines.value.length} dòng`;
     }
 
     return baoReady.value
@@ -1055,6 +1194,13 @@ function historyLine(row: ActivityRow): string {
             >
                 {{ RECEIPT_STATUS[receipt.status].label }}
             </StatusBadge>
+            <StatusBadge
+                v-if="receipt.over_lines_count > 0"
+                :tone="RECEIPT_OVER.tone"
+                dot
+            >
+                {{ RECEIPT_OVER.label }}
+            </StatusBadge>
         </template>
 
         <span
@@ -1175,6 +1321,36 @@ function historyLine(row: ActivityRow): string {
         Vựa chưa thấy phiếu này. Tài khoản của bạn chỉ được xem.
     </Banner>
 
+    <Banner
+        v-if="overLines.length > 0"
+        tone="warn"
+        :title="`Vựa nhận dư so với phiếu: ${overLines.map(overText).join(', ')}.`"
+    >
+        Kho mới tăng theo số trên phiếu. Tạo phiếu mới để phần dư vào kho của
+        vựa, hoặc bỏ qua ở từng dòng nếu vựa nhập nhầm số.
+        <template v-if="can.resolve_over" #action>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                @click="openOver(overLines)"
+            >
+                <IconPlus />
+                Tạo phiếu cho phần dư
+            </button>
+        </template>
+    </Banner>
+    <Banner
+        v-if="receipt.parent && status !== 'cancelled'"
+        tone="info"
+        title="Phiếu lập cho phần hàng nhận dư."
+    >
+        Phiếu gốc là
+        <Link :href="`/receipts/${receipt.parent.id}`" class="crm-link">
+            {{ receipt.parent.code }}</Link
+        >. Hàng đã ở vựa từ lúc nhận phiếu gốc nên phiếu này lấy ngày nhận của
+        phiếu gốc và vào kho ngay, vựa chỉ cần về giá cho lái.
+    </Banner>
+
     <ol
         v-if="status !== 'cancelled'"
         class="crm-panel flex flex-wrap items-center gap-2 px-5 py-3.5"
@@ -1244,6 +1420,8 @@ function historyLine(row: ActivityRow): string {
             !receiveOpen &&
             !shortOpen &&
             !completeOpen &&
+            !overOpen &&
+            !dismissing &&
             !expenseOpen
         "
         tone="error"
@@ -1324,8 +1502,9 @@ function historyLine(row: ActivityRow): string {
                             class="focus-within:!bg-brand-tint"
                             :class="{
                                 '!bg-warn-row':
-                                    status === 'short' &&
-                                    (line.short_qty ?? 0) > 0,
+                                    line.over_pending ||
+                                    (status === 'short' &&
+                                        (line.short_qty ?? 0) > 0),
                             }"
                         >
                             <td>
@@ -1372,6 +1551,19 @@ function historyLine(row: ActivityRow): string {
                                     >
                                         <StatusBadge tone="warn">
                                             Thiếu {{ qty(line.short_qty) }}
+                                        </StatusBadge>
+                                    </div>
+                                    <div
+                                        v-if="!show.result && line.over_qty > 0"
+                                    >
+                                        <StatusBadge
+                                            :tone="
+                                                line.over_pending
+                                                    ? 'amber'
+                                                    : 'idle'
+                                            "
+                                        >
+                                            Dư {{ qty(line.over_qty) }}
                                         </StatusBadge>
                                     </div>
                                 </template>
@@ -1493,6 +1685,85 @@ function historyLine(row: ActivityRow): string {
                                 >
                                     Xóa dòng
                                 </button>
+                            </td>
+                        </tr>
+                        <!-- Phần nhận dư của dòng: còn chờ thì có nút lập phiếu mới, xử lý rồi thì ghi đã làm gì. -->
+                        <tr
+                            v-if="line.over_qty > 0"
+                            class="crm-table-sub"
+                            :class="{ '!bg-warn-row': line.over_pending }"
+                            data-line-over
+                        >
+                            <td colspan="99">
+                                <span
+                                    class="flex flex-wrap items-center gap-x-3 gap-y-2"
+                                >
+                                    <span v-if="line.over_pending">
+                                        Vựa nhận
+                                        {{
+                                            qty(
+                                                countedQty(line),
+                                                line.packaging.unit_name,
+                                            )
+                                        }}, dư
+                                        {{
+                                            qty(
+                                                line.over_qty,
+                                                line.packaging.unit_name,
+                                            )
+                                        }}
+                                        so với phiếu, phần dư chưa vào kho.
+                                    </span>
+                                    <span v-else-if="line.over_receipt">
+                                        Phần dư
+                                        {{
+                                            qty(
+                                                line.over_qty,
+                                                line.packaging.unit_name,
+                                            )
+                                        }}
+                                        đã lập phiếu
+                                        <Link
+                                            :href="`/receipts/${line.over_receipt.id}`"
+                                            class="crm-link"
+                                            >{{ line.over_receipt.code }}</Link
+                                        >{{ overResolvedText(line) }}
+                                    </span>
+                                    <span v-else>
+                                        Phần dư
+                                        {{
+                                            qty(
+                                                line.over_qty,
+                                                line.packaging.unit_name,
+                                            )
+                                        }}
+                                        đã bỏ qua, không nhập kho{{
+                                            overResolvedText(line)
+                                        }}
+                                    </span>
+                                    <template
+                                        v-if="
+                                            line.over_pending &&
+                                            can.resolve_over
+                                        "
+                                    >
+                                        <button
+                                            type="button"
+                                            class="crm-btn crm-btn-primary crm-btn-sm"
+                                            @click="openOver([line])"
+                                        >
+                                            <IconPlus />
+                                            Tạo phiếu mới
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="crm-btn crm-btn-secondary crm-btn-sm"
+                                            @click="openDismiss(line)"
+                                        >
+                                            Bỏ qua
+                                        </button>
+                                    </template>
+                                </span>
                             </td>
                         </tr>
                         <!-- Bảng đã nhận và đã hoàn tất không có cột Ghi chú: ghi chú của dòng nằm ở dòng phụ ngay bên dưới. -->
@@ -1701,6 +1972,12 @@ function historyLine(row: ActivityRow): string {
                                 <template v-else>
                                     {{ money(row.amount) }}
                                 </template>
+                                <div
+                                    v-if="row.discount_amount > 0"
+                                    class="text-xs text-ink-3"
+                                >
+                                    được bớt {{ money(row.discount_amount) }}
+                                </div>
                             </td>
                             <td>
                                 <span
@@ -1929,7 +2206,10 @@ function historyLine(row: ActivityRow): string {
             <IconAlert />
             <span>{{ action.message.value }}</span>
         </div>
-        <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+        <div
+            class="-mx-5 flex-none overflow-x-auto"
+            style="--px: 10px; --py: 9px"
+        >
             <table class="crm-table">
                 <thead>
                     <tr>
@@ -1967,7 +2247,6 @@ function historyLine(row: ActivityRow): string {
                                 type="number"
                                 min="0"
                                 step="0.001"
-                                :max="line.expected_qty"
                                 class="crm-input ml-auto h-8 w-[84px] px-2 text-right"
                                 :aria-label="`Thực nhận ${line.product_name}`"
                                 :disabled="receiveRows[line.id].full"
@@ -1976,21 +2255,9 @@ function historyLine(row: ActivityRow): string {
                         <td>
                             <StatusBadge
                                 class="font-semibold"
-                                :tone="
-                                    receivedOf(line) >= line.expected_qty
-                                        ? 'ok'
-                                        : receivedOf(line) === 0
-                                          ? 'danger'
-                                          : 'warn'
-                                "
+                                :tone="receiveResult(line).tone"
                             >
-                                {{
-                                    receivedOf(line) >= line.expected_qty
-                                        ? 'Đủ'
-                                        : receivedOf(line) === 0
-                                          ? 'Không về hàng'
-                                          : `Thiếu ${qty(line.expected_qty - receivedOf(line))}`
-                                }}
+                                {{ receiveResult(line).text }}
                             </StatusBadge>
                         </td>
                     </tr>
@@ -2000,8 +2267,9 @@ function historyLine(row: ActivityRow): string {
         <div class="crm-note crm-note-info">
             <IconInfo />
             <span>
-                Tích Đủ khi nhận đúng số nhập. Dòng không về hàng thì nhập 0. Số
-                nhận nhiều hơn số nhập được tính bằng số nhập.
+                Tích Đủ khi nhận đúng số nhập. Dòng không về hàng thì nhập 0.
+                Nhận nhiều hơn phiếu thì nhập đúng số đếm được: kho tăng theo số
+                trên phiếu, phần dư chờ lập phiếu mới.
             </span>
         </div>
         <Field label="Ghi chú nhận hàng">
@@ -2017,6 +2285,13 @@ function historyLine(row: ActivityRow): string {
             <span>
                 Có {{ receiveShort.length }} dòng thiếu nên phiếu sẽ sang Nhận
                 thiếu hàng và chờ thương lái xác nhận.
+            </span>
+        </div>
+        <div v-if="receiveOver.length > 0" class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Có {{ receiveOver.length }} dòng nhận dư nên phiếu sẽ có nhãn
+                Nhận dư hàng, chờ thương lái lập phiếu cho phần dư.
             </span>
         </div>
         <template #footer>
@@ -2057,7 +2332,10 @@ function historyLine(row: ActivityRow): string {
             <IconAlert />
             <span>{{ action.message.value }}</span>
         </div>
-        <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+        <div
+            class="-mx-5 flex-none overflow-x-auto"
+            style="--px: 10px; --py: 9px"
+        >
             <table class="crm-table">
                 <thead>
                     <tr>
@@ -2122,6 +2400,173 @@ function historyLine(row: ActivityRow): string {
             >
                 <Spinner v-if="action.busy.value" />
                 Xác nhận, chuyển sang Đã nhận hàng
+            </button>
+        </template>
+    </Modal>
+
+    <!-- Lập phiếu mới cho phần nhận dư -->
+    <Modal
+        :open="overOpen"
+        title="Tạo phiếu cho phần nhận dư"
+        :description="`Từ phiếu ${receipt.code}, ${stallName}`"
+        :width="580"
+        :busy="action.busy.value"
+        @close="overOpen = false"
+    >
+        <div
+            v-if="action.message.value"
+            class="crm-note crm-note-danger"
+            role="alert"
+        >
+            <IconAlert />
+            <span>{{ action.message.value }}</span>
+        </div>
+        <div
+            class="-mx-5 flex-none overflow-x-auto"
+            style="--px: 10px; --py: 9px"
+        >
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th v-if="overLines.length > 1">Chọn</th>
+                        <th>Sản phẩm</th>
+                        <th class="r">SL nhập</th>
+                        <th class="r">Vựa nhận</th>
+                        <th class="r">Phần dư</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="line in overLines" :key="line.id">
+                        <td v-if="overLines.length > 1">
+                            <input
+                                v-model="overPicked"
+                                type="checkbox"
+                                :value="line.id"
+                                :aria-label="`Đưa ${line.product_name} vào phiếu mới`"
+                            />
+                        </td>
+                        <td>
+                            <span class="font-medium">
+                                {{ line.product_name }}
+                            </span>
+                            <br />
+                            <span class="text-xs text-ink-3">
+                                {{ line.packaging.label
+                                }}<template v-if="line.supplier_name"
+                                    >, {{ line.supplier_name }}</template
+                                >
+                            </span>
+                        </td>
+                        <td class="r">{{ qty(line.expected_qty) }}</td>
+                        <td class="r">{{ qty(countedQty(line)) }}</td>
+                        <td class="r font-medium text-amber-fg">
+                            {{ qty(line.over_qty) }}
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <DetailList
+            :rows="[
+                { label: 'Vựa nhận', value: stallName },
+                {
+                    label: 'Ngày nhận',
+                    value: `${full(receipt.received_at)}, theo phiếu gốc`,
+                },
+                {
+                    label: 'Nhận hàng',
+                    value: 'Tự ghi đã nhận, vào kho ngay',
+                },
+                { label: 'Giá cho lái', value: 'Vựa tự về giá' },
+                ...(seesCost
+                    ? [
+                          {
+                              label: 'Giá vốn',
+                              value: 'Để trống, nhập trên phiếu mới',
+                          },
+                      ]
+                    : []),
+            ]"
+        />
+        <div class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Bấm tạo là kho của vựa tăng ngay và vựa nhận thông báo để về
+                giá. Phiếu này không hủy được, chỉ sửa tồn bằng Điều chỉnh tồn.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="overOpen = false"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="action.busy.value || overPicked.length === 0"
+                @click="submitOver"
+            >
+                <Spinner v-if="action.busy.value" />
+                Tạo phiếu mới
+            </button>
+        </template>
+    </Modal>
+
+    <!-- Bỏ qua phần nhận dư -->
+    <Modal
+        :open="dismissing !== null"
+        title="Bỏ qua phần nhận dư?"
+        :busy="action.busy.value"
+        @close="dismissing = null"
+    >
+        <DetailList
+            v-if="dismissing"
+            :rows="[
+                { label: 'Phiếu', value: `${receipt.code}, ${stallName}` },
+                { label: 'Phần dư', value: overText(dismissing) },
+            ]"
+        />
+        <Field
+            label="Lý do bỏ qua"
+            required
+            :error="action.errors.value.reason ?? action.errors.value.domain"
+        >
+            <textarea
+                v-model="dismissReason"
+                rows="2"
+                maxlength="300"
+                class="crm-input"
+                placeholder="Ví dụ: vựa nhập nhầm số, đã trả lại hàng dư"
+            />
+        </Field>
+        <div class="crm-note crm-note-warn">
+            <IconAlert />
+            <span>
+                Phần dư không vào kho và không lập phiếu được nữa. Vựa nhận
+                thông báo kèm lý do.
+            </span>
+        </div>
+        <template #footer>
+            <button
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                :disabled="action.busy.value"
+                @click="dismissing = null"
+            >
+                Hủy
+            </button>
+            <button
+                type="button"
+                class="crm-btn crm-btn-primary"
+                :disabled="action.busy.value || dismissReason.trim() === ''"
+                @click="submitDismiss"
+            >
+                <Spinner v-if="action.busy.value" />
+                Bỏ qua phần dư
             </button>
         </template>
     </Modal>

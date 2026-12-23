@@ -614,6 +614,7 @@ void main() {
           ],
           'total': 40000,
           'saved_at': '2026-12-08T11:05:00+07:00',
+          'note': 'Nhờ chốt giúp',
           'saved_by': 'Nguyễn Văn Hùng',
         };
         final third = Object();
@@ -621,6 +622,7 @@ void main() {
         expect(m.fixedExpenses, isEmpty);
         expect(m.otherExpenses.single.name, 'Đá lạnh');
         expect(m.otherExpenses.single.note, '2 bao');
+        expect(m.closeNote, 'Nhờ chốt giúp');
         expect(m.draftChanged, isFalse);
 
         // Lưu nháp: nháp trên máy ghi lại bản máy chủ vừa lưu.
@@ -668,7 +670,8 @@ void main() {
           ..setCounted(8, 205)
           ..setNote(8, 'Dập')
           ..setCounted(1, 78)
-          ..setFixedExpense(ExpenseKind.loading, 50000);
+          ..setFixedExpense(ExpenseKind.loading, 50000)
+          ..setCloseNote('Xe về trễ');
         await Future<void>.delayed(const Duration(milliseconds: 500));
         expect(
           await FakeApi.localStore.read(CountSheetNotifier.draftKey),
@@ -700,6 +703,7 @@ void main() {
         expect(eggplant.bookQty, 60);
         expect(m.recountCount, 1);
         expect(m.fixedExpenses, {ExpenseKind.loading: 50000});
+        expect(m.closeNote, 'Xe về trễ');
 
         // Chốt xong thì bỏ nháp.
         final n2 = c.read(countSheetProvider(second).notifier)
@@ -826,7 +830,7 @@ void main() {
       expect(line['received'], 50);
       expect(line.obj('lot')['remaining_units'], 50);
       expect(_view.productLots(2)!.objList('lots').last['remaining_units'], 50);
-      // Nội dung gửi giữ số đã gõ, máy chủ tự tính bằng số trên phiếu.
+      // Nội dung gửi giữ số đã gõ để thương lái lập phiếu cho phần dư.
       final sent = op.body
           .objList('lines')
           .firstWhere((l) => l['line_id'] == 15);

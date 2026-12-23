@@ -92,24 +92,24 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
 }
 
-/// Điền số thực nhận cho cả 6 dòng của phiếu 6 trên tablet (ô thực nhận và ô giá xen kẽ;
-/// ô ghi chú của dòng thiếu không tính).
+/// Các ô số của bảng kiểm: ô thực nhận và ô giá xen kẽ, ô ghi chú của dòng không tính.
+final _numberFields = find.descendant(
+  of: find.byType(CompactNumberField),
+  matching: find.byType(TextField),
+);
+
+/// Điền số thực nhận cho cả 6 dòng của phiếu 6 trên tablet.
 Future<void> _fillReceived(WidgetTester tester, List<String> values) async {
-  final fields = find.descendant(
-    of: find.byType(CompactNumberField),
-    matching: find.byType(TextField),
-  );
   for (var i = 0; i < values.length; i++) {
-    await tester.enterText(fields.at(i * 2), values[i]);
+    await tester.enterText(_numberFields.at(i * 2), values[i]);
     await tester.pump();
   }
 }
 
-/// Ô ghi chú phần thiếu (chỉ hiện ở dòng nhận thiếu).
-final _noteFields = find.byWidgetPredicate(
-  (w) =>
-      w is TextField &&
-      w.decoration?.hintText == 'Ví dụ: xe giao thiếu, hàng dập hỏng',
+/// Ô Ghi chú của một dòng, theo mã dòng.
+Finder _lineNote(int lineId) => find.descendant(
+  of: find.byKey(ValueKey('line-note-$lineId')),
+  matching: find.byType(TextField),
 );
 
 /// Ô ghi chú của vựa cho cả phiếu.
@@ -286,13 +286,14 @@ void main() {
     setScreenSize(tester, tabletSize);
     final router = await pumpApp(tester, '/nhan-hang', routes: receiveRoutes);
     String field(int i) =>
-        tester.widget<TextField>(find.byType(TextField).at(i)).controller!.text;
+        tester.widget<TextField>(_numberFields.at(i)).controller!.text;
 
     unawaited(router.push('/nhan-hang/6'));
     await _settle(tester);
     // Su su đủ, Cà tím thiếu 5 thùng và sửa giá bán mặc định.
     await _fillReceived(tester, ['50', '25']);
-    await tester.enterText(find.byType(TextField).at(3), '350000');
+    await tester.enterText(_numberFields.at(3), '350000');
+    await tester.enterText(_lineNote(15), 'Hàng hơi non');
     await tester.pump();
 
     router.pop();
@@ -307,6 +308,10 @@ void main() {
     expect(field(2), '25');
     expect(field(3), '350.000');
     expect(field(4), '');
+    expect(
+      tester.widget<TextField>(_lineNote(15)).controller!.text,
+      'Hàng hơi non',
+    );
     final check = FakeApi.container.read(receiptChecksProvider)[6]!;
     expect(check.checkedCount, 2);
     expect(check.short.single.line.productName, 'Cà tím');
@@ -324,7 +329,7 @@ void main() {
     // Giá bán mặc định điền sẵn theo giá gợi ý.
     expect(find.text('95.000'), findsOneWidget);
     await _fillReceived(tester, ['50', '30', '380', '40', '20']);
-    expect(find.text('Thiếu 20 kg so với phiếu'), findsNothing);
+    expect(find.text('Thiếu 20 kg so với phiếu'), findsOneWidget);
 
     await tester.tap(find.text('Cập nhật đã nhận hàng'));
     await tester.pump();
@@ -371,25 +376,25 @@ void main() {
   });
 
   testWidgets(
-    'C02, C03: dòng nhận thiếu có ô ghi chú, chỉ dòng thiếu gửi kèm',
+    'C02, C03: dòng nào cũng có ô Ghi chú, dòng đủ hay thiếu có ghi thì gửi kèm',
     (tester) async {
       setScreenSize(tester, tabletSize);
       await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
-      expect(_noteFields, findsNothing);
+      // Chưa kiểm dòng nào thì ô đã có sẵn.
+      expect(find.byType(LineNoteField), findsNWidgets(6));
 
       await _fillReceived(tester, ['50', '30', '380', '40', '20', '300']);
-      // Bắp cải thiếu 20 kg: hiện ô ghi chú.
-      expect(_noteFields, findsOneWidget);
-      expect(find.text('Ghi chú phần thiếu, không bắt buộc'), findsOneWidget);
-      await tester.enterText(_noteFields, '  Xe giao thiếu 20 kg ');
+      // Su su đủ, Bắp cải thiếu 20 kg, Cà rốt chỉ gõ khoảng trắng.
+      await tester.enterText(_lineNote(15), 'Hàng hơi non');
+      await tester.enterText(_lineNote(17), '  Xe giao thiếu 20 kg ');
+      await tester.enterText(_lineNote(18), '   ');
       await tester.pump();
 
-      // Sửa thành đủ thì ô ẩn; thiếu lại thì ghi chú cũ còn nguyên.
+      // Đổi số thực nhận thì ghi chú còn nguyên.
       await _fillReceived(tester, ['50', '30', '400']);
-      expect(_noteFields, findsNothing);
       await _fillReceived(tester, ['50', '30', '380']);
       expect(
-        tester.widget<TextField>(_noteFields).controller!.text,
+        tester.widget<TextField>(_lineNote(17)).controller!.text,
         '  Xe giao thiếu 20 kg ',
       );
 
@@ -401,15 +406,27 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('5 dòng\nSu su: Hàng hơi non'), findsOneWidget);
 
       await tester.tap(find.text('Cập nhật'));
       await _settle(tester);
       final lines =
           (FakeApi.bodies['POST /receipts/6/receive']! as Map)['lines'];
+      expect(lines[0], {
+        'line_id': 15,
+        'received_qty': 50,
+        'default_sale_price': 95000,
+        'note': 'Hàng hơi non',
+      });
       expect(lines[1], {
         'line_id': 16,
         'received_qty': 30,
         'default_sale_price': 340000,
+      });
+      expect(lines[3], {
+        'line_id': 18,
+        'received_qty': 40,
+        'default_sale_price': 160000,
       });
       expect(lines[2], {
         'line_id': 17,
@@ -420,6 +437,101 @@ void main() {
       await unmountApp(tester);
     },
   );
+
+  for (final size in [phoneSize, tabletSize]) {
+    testWidgets(
+      'C02, C03: nhận nhiều hơn phiếu thì báo phần dư chờ lập phiếu, gửi đúng số đã đếm (${size.width.toInt()})',
+      (tester) async {
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+        final checks = FakeApi.container.read(receiptChecksProvider.notifier);
+        // Su su phiếu ghi 50 về 55,3; Bắp cải thiếu 20 kg; còn lại đủ.
+        for (final (line, got) in [
+          (15, 55.3),
+          (16, 30.0),
+          (17, 380.0),
+          (18, 40.0),
+          (19, 20.0),
+          (20, 300.0),
+        ]) {
+          checks.setReceived(6, line, got);
+        }
+        await _settle(tester);
+
+        final tablet = size == tabletSize;
+        expect(
+          find.text(
+            'Dư 5,3 bịch (53 kg) so với phiếu, chờ thương lái lập phiếu riêng',
+          ),
+          findsOneWidget,
+        );
+        expect(_lineNote(15), findsOneWidget);
+        expect(
+          find.textContaining(
+            tablet
+                ? '4 dòng đủ, 1 dòng thiếu, 1 dòng dư.'
+                : '4 đủ, 1 thiếu, 1 dư.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        checks.setNote(6, 15, 'Nhà vườn gửi thêm');
+        await tester.pump();
+
+        await tester.tap(find.text('Cập nhật đã nhận hàng'));
+        await _settle(tester);
+        expect(find.text('4 dòng'), findsOneWidget);
+        expect(
+          find.text('Su su, dư 5,3 bịch\nGhi chú: Nhà vườn gửi thêm'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Chờ thương lái xử lý phần thiếu và phần dư'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Cập nhật'));
+        await _settle(tester);
+        final lines =
+            (FakeApi.bodies['POST /receipts/6/receive']! as Map)['lines'];
+        expect(lines[0], {
+          'line_id': 15,
+          'received_qty': 55.3,
+          'default_sale_price': 95000,
+          'note': 'Nhà vườn gửi thêm',
+        });
+        await unmountApp(tester);
+      },
+    );
+  }
+
+  for (final (state, text) in [
+    (
+      'pending',
+      'Phần dư: 5 bịch, chưa vào kho, chờ thương lái lập phiếu riêng.',
+    ),
+    ('receipted', 'Phần dư: 5 bịch, thương lái đã lập phiếu riêng.'),
+    ('dismissed', 'Phần dư: 5 bịch, thương lái bỏ qua nên không nhập kho.'),
+  ]) {
+    testWidgets('C02 chỉ xem: dòng nhận dư cho biết phần dư ở đâu ($state)', (
+      tester,
+    ) async {
+      final detail = FakeApi.fixture('GET/receipts/3');
+      final data = detail['data'] as Map<String, dynamic>;
+      final line = (data['lines'] as List).first as Map<String, dynamic>;
+      line['over_qty'] = 5;
+      line['over_state'] = state;
+      (line['packaging'] as Map<String, dynamic>)['unit_name'] = 'bịch';
+      FakeApi.overrides['GET /receipts/3'] = (_) => _json(detail);
+      for (final size in [phoneSize, tabletSize]) {
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/nhan-hang/3', routes: receiveRoutes);
+        expect(find.text('Dư 5 bịch'), findsOneWidget);
+        expect(find.text(text), findsOneWidget);
+        await unmountApp(tester);
+      }
+    });
+  }
 
   testWidgets(
     'C02, C03: ghi chú của vựa cho cả phiếu gửi kèm lần nhận, tải lại phiếu vẫn còn',
@@ -441,7 +553,7 @@ void main() {
 
       await tester.tap(find.text('Cập nhật đã nhận hàng'));
       await _settle(tester);
-      expect(find.text('Ghi chú'), findsOneWidget);
+      expect(find.text('Ghi chú phiếu'), findsOneWidget);
       expect(find.text('Xe tới trễ 1 tiếng'), findsOneWidget);
 
       await tester.tap(find.text('Cập nhật'));
@@ -451,6 +563,135 @@ void main() {
       await unmountApp(tester);
     },
   );
+
+  testWidgets(
+    'C02 điện thoại: thẻ dòng hàng ghi số trên phiếu đổi ra kg, bấm Đủ điền đúng số đó',
+    (tester) async {
+      final detail = FakeApi.fixture('GET/receipts/6');
+      final lines = ((detail['data'] as Map)['lines'] as List).cast<Map>();
+      // Giá bạc triệu ở điện thoại nhỏ nhất vẫn đủ chỗ; dòng thứ hai có quy cách đặt tên riêng.
+      lines[0]['default_sale_price'] = 1250000;
+      (lines[1]['packaging'] as Map)['label'] = 'Thùng xốp 20 kg';
+      (lines[1]['packaging'] as Map)['unit_name'] = 'thùng';
+      (lines[1]['packaging'] as Map)['base_qty'] = 20;
+      FakeApi.overrides['GET /receipts/6'] = (_) => _json(detail);
+      setScreenSize(tester, const Size(360, 640));
+      await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+      await _settle(tester);
+
+      expect(
+        find.text(
+          'Phiếu 50\u00A0bịch × 10\u00A0kg = 500\u00A0kg',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Thùng xốp 20 kg, phiếu 30\u00A0thùng = 600\u00A0kg',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Giá bán một bịch'), findsWidgets);
+      expect(find.text('Ảnh'), findsWidgets);
+
+      // Số trong ô không bị cắt.
+      for (final e in find.byType(EditableText).evaluate()) {
+        final box = e.findAncestorRenderObjectOfType<RenderBox>()!;
+        final field = e.widget as EditableText;
+        final painter = TextPainter(
+          text: TextSpan(text: field.controller.text, style: field.style),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        expect(painter.width, lessThanOrEqualTo(box.size.width));
+      }
+
+      double? received() => FakeApi.container
+          .read(receiptChecksProvider)[6]!
+          .lines
+          .first
+          .received;
+      await tester.tap(find.byType(FullSegment).first);
+      await tester.pump();
+      expect(received(), 50);
+      await tester.tap(find.byType(FullSegment).first);
+      await tester.pump();
+      expect(received(), isNull);
+
+      // Bấm vào nhãn cũng gõ được số.
+      await tester.tap(find.text('Thực nhận').first);
+      await tester.pump();
+      tester.testTextInput.enterText('48');
+      await tester.pump();
+      expect(received(), 48);
+      expect(find.text('Thiếu 2 bịch (20 kg) so với phiếu'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  // Tablet hẹp nhất còn dùng bảng, iPad 9,7 inch, 11 inch và 13 inch.
+  for (final size in const [
+    Size(900, 820),
+    Size(1024, 768),
+    Size(1180, 820),
+    Size(1366, 1024),
+  ]) {
+    testWidgets(
+      'C02, C04 tablet ${size.width.toInt()}: các ô lấp hết cột, cách đều, ra tới mép bảng',
+      (tester) async {
+        setScreenSize(tester, size);
+        await pumpApp(tester, '/nhan-hang/6', routes: receiveRoutes);
+        FakeApi.container.read(receiptChecksProvider.notifier)
+          ..setReceived(6, 15, 55.3)
+          ..setReceived(6, 16, 28)
+          ..setNote(6, 16, 'Xe giao thiếu 2 thùng, tài xế đã ký vào phiếu');
+        await _settle(tester);
+
+        Rect rect(Finder f) => tester.getRect(f);
+        final table = rect(find.byType(FlexTable));
+        final received = rect(find.byType(CompactNumberField).at(0));
+        final price = rect(find.byType(CompactNumberField).at(1));
+        final note = rect(find.byType(LineNoteField).first);
+        final media = rect(find.byType(MediaSquareButton).first);
+        expect(price.left - received.right, moreOrLessEquals(16, epsilon: 0.5));
+        expect(note.left - price.right, moreOrLessEquals(16, epsilon: 0.5));
+        expect(media.left - note.right, moreOrLessEquals(16, epsilon: 0.5));
+        expect(table.right - media.right, moreOrLessEquals(16, epsilon: 0.5));
+        for (final r in [received, price, note, media]) {
+          expect(r.height, moreOrLessEquals(48, epsilon: 0.5));
+        }
+        // Ô ghi chú phiếu nhập cũng rộng bằng bảng.
+        expect(
+          rect(find.byKey(const Key('receive-note'))).width,
+          moreOrLessEquals(table.width, epsilon: 0.5),
+        );
+        expect(find.text('Thiếu 2 thùng (40 kg) so với phiếu'), findsOneWidget);
+        await unmountApp(tester);
+
+        await pumpApp(tester, '/nhan-hang/5/gia-bao', routes: receiveRoutes);
+        await _settle(tester);
+        expect(
+          rect(find.byType(FlexTable)).right -
+              rect(find.byType(CompactNumberField).first).right,
+          moreOrLessEquals(16, epsilon: 0.5),
+        );
+        await unmountApp(tester);
+      },
+    );
+  }
+
+  testWidgets('C02 chỉ xem trên điện thoại: thẻ có giá bán và giá cho lái', (
+    tester,
+  ) async {
+    setScreenSize(tester, const Size(360, 640));
+    await pumpApp(tester, '/nhan-hang/5', routes: receiveRoutes);
+    await _settle(tester);
+    expect(find.text('Giá bán'), findsWidgets);
+    expect(find.text('Giá cho lái'), findsWidgets);
+    expect(find.byType(MediaSquareButton), findsWidgets);
+    await unmountApp(tester);
+  });
 
   testWidgets('C02 điện thoại: ô ghi chú phiếu nhập nằm dưới các dòng hàng', (
     tester,
@@ -561,7 +802,10 @@ void main() {
           findsOneWidget,
         );
         // Hai ghi chú của cùng một dòng lưu riêng nên hiện cả hai.
-        expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
+        expect(
+          find.text('Ghi chú của thương lái: Hàng loại 1'),
+          findsOneWidget,
+        );
         expect(find.text('Ghi chú của vựa: Dập 2 bịch'), findsOneWidget);
         expect(
           find.text('Ghi chú của thương lái: Để riêng cho khách quen'),
@@ -596,17 +840,14 @@ void main() {
           findsOneWidget,
         );
         // Chỉ dòng có ghi chú mới hiện, năm dòng còn lại không có.
-        expect(
-          find.textContaining('Ghi chú của thương lái: '),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Ghi chú của thương lái: '), findsOneWidget);
         await unmountApp(tester);
       }
     },
   );
 
   testWidgets(
-    'C02 tablet: dòng nhận thiếu vẫn giữ ghi chú của thương lái bên trên ô ghi chú phần thiếu',
+    'C02 tablet: dòng nhận thiếu vẫn giữ ghi chú của thương lái bên trên ô Ghi chú',
     (tester) async {
       final detail = FakeApi.fixture('GET/receipts/6');
       final data = detail['data'] as Map<String, dynamic>;
@@ -619,10 +860,10 @@ void main() {
       await _fillReceived(tester, ['48']);
       await tester.pump();
       expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
-      expect(_noteFields, findsOneWidget);
+      expect(_lineNote(15), findsOneWidget);
 
       // Vựa gõ lý do thiếu: gửi ở trường ghi chú của vựa, ghi chú của thương lái không đổi.
-      await tester.enterText(_noteFields, 'Xe giao thiếu 2 bịch');
+      await tester.enterText(_lineNote(15), 'Xe giao thiếu 2 bịch');
       await tester.pump();
       expect(find.text('Ghi chú của thương lái: Hàng loại 1'), findsOneWidget);
       await unmountApp(tester);

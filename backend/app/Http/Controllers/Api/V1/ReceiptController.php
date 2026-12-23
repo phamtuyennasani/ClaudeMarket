@@ -214,7 +214,7 @@ class ReceiptController extends ApiController
         $receipt = Receipt::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('status', '!=', ReceiptStatus::Draft)
-            ->with(['lines.product', 'lines.media', 'lots.product'])
+            ->with(['lines.product', 'lines.supplier', 'lines.media', 'lots.product'])
             ->find($id);
 
         if ($receipt === null) {

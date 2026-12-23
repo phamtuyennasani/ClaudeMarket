@@ -35,7 +35,7 @@ void showLineMediaSheet(
 
   showAppModal<void>(
     context,
-    title: 'Ảnh, video: ${line.productName}',
+    title: 'Ảnh, video: ${line.label}',
     subtitle:
         'Không bắt buộc. Ảnh tối đa $kImageMaxMb MB, '
         'video tối đa ${providers.read(videoMaxMbProvider)} MB.',
@@ -342,8 +342,8 @@ Future<void> _pickAndUpload(
     showToast(
       context,
       video
-          ? 'Đã thêm video cho ${line.productName}'
-          : 'Đã thêm $added ảnh cho ${line.productName}',
+          ? 'Đã thêm video cho ${line.label}'
+          : 'Đã thêm $added ảnh cho ${line.label}',
     );
   }
 }

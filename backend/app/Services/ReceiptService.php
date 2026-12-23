@@ -8,11 +8,13 @@ use App\Exceptions\DomainException;
 use App\Models\Lot;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
+use App\Models\Shift;
 use App\Models\Stall;
 use App\Models\User;
 use App\Support\MarketSettings;
 use App\Support\MarketTime;
 use App\Support\Qty;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -25,7 +27,8 @@ class ReceiptService
 
     /**
      * Vựa cập nhật đã nhận hàng một lần cho cả phiếu. Tồn tăng ngay theo số thực nhận;
-     * nhận nhiều hơn phiếu vẫn tính bằng số trên phiếu. Sau đó vựa không sửa lại được.
+     * nhận nhiều hơn phiếu thì tồn vẫn tính bằng số trên phiếu, phần dư ghi riêng ở `over_qty` chờ thương lái
+     * lập phiếu mới (ReceiptAdminService::createOverReceipt). Sau đó vựa không sửa lại được.
      *
      * $revision là số phiên bản phiếu lúc vựa mở màn kiểm hàng: thương lái sửa phiếu sau đó thì không ghi nhận.
      * $onBehalf bật khi thương lái nhận hàng thay vựa trên CRM.
@@ -80,16 +83,19 @@ class ReceiptService
 
             $now = now();
             $short = [];
+            $over = [];
 
             foreach ($receiptLines as $line) {
                 $in = $input->get($line->id);
-                $received = min(max(Qty::milli($in['received_qty']), 0), $line->expected_qty);
+                $counted = max(Qty::milli($in['received_qty']), 0);
+                $received = min($counted, $line->expected_qty);
                 // Giá bán mặc định không bắt buộc: vựa gõ thì lấy giá vựa, không thì giữ giá đầu
                 // mối nhập sẵn trên phiếu. Cả hai trống thì lô chưa có giá, lúc bán vựa nhập giá tay.
                 $price = isset($in['default_sale_price']) ? (int) $in['default_sale_price'] : $line->default_sale_price;
 
                 $line->forceFill([
                     'received_qty' => $received,
+                    'over_qty' => $counted - $received,
                     'default_sale_price' => $price,
                     'stall_note' => isset($in['note']) && $in['note'] !== '' ? (string) $in['note'] : $line->stall_note,
                 ])->save();
@@ -98,32 +104,12 @@ class ReceiptService
                     $short[] = $line;
                 }
 
+                if ($line->over_qty > 0) {
+                    $over[] = $line;
+                }
+
                 if ($received > 0) {
-                    $base = Qty::toBase($received, $line->unit_base_qty);
-
-                    $lot = Lot::create([
-                        'code' => self::lotCode($receipt, $line),
-                        'stall_id' => $stall->id,
-                        'product_id' => $line->product_id,
-                        'supplier_id' => $line->supplier_id,
-                        // Thương lái có thể đã nhập sẵn giá cho lái và giá vốn lúc lập phiếu.
-                        'bao_price' => $line->bao_price,
-                        'bao_price_set_at' => $line->bao_price === null ? null : $now,
-                        'cost_price' => $line->cost_price,
-                        'receipt_id' => $receipt->id,
-                        'receipt_line_id' => $line->id,
-                        'packaging_id' => $line->packaging_id,
-                        'packaging_label' => $line->packaging_label,
-                        'unit_name' => $line->unit_name,
-                        'unit_base_qty' => $line->unit_base_qty,
-                        'received_at' => $now,
-                        'received_qty' => $base,
-                        'remaining_qty' => 0,
-                        'default_sale_price' => $price,
-                    ]);
-                    $lot->setRelation('product', $line->product);
-
-                    $this->stock->adjust($lot, $base, StockMovementType::Receive, $shift, $user, $receipt);
+                    $this->stockIn($receipt, $line, $shift, $user, $now);
                 }
             }
 
@@ -133,11 +119,10 @@ class ReceiptService
                 'received_by' => $user->id,
                 'received_on_behalf' => $onBehalf,
                 'receive_note' => $note,
-                'bao_price_due_at' => MarketTime::local($now)
-                    ->addDays(MarketSettings::int('bao_due_days'))
-                    ->endOfDay()
-                    ->utc(),
+                'bao_price_due_at' => self::baoDueAt($now),
             ])->save();
+
+            $overText = implode(', ', array_map(self::overText(...), $over));
 
             Activity::log($stall->id, $user, $onBehalf ? 'receipt.received_on_behalf' : 'receipt.received', $receipt, [
                 'code' => $receipt->code,
@@ -147,30 +132,95 @@ class ReceiptService
                     'received_qty' => Qty::num($l->received_qty),
                     'note' => $l->stall_note,
                 ], $short),
-            ], $receipt->code, 'Chờ vựa nhận hàng', $short === [] ? 'Đã nhận hàng' : 'Nhận thiếu hàng, '.count($short).' dòng');
+                'over_lines' => array_map(fn (ReceiptLine $l): array => [
+                    'line_id' => $l->id,
+                    'expected_qty' => Qty::num($l->expected_qty),
+                    'over_qty' => Qty::num($l->over_qty),
+                    'note' => $l->stall_note,
+                ], $over),
+            ], $receipt->code, 'Chờ vựa nhận hàng', ($short === [] ? 'Đã nhận hàng' : 'Nhận thiếu hàng, '.count($short).' dòng')
+                .($over === [] ? '' : '. Nhận dư: '.$overText));
 
-            // Ghi chú vựa gửi cho cả phiếu và cho các dòng thiếu, kèm vào thông báo để thương lái đọc ngay.
+            // Ghi chú vựa gửi cho cả phiếu và cho từng dòng, kèm vào thông báo để thương lái đọc ngay. Dòng thiếu, dư
+            // đứng trước: ghi chú dài thì thông báo cắt bớt phần cuối, đọc đủ ở chi tiết phiếu.
             // Nhận thay thì ghi chú cả phiếu là của thương lái, không ghi thành của vựa.
             $stallNotes = $onBehalf || $note === null || $note === '' ? [] : [$note];
-            foreach ($short as $l) {
+            $off = [...$short, ...$over];
+            foreach ([...$off, ...$receiptLines->except(array_column($off, 'id'))] as $l) {
                 if ($l->stall_note !== null && $l->stall_note !== '') {
-                    $stallNotes[] = $l->product->name.': '.$l->stall_note;
+                    $stallNotes[] = $l->productLabel().': '.$l->stall_note;
                 }
             }
 
+            [$kind, $title] = match (true) {
+                $short !== [] && $over !== [] => ['receipt.short', 'Vựa nhận thiếu và dư hàng'],
+                $short !== [] => ['receipt.short', 'Vựa nhận thiếu hàng'],
+                $over !== [] => ['receipt.over', 'Vựa nhận dư hàng'],
+                default => ['receipt.received', 'Vựa đã nhận đủ hàng'],
+            };
+
             $this->notifyWholesaler(
                 $stall,
-                $short === [] ? 'receipt.received' : 'receipt.short',
-                $short === [] ? 'Vựa đã nhận đủ hàng' : 'Vựa nhận thiếu hàng',
+                $kind,
+                $title,
                 sprintf('%s, %s: %s.', $receipt->code, $stall->name, $short === []
                     ? 'nhận đủ '.$receiptLines->count().' dòng'
                     : 'thiếu '.count($short).' trên '.$receiptLines->count().' dòng, chờ xác nhận')
+                    .($over === [] ? '' : ' Nhận dư so với phiếu: '.Str::limit($overText, 300).'. Phần dư chưa vào kho, chờ thương lái lập phiếu.')
                     .($stallNotes === [] ? '' : ' Ghi chú của vựa: '.Str::limit(implode('; ', $stallNotes), 300).'.'),
                 ['receipt_id' => $receipt->id, 'stall_id' => $stall->id],
             );
 
             return $receipt;
         });
+    }
+
+    /**
+     * Mở lô cho một dòng đã có số thực nhận và cộng tồn vào ca đang mở. Gọi bên trong transaction, sau khi khóa ca.
+     * $receivedAt là ngày nhận của lô: phiếu lập cho phần nhận dư lấy ngày nhận của phiếu gốc.
+     */
+    public function stockIn(Receipt $receipt, ReceiptLine $line, Shift $shift, User $user, CarbonInterface $receivedAt): Lot
+    {
+        $base = Qty::toBase((int) $line->received_qty, $line->unit_base_qty);
+
+        $lot = Lot::create([
+            'code' => self::lotCode($receipt, $line),
+            'stall_id' => $receipt->stall_id,
+            'product_id' => $line->product_id,
+            'supplier_id' => $line->supplier_id,
+            // Thương lái có thể đã nhập sẵn giá cho lái và giá vốn lúc lập phiếu.
+            'bao_price' => $line->bao_price,
+            'bao_price_set_at' => $line->bao_price === null ? null : $receivedAt,
+            'cost_price' => $line->cost_price,
+            'receipt_id' => $receipt->id,
+            'receipt_line_id' => $line->id,
+            'packaging_id' => $line->packaging_id,
+            'packaging_label' => $line->packaging_label,
+            'unit_name' => $line->unit_name,
+            'unit_base_qty' => $line->unit_base_qty,
+            'received_at' => $receivedAt,
+            'received_qty' => $base,
+            'remaining_qty' => 0,
+            'default_sale_price' => $line->default_sale_price,
+        ]);
+        $lot->setRelation('product', $line->product);
+
+        $this->stock->adjust($lot, $base, StockMovementType::Receive, $shift, $user, $receipt);
+
+        return $lot;
+    }
+
+    /** Hạn vựa về giá cho lái, tính từ lúc hàng vào kho. */
+    public static function baoDueAt(CarbonInterface $from): CarbonInterface
+    {
+        return MarketTime::local($from)->addDays(MarketSettings::int('bao_due_days'))->endOfDay()->utc();
+    }
+
+    /** "Su su (Vườn rau Đà Lạt) dư 5 bịch", dùng trong thông báo và lịch sử. Cần nạp sẵn product. */
+    public static function overText(ReceiptLine $line): string
+    {
+        return sprintf('%s dư %s %s', $line->productLabel(),
+            rtrim(rtrim(number_format((int) $line->over_qty / Qty::SCALE, 3, ',', '.'), '0'), ','), $line->unit_name);
     }
 
     /**
@@ -219,7 +269,7 @@ class ReceiptService
 
                 if ($lot->isBaoPriceLocked()) {
                     throw DomainException::conflict(
-                        sprintf('%s: thương lái đã nhập giá vốn nên giá cho lái bị khóa, chỉ thương lái sửa.', $lot->product->name),
+                        sprintf('%s: thương lái đã nhập giá vốn nên giá cho lái bị khóa, chỉ thương lái sửa.', $lot->productLabel()),
                         'BAO_PRICE_LOCKED',
                         ['line_id' => (int) $line['line_id']],
                     );

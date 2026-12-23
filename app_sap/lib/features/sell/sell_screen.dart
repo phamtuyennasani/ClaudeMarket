@@ -327,7 +327,7 @@ class _SellScreenState extends ConsumerState<SellScreen> {
     final listPadding = tablet
         ? EdgeInsets.zero
         : const EdgeInsets.fromLTRB(16, 0, 16, 16);
-    // Tablet: 2 cột thẻ 325 × 98 như Figma; thẻ không rộng quá 340.
+    // Tablet: 2 cột thẻ 325 rộng như Figma, cao thêm một dòng nhà cung cấp; thẻ không rộng quá 340.
     const SliverGridDelegate grid = SliverGridDelegateWithMaxCrossAxisExtent(
       maxCrossAxisExtent: 340,
       crossAxisSpacing: 10,

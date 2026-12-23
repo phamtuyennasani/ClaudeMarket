@@ -6,9 +6,14 @@ import '../../../core/theme.dart';
 import '../../../widgets/app_icon.dart';
 import '../../../widgets/buttons.dart';
 import '../../../widgets/display.dart';
+import '../../../widgets/inputs.dart';
 
 /// Ô nhập số gọn cao 46 dùng trong thẻ và bảng (Thực nhận, Giá bán mặc định, Giá cho lái).
 /// Khác `AppTextField` ở chỗ đổi được màu viền ([warn] = viền cam #C2410C như Figma).
+///
+/// Có [label] thì nhãn nằm trong ô, số ở dưới nhãn: thẻ trên điện thoại không tốn thêm một hàng
+/// nhãn. [suffix] là đơn vị ở cuối ô, [trailing] là phần gắn liền bên phải ô (nút Đủ của ô Thực
+/// nhận). Có một trong ba thì số canh trái; bảng trên tablet đã có đầu cột nên không cần [label].
 class CompactNumberField extends StatefulWidget {
   const CompactNumberField({
     super.key,
@@ -19,10 +24,16 @@ class CompactNumberField extends StatefulWidget {
     this.onChanged,
     this.inputFormatters,
     this.decimal = false,
+    this.label,
+    this.suffix,
+    this.trailing,
   });
 
   final TextEditingController controller;
   final String? hint;
+  final String? label;
+  final String? suffix;
+  final Widget? trailing;
 
   /// Viền cam: dòng thiếu số hoặc chưa có giá cho lái.
   final bool warn;
@@ -60,6 +71,38 @@ class _CompactNumberFieldState extends State<CompactNumberField> {
         : widget.warn
         ? AppColors.badge
         : AppColors.borderStrong;
+    final label = widget.label;
+    final plain =
+        label == null && widget.suffix == null && widget.trailing == null;
+    final field = TextField(
+      controller: widget.controller,
+      focusNode: _focus,
+      keyboardType: widget.decimal
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.number,
+      textAlign: plain ? TextAlign.right : TextAlign.left,
+      textInputAction: TextInputAction.next,
+      inputFormatters:
+          widget.inputFormatters ??
+          [
+            if (widget.decimal)
+              QtyInputFormatter()
+            else
+              FilteringTextInputFormatter.digitsOnly,
+          ],
+      onChanged: widget.onChanged,
+      style: plain
+          ? AppText.s(16, lh: 23)
+          : AppText.s(16, w: AppText.semibold, lh: 22),
+      decoration: InputDecoration(
+        isCollapsed: true,
+        border: InputBorder.none,
+        hintText: widget.hint,
+        hintStyle: plain
+            ? AppText.s(16, c: AppColors.placeholder, lh: 23)
+            : AppText.s(15, c: AppColors.placeholder, lh: 22),
+      ),
+    );
     return AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       height: widget.height,
@@ -71,31 +114,277 @@ class _CompactNumberFieldState extends State<CompactNumberField> {
             ? [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
             : null,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      alignment: Alignment.centerRight,
-      child: TextField(
-        controller: widget.controller,
-        focusNode: _focus,
-        keyboardType: widget.decimal
-            ? const TextInputType.numberWithOptions(decimal: true)
-            : TextInputType.number,
-        textAlign: TextAlign.right,
-        textInputAction: TextInputAction.next,
-        inputFormatters:
-            widget.inputFormatters ??
-            [
-              if (widget.decimal)
-                QtyInputFormatter()
-              else
-                FilteringTextInputFormatter.digitsOnly,
+      padding: plain
+          ? const EdgeInsets.symmetric(horizontal: 14)
+          : EdgeInsets.zero,
+      alignment: plain ? Alignment.centerRight : null,
+      child: plain ? field : _withParts(label, field),
+    );
+  }
+
+  Widget _withParts(String? label, Widget field) {
+    final suffix = widget.suffix;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          // Bấm vào nhãn hay đơn vị cũng vào ô nhập.
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _focus.requestFocus,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (label != null) ...[
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.s(12, c: AppColors.textSecondary, lh: 16),
+                    ),
+                    const SizedBox(height: 1),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(child: field),
+                      if (suffix != null) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          suffix,
+                          style: AppText.s(
+                            13,
+                            c: AppColors.textSecondary,
+                            lh: 22,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        ?widget.trailing,
+      ],
+    );
+  }
+}
+
+/// Nút "Đủ" gắn liền bên phải ô Thực nhận trên điện thoại: bấm là điền đúng số trên phiếu, bấm
+/// lần nữa thì bỏ. Đang đủ thì nền xanh nhạt.
+class FullSegment extends StatelessWidget {
+  const FullSegment({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const right = Radius.circular(AppRadius.lg - 1);
+    const radius = BorderRadius.only(topRight: right, bottomRight: right);
+    return Semantics(
+      checked: value,
+      button: true,
+      child: Material(
+        color: value ? AppColors.primarySoft : AppColors.subtle,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => onChanged(!value),
+          child: Container(
+            width: 50,
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: AppColors.borderStrong)),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AppCheckbox(value: value, size: 21),
+                const SizedBox(height: 2),
+                Text(
+                  'Đủ',
+                  style: AppText.s(
+                    12.5,
+                    w: AppText.semibold,
+                    c: value ? AppColors.primaryText : AppColors.textLabel,
+                    lh: 16,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ô "Ghi chú" của một dòng hàng ở C02: một hàng thấp, chữ "Ghi chú" nằm sẵn trong ô nên gõ rồi
+/// vẫn biết là ô gì. Ghi chú dài thì ô tự cao thêm, tối đa ba hàng. [inTable]: ô trong bảng trên
+/// tablet, đầu cột đã ghi "Ghi chú" nên ô chỉ có chữ gợi ý và cao bằng các ô bên cạnh.
+class LineNoteField extends StatefulWidget {
+  const LineNoteField({
+    super.key,
+    required this.controller,
+    required this.onChanged,
+    this.inTable = false,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final bool inTable;
+
+  @override
+  State<LineNoteField> createState() => _LineNoteFieldState();
+}
+
+class _LineNoteFieldState extends State<LineNoteField> {
+  final _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _focus.requestFocus,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(
+            color: _focused ? AppColors.primary : AppColors.borderStrong,
+          ),
+          boxShadow: _focused
+              ? [BoxShadow(color: AppColors.primaryRing, spreadRadius: 3)]
+              : null,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: widget.inTable ? 13 : 8,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!widget.inTable) ...[
+              Text(
+                'Ghi chú',
+                style: AppText.s(12.5, c: AppColors.textSecondary, lh: 20),
+              ),
+              const SizedBox(width: 8),
             ],
-        onChanged: widget.onChanged,
-        style: AppText.s(16, lh: 23),
-        decoration: InputDecoration(
-          isCollapsed: true,
-          border: InputBorder.none,
-          hintText: widget.hint,
-          hintStyle: AppText.s(16, c: AppColors.placeholder, lh: 23),
+            Expanded(
+              child: TextField(
+                controller: widget.controller,
+                focusNode: _focus,
+                minLines: 1,
+                maxLines: 3,
+                textInputAction: TextInputAction.done,
+                inputFormatters: [LengthLimitingTextInputFormatter(500)],
+                onChanged: widget.onChanged,
+                style: AppText.s(14, lh: 20),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  hintText: widget.inTable ? 'Nhập ghi chú' : null,
+                  hintStyle: AppText.s(14, c: AppColors.placeholder, lh: 20),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Hai dòng trong một ô của bảng trên tablet: số chính, dưới là phần quy đổi hay đơn vị
+/// ("12 thùng" / "120 kg"). [muted]: chưa có số nên chữ nhạt.
+class TwoLineCell extends StatelessWidget {
+  const TwoLineCell(this.main, {super.key, this.sub, this.muted = false});
+
+  final String main;
+  final String? sub;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        main,
+        style: muted
+            ? AppText.s(15, c: AppColors.textSecondary, lh: 21)
+            : AppText.s(15, w: AppText.semibold, lh: 21),
+      ),
+      if (sub case final sub?)
+        Text(sub, style: AppText.s(12.5, c: AppColors.textSecondary, lh: 17)),
+    ],
+  );
+}
+
+/// Nút ảnh, video vuông của một dòng hàng: máy ảnh, dưới là "Ảnh", "2 ảnh", "3 tệp".
+/// [busy]: đang tải tệp lên.
+class MediaSquareButton extends StatelessWidget {
+  const MediaSquareButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: 48,
+      child: Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: AppColors.borderStrong),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (busy)
+                const AppSpinner(size: 18)
+              else
+                const AppIcon(AppIcons.camera, size: 19),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  busy ? 'Đang tải' : label,
+                  maxLines: 1,
+                  style: AppText.s(11, c: AppColors.textLabel, lh: 14),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -111,68 +400,6 @@ class QtyInputFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) => _pattern.hasMatch(newValue.text) ? newValue : oldValue;
-}
-
-/// Nút ảnh, video của một dòng hàng ("2 ảnh", "1 video", "Thêm").
-/// [busy]: đang tải tệp lên, hiện vòng quay thay biểu tượng máy ảnh.
-class MediaButton extends StatelessWidget {
-  const MediaButton({
-    super.key,
-    required this.label,
-    this.onTap,
-    this.height = 46,
-    this.busy = false,
-  });
-
-  final String label;
-  final VoidCallback? onTap;
-  final double height;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final tablet = isTablet(context);
-    return SizedBox(
-      height: height,
-      child: Material(
-        color: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: BorderSide(color: AppColors.borderStrong),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: tablet
-                ? const EdgeInsets.fromLTRB(12, 0, 14, 0)
-                : const EdgeInsets.fromLTRB(10, 0, 12, 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (busy)
-                  AppSpinner(size: tablet ? 18 : 17)
-                else
-                  AppIcon(AppIcons.camera, size: tablet ? 20 : 19),
-                SizedBox(width: tablet ? 8 : 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.s(
-                      tablet ? 14 : 13.5,
-                      lh: tablet ? 20.5 : 19.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Nút "Quay lại" ở đầu trang tablet (C02, C04).
@@ -317,10 +544,20 @@ class SkeletonListCard extends StatelessWidget {
 /// Bảng kiểu tablet có màu từng dòng (dòng thiếu nền cam nhạt, dòng chưa kiểm nền xám).
 /// Giống `AppTable` nhưng cho chọn màu và chiều cao tối thiểu riêng từng dòng.
 class FlexTable extends StatelessWidget {
-  const FlexTable({super.key, required this.columns, required this.rows});
+  const FlexTable({
+    super.key,
+    required this.columns,
+    required this.rows,
+    this.gap = 24,
+    this.edge = 20,
+  });
 
   final List<TableCol> columns;
   final List<FlexTableRow> rows;
+
+  /// Khoảng cách giữa hai cột, và từ cột đầu, cột cuối tới mép bảng.
+  final double gap;
+  final double edge;
 
   Widget _cell(int i, Widget child) {
     final col = columns[i];
@@ -334,8 +571,8 @@ class FlexTable extends StatelessWidget {
     );
     final padded = Padding(
       padding: EdgeInsets.only(
-        left: i == 0 ? 20 : 12,
-        right: i == columns.length - 1 ? 20 : 12,
+        left: i == 0 ? edge : gap / 2,
+        right: i == columns.length - 1 ? edge : gap / 2,
       ),
       child: aligned,
     );
@@ -401,7 +638,7 @@ class FlexTable extends StatelessWidget {
                         ),
                         if (rows[r].below case final below?)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            padding: EdgeInsets.fromLTRB(edge, 8, edge, 0),
                             child: below,
                           ),
                       ],
@@ -431,7 +668,7 @@ class FlexTableRow {
   final double minHeight;
   final VoidCallback? onTap;
 
-  /// Nội dung trải hết bề ngang dưới các ô của dòng (ô ghi chú của dòng nhận thiếu).
+  /// Nội dung trải hết bề ngang dưới các ô của dòng (ghi chú của dòng).
   final Widget? below;
 }
 

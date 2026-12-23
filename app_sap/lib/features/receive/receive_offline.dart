@@ -9,6 +9,7 @@ import '../../core/format.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/offline/snapshot.dart';
 import 'receive_data.dart';
+import '../../widgets/supplier_text.dart';
 
 /// Lần nhận hàng [check] thành một giao dịch của hàng chờ gửi (`POST /receipts/{id}/receive`
 /// kèm `revision` của phiếu lúc kiểm: thương lái sửa phiếu sau đó thì máy chủ không nhận).
@@ -18,8 +19,9 @@ import 'receive_data.dart';
 /// vựa nhận thật) và sản phẩm (`product`), để màn Bán hàng lúc mất mạng bán được lô đó ngay.
 /// Không có (phiếu đến sau lần chụp cuối) thì vẫn ghi được, nhưng lô chỉ bán được sau khi gửi.
 ///
-/// Nhập nhiều hơn số trên phiếu thì máy chủ tính bằng số trên phiếu (`ReceiptService::receive`),
-/// nên lô trên máy và dòng hiện ở màn Chờ gửi cũng tính bằng số đó; nội dung gửi giữ số đã nhập.
+/// Nhập nhiều hơn số trên phiếu thì kho chỉ tăng theo số trên phiếu (`ReceiptService::receive`),
+/// nên lô trên máy và dòng hiện ở màn Chờ gửi cũng tính bằng số đó; nội dung gửi giữ số đã nhập
+/// để thương lái lập phiếu cho phần dư.
 OutboxOp receiptOp({
   required ReceiptCheck check,
   Json? snapshot,
@@ -58,6 +60,7 @@ OutboxOp receiptOp({
           {
             'line_id': l.line.id,
             'product_name': l.line.productName,
+            'supplier_name': l.line.supplierName,
             'unit_name': l.line.unit,
             'expected': l.line.expectedQty,
             'received': counted(l),
@@ -122,6 +125,6 @@ String receiptCodeOf(OutboxOp op) => op.info.strOrNull('code') ?? 'phiếu';
 String receiptLinesText(OutboxOp op) => [
   for (final l in op.info.objList('lines'))
     (l['received'] as num? ?? 0) <= 0
-        ? '${l['product_name']} không về'
-        : '${l['product_name']} ${qty(l['received'] as num)} ${l['unit_name']}',
+        ? '${productLabel(l.str('product_name'), l.supplierName)} không về'
+        : '${productLabel(l.str('product_name'), l.supplierName)} ${qty(l['received'] as num)} ${l['unit_name']}',
 ].join(', ');
