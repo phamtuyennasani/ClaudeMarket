@@ -46,7 +46,7 @@ class MetricsService
             ->selectRaw('shift_id, COUNT(*) as c, SUM(total_amount) as t, SUM(paid_amount) as p, SUM(debt_amount) as d')
             ->selectRaw('SUM(CASE WHEN debt_amount > 0 THEN 1 ELSE 0 END) as dc')
             ->selectRaw('COUNT(DISTINCT CASE WHEN debt_amount > 0 THEN customer_id END) as dcust')
-            ->selectRaw("SUM(CASE WHEN payment_method = 'transfer' THEN paid_amount ELSE 0 END) as pt")
+            ->selectRaw('SUM('.Sale::TRANSFER_PAID_SQL.') as pt')
             ->get()
             ->keyBy('shift_id');
 

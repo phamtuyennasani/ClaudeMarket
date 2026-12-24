@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Crm;
 
-use App\Enums\ReceiptStatus;
 use App\Enums\ShiftStatus;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\CrmPresent;
@@ -14,7 +13,6 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
-use App\Services\Crm\PayableService;
 use App\Services\LotStats;
 use App\Services\Notifier;
 use App\Support\MarketTime;
@@ -200,9 +198,6 @@ class StockController extends CrmController
         $movements = StockMovement::query()->where('lot_id', $lot->id)->orderByDesc('id')->limit(300)->get();
         $users = User::query()->whereIn('id', $movements->pluck('user_id')->filter()->unique())->pluck('name', 'id');
 
-        $locked = $lot->receipt?->status === ReceiptStatus::Completed
-            || ($lot->receipt_id !== null && PayableService::isPaid($lot->receipt_id, $lot->supplier_id));
-
         return [
             ...CrmPresent::lot($lot, CrmAccess::seesCost($user), $this->lotStats->forLots([$lot->id])[$lot->id]),
             'movements' => $movements->map(fn (StockMovement $m): array => [
@@ -217,8 +212,7 @@ class StockController extends CrmController
             ])->all(),
             'can' => [
                 'change_default_price' => CrmAccess::canAct($user, 'stock') && $lot->remaining_qty > 0,
-                // Phiếu đã hoàn tất hoặc khoản nhà cung cấp đã trả thì tồn của lô bị khóa.
-                'adjust' => CrmAccess::canAct($user, 'adjustments') && ! $locked,
+                'adjust' => CrmAccess::canAct($user, 'adjustments'),
             ],
         ];
     }

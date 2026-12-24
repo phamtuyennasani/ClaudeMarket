@@ -691,6 +691,17 @@ void main() {
         expect(debt.tone, tone);
         expect(debt.route, '/khach/1');
       }
+
+      // Thương lái sửa đơn, ghi khách trả hàng trên CRM: mở đơn.
+      for (final (kind, icon) in [
+        ('sale.updated', AppIcons.edit),
+        ('sale.returned', AppIcons.undo),
+      ]) {
+        final order = notice(kind, {'sale_id': 11});
+        expect(order.icon, icon);
+        expect(order.tone, TagTone.orange);
+        expect(order.route, '/don/11');
+      }
     },
   );
 

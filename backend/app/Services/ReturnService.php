@@ -46,11 +46,14 @@ class ReturnService
      * mạng). Máy chủ tính ra số khác (máy khác vừa trả một phần đơn, nợ của khách đã đổi) thì
      * không lưu, để vựa xem lại trước khi ghi.
      *
+     * Thương lái ghi trả hàng trên CRM thì hàng và tiền vẫn vào vựa như khi vựa tự ghi (lô cũ, ca đang mở),
+     * và vựa nhận thông báo.
+     *
      * @param  array<int, array{sale_line_id: int, quantity: int|float|string}>  $lines
      */
     public function create(Stall $stall, User $user, int $saleId, array $lines, ?string $note = null, ?int $expectedRefund = null): SaleReturn
     {
-        return DB::transaction(function () use ($stall, $user, $saleId, $lines, $note, $expectedRefund) {
+        $return = DB::transaction(function () use ($stall, $user, $saleId, $lines, $note, $expectedRefund) {
             $shift = $this->shifts->current($stall, lock: true);
 
             $sale = Sale::query()->where('stall_id', $stall->id)->whereKey($saleId)->lockForUpdate()->first();
@@ -66,7 +69,9 @@ class ReturnService
             if ($expectedRefund !== null && $expectedRefund !== $result['cash_refund_amount']) {
                 throw DomainException::conflict(
                     sprintf(
-                        'Máy chủ tính tiền trả lại khách là %sđ, khác %sđ đã trả lúc mất mạng. Xem lại đơn rồi ghi lại lần trả này.',
+                        $user->usesCrm()
+                            ? 'Đơn hoặc nợ của khách vừa đổi: tiền trả lại khách giờ là %sđ, không phải %sđ. Xem lại rồi ghi lần nữa.'
+                            : 'Máy chủ tính tiền trả lại khách là %sđ, khác %sđ đã trả lúc mất mạng. Xem lại đơn rồi ghi lại lần trả này.',
                         number_format($result['cash_refund_amount'], 0, ',', '.'),
                         number_format($expectedRefund, 0, ',', '.'),
                     ),
@@ -133,10 +138,41 @@ class ReturnService
                 'total_amount' => $result['total_amount'],
                 'debt_offset_amount' => $result['debt_offset_amount'],
                 'cash_refund_amount' => $result['cash_refund_amount'],
+                'note' => $note,
             ], $sale->code);
 
             return $return;
         });
+
+        if ($user->usesCrm()) {
+            $this->notifyStall($stall, $return);
+        }
+
+        return $return;
+    }
+
+    /** Báo vựa biết thương lái vừa ghi khách trả hàng: hàng nào về kho, tiền trả lại khách trừ vào ca nào. */
+    private function notifyStall(Stall $stall, SaleReturn $return): void
+    {
+        $return->loadMissing('lines.saleLine.product', 'sale.customer', 'shift');
+        $money = fn (int $amount): string => number_format($amount, 0, ',', '.').'đ';
+        $items = $return->lines->take(3)->map(fn (SaleReturnLine $l): string => trim(sprintf(
+            '%s %s %s', str_replace('.', ',', (string) Qty::num($l->quantity)), $l->saleLine->unit_name ?? '', $l->saleLine?->product->name ?? '',
+        )))->implode(', ');
+        $more = $return->lines->count() - 3;
+
+        $parts = array_filter([
+            $items.($more > 0 ? sprintf(' và %d món khác', $more) : '').', nhập lại kho',
+            $return->debt_offset_amount > 0 ? 'Trừ nợ của khách '.$money($return->debt_offset_amount) : null,
+            $return->cash_refund_amount > 0
+                ? sprintf('Trả lại khách %s tiền mặt, trừ vào tiền của %s', $money($return->cash_refund_amount), lcfirst($return->shift->label()))
+                : null,
+            $return->note === null || trim($return->note) === '' ? null : 'Lý do: '.rtrim(trim($return->note), '.'),
+        ]);
+
+        Notifier::stall($stall->id, 'sale.returned', 'Thương lái ghi khách trả hàng '.($return->sale->code ?? ''), sprintf(
+            '%s: %s.', $return->sale->customer->name ?? 'Khách lẻ', implode('. ', $parts),
+        ), ['sale_id' => $return->sale_id]);
     }
 
     /**

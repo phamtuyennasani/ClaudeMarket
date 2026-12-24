@@ -41,6 +41,9 @@ extension NoticeView on AppNotice {
     'debt.collected' => AppIcons.coins,
     'debt.adjusted' => AppIcons.edit,
     'debt.collection_reversed' => AppIcons.undo,
+    // Thương lái sửa đơn, ghi khách trả hàng trên CRM: bấm vào mở đơn.
+    'sale.updated' => AppIcons.edit,
+    'sale.returned' => AppIcons.undo,
     _ => AppIcons.bell,
   };
 
@@ -57,6 +60,8 @@ extension NoticeView on AppNotice {
     'transfer.mismatch' => TagTone.orange,
     'debt.collected' => TagTone.success,
     'debt.adjusted' || 'debt.collection_reversed' => TagTone.orange,
+    // Tiền tính vào ca đang mở nên màu cam để vựa đọc ngay.
+    'sale.updated' || 'sale.returned' => TagTone.orange,
     _ => TagTone.blue,
   };
 

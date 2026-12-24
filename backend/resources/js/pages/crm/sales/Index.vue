@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import DateRange from '@/components/crm/DateRange.vue';
+import SaleEditDrawer from '@/components/crm/dialogs/SaleEditDrawer.vue';
+import SaleReturnDrawer from '@/components/crm/dialogs/SaleReturnDrawer.vue';
 import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
@@ -27,11 +29,18 @@ import {
     qty,
     time,
 } from '@/lib/format';
-import { IconInfo, IconReceipt } from '@/lib/icons';
+import { IconEdit, IconInfo, IconReceipt, IconUndo } from '@/lib/icons';
 import { PAYMENT_STATUS } from '@/lib/status';
-import type { Paged, StallRef } from '@/types';
+import type {
+    Paged,
+    PaymentMethod,
+    SaleAmounts,
+    SaleDetail,
+    SaleLineChange,
+    SaleRow,
+} from '@/types';
 
-// T08 Đơn bán: thương lái chỉ xem. Bấm một đơn để mở N02 Chi tiết đơn.
+// T08 Đơn bán. Bấm một đơn để mở N02 Chi tiết đơn; từ đó thương lái sửa đơn (ca còn mở) hoặc ghi khách trả hàng (mọi ca).
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -41,99 +50,11 @@ defineOptions({
     },
 });
 
-type SaleRow = {
-    id: number;
-    code: string;
-    shift_id: number;
-    created_at: string;
-    edited_at: string | null;
-    /** Giờ máy lúc vựa bán khi mất mạng (đơn gửi bù); null là gửi ngay lúc bán. */
-    offline_at: string | null;
-    /** Ghi chú vựa nhập lúc tạo đơn. */
-    note: string | null;
-    seller: { id: number; name: string } | null;
-    customer_id: number | null;
-    customer_label: string;
-    lines_count: number;
-    total_amount: number;
-    paid_amount: number;
-    debt_amount: number;
-    cash_given: number | null;
-    change_amount: number | null;
-    payment_status: string;
-    payment_status_label: string;
-    payment_method: PaymentMethod;
-    payment_method_label: string;
-    returned_amount: number;
-    has_returns: boolean;
-    stall: StallRef | null;
-    work_date: string | null;
-    /** "Ca ngày 15/12", "Ca sáng 15/12"; chỉ có ở chi tiết đơn. */
-    shift_label?: string;
-};
-
-type PaymentMethod = 'cash' | 'transfer';
-
 const PAYMENT_METHODS: { value: PaymentMethod | null; label: string }[] = [
     { value: null, label: 'Tất cả' },
     { value: 'cash', label: 'Tiền mặt' },
     { value: 'transfer', label: 'Chuyển khoản' },
 ];
-
-type SaleDetail = SaleRow & {
-    customer: {
-        id: number;
-        name: string;
-        initials: string;
-        phone: string | null;
-        debt_balance: number;
-    } | null;
-    shift_status: string;
-    lines: {
-        id: number;
-        lot_id: number;
-        product_name: string;
-        packaging_label: string;
-        unit_name: string;
-        quantity: number;
-        unit_price: number;
-        amount: number;
-        returned_quantity: number;
-        returned_amount: number;
-    }[];
-    returns: {
-        id: number;
-        created_at: string;
-        total_amount: number;
-        debt_offset_amount: number;
-        cash_refund_amount: number;
-        note: string | null;
-    }[];
-    edits: SaleEdit[];
-};
-
-type SaleAmounts = {
-    total_amount: number;
-    paid_amount: number;
-    debt_amount: number;
-    cash_given: number | null;
-    payment_method: string | null;
-};
-
-/** Một lần vựa sửa đơn: ai sửa, lúc nào, số tiền của đơn trước và sau. */
-type SaleEdit = {
-    id: number;
-    at: string;
-    user_name: string | null;
-    before: SaleAmounts | null;
-    after: SaleAmounts | null;
-    lines_added: number;
-    lines_removed: number;
-    payment_corrected: boolean;
-    extra_cash: number;
-    cash_refund: number;
-    debt_offset: number;
-};
 
 const props = defineProps<{
     sales: Paged<SaleRow>;
@@ -162,6 +83,16 @@ const paidVerb = (sale: { payment_method: string | null }) =>
     sale.payment_method === 'transfer' ? 'chuyển' : 'đưa';
 
 const filters = useFilters(props.filters, { keep: ['sale'] });
+
+/** Ngăn đang mở thay cho chi tiết đơn: sửa đơn hoặc khách trả hàng. */
+const mode = ref<'edit' | 'return' | null>(null);
+
+watch(
+    () => props.sale?.id,
+    () => {
+        mode.value = null;
+    },
+);
 
 const totals = computed(() => ({
     count: props.counts.reduce((sum, c) => sum + c.count, 0),
@@ -210,6 +141,63 @@ const paidText = (amounts: SaleAmounts) =>
         ? `${money(amounts.paid_amount)} ${amounts.payment_method === 'transfer' ? 'chuyển khoản' : 'tiền mặt'}`
         : money(0);
 
+/** "Su su: 5 bịch thành 3 bịch, giá 95.000đ thành 90.000đ", "Thêm Cà tím: 1 thùng, giá 340.000đ". */
+function changeText(change: SaleLineChange): string {
+    const {
+        product_name: name,
+        unit_name: unit,
+        quantity_before: before,
+        quantity_after: after,
+        price_before: priceBefore,
+        price_after: priceAfter,
+    } = change;
+
+    if (before === null) {
+        return `Thêm ${name}: ${qty(after, unit)}, giá ${money(priceAfter)}`;
+    }
+
+    if (after === null) {
+        return `Bỏ ${name}: ${qty(before, unit)}, giá ${money(priceBefore)}`;
+    }
+
+    const parts = [
+        before !== after
+            ? `${qty(before, unit)} thành ${qty(after, unit)}`
+            : null,
+        priceBefore !== priceAfter
+            ? `giá ${money(priceBefore)} thành ${money(priceAfter)}`
+            : null,
+    ].filter(Boolean);
+
+    return `${name}: ${parts.join(', ')}`;
+}
+
+/** Vì sao sửa được hay không sửa được đơn đang xem. */
+const actionNote = computed(() => {
+    const sale = props.sale;
+
+    if (!sale) {
+        return '';
+    }
+
+    if (!sale.can_act) {
+        return 'Chỉ thương lái sửa được đơn và ghi khách trả hàng, khi vựa còn hoạt động.';
+    }
+
+    if (sale.can_edit) {
+        return 'Ca còn mở nên sửa được đơn. Tiền sửa đơn và trả hàng tính vào ca đang mở của vựa.';
+    }
+
+    const why =
+        sale.shift_status === 'open'
+            ? 'Đơn đã có trả hàng nên không sửa được nữa'
+            : 'Ca của đơn đã chốt nên không sửa được đơn';
+
+    return sale.can_return
+        ? `${why}. Khách trả hàng thì vẫn ghi được, tiền tính vào ca đang mở của vựa.`
+        : `${why}. Hàng của đơn đã trả hết.`;
+});
+
 /** Dòng thời gian của một đơn: tạo đơn, lần sửa cuối, các lần khách trả hàng; mới nhất ở trên. */
 const timeline = computed(() => {
     const sale = props.sale;
@@ -225,35 +213,46 @@ const timeline = computed(() => {
     const created = first?.payment_method ? first : sale;
     const paid = `khách ${paidVerb(created)} ${money(created.cash_given ?? created.paid_amount)}`;
     // Đơn bán lúc mất mạng: lưu trên máy trước, máy chủ nhận khi có mạng lại.
-    const events: { when: string; text: string; sub?: string; at: string }[] =
-        sale.offline_at
-            ? [
-                  {
-                      when: sale.offline_at,
-                      text: `Bán lúc mất mạng, ${paid}`,
-                      sub: 'đơn lưu trên máy, gửi bù khi có mạng',
-                      at: `${stamp(sale.offline_at)}${who}`,
-                  },
-                  {
-                      when: sale.created_at,
-                      text: 'Máy chủ nhận đơn gửi bù',
-                      sub: 'tính vào ca đang mở lúc nhận',
-                      at: stamp(sale.created_at),
-                  },
-              ]
-            : [
-                  {
-                      when: sale.created_at,
-                      text: `Tạo đơn, ${paid}`,
-                      at: `${stamp(sale.created_at)}${who}`,
-                  },
-              ];
+    const events: {
+        when: string;
+        text: string;
+        items?: string[];
+        sub?: string;
+        at: string;
+    }[] = sale.offline_at
+        ? [
+              {
+                  when: sale.offline_at,
+                  text: `Bán lúc mất mạng, ${paid}`,
+                  sub: 'đơn lưu trên máy, gửi bù khi có mạng',
+                  at: `${stamp(sale.offline_at)}${who}`,
+              },
+              {
+                  when: sale.created_at,
+                  text: 'Máy chủ nhận đơn gửi bù',
+                  sub: 'tính vào ca đang mở lúc nhận',
+                  at: stamp(sale.created_at),
+              },
+          ]
+        : [
+              {
+                  when: sale.created_at,
+                  text: `Tạo đơn, ${paid}`,
+                  at: `${stamp(sale.created_at)}${who}`,
+              },
+          ];
 
     for (const edit of sale.edits) {
         const { before, after } = edit;
+        // Lần sửa trước 24/12/2026 chưa ghi từng món nên chỉ có số dòng thêm, bỏ.
+        const itemized = edit.line_changes.length > 0;
         const parts = [
-            edit.lines_added > 0 ? `thêm ${edit.lines_added} dòng` : null,
-            edit.lines_removed > 0 ? `bỏ ${edit.lines_removed} dòng` : null,
+            !itemized && edit.lines_added > 0
+                ? `thêm ${edit.lines_added} dòng`
+                : null,
+            !itemized && edit.lines_removed > 0
+                ? `bỏ ${edit.lines_removed} dòng`
+                : null,
             before && after && edit.payment_corrected
                 ? `sửa khách đã trả ${paidText(before)} thành ${paidText(after)}`
                 : null,
@@ -275,6 +274,10 @@ const timeline = computed(() => {
                         ? `Sửa đơn, tổng vẫn ${money(after.total_amount)}`
                         : `Sửa đơn, tổng ${money(before.total_amount)} thành ${money(after.total_amount)}`
                     : 'Sửa đơn',
+            items: [
+                ...edit.line_changes.map(changeText),
+                ...(edit.reason ? [`Lý do: ${edit.reason}`] : []),
+            ],
             sub: parts.join(', ') || undefined,
             at: `${stamp(edit.at)}${edit.user_name ? `, ${edit.user_name}` : ''}`,
         });
@@ -297,14 +300,17 @@ const timeline = computed(() => {
             item.cash_refund_amount > 0
                 ? `trả lại tiền ${money(item.cash_refund_amount)}`
                 : null,
-            item.note,
+            item.shift_id !== sale.shift_id
+                ? `tính vào ${lower(item.shift_label)}`
+                : null,
         ].filter(Boolean);
 
         events.push({
             when: item.created_at,
             text: `Khách trả hàng ${money(item.total_amount)}`,
+            items: item.note ? [`Ghi chú: ${item.note}`] : [],
             sub: parts.join(', ') || undefined,
-            at: stamp(item.created_at),
+            at: `${stamp(item.created_at)}${item.user_name ? `, ${item.user_name}` : ''}`,
         });
     }
 
@@ -321,7 +327,7 @@ function openSale(id: number) {
 
     <PageHeader
         title="Đơn bán"
-        description="Thương lái chỉ xem. Đơn không hủy; sai sót xử lý bằng sửa trong ca hoặc trả hàng."
+        description="Đơn do vựa tạo, không hủy được. Sai sót thì sửa đơn khi ca còn mở; ca đã chốt thì ghi khách trả hàng."
     />
 
     <StatStrip :items="stats" />
@@ -519,7 +525,7 @@ function openSale(id: number) {
 
     <!-- N02 Chi tiết đơn -->
     <Drawer
-        :open="sale !== null"
+        :open="sale !== null && mode === null"
         :title="sale ? `Đơn ${sale.code}` : 'Chi tiết đơn'"
         :description="
             sale
@@ -570,7 +576,10 @@ function openSale(id: number) {
                 </span>
             </div>
 
-            <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
+            <div
+                class="-mx-5 flex-none overflow-x-auto"
+                style="--px: 10px; --py: 9px"
+            >
                 <table class="crm-table">
                     <thead>
                         <tr>
@@ -672,6 +681,13 @@ function openSale(id: number) {
                     </span>
                     <span class="flex min-w-0 flex-1 flex-col pb-3">
                         <span>{{ event.text }}</span>
+                        <span
+                            v-for="(item, line) in event.items"
+                            :key="line"
+                            class="text-[13px] break-words text-ink-2"
+                        >
+                            {{ item }}
+                        </span>
                         <span v-if="event.sub" class="text-xs text-ink-3">
                             {{ event.sub }}
                         </span>
@@ -682,15 +698,7 @@ function openSale(id: number) {
 
             <div class="crm-note crm-note-info">
                 <IconInfo />
-                <span>
-                    Thương lái chỉ xem.
-                    <template v-if="sale.returns.length === 0">
-                        Đơn này chưa có lần trả hàng nào.
-                    </template>
-                    <template v-if="sale.shift_status === 'open'">
-                        Ca còn mở nên vựa vẫn sửa được đơn.
-                    </template>
-                </span>
+                <span>{{ actionNote }}</span>
             </div>
         </template>
 
@@ -708,6 +716,31 @@ function openSale(id: number) {
             >
                 Mở sổ nợ của khách
             </Link>
+            <button
+                v-if="sale.can_return"
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                @click="mode = 'return'"
+            >
+                <IconUndo />
+                Khách trả hàng
+            </button>
+            <button
+                v-if="sale.can_edit"
+                type="button"
+                class="crm-btn crm-btn-primary"
+                @click="mode = 'edit'"
+            >
+                <IconEdit />
+                Sửa đơn
+            </button>
         </template>
     </Drawer>
+
+    <SaleEditDrawer :open="mode === 'edit'" :sale="sale" @close="mode = null" />
+    <SaleReturnDrawer
+        :open="mode === 'return'"
+        :sale="sale"
+        @close="mode = null"
+    />
 </template>

@@ -113,9 +113,6 @@ class StockController extends ApiController
         $stat = $this->lotStats->forLots([$lot->id])[$lot->id];
         $summary = $this->lotStats->summarize($lot, $stat);
 
-        // Hao hụt tính trên số thực nhận sau điều chỉnh, để phần thương lái điều chỉnh không bị coi là hao hụt.
-        $shrink = $lot->netReceivedQty() - $stat['sold_base_qty'] - $lot->remaining_qty;
-
         $units = fn (int $base): int|float|null => Qty::num(
             Qty::toUnits(abs($base), $lot->unit_base_qty) * ($base < 0 ? -1 : 1),
         );
@@ -132,7 +129,9 @@ class StockController extends ApiController
             'net_received_qty' => Qty::num($lot->netReceivedQty()),
             'net_received_units' => $units($lot->netReceivedQty()),
             'adjusted_units' => $units((int) $lot->adjusted_qty),
-            'shrink_qty' => Qty::num(max($shrink, 0)),
+            // Tổng các lần thương lái chỉ đổi tồn: không nằm trong số thực nhận và không tính là hao hụt.
+            'stock_only_units' => $units((int) $lot->stock_only_qty),
+            'shrink_qty' => Qty::num($lot->shrinkQty($stat['sold_base_qty'])),
             'can_change_default_price' => $lot->remaining_qty > 0,
             // Lịch sử điều chỉnh tồn của thương lái trên lô này, mới nhất trước.
             'adjustments' => $adjustments->map(fn (StockAdjustment $a): array => [
@@ -144,6 +143,7 @@ class StockController extends ApiController
                 'before_units' => $units($a->before_qty),
                 'delta_units' => $units($a->delta_qty),
                 'after_units' => $units($a->after_qty),
+                'mode' => $a->mode->value,
                 'note' => $a->note,
                 'user' => $a->user?->name,
             ])->all(),

@@ -102,7 +102,7 @@ class PayableService
         ];
     }
 
-    /** Khoản của nhà cung cấp này trên phiếu đã đánh dấu trả: giá vốn và tồn của các lô liên quan bị khóa. */
+    /** Khoản của nhà cung cấp này trên phiếu đã đánh dấu trả: giá vốn bị khóa, điều chỉnh tồn thì chỉ đổi được tồn. */
     public static function isPaid(int $receiptId, ?int $supplierId): bool
     {
         return $supplierId !== null
@@ -181,7 +181,7 @@ class PayableService
         });
     }
 
-    /** Bỏ đánh dấu đã trả, bắt buộc có lý do. Giá vốn và tồn của các lô liên quan được mở khóa. */
+    /** Bỏ đánh dấu đã trả, bắt buộc có lý do. Giá vốn và số thực nhận của các lô liên quan sửa lại được. */
     public function unmark(User $actor, SupplierPayment $payment, string $reason): void
     {
         DB::transaction(function () use ($actor, $payment, $reason) {

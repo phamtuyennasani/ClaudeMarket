@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Enums\AdjustmentMode;
 use App\Enums\UserRole;
 use App\Models\Lot;
 use App\Models\Stall;
@@ -256,6 +257,17 @@ class ReportStockNotificationTest extends MarketTestCase
             ->assertJsonPath('data.shrink_qty', 6);
 
         $this->getJson('/api/v1/stock')->assertOk();
+
+        // Lần chỉ đổi tồn: thực nhận giữ nguyên, có số riêng, không tính là hao hụt.
+        $before = $this->getJson("/api/v1/lots/{$lot->id}")->json('data');
+        app(AdjustmentService::class)->create($admin, $lot->id, -1, 'Hư một thùng', AdjustmentMode::StockOnly);
+        $this->getJson("/api/v1/lots/{$lot->id}")->assertOk()
+            ->assertJsonPath('data.net_received_units', $before['net_received_units'])
+            ->assertJsonPath('data.adjusted_units', -0.5)
+            ->assertJsonPath('data.stock_only_units', -1)
+            ->assertJsonPath('data.shrink_qty', $before['shrink_qty'])
+            ->assertJsonPath('data.adjustments.0.mode', 'stock')
+            ->assertJsonPath('data.adjustments.1.mode', 'supplier');
     }
 
     public function test_notifications_inbox_tracks_unread_and_only_shows_the_users_own(): void

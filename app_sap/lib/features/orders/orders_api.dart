@@ -250,6 +250,7 @@ class Sale {
     this.method = SalePaymentMethod.cash,
     this.offlineAt,
     this.note,
+    this.revision,
     this.shift,
     this.canEdit = false,
     this.canReturn = false,
@@ -281,6 +282,7 @@ class Sale {
       method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
       offlineAt: j.dateOrNull('offline_at'),
       note: j.strOrNull('note'),
+      revision: j.integerOrNull('revision'),
       returnedAmount: j.integerOrNull('returned_amount') ?? 0,
       hasReturns: j.flag('has_returns'),
       shift: switch (j.objOrNull('shift')) {
@@ -336,6 +338,10 @@ class Sale {
 
   /// Ghi chú nhập lúc tạo đơn; `null` là không ghi.
   final String? note;
+
+  /// Số lần đơn đã sửa. Gửi lại khi lưu sửa đơn, để không ghi đè lần sửa ở máy khác hay của
+  /// thương lái trên CRM; `null` khi máy chủ chưa gửi (bản API cũ).
+  final int? revision;
   final int returnedAmount;
   final bool hasReturns;
 
@@ -857,14 +863,17 @@ typedef PaidFix = ({int amount, SalePaymentMethod method});
 
 /// Nội dung một lần sửa đơn. [extraCash] là tiền khách lẻ đưa thêm khi đơn tăng; [paid] thì đơn
 /// về đúng số đó, phần thiếu ghi nợ. `null` là để máy chủ tính theo số đã trả lúc bán.
-Json _editBody(List<Json> lines, int extraCash, PaidFix? paid) => {
-  'lines': lines,
-  if (extraCash > 0) 'extra_cash': extraCash,
-  if (paid != null) ...{
-    'paid_amount': paid.amount,
-    'payment_method': paid.method.name,
-  },
-};
+/// [revision] là bản của đơn đang sửa ([Sale.revision]): đơn đã đổi thì máy chủ trả 409 `SALE_CHANGED`.
+Json _editBody(List<Json> lines, int extraCash, PaidFix? paid, int? revision) =>
+    {
+      'lines': lines,
+      'revision': ?revision,
+      if (extraCash > 0) 'extra_cash': extraCash,
+      if (paid != null) ...{
+        'paid_amount': paid.amount,
+        'payment_method': paid.method.name,
+      },
+    };
 
 /// `PUT /sales/{id}`: sửa đơn. [lines] gồm dòng đang có (`id`) và dòng thêm mới.
 Future<SaleEditResult> updateSale(
@@ -872,11 +881,12 @@ Future<SaleEditResult> updateSale(
   required List<Json> lines,
   int extraCash = 0,
   PaidFix? paid,
+  int? revision,
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
     ApiPaths.sale(id),
-    body: _editBody(lines, extraCash, paid),
+    body: _editBody(lines, extraCash, paid, revision),
     idempotencyKey: idempotencyKey,
   );
   return SaleEditResult.fromJson(res);
@@ -888,10 +898,11 @@ Future<SaleEditQuote> quoteSaleEdit(
   required List<Json> lines,
   int extraCash = 0,
   PaidFix? paid,
+  int? revision,
 }) async => SaleEditQuote.fromJson(
   await _api.post(
     ApiPaths.saleEditQuote(id),
-    body: _editBody(lines, extraCash, paid),
+    body: _editBody(lines, extraCash, paid, revision),
   ),
 );
 

@@ -20,6 +20,7 @@ class Lot extends Model
             'received_qty' => QtyCast::class,
             'remaining_qty' => QtyCast::class,
             'adjusted_qty' => QtyCast::class,
+            'stock_only_qty' => QtyCast::class,
             'cost_price' => 'integer',
             'default_sale_price' => 'integer',
             'bao_price' => 'integer',
@@ -59,10 +60,19 @@ class Lot extends Model
         return $this->belongsTo(ReceiptLine::class, 'receipt_line_id');
     }
 
-    /** Số thực nhận sau các lần thương lái điều chỉnh, theo đơn vị gốc (phần nghìn). */
+    /**
+     * Số thực nhận sau các lần thương lái điều chỉnh, theo đơn vị gốc (phần nghìn). Tiền nhà cung cấp và lợi nhuận
+     * thương lái tính theo số này nên không gồm các lần điều chỉnh chỉ đổi tồn.
+     */
     public function netReceivedQty(): int
     {
         return $this->received_qty + $this->adjusted_qty;
+    }
+
+    /** Hao hụt đã ghi khi chốt ca: phần còn thiếu sau khi trừ đã bán, còn lại và mọi lần thương lái điều chỉnh. */
+    public function shrinkQty(int $soldBase): int
+    {
+        return max($this->netReceivedQty() + (int) $this->stock_only_qty - $soldBase - $this->remaining_qty, 0);
     }
 
     /** Giá vốn theo giá cho lái của một lượng đơn vị gốc, null khi lô chưa có giá cho lái. */

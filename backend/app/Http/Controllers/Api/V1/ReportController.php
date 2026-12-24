@@ -125,7 +125,7 @@ class ReportController extends ApiController
                 // Còn lại và hao hụt là số của lô tính tới lúc xem, không riêng khoảng đang xem.
                 'remaining_qty' => Qty::num($lot->remaining_qty),
                 'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
-                'shrink_qty' => Qty::num(max($lot->netReceivedQty() - $lifetime[$lot->id]['sold_base_qty'] - $lot->remaining_qty, 0)),
+                'shrink_qty' => Qty::num($lot->shrinkQty($lifetime[$lot->id]['sold_base_qty'])),
             ];
         }
 

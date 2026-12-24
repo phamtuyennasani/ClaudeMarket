@@ -511,8 +511,8 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'bottom',
                 align: 'end',
                 body:
-                    'Chọn lô, nhập số tăng hoặc giảm và lý do. Lô thuộc phiếu đã hoàn tất hoặc khoản đã trả nhà cung cấp ' +
-                    'thì không điều chỉnh được.',
+                    'Chọn lô, nhập số tăng hoặc giảm và lý do. Chưa trả nhà cung cấp thì chọn tính lại tiền nhà cung cấp ' +
+                    'hoặc <b>Chỉ đổi tồn</b>; đã trả rồi thì chỉ đổi tồn. Phiếu đã hoàn tất vẫn điều chỉnh được.',
             },
             {
                 element: FILTERS,
@@ -525,7 +525,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: TABLE,
                 title: 'Các lần điều chỉnh',
                 side: 'top',
-                body: 'Ai làm, lúc nào, tồn trước và sau, lý do. Điều chỉnh tồn làm thay đổi lợi nhuận thương lái.',
+                body: 'Ai làm, lúc nào, tồn trước và sau, lý do, và lần đó tính lại tiền nhà cung cấp hay chỉ đổi tồn.',
             },
         ],
     },
@@ -559,7 +559,8 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Bấm một đơn để xem chi tiết ở ngăn bên phải: hàng theo lô, tiền, lịch sử sửa đơn; từ đó mở ca của đơn ' +
-                    'hoặc sổ nợ của khách. Đơn không hủy được, sai sót do vựa sửa trong ca hoặc ghi trả hàng.',
+                    'hoặc sổ nợ của khách. Đơn không hủy được: sai sót thì bấm <b>Sửa đơn</b> khi ca còn mở, ca đã chốt thì bấm ' +
+                    '<b>Khách trả hàng</b>. Tiền tính vào ca đang mở của vựa và vựa nhận thông báo.',
             },
         ],
     },

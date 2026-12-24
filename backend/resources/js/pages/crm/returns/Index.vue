@@ -13,7 +13,7 @@ import { dayMonth, money, qty, time } from '@/lib/format';
 import { IconUndo } from '@/lib/icons';
 import type { Paged, StallRef } from '@/types';
 
-// T09 Khách trả hàng: thương lái chỉ xem.
+// T09 Khách trả hàng: các lần trả vựa ghi trên app và thương lái ghi ở chi tiết đơn (trang Đơn bán).
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -132,7 +132,7 @@ function goods(row: Row): string {
             :filtered="filters.active.value"
             :icon="IconUndo"
             title="Chưa có lần trả hàng nào"
-            description="Khi vựa ghi khách trả hàng trên ứng dụng, lần trả sẽ hiện ở đây."
+            description="Vựa ghi khách trả hàng trên ứng dụng, hoặc thương lái ghi ở chi tiết đơn, thì lần trả hiện ở đây."
             @reset="filters.reset()"
         />
 

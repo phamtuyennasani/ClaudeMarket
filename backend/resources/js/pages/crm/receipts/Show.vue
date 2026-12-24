@@ -35,7 +35,7 @@ import {
 import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { useCrumbs } from '@/composables/useCrumbs';
-import { date, dayMonth, money, qty, time } from '@/lib/format';
+import { date, dayMonth, money, qty, signed, time } from '@/lib/format';
 import {
     IconAlert,
     IconCheck,
@@ -1306,8 +1306,8 @@ function historyLine(row: ActivityRow): string {
         tone="locked"
         title="Phiếu đã hoàn tất, chỉ xem."
     >
-        Không sửa giá cho lái, giá vốn và không điều chỉnh tồn các lô của phiếu
-        này.
+        Không sửa giá cho lái và giá vốn. Tồn các lô vẫn điều chỉnh được ở trang
+        Điều chỉnh tồn.
     </Banner>
     <Banner
         v-else-if="status === 'cancelled'"
@@ -1543,6 +1543,17 @@ function historyLine(row: ActivityRow): string {
                                     >
                                         {{ qty(line.received_qty) }}
                                     </span>
+                                    <!-- Tiền nhà cung cấp và lợi nhuận tính theo số sau điều chỉnh. -->
+                                    <div
+                                        v-if="
+                                            line.lot &&
+                                            line.lot.adjusted_units !== 0
+                                        "
+                                        class="text-xs text-ink-3"
+                                    >
+                                        điều chỉnh
+                                        {{ signed(line.lot.adjusted_units) }}
+                                    </div>
                                     <div
                                         v-if="
                                             status !== 'short' &&
@@ -2640,8 +2651,8 @@ function historyLine(row: ActivityRow): string {
         <div class="crm-note crm-note-warn">
             <IconAlert />
             <span>
-                Hoàn tất là bước cuối. Sau đó không sửa giá cho lái, giá vốn và
-                không điều chỉnh tồn các lô của phiếu này.
+                Hoàn tất là bước cuối. Sau đó không sửa giá cho lái và giá vốn.
+                Tồn các lô vẫn điều chỉnh được ở trang Điều chỉnh tồn.
             </span>
         </div>
         <template #footer>

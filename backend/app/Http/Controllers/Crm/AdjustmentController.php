@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Crm;
 
+use App\Enums\AdjustmentMode;
 use App\Enums\ReceiptStatus;
 use App\Http\Presenters\CrmPresent;
 use App\Models\Lot;
 use App\Models\StockAdjustment;
+use App\Models\SupplierPayment;
 use App\Models\User;
 use App\Services\Crm\AdjustmentService;
 use App\Services\Crm\CrmAccess;
@@ -14,6 +16,7 @@ use App\Support\Qty;
 use App\Support\VietText;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -56,6 +59,8 @@ class AdjustmentController extends CrmController
                 'before_qty' => Qty::num($a->before_qty),
                 'delta_qty' => Qty::num($a->delta_qty),
                 'after_qty' => Qty::num($a->after_qty),
+                'mode' => $a->mode->value,
+                'mode_label' => $a->mode->label(),
                 'note' => $a->note,
                 'user' => $a->user?->name,
                 'created_at' => MarketTime::iso($a->created_at),
@@ -67,36 +72,49 @@ class AdjustmentController extends CrmController
         ]);
     }
 
-    /** Số chênh tính theo quy cách nhập của lô: dương là tăng, âm là giảm. */
+    /**
+     * Số chênh tính theo quy cách nhập của lô: dương là tăng, âm là giảm.
+     * mode: supplier (tính lại tiền nhà cung cấp, mặc định) hoặc stock (chỉ đổi tồn).
+     */
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'lot_id' => ['required', 'integer'],
             'delta' => ['required', 'numeric', 'not_in:0', 'min:-1000000', 'max:1000000'],
             'note' => ['required', 'string', 'min:2', 'max:500'],
+            'mode' => ['nullable', Rule::enum(AdjustmentMode::class)],
         ]);
+        $mode = AdjustmentMode::from($data['mode'] ?? AdjustmentMode::Supplier->value);
 
-        $this->adjustments->create($this->user($request), (int) $data['lot_id'], $data['delta'], trim($data['note']));
+        $this->adjustments->create($this->user($request), (int) $data['lot_id'], $data['delta'], trim($data['note']), $mode);
 
-        return back()->with('success', 'Đã điều chỉnh tồn.');
+        return back()->with('success', $mode === AdjustmentMode::StockOnly
+            ? 'Đã điều chỉnh tồn. Tiền nhà cung cấp và lợi nhuận thương lái giữ nguyên.'
+            : 'Đã điều chỉnh tồn.');
     }
 
     /**
-     * Các lô còn điều chỉnh được: thuộc phiếu chưa hoàn tất. Khoản nhà cung cấp đã trả thì dịch vụ chặn lúc lưu.
+     * Các lô để điều chỉnh, kể cả lô của phiếu đã hoàn tất; lô còn hàng đứng trước. `payable_paid` cho biết khoản nhà
+     * cung cấp đã trả, chỉ đổi được tồn. Giá chỉ trả khi người xem có quyền giá vốn.
      *
      * @return array<int, array<string, mixed>>
      */
     private function lotOptions(User $user, ?int $stallId): array
     {
-        return CrmAccess::scope(Lot::query(), $user)
+        $lots = CrmAccess::scope(Lot::query(), $user)
             ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
-            ->where(fn ($b) => $b->whereNull('receipt_id')
-                ->orWhereHas('receipt', fn ($r) => $r->where('status', '!=', ReceiptStatus::Completed)))
-            ->with(['product', 'stall', 'receipt'])
+            ->with(['product', 'stall', 'receipt', 'supplier'])
+            ->orderByRaw('CASE WHEN remaining_qty > 0 THEN 0 ELSE 1 END')
             ->orderByDesc('received_at')
             ->orderByDesc('id')
             ->limit(500)
-            ->get()
+            ->get();
+        $paid = SupplierPayment::query()->whereIn('receipt_id', $lots->pluck('receipt_id')->filter()->unique())
+            ->get(['receipt_id', 'supplier_id'])
+            ->mapWithKeys(fn (SupplierPayment $p): array => [$p->receipt_id.'-'.$p->supplier_id => true]);
+        $seesCost = CrmAccess::seesCost($user);
+
+        return $lots
             ->map(fn (Lot $lot): array => [
                 'id' => $lot->id,
                 'code' => $lot->code,
@@ -105,8 +123,12 @@ class AdjustmentController extends CrmController
                 'packaging_label' => $lot->packaging_label,
                 'unit_name' => $lot->unit_name,
                 'receipt_code' => $lot->receipt?->code,
+                'receipt_completed' => $lot->receipt?->status === ReceiptStatus::Completed,
+                'supplier_name' => $lot->supplier?->name,
+                'payable_paid' => $paid->has($lot->receipt_id.'-'.$lot->supplier_id),
                 'received_at' => MarketTime::iso($lot->received_at),
                 'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
-            ])->all();
+                'net_received_units' => Qty::num(Qty::toUnits($lot->netReceivedQty(), $lot->unit_base_qty)),
+            ] + ($seesCost ? ['cost_price' => $lot->cost_price, 'bao_price' => $lot->bao_price] : []))->all();
     }
 }

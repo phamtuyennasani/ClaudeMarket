@@ -346,6 +346,8 @@ final class Present
             'shift_id' => $sale->shift_id,
             'created_at' => MarketTime::iso($sale->created_at),
             'edited_at' => MarketTime::iso($sale->edited_at),
+            // Tăng mỗi lần sửa. Gửi lại khi lưu sửa đơn để không ghi đè lần sửa ở máy khác.
+            'revision' => $sale->revision,
             // Giờ máy tạo đơn lúc mất mạng (đơn gửi bù); null là gửi ngay lúc bán.
             'offline_at' => MarketTime::iso($sale->offline_at),
             // Ghi chú vựa nhập lúc tạo đơn.

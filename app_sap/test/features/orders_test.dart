@@ -1168,6 +1168,63 @@ void main() {
     await unmountApp(tester);
   });
 
+  testWidgets(
+    'B03: đơn vừa được sửa ở nơi khác thì không ghi đè, tải lại đơn mới để sửa',
+    (tester) async {
+      Map<String, dynamic> order(int revision, {num? firstQty}) {
+        final j = FakeApi.fixture('GET/sales/9');
+        final data = j['data'] as Map;
+        data['revision'] = revision;
+        if (firstQty != null) (data['lines'] as List)[0]['quantity'] = firstQty;
+        return j;
+      }
+
+      FakeApi.overrides['GET /sales/9'] = (_) => _json(order(0));
+      FakeApi.overrides['PUT /sales/9'] = (_) {
+        // Thương lái đã sửa trên CRM trong lúc màn này đang mở.
+        FakeApi.overrides['GET /sales/9'] = (_) => _json(order(1, firstQty: 7));
+        return _json({
+          'message': 'Đơn vừa được sửa ở nơi khác.',
+          'code': 'SALE_CHANGED',
+          'meta': {'revision': 1},
+        }, 409);
+      };
+      setScreenSize(tester, tabletSize);
+      await pumpApp(tester, '/don/9/sua', routes: _routes);
+      await _settle(tester);
+
+      await tester.enterText(find.byType(TextField).at(2), '1');
+      await _settle(tester);
+      await tester.tap(_button('Lưu thay đổi'));
+      await _settle(tester);
+
+      expect((FakeApi.bodies['PUT /sales/9']! as Map)['revision'], 0);
+      expect(
+        find.text(
+          'Đơn vừa được sửa ở nơi khác. Đã tải lại đơn mới, sửa lại trên các số này.',
+        ),
+        findsOneWidget,
+      );
+      // Ô số lượng theo đơn mới, số vừa gõ đã bỏ.
+      String text(int at) => tester
+          .widget<TextField>(find.byType(TextField).at(at))
+          .controller!
+          .text;
+      expect(text(0), '7');
+      expect(text(2), isNot('1'));
+
+      // Sửa lại rồi lưu thì gửi bản mới.
+      FakeApi.overrides['PUT /sales/9'] = (_) =>
+          _json(FakeApi.fixture('PUT/sales/9'));
+      await tester.enterText(find.byType(TextField).at(2), '2');
+      await _settle(tester);
+      await tester.tap(_button('Lưu thay đổi'));
+      await _settle(tester);
+      expect((FakeApi.bodies['PUT /sales/9']! as Map)['revision'], 1);
+      await unmountApp(tester);
+    },
+  );
+
   testWidgets('B03: thêm dòng mới từ lô của sản phẩm, gửi như POST /sales', (
     tester,
   ) async {

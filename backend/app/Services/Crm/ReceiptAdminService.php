@@ -583,7 +583,7 @@ class ReceiptAdminService
         });
     }
 
-    /** Hoàn tất phiếu: bước cuối, sau đó không sửa giá và không điều chỉnh tồn các lô của phiếu. */
+    /** Hoàn tất phiếu: bước cuối, sau đó không sửa giá. Tồn của các lô vẫn điều chỉnh được (AdjustmentService). */
     public function complete(User $actor, Receipt $receipt): Receipt
     {
         return DB::transaction(function () use ($actor, $receipt) {

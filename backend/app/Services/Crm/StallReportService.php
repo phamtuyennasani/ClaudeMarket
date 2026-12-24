@@ -351,7 +351,7 @@ class StallReportService
             ->whereIn('shift_id', $shiftIds)
             ->where('payment_method', PaymentMethod::Transfer->value)
             ->groupBy('shift_id')
-            ->selectRaw('shift_id, SUM(paid_amount) as p')
+            ->selectRaw('shift_id, SUM('.Sale::TRANSFER_PAID_SQL.') as p')
             ->pluck('p', 'shift_id')
             ->map(fn ($p): int => (int) $p)
             ->all();

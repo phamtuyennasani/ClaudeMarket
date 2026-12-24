@@ -173,20 +173,50 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         _loadError = ref.read(ordersProvider).detailError(id);
         return;
       }
-      _sale = sale;
-      for (final l in sale.lines) {
-        _rows.add(_EditRow.existing(l));
-      }
-      _payTab = PayTab.ofPaid(sale.paid, sale.method);
-      _syncPaid();
+      _start(sale);
     });
   }
 
-  /// Tải lại đơn sau lỗi 409: cập nhật quyền sửa và tồn của lô, giữ các số đang gõ.
+  /// Bắt đầu sửa từ [sale]: các dòng, số khách đã trả như đơn đang có. Gọi trong `setState`.
+  void _start(Sale sale) {
+    // Ô nhập đang hiện còn dùng tới hết khung hình này nên hủy sau.
+    final old = [..._rows];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final r in old) {
+        r.dispose();
+      }
+    });
+    _rows
+      ..clear()
+      ..addAll(sale.lines.map(_EditRow.existing));
+    _sale = sale;
+    _quoteTimer?.cancel();
+    _quoteTicket++;
+    _quote = null;
+    _key = null;
+    _payFixed = false;
+    _payFull = false;
+    _payTab = PayTab.ofPaid(sale.paid, sale.method);
+    _syncPaid();
+  }
+
+  /// Tải lại đơn sau lỗi 409: cập nhật quyền sửa và tồn của lô, giữ các số đang gõ. Đơn đã được
+  /// sửa ở nơi khác thì bỏ các số đang gõ và sửa lại từ đơn mới, để không ghi đè lần sửa đó.
   Future<void> _reload() async {
     final id = widget.id!;
     final fresh = await ref.read(ordersProvider.notifier).loadDetail(id);
     if (!mounted || fresh == null) return;
+    if (fresh.revision != _sale?.revision) {
+      setState(() {
+        _start(fresh);
+        _clearErrors();
+        if (fresh.canEdit) {
+          _formError =
+              'Đơn vừa được sửa ở nơi khác. Đã tải lại đơn mới, sửa lại trên các số này.';
+        }
+      });
+      return;
+    }
     final byId = {for (final l in fresh.lines) l.id: l};
     setState(() {
       _sale = fresh;
@@ -230,6 +260,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         lines: [for (final r in _visible) r.toJson()],
         extraCash: _extraCash,
         paid: _paidFix,
+        revision: sale.revision,
       );
       if (!mounted || ticket != _quoteTicket) return;
       setState(() {
@@ -239,6 +270,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     } on ApiException catch (e) {
       if (!mounted || ticket != _quoteTicket) return;
       if (e.status != 422 && !e.isConflict) return;
+      if (e.code == 'SALE_CHANGED') unawaited(_reload());
       setState(() {
         switch (e.code) {
           case final code when _isPayError(code):
@@ -403,6 +435,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
         lines: [for (final r in _visible) r.toJson()],
         extraCash: _extraCash,
         paid: paid,
+        revision: sale.revision,
         idempotencyKey: _key!,
       );
       _key = null;

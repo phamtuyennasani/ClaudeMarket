@@ -4,28 +4,47 @@ namespace App\Http\Controllers\Crm;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Exceptions\DomainException;
+use App\Http\Controllers\Api\V1\SellController;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
 use App\Models\ActivityLog;
+use App\Models\Lot;
+use App\Models\ProductPackaging;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnLine;
 use App\Models\Shift;
+use App\Models\Stall;
 use App\Models\User;
 use App\Services\Crm\CrmAccess;
+use App\Services\ReturnService;
+use App\Services\SaleService;
+use App\Services\ShiftService;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * T08 Đơn bán, N02 Chi tiết đơn và T09 Khách trả hàng. CRM chỉ xem:
- * tạo đơn, sửa đơn, thu nợ và trả hàng đều làm trên app của vựa.
+ * T08 Đơn bán, N02 Chi tiết đơn và T09 Khách trả hàng. Đơn do vựa tạo trên app.
+ * Thương lái sửa được đơn khi ca còn mở và ghi được khách trả hàng cho đơn của mọi ca, dùng chung phép tính với app:
+ * hàng về đúng lô, tiền vào ca đang mở của vựa. Nhân viên thương lái chỉ xem.
  */
 class SaleController extends CrmController
 {
+    public function __construct(
+        private readonly SaleService $sales,
+        private readonly ReturnService $returns,
+        private readonly ShiftService $shifts,
+    ) {}
+
     public function index(Request $request): Response
     {
         $user = $this->user($request);
@@ -129,6 +148,145 @@ class SaleController extends CrmController
         ]);
     }
 
+    /**
+     * Các lô còn hàng của vựa để thêm món vào đơn, kèm các cách bán như hộp Chọn lô của app.
+     */
+    public function lots(Request $request, Sale $sale): JsonResponse
+    {
+        $stall = $this->stallOf($request, $sale);
+
+        $lots = Lot::query()
+            ->where('stall_id', $stall->id)
+            ->where('remaining_qty', '>', 0)
+            ->whereHas('product', fn ($q) => $q->where('is_active', true))
+            ->with(['product', 'receipt', 'supplier'])
+            ->orderBy('received_at')
+            ->orderBy('id')
+            ->get();
+        $packagings = ProductPackaging::query()
+            ->whereIn('product_id', $lots->pluck('product_id')->unique())
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('product_id');
+
+        return response()->json([
+            'data' => $lots->groupBy('product_id')
+                ->sortBy(fn (Collection $group): string => (string) $group->first()?->product->name)
+                ->flatMap(fn (Collection $group, int|string $productId): array => SellController::lotEntries($group, $packagings->get($productId) ?? collect()))
+                ->values()
+                ->all(),
+        ]);
+    }
+
+    /** Tính thử một lần sửa đơn: tổng, tiền thu thêm hay trả lại, nợ của khách. Không ghi gì. */
+    public function quoteUpdate(Request $request, Sale $sale): JsonResponse
+    {
+        $stall = $this->stallOf($request, $sale);
+
+        /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, revision?: int|null} $data */
+        $data = $request->validate(SaleService::editRules());
+        $quote = $this->sales->quoteUpdate($stall, $this->user($request), $sale->id, $data);
+
+        return response()->json([...$quote, 'payment_status' => $quote['payment_status']->value]);
+    }
+
+    /** Thương lái sửa đơn khi ca còn mở. Bắt buộc lý do; vựa nhận thông báo. */
+    public function update(Request $request, Sale $sale): RedirectResponse
+    {
+        $stall = $this->stallOf($request, $sale);
+
+        /** @var array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, revision: int, reason: string} $data */
+        $data = $request->validate([
+            ...SaleService::editRules(),
+            'revision' => ['required', 'integer', 'min:0'],
+            'reason' => ['required', 'string', 'min:2', 'max:500'],
+        ], [], ['reason' => 'lý do']);
+
+        $result = $this->sales->update($stall, $this->user($request), $sale->id, $data);
+
+        return back()->with('success', 'Đã sửa đơn '.$sale->code.'.'.match (true) {
+            $result['cash_refund'] > 0 => ' Vựa trả lại khách '.self::money($result['cash_refund']).'.',
+            $result['collected'] > 0 => ' Vựa thu thêm của khách '.self::money($result['collected']).'.',
+            default => '',
+        });
+    }
+
+    /** Tính thử khách trả hàng: trừ nợ bao nhiêu, trả lại tiền bao nhiêu, tính vào ca nào của vựa. */
+    public function quoteReturn(Request $request, Sale $sale): JsonResponse
+    {
+        $stall = $this->stallOf($request, $sale);
+
+        /** @var array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>} $data */
+        $data = $request->validate(self::returnRules());
+        $quote = $this->returns->quote($sale, $data['lines']);
+
+        // Ca sẽ ghi nhận: đọc đúng như lúc lưu (ca rỗng của ngày cũ lấy ngày hôm nay) rồi hủy, không mở hay đổi ca.
+        DB::beginTransaction();
+        try {
+            $shift = $this->shifts->current($stall, lock: true)->label();
+        } finally {
+            DB::rollBack();
+        }
+
+        return response()->json([
+            'total_amount' => $quote['total_amount'],
+            'debt_offset_amount' => $quote['debt_offset_amount'],
+            'cash_refund_amount' => $quote['cash_refund_amount'],
+            'debt_before' => $quote['debt_before'],
+            'debt_after' => $quote['debt_after'],
+            'shift_label' => $shift,
+        ]);
+    }
+
+    /** Thương lái ghi khách trả hàng cho đơn của mọi ca. Bắt buộc lý do; vựa nhận thông báo. */
+    public function storeReturn(Request $request, Sale $sale): RedirectResponse
+    {
+        $stall = $this->stallOf($request, $sale);
+
+        /** @var array{lines: array<int, array{sale_line_id: int, quantity: int|float|string}>, note: string, expected_refund: int} $data */
+        $data = $request->validate([
+            ...self::returnRules(),
+            'note' => ['required', 'string', 'min:2', 'max:500'],
+            // Số trả lại khách người bấm đang thấy: đơn hay nợ vừa đổi làm số này khác đi thì không ghi.
+            'expected_refund' => ['required', 'integer', 'min:0', 'max:100000000000'],
+        ], [], ['note' => 'lý do']);
+
+        $return = $this->returns->create($stall, $this->user($request), $sale->id, $data['lines'], $data['note'], (int) $data['expected_refund']);
+
+        return back()->with('success', 'Đã ghi khách trả hàng đơn '.$sale->code.'.'
+            .($return->cash_refund_amount > 0 ? ' Vựa trả lại khách '.self::money($return->cash_refund_amount).'.' : ''));
+    }
+
+    /** @return array<string, array<int, string>> */
+    private static function returnRules(): array
+    {
+        return [
+            'lines' => ['required', 'array', 'min:1', 'max:100'],
+            'lines.*.sale_line_id' => ['required', 'integer', 'distinct'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
+        ];
+    }
+
+    /** Vựa của đơn, sau khi kiểm phạm vi. Vựa đã ngừng thì không ghi thêm giao dịch, vì sẽ mở ca mới cho vựa. */
+    private function stallOf(Request $request, Sale $sale): Stall
+    {
+        CrmAccess::assertStall($this->user($request), $sale->stall_id);
+        $stall = $sale->stall()->firstOrFail();
+
+        if (! $stall->is_active) {
+            throw DomainException::invalid('Vựa đã ngừng. Mở lại vựa rồi mới sửa đơn hay ghi trả hàng được.', 'STALL_INACTIVE');
+        }
+
+        return $stall;
+    }
+
+    private static function money(int $amount): string
+    {
+        return number_format($amount, 0, ',', '.').'đ';
+    }
+
     /** @return array<string, mixed> */
     private static function row(Sale $sale): array
     {
@@ -150,15 +308,22 @@ class SaleController extends CrmController
     private function detail(User $user, int $id): array
     {
         $sale = Sale::query()
-            ->with(['seller', 'customer', 'stall', 'shift', 'lines.product', 'lines.lot', 'returns.lines', 'returns.user'])
+            ->with(['seller', 'customer', 'stall', 'shift', 'lines.product', 'lines.lot.supplier', 'returns.lines', 'returns.user', 'returns.shift'])
             ->findOrFail($id);
         CrmAccess::assertStall($user, $sale->stall_id);
 
         $data = Present::sale($sale, detail: true);
-        // Hai cờ này dành cho app của vựa; trên CRM đơn chỉ để xem.
-        unset($data['can_edit'], $data['can_return']);
+        // Cùng luật với app của vựa, thêm điều kiện của CRM: chỉ thương lái, và vựa còn hoạt động.
+        $canAct = $user->isOwner() && (bool) $sale->stall?->is_active;
+        $data['can_edit'] = $canAct && $data['can_edit'];
+        $data['can_return'] = $canAct && $data['can_return'];
+        $data['returns'] = $sale->returns->map(fn (SaleReturn $r): array => Present::saleReturn($r) + [
+            'user_name' => $r->user?->name,
+            'shift_label' => $r->shift->label(),
+        ])->all();
 
         return $data + [
+            'can_act' => $canAct,
             'stall' => CrmPresent::stallRef($sale->stall),
             'work_date' => $sale->shift->work_date->format('Y-m-d'),
             'shift_label' => $sale->shift->label(),
@@ -168,7 +333,7 @@ class SaleController extends CrmController
     }
 
     /**
-     * Các lần vựa sửa đơn, cũ trước: ai sửa, lúc nào, số tiền của đơn trước và sau.
+     * Các lần sửa đơn, cũ trước: ai sửa, lúc nào, món nào đổi, số tiền của đơn trước và sau.
      * Lấy từ nhật ký `sale.updated` mà SaleService ghi mỗi lần sửa.
      *
      * @return array<int, array<string, mixed>>
@@ -203,6 +368,9 @@ class SaleController extends CrmController
                 'after' => $amounts($p['after'] ?? null),
                 'lines_added' => (int) ($p['lines_added'] ?? 0),
                 'lines_removed' => (int) ($p['lines_removed'] ?? 0),
+                // Lần sửa trước 24/12/2026 chưa ghi từng món và lý do.
+                'line_changes' => is_array($p['line_changes'] ?? null) ? $p['line_changes'] : [],
+                'reason' => $p['reason'] ?? null,
                 'payment_corrected' => (bool) ($p['payment_corrected'] ?? false),
                 'extra_cash' => (int) ($p['extra_cash'] ?? 0),
                 'cash_refund' => (int) ($p['cash_refund'] ?? 0),

@@ -121,7 +121,7 @@ class PayableController extends CrmController
         ));
     }
 
-    /** H10 Bỏ đánh dấu đã trả: phải có lý do, giá vốn và tồn của các lô liên quan được mở khóa. */
+    /** H10 Bỏ đánh dấu đã trả: phải có lý do, giá vốn và số thực nhận của các lô liên quan sửa lại được. */
     public function unmark(Request $request, SupplierPayment $payment): RedirectResponse
     {
         $data = $request->validate(['reason' => ['required', 'string', 'min:2', 'max:500']]);

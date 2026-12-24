@@ -15,7 +15,15 @@ class Sale extends Model
     /** Giống mặc định của cột, để đơn vừa tạo (chưa đọc lại) cũng có hình thức trả. */
     protected $attributes = [
         'payment_method' => 'cash',
+        'revision' => 0,
+        'cash_refund_amount' => 0,
     ];
+
+    /**
+     * Phần của một đơn đã trả bằng chuyển khoản. Sửa giảm đơn chuyển khoản thì vựa trả lại tiền mặt, tiền ngân hàng đã
+     * nhận vẫn còn đủ, nên cộng lại phần đã trả; phần đó tự trừ vào tiền mặt (tiền đã thu trừ chuyển khoản).
+     */
+    public const TRANSFER_PAID_SQL = "CASE WHEN payment_method = 'transfer' THEN paid_amount + cash_refund_amount ELSE 0 END";
 
     protected function casts(): array
     {
@@ -28,7 +36,9 @@ class Sale extends Model
             'debt_amount' => 'integer',
             'cash_given' => 'integer',
             'change_amount' => 'integer',
+            'cash_refund_amount' => 'integer',
             'returned_amount' => 'integer',
+            'revision' => 'integer',
             'edited_at' => 'datetime',
             'offline_at' => 'datetime',
         ];

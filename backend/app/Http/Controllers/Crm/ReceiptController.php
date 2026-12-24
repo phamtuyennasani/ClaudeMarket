@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Crm;
 use App\Enums\ReceiptStatus;
 use App\Http\Presenters\CrmPresent;
 use App\Models\ActivityLog;
+use App\Models\Lot;
 use App\Models\Receipt;
 use App\Models\ReceiptExpense;
 use App\Models\ReceiptLine;
 use App\Models\ReceiptLineMedia;
+use App\Models\StockAdjustment;
 use App\Models\SupplierPayment;
 use App\Services\Crm\CrmAccess;
 use App\Services\Crm\PayableService;
@@ -392,8 +394,12 @@ class ReceiptController extends CrmController
     private function history(Receipt $receipt, bool $seesCost): array
     {
         $logs = ActivityLog::query()
-            ->where('subject_type', $receipt->getTable())
-            ->where('subject_id', $receipt->id)
+            ->where(fn ($q) => $q
+                ->where(fn ($b) => $b->where('subject_type', $receipt->getTable())->where('subject_id', $receipt->id))
+                // Các lần điều chỉnh tồn lô của phiếu, kể cả sau khi phiếu hoàn tất.
+                ->orWhere(fn ($b) => $b->where('subject_type', (new StockAdjustment)->getTable())
+                    ->whereIn('subject_id', StockAdjustment::query()->select('id')
+                        ->whereIn('lot_id', Lot::query()->select('id')->where('receipt_id', $receipt->id)))))
             ->orderByDesc('id')
             ->limit(200)
             ->get()

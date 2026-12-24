@@ -47,7 +47,7 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->get('/sales?q=ut+muoi')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 2));
         $this->get('/sales?from=2026-12-09')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 0));
 
-        // N02 Chi tiết đơn: chỉ để xem, không có cờ sửa hay trả hàng.
+        // N02 Chi tiết đơn: ca còn mở và đơn chưa có trả hàng thì thương lái sửa và ghi trả hàng được.
         $this->get('/sales?sale='.$sale->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('sale.id', $sale->id)
             ->where('sale.seller.name', 'Trần Thị Mai')
@@ -57,8 +57,8 @@ class StallActivityPagesTest extends CrmWebTestCase
             ->where('sale.returns', [])
             ->where('sale.edits', [])
             ->where('sale.shift_status', 'open')
-            ->missing('sale.can_edit')
-            ->missing('sale.can_return'));
+            ->where('sale.can_edit', true)
+            ->where('sale.can_return', true));
     }
 
     public function test_sales_list_and_detail_show_the_note_of_the_stall(): void
@@ -150,13 +150,13 @@ class StallActivityPagesTest extends CrmWebTestCase
         $this->get('/sales?payment_method=card')->assertInertia(fn (AssertableInertia $page) => $page->has('sales.data', 2));
     }
 
-    public function test_crm_has_no_route_to_create_or_change_sales(): void
+    public function test_crm_has_no_route_to_create_or_delete_sales(): void
     {
         $sale = $this->sell();
         $this->signIn($this->admin);
 
         $this->act('post', '/sales', $this->designOrder())->assertStatus(405);
-        $this->act('put', '/sales/'.$sale->id, [])->assertNotFound();
+        $this->act('delete', '/sales/'.$sale->id)->assertStatus(405);
         $this->act('post', '/returns', [])->assertStatus(405);
 
         $this->assertSame(1, Sale::query()->count());

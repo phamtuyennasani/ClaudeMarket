@@ -18,8 +18,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAction } from '@/composables/useAction';
 import { confirm } from '@/composables/useConfirm';
 import { consumeNewFlag, useFilters } from '@/composables/useFilters';
-import { date, dayMonth, qty, signed, time } from '@/lib/format';
-import { IconAlert, IconPlus, IconSliders } from '@/lib/icons';
+import { date, dayMonth, money, qty, signed, time } from '@/lib/format';
+import { IconAlert, IconInfo, IconPlus, IconSliders } from '@/lib/icons';
 import type { Paged, StallRef } from '@/types';
 
 // T07 Điều chỉnh tồn và hộp H05 Tạo điều chỉnh tồn.
@@ -31,6 +31,9 @@ defineOptions({
         ],
     },
 });
+
+/** supplier: sửa số thực nhận nên tính lại tiền nhà cung cấp; stock: chỉ đổi tồn. */
+type Mode = 'supplier' | 'stock';
 
 type Row = {
     id: number;
@@ -47,6 +50,8 @@ type Row = {
     before_qty: number;
     delta_qty: number;
     after_qty: number;
+    mode: Mode;
+    mode_label: string;
     note: string | null;
     user: string | null;
     created_at: string;
@@ -60,8 +65,16 @@ type LotOption = {
     packaging_label: string;
     unit_name: string;
     receipt_code: string | null;
+    receipt_completed: boolean;
+    supplier_name: string | null;
+    /** Khoản nhà cung cấp đã đánh dấu trả: chỉ đổi được tồn. */
+    payable_paid: boolean;
     received_at: string | null;
     remaining_units: number;
+    net_received_units: number;
+    /** Chỉ có khi người xem có quyền giá vốn. */
+    cost_price?: number | null;
+    bao_price?: number | null;
 };
 
 const props = defineProps<{
@@ -95,6 +108,7 @@ const form = ref({
     lot_id: null as number | null,
     direction: 'down' as 'down' | 'up',
     amount: null as number | null,
+    mode: 'supplier' as Mode,
     note: '',
 });
 
@@ -129,6 +143,79 @@ const after = computed(() =>
         : null,
 );
 
+const mode = computed<Mode>(() =>
+    picked.value?.payable_paid ? 'stock' : form.value.mode,
+);
+
+const supplier = computed(() => picked.value?.supplier_name ?? 'nhà cung cấp');
+const up = computed(() => form.value.direction === 'up');
+
+/** Tiền của lô đổi bao nhiêu khi số thực nhận đổi, tính như máy chủ: làm tròn trên cả lô. */
+function moneyChange(price: number | null | undefined): number | null {
+    const lot = picked.value;
+
+    if (!lot || price === null || price === undefined) {
+        return null;
+    }
+
+    const value = (units: number) => Math.round(units * price);
+
+    return (
+        value(lot.net_received_units + delta.value) -
+        value(lot.net_received_units)
+    );
+}
+
+const payableChange = computed(() => moneyChange(picked.value?.cost_price));
+const profitChange = computed(() => {
+    const bao = moneyChange(picked.value?.bao_price);
+
+    return bao === null || payableChange.value === null
+        ? null
+        : bao - payableChange.value;
+});
+
+/** "giảm 500.000đ", "tăng 80.000đ", "không đổi"; thiếu giá thì nói rõ là chưa tính được. */
+function changeText(value: number | null, missing: string): string {
+    if (mode.value === 'stock' || value === 0) {
+        return 'không đổi';
+    }
+
+    return value === null
+        ? missing
+        : `${value > 0 ? 'tăng' : 'giảm'} ${money(Math.abs(value))}`;
+}
+
+/** Số nào đổi khi lưu, hiện ngay trong hộp và nhắc lại ở hộp xác nhận. Người không có quyền giá vốn thì không có tiền. */
+const effects = computed(() => {
+    const lot = picked.value;
+
+    if (!lot || !delta.value || lot.cost_price === undefined) {
+        return [];
+    }
+
+    return [
+        {
+            label: lot.payable_paid
+                ? `Tiền đã trả ${supplier.value}`
+                : `Phải trả ${supplier.value}`,
+            value: changeText(payableChange.value, 'lô chưa có giá vốn'),
+        },
+        {
+            label: 'Lợi nhuận thương lái',
+            value: changeText(profitChange.value, 'lô chưa đủ giá'),
+        },
+    ];
+});
+
+/** Tồn có thể nhiều hơn số thực nhận do các lần chỉ đổi tồn; số thực nhận thì không giảm xuống dưới 0. */
+const aboveReceived = computed(
+    () =>
+        mode.value === 'supplier' &&
+        picked.value !== null &&
+        picked.value.net_received_units + delta.value < 0,
+);
+
 function openCreate(lotId: number | null = null) {
     action.clear();
     form.value = {
@@ -138,6 +225,7 @@ function openCreate(lotId: number | null = null) {
         lot_id: lotId,
         direction: 'down',
         amount: null,
+        mode: 'supplier',
         note: '',
     };
     open.value = true;
@@ -171,7 +259,10 @@ async function submit() {
     // X07
     const ok = await confirm({
         title: 'Lưu điều chỉnh tồn?',
-        body: 'Điều chỉnh làm thay đổi lợi nhuận thương lái và không xóa được. Muốn sửa phải tạo một điều chỉnh ngược lại.',
+        body:
+            mode.value === 'stock'
+                ? 'Chỉ đổi tồn: tiền nhà cung cấp và lợi nhuận thương lái giữ nguyên. Không xóa được, muốn sửa phải tạo một điều chỉnh ngược lại.'
+                : 'Số thực nhận đổi theo nên tiền phải trả nhà cung cấp và lợi nhuận thương lái tính lại. Không xóa được, muốn sửa phải tạo một điều chỉnh ngược lại.',
         tone: 'yellow',
         confirmText: 'Lưu điều chỉnh',
         details: [
@@ -179,6 +270,7 @@ async function submit() {
                 label: 'Lô',
                 value: `${lot.code ?? `Lô ${lot.id}`}, ${lot.product_name}, ${lot.stall?.name ?? ''}`,
             },
+            ...effects.value,
         ],
         before: qty(lot.remaining_units, lot.unit_name),
         after: qty(after.value, lot.unit_name),
@@ -193,6 +285,7 @@ async function submit() {
             {
                 lot_id: lot.id,
                 delta: delta.value,
+                mode: mode.value,
                 note: form.value.note.trim(),
             },
             () => {
@@ -209,7 +302,7 @@ async function submit() {
 
     <PageHeader
         title="Điều chỉnh tồn"
-        description="Chỉ thương lái điều chỉnh. Mỗi lần đều ghi lại và ảnh hưởng tới lợi nhuận thương lái."
+        description="Chỉ thương lái điều chỉnh, kể cả lô của phiếu đã hoàn tất. Mỗi lần chọn tính lại tiền nhà cung cấp hoặc chỉ đổi tồn."
     >
         <button
             v-if="can_create"
@@ -338,7 +431,12 @@ async function submit() {
                         <td class="r">
                             {{ qty(units(row, row.after_qty)) }}
                         </td>
-                        <td class="wrap max-w-80">{{ row.note }}</td>
+                        <td class="wrap max-w-80">
+                            {{ row.note }}
+                            <div class="text-xs text-ink-3">
+                                {{ row.mode_label }}
+                            </div>
+                        </td>
                         <td>{{ row.user ?? '–' }}</td>
                     </tr>
                 </tbody>
@@ -412,8 +510,12 @@ async function submit() {
                 {
                     label: 'Thuộc phiếu',
                     value: picked.receipt_code
-                        ? `${picked.receipt_code}, chưa hoàn tất`
+                        ? `${picked.receipt_code}, ${picked.receipt_completed ? 'đã hoàn tất' : 'chưa hoàn tất'}`
                         : 'Không có phiếu',
+                },
+                {
+                    label: 'Nhà cung cấp',
+                    value: `${picked.supplier_name ?? 'Không có'}, ${picked.payable_paid ? 'đã trả tiền' : 'chưa trả tiền'}`,
                 },
             ]"
         />
@@ -450,7 +552,11 @@ async function submit() {
                 class="flex-[1_1_120px]"
                 label="Số lượng chênh"
                 required
-                :error="action.errors.value.delta"
+                :error="
+                    aboveReceived
+                        ? `Lô chỉ thực nhận ${qty(picked?.net_received_units, picked?.unit_name)}. Phần còn lại chọn Chỉ đổi tồn.`
+                        : action.errors.value.delta
+                "
             >
                 <input
                     v-model.number="form.amount"
@@ -483,6 +589,62 @@ async function submit() {
             </div>
         </div>
 
+        <div v-if="picked && !picked.payable_paid" class="crm-field">
+            <span id="cach-tinh">Cách tính</span>
+            <div
+                role="radiogroup"
+                aria-labelledby="cach-tinh"
+                class="flex flex-col gap-2 font-normal text-ink"
+            >
+                <label
+                    v-for="option in [
+                        {
+                            value: 'supplier' as const,
+                            title: up
+                                ? 'Tăng tiền nhà cung cấp'
+                                : 'Giảm tiền nhà cung cấp',
+                            hint: `Số thực nhận sai: tiền phải trả ${supplier} và lợi nhuận thương lái tính lại theo số mới.`,
+                        },
+                        {
+                            value: 'stock' as const,
+                            title: 'Chỉ đổi tồn',
+                            hint: `Tiền phải trả ${supplier} và lợi nhuận thương lái giữ nguyên.`,
+                        },
+                    ]"
+                    :key="option.value"
+                    class="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5"
+                    :class="
+                        form.mode === option.value
+                            ? 'border-brand bg-brand-soft'
+                            : 'border-line'
+                    "
+                >
+                    <input
+                        v-model="form.mode"
+                        type="radio"
+                        name="cach-tinh"
+                        class="mt-1"
+                        :value="option.value"
+                    />
+                    <span class="flex min-w-0 flex-col">
+                        <span class="font-medium">{{ option.title }}</span>
+                        <span class="text-[12.5px] text-ink-3">
+                            {{ option.hint }}
+                        </span>
+                    </span>
+                </label>
+            </div>
+        </div>
+        <div v-else-if="picked" class="crm-note crm-note-info">
+            <IconInfo />
+            <span>
+                Đã trả tiền {{ supplier }} cho phiếu này nên chỉ đổi tồn. Tiền
+                đã trả và lợi nhuận thương lái giữ nguyên.
+            </span>
+        </div>
+
+        <DetailList v-if="effects.length > 0" :rows="effects" />
+
         <Field label="Ghi chú" required :error="action.errors.value.note">
             <textarea
                 v-model="form.note"
@@ -493,15 +655,6 @@ async function submit() {
                 :aria-invalid="action.errors.value.note ? 'true' : undefined"
             />
         </Field>
-
-        <div class="crm-note crm-note-warn">
-            <IconAlert />
-            <span>
-                Điều chỉnh làm thay đổi số lượng tính lợi nhuận thương lái.
-                Không điều chỉnh được lô của phiếu đã hoàn tất hoặc khoản đã trả
-                nhà cung cấp.
-            </span>
-        </div>
 
         <template #footer>
             <button
@@ -521,6 +674,7 @@ async function submit() {
                     !form.amount ||
                     form.amount <= 0 ||
                     (after ?? 0) < 0 ||
+                    aboveReceived ||
                     form.note.trim().length < 2
                 "
                 @click="submit"

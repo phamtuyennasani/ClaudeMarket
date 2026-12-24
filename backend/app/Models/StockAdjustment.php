@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\QtyCast;
+use App\Enums\AdjustmentMode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -16,6 +17,7 @@ class StockAdjustment extends Model
             'before_qty' => QtyCast::class,
             'delta_qty' => QtyCast::class,
             'after_qty' => QtyCast::class,
+            'mode' => AdjustmentMode::class,
         ];
     }
 

@@ -174,10 +174,29 @@ class SaleService
      * Khách sỉ mà lúc bán bấm nhầm tiền đã trả thì gửi `paid_amount` (và `payment_method`): đơn về đúng
      * số đó, phần thiếu ghi nợ, không tính là trả lại tiền. Xem {@see self::correctPayment()}.
      *
-     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null}  $data
-     * @return array{sale: Sale, cash_refund: int, change: int, debt_offset: int, debt_change: int}
+     * `revision` là bản của đơn người sửa đang thấy: đơn đã được sửa ở nơi khác thì không lưu, để không ghi đè.
+     * Thương lái sửa trên CRM thì tiền vẫn tính vào ca đang mở của vựa, và vựa nhận thông báo kèm `reason`.
+     *
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null, revision?: int|null, reason?: string|null}  $data
+     * @return array{sale: Sale, cash_refund: int, change: int, debt_offset: int, debt_change: int, collected: int, line_changes: list<array{product_name: string, packaging_label: string, unit_name: string, quantity_before: int|float|null, quantity_after: int|float|null, price_before: int|null, price_after: int|null}>, total_before: int}
      */
     public function update(Stall $stall, User $user, int $saleId, array $data): array
+    {
+        $result = $this->saveUpdate($stall, $user, $saleId, $data);
+
+        // Báo sau khi đã lưu xong, và không báo khi chỉ tính thử ({@see self::quoteUpdate()}).
+        if ($user->usesCrm()) {
+            $this->notifyStall($stall, $result, $data['reason'] ?? null);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null, revision?: int|null, reason?: string|null}  $data
+     * @return array{sale: Sale, cash_refund: int, change: int, debt_offset: int, debt_change: int, collected: int, line_changes: list<array{product_name: string, packaging_label: string, unit_name: string, quantity_before: int|float|null, quantity_after: int|float|null, price_before: int|null, price_after: int|null}>, total_before: int}
+     */
+    private function saveUpdate(Stall $stall, User $user, int $saleId, array $data): array
     {
         return DB::transaction(function () use ($stall, $user, $saleId, $data) {
             $shift = $this->shifts->current($stall, lock: true);
@@ -194,6 +213,14 @@ class SaleService
 
             if ($sale->hasReturns()) {
                 throw DomainException::conflict('Đơn đã có trả hàng nên không sửa được.', 'SALE_HAS_RETURNS');
+            }
+
+            if (isset($data['revision']) && (int) $data['revision'] !== $sale->revision) {
+                throw DomainException::conflict(
+                    'Đơn vừa được sửa ở nơi khác. Tải lại đơn rồi sửa trên số mới.',
+                    'SALE_CHANGED',
+                    ['revision' => $sale->revision],
+                );
             }
 
             $customer = $sale->customer_id === null ? null : $this->debts->lockCustomer($stall, $sale->customer_id);
@@ -224,6 +251,7 @@ class SaleService
             $newTotal = 0;
             $kept = 0;
             $removed = 0;
+            $changes = [];
 
             foreach ($existing as $line) {
                 /** @var Lot $lot */
@@ -235,6 +263,7 @@ class SaleService
                     $this->stock->adjust($lot, $line->base_qty, StockMovementType::SaleEdit, $shift, $user, $sale, 'Bỏ dòng khi sửa đơn');
                     $line->delete();
                     $removed++;
+                    $changes[] = self::lineChange($lot, $line->packaging_label, $line->unit_name, $line->quantity, null, $line->unit_price, null);
 
                     continue;
                 }
@@ -243,6 +272,10 @@ class SaleService
                 $base = Qty::toBase($qty, $line->unit_base_qty);
 
                 $this->stock->adjust($lot, $line->base_qty - $base, StockMovementType::SaleEdit, $shift, $user, $sale, 'Sửa đơn');
+
+                if ($qty !== $line->quantity || $price !== $line->unit_price) {
+                    $changes[] = self::lineChange($lot, $line->packaging_label, $line->unit_name, $line->quantity, $qty, $line->unit_price, $price);
+                }
 
                 $line->forceFill([
                     'quantity' => $qty,
@@ -277,6 +310,7 @@ class SaleService
                 ]);
 
                 $this->stock->adjust($lot, -$line['base_qty'], StockMovementType::SaleEdit, $shift, $user, $sale, 'Thêm dòng khi sửa đơn');
+                $changes[] = self::lineChange($lot, $line['packaging_label'], $line['unit_name'], null, $line['quantity'], null, $line['unit_price']);
 
                 $newTotal += $line['amount'];
                 $kept++;
@@ -296,11 +330,18 @@ class SaleService
             $offset = 0;
             $surplus = 0;
             $cashGiven = $sale->cash_given + $extra;
+            $cashRefunded = $sale->cash_refund_amount;
+            $oldMethod = $sale->payment_method;
             $corrected = isset($data['paid_amount']);
 
             if ($corrected) {
                 $paid = (int) $data['paid_amount'];
                 $cashGiven = $this->correctPayment($sale, $newTotal, $paid, PaymentMethod::tryFrom((string) ($data['payment_method'] ?? '')) ?? $sale->payment_method);
+
+                // Ghi lại số đã trả hay hình thức trả là số cuối cùng của đơn: phần đã trả lại trước đó không còn tính riêng.
+                if ($paid !== $sale->paid_amount || $sale->payment_method !== $oldMethod) {
+                    $cashRefunded = 0;
+                }
             } elseif ($customer === null) {
                 // Khách lẻ luôn trả đủ: tăng thì thu thêm, giảm thì trả lại tiền.
                 if ($newTotal > $oldTotal) {
@@ -357,14 +398,24 @@ class SaleService
 
             $newDebt = $newTotal - $paid;
 
+            // Đơn chuyển khoản sửa giảm thì vựa trả lại tiền mặt, ngân hàng vẫn giữ đủ số đã nhận. Sửa tăng lại thì
+            // phần khách đưa thêm bù vào số đã trả lại trước, còn dư mới là tiền mới.
+            if (! $corrected && $sale->payment_method === PaymentMethod::Transfer) {
+                $back = min($cashRefunded, $extra - $change);
+                $cashRefunded += $refund - $back;
+                $cashGiven -= $back;
+            }
+
             $sale->forceFill([
                 'total_amount' => $newTotal,
                 'paid_amount' => $paid,
                 'debt_amount' => $newDebt,
                 'cash_given' => $cashGiven,
                 'change_amount' => $change,
+                'cash_refund_amount' => $cashRefunded,
                 'payment_status' => PaymentStatus::for($newTotal, $paid),
                 'edited_at' => now(),
+                'revision' => $sale->revision + 1,
             ])->save();
 
             if ($customer !== null && $newDebt !== $oldDebt) {
@@ -377,6 +428,7 @@ class SaleService
 
             $after = self::amounts($sale);
             $withMethod = $before['payment_method'] !== $after['payment_method'];
+            $reason = isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : null;
 
             // Mã đơn và số tiền trước, sau ghi thành chữ để Nhật ký của CRM hiện được ngay; số liệu đủ
             // nằm ở properties cho dòng thời gian của đơn (N02).
@@ -386,13 +438,15 @@ class SaleService
                 'after' => $after,
                 'lines_added' => count($added),
                 'lines_removed' => $removed,
+                'line_changes' => $changes,
+                'reason' => $reason,
                 'payment_corrected' => $corrected,
                 'extra_cash' => $extra,
                 'cash_refund' => $refund,
                 'debt_offset' => $offset,
                 'debt_before' => $debtBefore,
                 'debt_after' => $customer?->debt_balance,
-            ], $sale->code, self::amountsText($before, $withMethod), self::amountsText($after, $withMethod));
+            ], $sale->code, self::amountsText($before, $withMethod), self::amountsText($after, $withMethod).($reason === null ? '' : '. Lý do: '.$reason));
 
             return [
                 'sale' => $sale,
@@ -400,18 +454,99 @@ class SaleService
                 'change' => $change,
                 'debt_offset' => $offset,
                 'debt_change' => $customer === null ? 0 : $customer->debt_balance - (int) $debtBefore,
+                'collected' => $extra - $change,
+                'line_changes' => $changes,
+                'total_before' => $oldTotal,
             ];
         });
     }
 
     /**
+     * Một dòng hàng đổi trong lần sửa đơn, ghi vào nhật ký để đối chiếu về sau. Dòng thêm mới không có số trước,
+     * dòng bị bỏ không có số sau.
+     *
+     * @return array{product_name: string, packaging_label: string, unit_name: string, quantity_before: int|float|null, quantity_after: int|float|null, price_before: int|null, price_after: int|null}
+     */
+    private static function lineChange(Lot $lot, string $label, string $unit, ?int $qtyBefore, ?int $qtyAfter, ?int $priceBefore, ?int $priceAfter): array
+    {
+        return [
+            'product_name' => $lot->product->name,
+            'packaging_label' => $label,
+            'unit_name' => $unit,
+            'quantity_before' => Qty::num($qtyBefore),
+            'quantity_after' => Qty::num($qtyAfter),
+            'price_before' => $priceBefore,
+            'price_after' => $priceAfter,
+        ];
+    }
+
+    /**
+     * Báo vựa biết thương lái vừa sửa đơn: món nào đổi, tiền phải thu hay trả lại khách, và lý do.
+     * Tiền tính vào ca đang mở của vựa nên vựa phải biết để thu, trả và nộp cho đúng.
+     *
+     * @param  array{sale: Sale, cash_refund: int, debt_change: int, collected: int, line_changes: list<array{product_name: string, packaging_label: string, unit_name: string, quantity_before: int|float|null, quantity_after: int|float|null, price_before: int|null, price_after: int|null}>, total_before: int}  $result
+     */
+    private function notifyStall(Stall $stall, array $result, ?string $reason): void
+    {
+        $sale = $result['sale'];
+        $qty = fn (int|float $value): string => str_replace('.', ',', (string) $value);
+        $items = array_map(fn (array $c): string => match (true) {
+            $c['quantity_before'] === null => sprintf('thêm %s %s %s', $qty($c['quantity_after'] ?? 0), $c['unit_name'], $c['product_name']),
+            $c['quantity_after'] === null => sprintf('bỏ %s %s %s', $qty($c['quantity_before']), $c['unit_name'], $c['product_name']),
+            $c['quantity_before'] !== $c['quantity_after'] => sprintf('%s từ %s thành %s %s', $c['product_name'], $qty($c['quantity_before']), $qty($c['quantity_after']), $c['unit_name']),
+            default => sprintf('giá %s từ %s thành %s', $c['product_name'], self::money((int) $c['price_before']), self::money((int) $c['price_after'])),
+        }, array_slice($result['line_changes'], 0, 3));
+        $more = count($result['line_changes']) - count($items);
+
+        $parts = array_filter([
+            $items === [] ? null : implode('; ', $items).($more > 0 ? sprintf('; và %d món khác', $more) : ''),
+            $sale->total_amount === $result['total_before'] ? null : sprintf('Tổng %s thành %s', self::money($result['total_before']), self::money($sale->total_amount)),
+            $result['collected'] > 0 ? 'Thu thêm của khách '.self::money($result['collected']).', cộng vào tiền của ca' : null,
+            $result['cash_refund'] > 0 ? 'Trả lại khách '.self::money($result['cash_refund']).' tiền mặt, trừ vào tiền của ca' : null,
+            $result['debt_change'] === 0 ? null : sprintf('Nợ của khách %s %s', $result['debt_change'] > 0 ? 'tăng' : 'giảm', self::money(abs($result['debt_change']))),
+            $reason === null || trim($reason) === '' ? null : 'Lý do: '.rtrim(trim($reason), '.'),
+        ]);
+
+        Notifier::stall($stall->id, 'sale.updated', 'Thương lái sửa đơn '.$sale->code, sprintf(
+            '%s: %s.', $sale->customer->name ?? 'Khách lẻ', implode('. ', $parts),
+        ), ['sale_id' => $sale->id]);
+    }
+
+    private static function money(int $amount): string
+    {
+        return number_format($amount, 0, ',', '.').'đ';
+    }
+
+    /**
+     * Luật kiểm nội dung sửa đơn dùng chung cho app của vựa và CRM: các dòng hàng, tiền khách đưa thêm và bản của đơn
+     * người sửa đang thấy.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function editRules(): array
+    {
+        return [
+            'lines' => ['required', 'array', 'min:1', 'max:100'],
+            'lines.*.id' => ['nullable', 'integer', 'distinct'],
+            'lines.*.lot_id' => ['required_without:lines.*.id', 'nullable', 'integer'],
+            'lines.*.packaging_id' => ['nullable', 'integer'],
+            'lines.*.by_base_unit' => ['nullable', 'boolean'],
+            'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:1', 'max:1000000000'],
+            'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'revision' => ['nullable', 'integer', 'min:0'],
+        ];
+    }
+
+    /**
      * Tính thử một lần sửa đơn: tiền và nợ sẽ ra sao nếu lưu, không ghi gì.
      *
-     * Chạy đúng {@see self::update()} trong một giao dịch rồi hủy giao dịch đó, nên kết quả và các lỗi
+     * Chạy đúng {@see self::saveUpdate()} trong một giao dịch rồi hủy giao dịch đó, nên kết quả và các lỗi
      * (lô không đủ hàng, khách lẻ chưa trả đủ, tiền đưa thêm quá nhiều...) giống hệt lúc lưu thật.
      * Tồn kho, sổ nợ, nhật ký ghi trong lúc tính đều bị hủy theo.
      *
-     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null}  $data
+     * @param  array{lines: array<int, array<string, mixed>>, extra_cash?: int|null, paid_amount?: int|null, payment_method?: string|null, revision?: int|null}  $data
      * @return array{total_before: int, total_amount: int, paid_amount: int, debt_amount: int, payment_status: PaymentStatus, cash_refund: int, change: int, debt_offset: int, debt_change: int, debt_before: int|null, debt_after: int|null}
      */
     public function quoteUpdate(Stall $stall, User $user, int $saleId, array $data): array
@@ -421,7 +556,7 @@ class SaleService
         DB::beginTransaction();
 
         try {
-            $result = $this->update($stall, $user, $saleId, $data);
+            $result = $this->saveUpdate($stall, $user, $saleId, $data);
             $sale = $result['sale'];
             $debtAfter = $sale->customer_id === null
                 ? null

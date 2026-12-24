@@ -2,11 +2,15 @@
 
 namespace Tests\Feature\Crm;
 
+use App\Enums\AdjustmentMode;
+use App\Enums\ReceiptStatus;
 use App\Enums\StockMovementType;
 use App\Models\Receipt;
 use App\Models\StockAdjustment;
 use App\Models\StockMovement;
+use App\Models\SupplierPayment;
 use App\Services\Crm\AdjustmentService;
+use App\Services\Crm\HubProfitService;
 use App\Services\Crm\PayableService;
 use App\Services\Crm\ReceiptAdminService;
 use App\Services\ShiftService;
@@ -87,33 +91,104 @@ class AdjustmentServiceTest extends CrmTestCase
         $this->assertSame(1, StockAdjustment::query()->count());
     }
 
-    public function test_lots_of_a_completed_receipt_are_locked(): void
+    /**
+     * Khoản phải trả Đà Lạt của phiếu và lợi nhuận thương lái trên lô Cà tím.
+     *
+     * @return array{0: int|null, 1: int|null}
+     */
+    private function moneyOf(Receipt $receipt): array
+    {
+        $payable = collect(app(PayableService::class)->forReceipt($receipt))->firstWhere('supplier_name', 'Vườn rau Đà Lạt');
+        $row = collect(app(HubProfitService::class)->report($this->admin)['rows'])->firstWhere('product_name', 'Cà tím');
+
+        return [$payable['amount'], $row['profit']];
+    }
+
+    private function completed(): Receipt
     {
         $receipt = $this->receipt();
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000, 'cost' => 250000], 'Su su' => ['bao' => 80000, 'cost' => 70000]]);
         app(ReceiptAdminService::class)->complete($this->admin, $receipt);
 
-        $this->assertDomainError('LOT_RECEIPT_COMPLETED', fn () => $this->service->create($this->admin, $this->lotOf($receipt, 'Cà tím')->id, -1, 'Muộn rồi'));
-        $this->assertSame(200000, $this->lotOf($receipt, 'Cà tím')->remaining_qty);
+        return $receipt->refresh();
     }
 
-    public function test_lots_of_a_paid_payable_are_locked_until_unmarked(): void
+    private function payDaLat(Receipt $receipt): SupplierPayment
+    {
+        return app(PayableService::class)->markPaid($this->admin, [
+            ['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Đà Lạt']->id],
+        ], '2026-12-08', null)[0];
+    }
+
+    public function test_a_completed_receipt_not_paid_yet_can_change_the_supplier_money_or_only_the_stock(): void
+    {
+        $receipt = $this->completed();
+        $lot = $this->lotOf($receipt, 'Cà tím');
+        $this->assertSame([2500000, 500000], $this->moneyOf($receipt));
+
+        // Chỉ đổi tồn: tiền nhà cung cấp và lợi nhuận thương lái giữ nguyên, phần giảm không bị coi là hao hụt.
+        $only = $this->service->create($this->admin, $lot->id, -1, 'Hư một thùng', AdjustmentMode::StockOnly);
+        $lot->refresh();
+        $this->assertSame(AdjustmentMode::StockOnly, $only->refresh()->mode);
+        $this->assertSame([180000, 0, -20000, 200000, 0], [$lot->remaining_qty, $lot->adjusted_qty, $lot->stock_only_qty, $lot->netReceivedQty(), $lot->shrinkQty(0)]);
+        $this->assertSame([2500000, 500000], $this->moneyOf($receipt));
+
+        // Tính lại tiền nhà cung cấp: 9 thùng × 250.000đ, lãi 9 × 50.000đ.
+        $this->service->create($this->admin, $lot->id, -1, 'Nhận thiếu một thùng', AdjustmentMode::Supplier);
+        $lot->refresh();
+        $this->assertSame([160000, -20000, -20000, 180000, 0], [$lot->remaining_qty, $lot->adjusted_qty, $lot->stock_only_qty, $lot->netReceivedQty(), $lot->shrinkQty(0)]);
+        $this->assertSame([2250000, 450000], $this->moneyOf($receipt));
+        $this->assertSame(ReceiptStatus::Completed, $receipt->refresh()->status);
+    }
+
+    public function test_after_the_supplier_is_paid_only_the_stock_can_change(): void
+    {
+        $receipt = $this->completed();
+        $payment = $this->payDaLat($receipt);
+        $lot = $this->lotOf($receipt, 'Cà tím');
+
+        $this->assertDomainError('LOT_PAYABLE_PAID', fn () => $this->service->create($this->admin, $lot->id, -1, 'Đã trả rồi', AdjustmentMode::Supplier));
+        $this->assertSame(200000, $lot->refresh()->remaining_qty);
+
+        $this->service->create($this->admin, $lot->id, -2, 'Đếm lại kho thiếu', AdjustmentMode::StockOnly);
+        $this->service->create($this->admin, $lot->id, 1, 'Tìm thấy một thùng', AdjustmentMode::StockOnly);
+        $this->assertSame([180000, 0, -20000], [$lot->refresh()->remaining_qty, $lot->adjusted_qty, $lot->stock_only_qty]);
+        $this->assertSame([2500000, 500000], $this->moneyOf($receipt));
+        $this->assertSame(2500000, $payment->refresh()->amount);
+
+        // Lô của nhà cung cấp chưa trả trên cùng phiếu vẫn tính lại tiền được.
+        $this->service->create($this->admin, $this->lotOf($receipt, 'Su su')->id, -1, 'Thiếu một bịch');
+        $this->assertSame(190000, $this->lotOf($receipt, 'Su su')->netReceivedQty());
+
+        // Bỏ đánh dấu thì tính lại tiền được; số phải trả không gồm phần chỉ đổi tồn.
+        app(PayableService::class)->unmark($this->admin, $payment, 'Tính lại số lượng');
+        $this->assertSame([2500000, 500000], $this->moneyOf($receipt));
+        $this->service->create($this->admin, $lot->id, -1, 'Trả lại một thùng');
+        $this->assertSame([2250000, 450000], $this->moneyOf($receipt));
+    }
+
+    public function test_the_received_quantity_never_goes_below_zero(): void
     {
         $receipt = $this->receipt();
-        $this->setPrices($receipt, ['Cà tím' => ['cost' => 250000]]);
-        $payables = app(PayableService::class);
-        [$payment] = $payables->markPaid($this->admin, [
-            ['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Đà Lạt']->id],
-        ], '2026-12-08', null);
+        $lot = $this->lotOf($receipt, 'Cà tím');
 
-        $this->assertDomainError('LOT_PAYABLE_PAID', fn () => $this->service->create($this->admin, $this->lotOf($receipt, 'Cà tím')->id, -1, 'Đã trả rồi'));
-        // Lô của nhà cung cấp chưa trả trên cùng phiếu vẫn điều chỉnh được.
-        $this->service->create($this->admin, $this->lotOf($receipt, 'Su su')->id, -1, 'Thiếu một bịch');
-        $this->assertSame(190000, $this->lotOf($receipt, 'Su su')->remaining_qty);
+        // Thêm 5 thùng chỉ đổi tồn: tồn 15 thùng nhưng chỉ thực nhận 10.
+        $this->service->create($this->admin, $lot->id, 5, 'Vựa đếm dư', AdjustmentMode::StockOnly);
+        $error = $this->assertDomainError('ADJUSTMENT_ABOVE_RECEIVED', fn () => $this->service->create($this->admin, $lot->id, -11, 'Giảm quá số nhận'));
+        $this->assertEquals(200, $error->meta['net_received_qty']);
 
-        $payables->unmark($this->admin, $payment, 'Tính lại số lượng');
-        $this->service->create($this->admin, $this->lotOf($receipt, 'Cà tím')->id, -1, 'Trả lại một thùng');
-        $this->assertSame(180000, $this->lotOf($receipt, 'Cà tím')->remaining_qty);
+        $this->service->create($this->admin, $lot->id, -10, 'Trả hết cho nhà cung cấp');
+        $this->assertSame([100000, 0], [$lot->refresh()->remaining_qty, $lot->netReceivedQty()]);
+    }
+
+    public function test_shrinkage_of_a_shift_is_kept_apart_from_stock_only_adjustments(): void
+    {
+        $lot = $this->lotOf($this->receipt(), 'Cà tím');
+        $this->service->create($this->admin, $lot->id, -2, 'Chỉ sửa tồn', AdjustmentMode::StockOnly);
+
+        // Bán 1 thùng, lúc chốt ca đếm thiếu 1 thùng.
+        $lot->refresh()->forceFill(['remaining_qty' => $lot->remaining_qty - 40000])->save();
+        $this->assertSame(20000, $lot->shrinkQty(20000));
     }
 
     public function test_lots_outside_the_stall_scope_look_missing(): void

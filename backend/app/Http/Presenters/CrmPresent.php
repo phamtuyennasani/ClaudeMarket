@@ -330,6 +330,8 @@ final class CrmPresent
             'supplier_name' => $lot->supplier?->name,
             'receipt_status' => $lot->receipt?->status->value,
             'adjusted_qty' => Qty::num($lot->adjusted_qty),
+            // Tổng các lần điều chỉnh chỉ đổi tồn, không nằm trong số thực nhận.
+            'stock_only_qty' => Qty::num($lot->stock_only_qty),
             'net_received_qty' => Qty::num($lot->netReceivedQty()),
         ];
 
@@ -341,8 +343,7 @@ final class CrmPresent
                 'sold_amount' => $sold['sold_amount'],
                 'avg_sale_price' => $sold['avg_sale_price'],
                 'stall_profit' => $sold['profit'],
-                // Hao hụt đã ghi khi chốt ca: phần chênh giữa thực nhận sau điều chỉnh, đã bán và còn lại.
-                'shrink_qty' => Qty::num(max($lot->netReceivedQty() - $stat['sold_base_qty'] - $lot->remaining_qty, 0)),
+                'shrink_qty' => Qty::num($lot->shrinkQty($stat['sold_base_qty'])),
             ];
         }
 

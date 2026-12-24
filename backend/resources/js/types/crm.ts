@@ -101,6 +101,8 @@ export type LotRow = {
     received_qty: number;
     received_units: number;
     adjusted_qty: number;
+    /** Tổng các lần điều chỉnh chỉ đổi tồn, không nằm trong số thực nhận. */
+    stock_only_qty: number;
     net_received_qty: number;
     remaining_qty: number;
     remaining_units: number;

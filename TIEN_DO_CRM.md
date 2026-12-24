@@ -1226,7 +1226,7 @@ Trước đây vựa nhập số thực nhận lớn hơn phiếu thì phần d�
 - Đưa lên: máy chủ trước, app sau; APK cũ vẫn dùng được. Máy phát triển phải chạy `php artisan migrate`, chưa chạy thì nhận hàng báo lỗi.
 - Kiểm tra (mục 2.74 và 2.75): máy chủ 691 đạt (không tính các bài thông báo đẩy máy này không chạy được), app 970 đạt; đã nhận dư, tạo phiếu cho phần dư và bỏ qua phần dư trên CRM với dữ liệu mẫu.
 
-### 2.76 Admin sửa đơn trên CRM: chưa làm
+### 2.76 Admin sửa đơn trên CRM: đã làm ở mục 2.83
 
 Chủ CRM hỏi hệ lụy ngày 23/12/2026. Đề nghị: chỉ cho sửa khi ca còn mở và đơn chưa có trả hàng (đi qua `SaleService::update`), bắt buộc lý do và báo vựa. Ca đã chốt thì không sửa đơn, dùng Khách trả hàng (mục 2.74) hoặc Điều chỉnh nợ (mục 2.73).
 
@@ -1280,6 +1280,36 @@ Chủ CRM hỏi hệ lụy ngày 23/12/2026. Đề nghị: chỉ cho sửa khi c
 - Bảng kiểm hàng: ghi chú thành một cột cùng hàng với các ô khác, nút Đủ gắn liền ô Thực nhận, ô có ghi đơn vị (thùng, đ/thùng). "Trên phiếu" ghi cả số kg. Dòng thiếu cũng có câu "Thiếu 2 bịch (20 kg) so với phiếu" như điện thoại.
 - Ô ghi chú phiếu nhập rộng bằng bảng.
 - Kiểm tra: app 1046 đạt, có bài đo khoảng cách các ô ở bốn bề rộng 900, 1024, 1180, 1366; đã xem ở 1024, 1180 và 1366, giao diện sáng và tối.
+
+### 2.83 Thương lái sửa đơn và ghi khách trả hàng trên CRM (24/12/2026)
+
+Phạm vi chủ CRM đã chọn: sửa đơn khi ca còn mở, trả hàng cho đơn của mọi ca, tiền vào ca của vựa. Không có lựa chọn "thương lái giữ tiền" như ở Thu nợ (mục 2.73).
+
+- **Sửa đơn:** Đơn bán, mở một đơn, bấm Sửa đơn. Đổi số lượng, đổi giá, bỏ món, thêm món từ lô còn hàng của vựa. Chỉ khi ca còn mở và đơn chưa có trả hàng, như app. Vừa gõ vừa thấy tổng mới, tiền thu thêm hay trả lại, nợ của khách. Khách lẻ mà đơn tăng thì ghi thu đủ phần tăng, khách sỉ thì ghi vào nợ. Sửa số khách đã trả lúc bán vẫn chỉ làm trên app.
+- **Khách trả hàng:** ghi được cả đơn của ca đã chốt. Trước khi lưu ngăn ghi rõ trừ nợ bao nhiêu, trả tiền mặt bao nhiêu và tính vào ca nào đang mở. Số đã chốt của ca cũ giữ nguyên.
+- **Quyền:** chỉ thương lái; nhân viên thương lái vẫn chỉ xem. Vựa đã ngừng thì không ghi được. Lý do bắt buộc.
+- **Báo vựa:** người của vựa nhận thông báo `sale.updated`, `sale.returned` ghi món nào đổi, tiền và lý do; bấm vào mở đơn.
+- **Lịch sử đơn:** ghi từng món đổi số lượng, giá, lý do, ai ghi lần trả và tính vào ca nào. Lần sửa trước bản này chỉ có số dòng thêm, bỏ.
+- **Chống ghi đè:** đơn có `revision`. Đơn vừa được sửa ở nơi khác thì CRM và app báo rồi tải lại đơn mới, không lưu đè. APK cũ không gửi `revision` nên chưa được bảo vệ cho tới khi cập nhật.
+- **Sửa lỗi chia tiền mặt, chuyển khoản:** bớt hàng của đơn chuyển khoản rồi trả lại khách tiền mặt thì nay trừ vào tiền mặt, chuyển khoản giữ đủ số ngân hàng đã nhận (cột `sales.cash_refund_amount`). Tổng thu và tiền phải nộp trước nay vẫn đúng. Đơn chuyển khoản đã sửa giảm trước bản này không được tính lại.
+- Migration `2026_12_31_120000_add_revision_and_cash_refund_to_sales_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Máy phát triển phải chạy `php artisan migrate`, chưa chạy thì tổng quan, ca, báo cáo và sửa đơn báo lỗi. Đưa lên: máy chủ trước, app sau.
+- Kiểm tra: máy chủ 744 đạt, app 1047 đạt; đã sửa đơn, gặp đơn vừa bị sửa ở nơi khác, và ghi trả hàng cho đơn của ca đã chốt trên CRM với dữ liệu mẫu, cỡ máy tính và điện thoại, giao diện sáng và tối.
+
+### 2.84 Điều chỉnh tồn cho phiếu đã hoàn tất, chọn cách tính (24/12/2026)
+
+Trước đây lô của phiếu đã hoàn tất hoặc khoản đã trả nhà cung cấp không điều chỉnh tồn được. Chủ CRM chọn mở ra như sau:
+
+- **Chưa trả nhà cung cấp:** chọn một trong hai cách, phiếu đã hoàn tất hay chưa đều như nhau.
+  - **Giảm (Tăng) tiền nhà cung cấp:** số thực nhận đổi theo, tiền phải trả và lợi nhuận thương lái tính lại. Đây là cách duy nhất trước bản này và vẫn là cách chọn sẵn.
+  - **Chỉ đổi tồn:** tiền phải trả và lợi nhuận thương lái giữ nguyên.
+- **Đã trả nhà cung cấp:** chỉ đổi tồn. Muốn tính lại tiền thì bỏ đánh dấu trả trước.
+- Hộp tạo điều chỉnh và hộp xác nhận báo trước tiền phải trả, lợi nhuận tăng giảm bao nhiêu (người không có quyền giá vốn thì không thấy tiền). Danh sách ghi mỗi lần tính theo cách nào.
+- Lịch sử của phiếu nhập có thêm các lần điều chỉnh tồn, kèm lý do. Bảng hàng trong phiếu ghi "điều chỉnh −1" dưới số thực nhận.
+- Lần chỉ đổi tồn không tính là hao hụt của vựa, không vào báo cáo Hao hụt; chi tiết lô ghi riêng ở ô Còn lại (cột `lots.stock_only_qty`).
+- Không giảm tiền nhà cung cấp quá số thực nhận của lô (`ADJUSTMENT_ABOVE_RECEIVED`).
+- App sạp không đổi, không cần APK mới: lịch sử điều chỉnh ở chi tiết lô hiện cả hai loại.
+- Migration `2026_12_31_130000_add_mode_to_stock_adjustments_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Các lần điều chỉnh cũ đều là tính lại tiền nhà cung cấp.
+- Kiểm tra: máy chủ 748 đạt; đã điều chỉnh cả hai cách trên phiếu hoàn tất với dữ liệu mẫu, xem ở cỡ máy tính và điện thoại, giao diện sáng và tối.
 
 ## 3. Chưa làm
 

@@ -139,7 +139,7 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANG
 |---|---|
 | `GET /sales` | Đơn trong khoảng đang xem (mặc định ca đang mở), mới nhất trước, kèm `shift`, `period`, `filtered`, `summary`. |
 | `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`. |
-| `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`; hoặc `paid_amount?`, `payment_method?` để ghi lại số khách sỉ đã trả. |
+| `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`; hoặc `paid_amount?`, `payment_method?` để ghi lại số khách sỉ đã trả. `revision?` là bản của đơn app đang hiện. |
 | `POST /sales/{id}/quote` | Tính thử một lần sửa đơn, không lưu. Cùng nội dung với `PUT /sales/{id}`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
 | `POST /sales/{id}/returns` | Ghi nhận trả hàng. `lines: [{sale_line_id, quantity}]`, `note?`, `expected_refund?` (tiền mặt sạp đã trả lại khách, xem mục "Bán và thu nợ khi mất mạng"). |
@@ -224,6 +224,14 @@ Ghi lại số khách đã trả khi lúc bán bấm nhầm (thêm ngày 23/12/2
 
 Khách trả nợ sau khi mua thì ghi ở `POST /customers/{id}/collections`, không sửa đơn.
 
+Chống ghi đè (24/12/2026): đơn có `revision`, bắt đầu từ 0, tăng 1 mỗi lần sửa. Gửi lại số đang hiện khi sửa và khi tính thử. Đơn đã được sửa ở nơi khác (máy khác của vựa, hoặc thương lái trên CRM) thì 409 `SALE_CHANGED`, `meta.revision` là bản mới: tải lại đơn rồi sửa trên số mới. Không gửi `revision` (app bản cũ) thì không kiểm.
+
+Thương lái sửa đơn và ghi khách trả hàng trên CRM (24/12/2026), dùng chung phép tính với app:
+
+- Sửa đơn chỉ khi ca của đơn còn mở và đơn chưa có trả hàng; khách trả hàng thì đơn của ca đã chốt cũng ghi được.
+- Tiền thu thêm hay trả lại khách tính vào ca đang mở của vựa, tức là vào tiền vựa phải nộp.
+- Thông báo cho người của vựa: `sale.updated` (sửa đơn), `sale.returned` (khách trả hàng), kèm `sale_id`, nội dung ghi món nào đổi, tiền và lý do. Vựa tự sửa trên app thì không có thông báo.
+
 Tính thử trước khi lưu (`POST /sales/{id}/quote`): gửi đúng nội dung sẽ gửi cho `PUT /sales/{id}`. Máy chủ chạy đúng phép sửa rồi hủy, không ghi đơn, tồn, nợ hay nhật ký, nên số trả về và lỗi báo ra giống hệt lúc lưu thật (hết hàng `LOT_INSUFFICIENT`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `DEBT_WOULD_BE_NEGATIVE`, `SALE_SHIFT_CLOSED`...). Trả 200:
 
 ```json
@@ -244,7 +252,7 @@ Trả hàng nhập lại đúng lô cũ và tính vào ca đang mở, kể cả 
 - Trả hàng không đổi `total_amount`, `paid_amount`, `debt_amount`, `payment_status` của đơn. Tiền hàng trả cộng vào `returned_amount` của đơn và của từng dòng; từng lần trả nằm trong `returns`. Đơn còn phải thu = `total_amount` − `returned_amount`.
 - `note` của lần trả được lưu và trả lại trong `returns[].note`.
 
-Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `PAID_EXCEEDS_TOTAL`, `SALE_HAS_DEBT_PAYMENT`, `SALE_TRANSFER_RECEIVED`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`, `REFUND_AMOUNT_DIFFERS`.
+Mã lỗi: `SHIFT_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (khi xem đơn), `SALE_NOT_FOUND`, `SALE_CHANGED` (409, `meta.revision`), `SALE_SHIFT_CLOSED`, `SALE_HAS_RETURNS`, `SALE_NEEDS_LINE`, `SALE_LINE_NOT_FOUND`, `EXTRA_CASH_TOO_MUCH`, `RETAIL_MUST_PAY_FULL`, `PAID_EXCEEDS_TOTAL`, `SALE_HAS_DEBT_PAYMENT`, `SALE_TRANSFER_RECEIVED`, `DEBT_WOULD_BE_NEGATIVE`, `RETURN_EXCEEDS_SOLD`, `RETURN_EMPTY`, `REFUND_AMOUNT_DIFFERS`.
 
 ## Nhận hàng và giá báo (C01 đến C04)
 
@@ -287,9 +295,10 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 
 Điều chỉnh tồn của đầu mối trên lô:
 
-- Mọi lô có `adjusted_qty`: tổng các lần điều chỉnh theo đơn vị gốc, âm là giảm, 0 là chưa điều chỉnh.
+- Mọi lô có `adjusted_qty`: tổng các lần điều chỉnh số thực nhận theo đơn vị gốc, âm là giảm, 0 là chưa điều chỉnh.
+- Từ 24/12/2026 mỗi lần điều chỉnh có `mode`: `supplier` (sửa số thực nhận, tính lại tiền nhà cung cấp) hoặc `stock` (chỉ đổi tồn). Lần `stock` không nằm trong `adjusted_qty` và số thực nhận; chi tiết lô có tổng riêng ở `stock_only_units`. App chưa dùng hai trường này: lịch sử điều chỉnh vẫn hiện đủ cả hai loại.
 - Chi tiết lô có thêm `net_received_qty` và `net_received_units` (thực nhận sau điều chỉnh), `adjusted_units`, và `adjustments` xếp mới nhất trước. Mỗi lần có `created_at`, `before_qty`, `delta_qty`, `after_qty` (đơn vị gốc), `before_units`, `delta_units`, `after_units` (theo quy cách nhập), `note` và `user` (người điều chỉnh).
-- `shrink_qty` = thực nhận sau điều chỉnh − đã bán − còn lại. Phần đầu mối điều chỉnh không tính là hao hụt.
+- `shrink_qty` = thực nhận sau điều chỉnh + các lần chỉ đổi tồn − đã bán − còn lại. Phần đầu mối điều chỉnh không tính là hao hụt.
 
 ## Khách sỉ và công nợ (E01 đến E05, A04)
 
@@ -485,7 +494,7 @@ Kết quả giữ mọi khóa cũ (`range`, `from`, `to`, `shifts_count`, `summa
 - `orders_count`, `revenue`, `profit`, `profit_margin`, `lots_missing_bao_price` theo lọc. Có lọc sản phẩm thì `orders_count` là số đơn có ít nhất một dòng của sản phẩm được chọn.
 - `paid_at_sale` (tiền khách trả lúc mua), `new_debt`, `debt_collected` (thu nợ trừ đảo thu nợ trong khoảng, kể cả nợ của đơn cũ) chỉ theo lọc khách, không theo lọc sản phẩm.
 - `collected` = `paid_at_sale` + `debt_collected` − tiền trả lại khi khách trả hàng. Có lọc sản phẩm thì `collected` và `collected_ratio` là `null`.
-- `cash_collected`, `transfer_collected` (thêm ngày 15/12/2026): `collected` tách theo hình thức. Chuyển khoản là tiền đơn trả bằng chuyển khoản cộng thu nợ bằng chuyển khoản (đảo thu nợ trừ theo hình thức của lần thu bị đảo); tiền mặt là phần còn lại, đã trừ tiền trả lại khách. Có lọc sản phẩm thì cả hai là `null` như `collected`.
+- `cash_collected`, `transfer_collected` (thêm ngày 15/12/2026): `collected` tách theo hình thức. Chuyển khoản là tiền đơn trả bằng chuyển khoản cộng thu nợ bằng chuyển khoản (đảo thu nợ trừ theo hình thức của lần thu bị đảo); tiền mặt là phần còn lại, đã trừ tiền trả lại khách. Có lọc sản phẩm thì cả hai là `null` như `collected`. Sửa giảm đơn chuyển khoản mà trả lại khách tiền mặt (sửa ngày 24/12/2026): phần trả lại trừ vào `cash_collected`, `transfer_collected` giữ đủ số ngân hàng đã nhận.
 - `revenue_share`: doanh thu sau lọc ÷ doanh thu cả sạp trong khoảng. `null` khi không lọc hoặc doanh thu sạp bằng 0.
 - `spent` (thêm ngày 15/12/2026): tiền sạp đã chi trong khoảng. Ca đã chốt lấy `expenses_total` ghi lúc chốt, ca đang mở lấy tổng khoản chi đã lưu nháp (tạm tính, như doanh thu của ca đang mở); `spent_draft` là phần của ca đang mở. Khoản chi là của cả ca nên không đổi theo lọc sản phẩm hay khách.
 - `sold`: chỉ khi lọc sản phẩm, còn lại `null`. `{units: [{unit: "thùng", qty: 62}], base: [{unit: "kg", qty: 1240}]}`: `units` đổi lượng bán của từng lô ra quy cách của lô rồi cộng theo tên đơn vị, `base` cộng theo đơn vị gốc.

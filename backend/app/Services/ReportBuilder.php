@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Customer;
 use App\Models\Lot;
 use App\Models\Product;
+use App\Models\Sale;
 use App\Support\CustomerFilter;
 use App\Support\Qty;
 use Illuminate\Support\Collection;
@@ -191,7 +192,7 @@ class ReportBuilder
             ->whereIn('shift_id', $shiftIds)
             ->groupBy('customer_id')
             ->selectRaw('customer_id, COUNT(*) as c, SUM(paid_amount) as p, SUM(debt_amount) as d')
-            ->selectRaw("SUM(CASE WHEN payment_method = 'transfer' THEN paid_amount ELSE 0 END) as pt")
+            ->selectRaw('SUM('.Sale::TRANSFER_PAID_SQL.') as pt')
             ->get();
 
         foreach ($rows as $row) {

@@ -3,6 +3,8 @@
 namespace Tests\Feature\Crm;
 
 use App\Models\StockAdjustment;
+use App\Services\Crm\PayableService;
+use App\Services\Crm\ReceiptAdminService;
 use Inertia\Testing\AssertableInertia;
 
 /**
@@ -176,6 +178,61 @@ class StockPagesTest extends CrmWebTestCase
 
         $this->get('/adjustments?direction=up')->assertInertia(fn (AssertableInertia $page) => $page->has('adjustments.data', 0));
         $this->get('/adjustments?stall_id='.$this->stallB->id)->assertInertia(fn (AssertableInertia $page) => $page->has('adjustments.data', 0));
+    }
+
+    public function test_lots_of_a_completed_and_paid_receipt_only_change_the_stock(): void
+    {
+        $receipt = $this->receivedReceipt($this->stall, [['Cà tím', 'Thùng 20 kg', 10, 'Đà Lạt', 340000]]);
+        $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000, 'cost' => 250000]]);
+        app(ReceiptAdminService::class)->complete($this->admin, $receipt);
+        $lot = $this->lotOf($receipt, 'Cà tím');
+        $this->signIn($this->admin);
+        $option = fn (AssertableInertia $page) => collect($page->toArray()['props']['lots'])->firstWhere('id', $lot->id);
+
+        // Chưa trả: hộp có lô này kèm giá để báo trước tiền đổi bao nhiêu, và cho chọn cách tính.
+        $this->get('/adjustments')->assertInertia(fn (AssertableInertia $page) => $page->reloadOnly('lots', function (AssertableInertia $reload) use ($option) {
+            $this->assertEquals(
+                ['receipt_completed' => true, 'payable_paid' => false, 'supplier_name' => 'Vườn rau Đà Lạt', 'net_received_units' => 10, 'cost_price' => 250000, 'bao_price' => 300000],
+                array_intersect_key($option($reload), array_flip(['receipt_completed', 'payable_paid', 'supplier_name', 'net_received_units', 'cost_price', 'bao_price'])),
+            );
+        }));
+        $this->act('post', '/adjustments', ['lot_id' => $lot->id, 'delta' => -1, 'note' => 'Thử', 'mode' => 'khac'])->assertSessionHasErrors('mode');
+
+        app(PayableService::class)->markPaid($this->admin, [['receipt_id' => $receipt->id, 'supplier_id' => $this->suppliers['Đà Lạt']->id]], '2026-12-08', null);
+        $this->get('/adjustments')->assertInertia(fn (AssertableInertia $page) => $page->reloadOnly('lots', fn (AssertableInertia $reload) => $this->assertTrue($option($reload)['payable_paid'])));
+
+        $this->act('post', '/adjustments', ['lot_id' => $lot->id, 'delta' => -2, 'note' => 'Đếm lại thiếu', 'mode' => 'supplier'])
+            ->assertSessionHas('error', 'Khoản nhà cung cấp của lô này đã đánh dấu trả nên chỉ đổi được tồn. Chọn Chỉ đổi tồn, hoặc bỏ đánh dấu trước.');
+        $this->act('post', '/adjustments', ['lot_id' => $lot->id, 'delta' => -2, 'note' => 'Đếm lại thiếu', 'mode' => 'stock'])
+            ->assertSessionHas('success', 'Đã điều chỉnh tồn. Tiền nhà cung cấp và lợi nhuận thương lái giữ nguyên.');
+        $this->assertSame(160000, $lot->refresh()->remaining_qty);
+
+        $this->get('/adjustments')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('adjustments.data.0.mode', 'stock')
+            ->where('adjustments.data.0.mode_label', 'Chỉ đổi tồn'));
+        // Chi tiết lô tách phần chỉ đổi tồn khỏi thực nhận và hao hụt, nút Điều chỉnh vẫn có.
+        $this->get('/stock?lot='.$lot->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('lot.adjusted_qty', 0)
+            ->where('lot.stock_only_qty', -40)
+            ->where('lot.net_received_qty', 200)
+            ->where('lot.shrink_qty', 0)
+            ->where('lot.can.adjust', true));
+        // Lịch sử của phiếu có lần điều chỉnh, tiền đã trả giữ nguyên.
+        $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('history.0.text', 'Điều chỉnh tồn Cà tím, chỉ đổi tồn')
+            ->where('history.0.kind', 'qty')
+            ->where('history.0.before', '10 thùng')
+            ->where('history.0.after', '8 thùng, chỉ đổi tồn. Lý do: Đếm lại thiếu')
+            ->where('payables.0.amount', 2500000)
+            ->where('receipt.hub_profit.profit', 500000));
+    }
+
+    public function test_adjustment_options_hide_prices_without_cost_permission(): void
+    {
+        $this->signIn($this->makeWholesale('warehouse', levels: ['adjustments' => 2]))->get('/adjustments')
+            ->assertInertia(fn (AssertableInertia $page) => $page->reloadOnly('lots', fn (AssertableInertia $reload) => $reload
+                ->missing('lots.0.cost_price')
+                ->missing('lots.0.bao_price')));
     }
 
     public function test_adjustment_rules_come_back_as_messages(): void

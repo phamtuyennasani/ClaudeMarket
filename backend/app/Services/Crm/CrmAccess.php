@@ -28,7 +28,7 @@ final class CrmAccess
         'receipts' => ['group' => 'Nhập hàng và kho', 'label' => 'Phiếu nhập hàng', 'desc' => 'Tạo, sửa, hủy phiếu; nhận hàng thay; về giá cho lái thay; xác nhận thiếu hàng; hoàn tất', 'max' => 2],
         'stock' => ['group' => 'Nhập hàng và kho', 'label' => 'Tồn kho', 'desc' => 'Đổi giá bán mặc định thay vựa', 'max' => 2],
         'adjustments' => ['group' => 'Nhập hàng và kho', 'label' => 'Điều chỉnh tồn', 'desc' => 'Tạo điều chỉnh tồn', 'max' => 2],
-        'sales' => ['group' => 'Hoạt động của vựa', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'CRM chỉ xem, không sửa đơn và tiền của vựa', 'max' => 1],
+        'sales' => ['group' => 'Hoạt động của vựa', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'Xem đơn và các lần trả hàng. Sửa đơn và ghi khách trả hàng chỉ thương lái làm được', 'max' => 1],
         'shifts' => ['group' => 'Hoạt động của vựa', 'label' => 'Ca và chốt ca', 'desc' => 'Chốt ca thay vựa, nhập hao hụt', 'max' => 2],
         'customers' => ['group' => 'Công nợ', 'label' => 'Khách của vựa', 'desc' => 'Tạo và sửa khách sỉ thay vựa. Thu nợ và điều chỉnh sổ nợ chỉ thương lái làm được', 'max' => 2],
         'payables' => ['group' => 'Công nợ', 'label' => 'Nhà cung cấp', 'desc' => 'Đánh dấu và bỏ đánh dấu đã trả', 'max' => 2, 'cost' => true],

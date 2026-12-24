@@ -86,10 +86,19 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
     Route::get('/adjustments', [AdjustmentController::class, 'index'])->middleware('crm.can:adjustments')->name('adjustments.index');
     Route::post('/adjustments', [AdjustmentController::class, 'store'])->middleware('crm.can:adjustments,act')->name('adjustments.store');
 
-    // Hoạt động của vựa. Đơn bán và khách trả hàng chỉ xem.
+    // Hoạt động của vựa. Đơn bán và khách trả hàng: nhân viên thương lái chỉ xem.
     Route::middleware('crm.can:sales')->group(function () {
         Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
         Route::get('/returns', [SaleController::class, 'returns'])->name('returns.index');
+
+        // Sửa đơn (ca còn mở) và ghi khách trả hàng (mọi ca): chỉ thương lái. Hai lệnh quote tính thử, không ghi gì.
+        Route::middleware('crm.can:owner')->group(function () {
+            Route::get('/sales/{sale}/lots', [SaleController::class, 'lots'])->whereNumber('sale')->name('sales.lots');
+            Route::post('/sales/{sale}/quote', [SaleController::class, 'quoteUpdate'])->whereNumber('sale')->name('sales.quote');
+            Route::put('/sales/{sale}', [SaleController::class, 'update'])->whereNumber('sale')->name('sales.update');
+            Route::post('/sales/{sale}/returns/quote', [SaleController::class, 'quoteReturn'])->whereNumber('sale')->name('sales.returns.quote');
+            Route::post('/sales/{sale}/returns', [SaleController::class, 'storeReturn'])->whereNumber('sale')->name('sales.returns.store');
+        });
     });
     Route::middleware('crm.can:shifts')->group(function () {
         Route::get('/shifts', [ShiftController::class, 'index'])->name('shifts.index');

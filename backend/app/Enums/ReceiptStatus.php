@@ -47,7 +47,7 @@ enum ReceiptStatus: string
         return in_array($this, [self::Draft, self::Waiting], true);
     }
 
-    /** Đã nhận hàng và chưa hoàn tất: còn nhập giá và điều chỉnh tồn được. */
+    /** Đã nhận hàng và chưa hoàn tất: còn nhập giá được. */
     public function isPricing(): bool
     {
         return in_array($this, [self::Short, self::Received], true);

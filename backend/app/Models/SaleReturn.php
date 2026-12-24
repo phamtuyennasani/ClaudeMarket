@@ -33,6 +33,16 @@ class SaleReturn extends Model
         return $this->belongsTo(Sale::class);
     }
 
+    /**
+     * Ca ghi nhận lần trả: ca đang mở lúc ghi, có thể khác ca của đơn.
+     *
+     * @return BelongsTo<Shift, $this>
+     */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {

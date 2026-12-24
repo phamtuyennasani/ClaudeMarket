@@ -219,7 +219,7 @@ function submitUnmark() {
         title="Công nợ nhà cung cấp"
         :description="
             tab === 'paid'
-                ? 'Các khoản đã đánh dấu trả. Muốn sửa giá vốn hoặc điều chỉnh tồn của khoản đã trả thì bỏ đánh dấu trước.'
+                ? 'Các khoản đã đánh dấu trả. Muốn sửa giá vốn hoặc tính lại tiền theo số thực nhận thì bỏ đánh dấu trước; chỉ đổi tồn thì không cần.'
                 : 'Mỗi khoản là toàn bộ dòng của một nhà cung cấp trên một phiếu. Nhà cung cấp bớt tiền thì sửa số thực trả lúc đánh dấu.'
         "
     />
@@ -599,8 +599,8 @@ function submitUnmark() {
             <div class="crm-note crm-note-info">
                 <IconInfo />
                 <span>
-                    Khoản này quay về trạng thái chưa trả. Giá vốn và tồn của
-                    các lô liên quan được mở khóa.
+                    Khoản này quay về trạng thái chưa trả. Giá vốn và số thực
+                    nhận của các lô liên quan sửa lại được.
                 </span>
             </div>
         </div>

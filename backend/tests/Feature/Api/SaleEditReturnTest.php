@@ -371,4 +371,58 @@ class SaleEditReturnTest extends MarketTestCase
             'lines' => [['sale_line_id' => $this->sale['lines'][0]['id'], 'quantity' => 0]],
         ])->assertStatus(422)->assertJsonPath('code', 'RETURN_EMPTY');
     }
+
+    public function test_an_app_screen_opened_before_another_edit_cannot_overwrite_it(): void
+    {
+        $this->assertSame(0, $this->sale['revision']);
+        $url = '/api/v1/sales/'.$this->sale['id'];
+
+        // Máy khác (hoặc thương lái trên CRM) sửa trước: Su su còn 3 và thêm một thùng Cà tím.
+        $lines = $this->lines(['Cà tím' => 2, 'Su su' => 3, 'Bắp cải' => 30]);
+        $lines[] = ['lot_id' => $this->lots['Cà tím']->id, 'quantity' => 1, 'unit_price' => 340000];
+        $this->putJson($url, ['lines' => $lines, 'revision' => 0])->assertOk()->assertJsonPath('data.revision', 1);
+
+        // Máy này vẫn giữ bản cũ: không lưu, cả lúc tính thử.
+        $old = ['lines' => $this->lines(['Cà tím' => 2, 'Su su' => 5, 'Bắp cải' => 31]), 'revision' => 0];
+        $this->putJson($url, $old)->assertConflict()->assertJsonPath('code', 'SALE_CHANGED')->assertJsonPath('meta.revision', 1);
+        $this->postJson($url.'/quote', $old)->assertConflict()->assertJsonPath('code', 'SALE_CHANGED');
+        $this->assertSame(4, Sale::query()->findOrFail($this->sale['id'])->lines()->count());
+
+        // Vựa tự sửa trên app thì không tự báo cho mình; app bản cũ không gửi revision vẫn sửa được.
+        $this->assertDatabaseCount('notifications', 0);
+        $this->putJson($url, ['lines' => $this->lines(['Cà tím' => 1])])->assertOk()->assertJsonPath('data.revision', 2);
+    }
+
+    public function test_cash_given_back_on_a_transfer_order_is_not_taken_from_the_transfers(): void
+    {
+        $order = $this->designOrder(1515000);
+        $order['customer_id'] = null;
+        $order['payment_method'] = 'transfer';
+        $order['lines'] = [['lot_id' => $this->lots['Su su']->id, 'quantity' => 5, 'unit_price' => 95000]];
+        $order['cash_given'] = 475000;
+        $sale = $this->postJson('/api/v1/sales', $order)->assertCreated()->json('data');
+        $url = '/api/v1/sales/'.$sale['id'];
+        $money = function (): array {
+            $s = $this->getJson('/api/v1/sales')->assertOk()->json('summary');
+            $r = $this->getJson('/api/v1/reports/summary?range=shift')->assertOk()->json('summary');
+            $this->assertSame([$s['cash_collected'], $s['transfer_collected']], [$r['cash_collected'], $r['transfer_collected']]);
+
+            return [$s['collected'], $s['cash_collected'], $s['transfer_collected']];
+        };
+        // Đơn đầu của ca trả 1.000.000đ tiền mặt.
+        $this->assertSame([1475000, 1000000, 475000], $money());
+
+        // Bớt 2 bịch, trả lại khách 190.000đ tiền mặt: ngân hàng vẫn giữ đủ 475.000đ.
+        $edit = fn (int $qty, int $extra = 0) => $this->putJson($url, ['lines' => [['id' => $sale['lines'][0]['id'], 'quantity' => $qty]], 'extra_cash' => $extra])->assertOk();
+        $edit(3)->assertJsonPath('cash_refund_amount', 190000);
+        $this->assertSame([1285000, 810000, 475000], $money());
+
+        // Lấy lại đúng 2 bịch: khách đưa lại số vừa nhận, tiền về như ban đầu.
+        $edit(5, 190000)->assertJsonPath('data.cash_given', 475000);
+        $this->assertSame([1475000, 1000000, 475000], $money());
+
+        // Lấy thêm nữa thì phần thu thêm theo hình thức của đơn.
+        $edit(6, 95000)->assertJsonPath('data.cash_given', 570000);
+        $this->assertSame([1570000, 1000000, 570000], $money());
+    }
 }

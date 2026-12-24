@@ -583,7 +583,11 @@ const MOVE_LOOK: Record<string, string> = {
                         {{ qty(lot.remaining_units, lot.packaging.unit_name) }}
                     </div>
                     <div class="crm-stat-sub">
-                        {{ qty(lot.remaining_qty, lot.base_unit) }}
+                        {{ qty(lot.remaining_qty, lot.base_unit)
+                        }}<template v-if="lot.stock_only_qty !== 0"
+                            >, chỉ đổi tồn
+                            {{ signed(lot.stock_only_qty, lot.base_unit) }}
+                        </template>
                     </div>
                 </div>
             </div>
