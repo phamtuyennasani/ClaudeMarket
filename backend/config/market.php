@@ -80,6 +80,9 @@ return [
         'customer_image_max_kb' => 5 * 1024,
         // Ảnh chứng từ của phiếu chi tải lên ở CRM, mỗi phiếu một ảnh. Máy chủ thu nhỏ còn cạnh dài 1600 điểm ảnh.
         'expense_image_max_kb' => 5 * 1024,
+        // Ảnh chứng minh thanh toán vựa thêm ở app sau khi bán, thu nợ. Máy chủ thu nhỏ còn cạnh dài 1600 điểm ảnh và
+        // giữ mãi để đối chiếu (thời gian lưu ảnh ở trang Cài đặt chỉ áp dụng cho ảnh, video nhận hàng).
+        'payment_proof_max_kb' => 10 * 1024,
     ],
 
     // Bản APK app vựa để tải từ CRM (App\Support\AppRelease). Bỏ trống thì đọc ở public_html/downloads, nơi

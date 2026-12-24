@@ -27,7 +27,7 @@ class ClearBusinessData extends Command
 {
     /** Bảng xóa hết, bảng con đứng trước bảng cha. */
     public const CLEARED = [
-        'bank_transfers', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
+        'bank_transfers', 'payment_proofs', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
         'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lots',
         'receipt_line_media', 'receipt_expenses', 'supplier_payments', 'receipt_lines', 'receipts',
         'expense_voucher_images', 'expense_vouchers', 'expense_kinds',
@@ -168,6 +168,7 @@ class ClearBusinessData extends Command
     {
         return DB::table('receipt_line_media')->get(['disk', 'path'])
             ->concat(DB::table('expense_voucher_images')->get(['disk', 'path']))
+            ->concat(DB::table('payment_proofs')->get(['disk', 'path']))
             ->concat(DB::table('products')->whereNotNull('image_path')->get(['image_disk as disk', 'image_path as path']))
             ->concat(DB::table('customers')->whereNotNull('image_path')->get(['image_disk as disk', 'image_path as path']))
             ->map(fn (object $m): array => ['disk' => (string) $m->disk, 'path' => (string) $m->path])

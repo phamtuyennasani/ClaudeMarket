@@ -61,4 +61,14 @@ class DebtCollection extends Model
     {
         return $this->hasMany(BankTransfer::class, 'debt_collection_id');
     }
+
+    /**
+     * Ảnh chứng minh thanh toán vựa thêm ở app, cũ trước.
+     *
+     * @return HasMany<PaymentProof, $this>
+     */
+    public function proofs(): HasMany
+    {
+        return $this->hasMany(PaymentProof::class, 'debt_collection_id')->orderBy('id');
+    }
 }

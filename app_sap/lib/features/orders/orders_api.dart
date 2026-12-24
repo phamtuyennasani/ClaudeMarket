@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
 import '../../data/payment_method.dart';
+import '../../data/payment_proofs.dart';
 import '../../data/transfer_qr.dart';
 import '../../data/period.dart';
 import '../../data/shift_name.dart';
@@ -257,6 +258,7 @@ class Sale {
     this.lines = const [],
     this.returns = const [],
     this.transfer,
+    this.proofs = const [],
   });
 
   factory Sale.fromJson(Json j) {
@@ -297,6 +299,7 @@ class Sale {
         final Json t => TransferStatus.fromJson(t),
         null => null,
       },
+      proofs: j.listOf('proofs', PaymentProof.fromJson),
     );
   }
 
@@ -355,6 +358,9 @@ class Sale {
   /// Tiền chuyển khoản về của đơn (`transfer` của `GET /sales/{id}`, máy chủ đối chiếu theo
   /// webhook SePay); `null` khi đơn không trả bằng chuyển khoản.
   final TransferStatus? transfer;
+
+  /// Ảnh chứng minh thanh toán (chi tiết đơn, `proofs`).
+  final List<PaymentProof> proofs;
 
   bool get isRetail => customer == null;
 

@@ -8,6 +8,7 @@ use App\Http\Presenters\Present;
 use App\Models\Sale;
 use App\Services\BankTransferService;
 use App\Services\MetricsService;
+use App\Services\PaymentProofService;
 use App\Services\PeriodService;
 use App\Services\ReturnService;
 use App\Services\SaleService;
@@ -64,7 +65,7 @@ class SaleController extends ApiController
 
         $page = (clone $query)
             ->with(['customer', 'seller', 'shift'])
-            ->withCount('lines')
+            ->withCount(['lines', 'proofs'])
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 
@@ -254,7 +255,7 @@ class SaleController extends ApiController
     {
         $sale = Sale::query()
             ->where('stall_id', $this->stall($request)->id)
-            ->with(['customer', 'seller', 'shift.closer', 'lines.product', 'lines.lot.supplier', 'returns.lines'])
+            ->with(['customer', 'seller', 'shift.closer', 'lines.product', 'lines.lot.supplier', 'returns.lines', ...PaymentProofService::WITH])
             ->find($id);
 
         if ($sale === null) {

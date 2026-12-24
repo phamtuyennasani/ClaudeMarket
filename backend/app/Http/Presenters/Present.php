@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\DebtCollection;
 use App\Models\DebtEntry;
 use App\Models\Lot;
+use App\Models\PaymentProof;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
 use App\Models\ReceiptLineMedia;
@@ -367,6 +368,8 @@ final class Present
             'payment_method_label' => $sale->payment_method->label(),
             'returned_amount' => $sale->returned_amount,
             'has_returns' => $sale->returned_amount > 0,
+            // Số ảnh chứng minh thanh toán; ảnh nằm trong `proofs` của chi tiết đơn.
+            'proofs_count' => $sale->relationLoaded('proofs') ? $sale->proofs->count() : (int) ($sale->proofs_count ?? 0),
         ];
 
         if ($detail) {
@@ -379,6 +382,7 @@ final class Present
             $data['returns'] = $sale->returns->map(fn (SaleReturn $r): array => self::saleReturn($r))->all();
             // Tiền chuyển khoản ngân hàng báo về (đơn trả bằng chuyển khoản), null với đơn tiền mặt.
             $data['transfer'] = BankTransferService::forSale($sale);
+            $data['proofs'] = $sale->proofs->map(fn (PaymentProof $p): array => self::paymentProof($p))->all();
         }
 
         return $data;
@@ -432,6 +436,31 @@ final class Present
             'by_wholesaler' => $collection->isByWholesaler(),
             'can_edit' => ! $collection->isReversed() && ! $collection->isByWholesaler() && $collection->sale_id === null && $collection->shift_id === $openShiftId,
             'can_reverse' => ! $collection->isReversed() && ! $collection->isByWholesaler(),
+            // Ảnh chứng minh thanh toán, chỉ khi đã nạp sẵn `proofs`.
+            'proofs' => $collection->relationLoaded('proofs')
+                ? $collection->proofs->map(fn (PaymentProof $p): array => self::paymentProof($p))->all()
+                : [],
+        ];
+    }
+
+    /**
+     * Ảnh chứng minh thanh toán của đơn hoặc lần thu nợ. Lệnh API của app nhận đường dẫn API (tải kèm token),
+     * trang CRM nhận đường dẫn web. can_delete: vựa còn xóa được ảnh ở app; CRM chỉ xem.
+     *
+     * @return array{id: int, url: string, width: int|null, height: int|null, created_at: string|null, uploaded_by: string|null, can_delete: bool}
+     */
+    public static function paymentProof(PaymentProof $proof): array
+    {
+        $api = request()->routeIs('api.*');
+
+        return [
+            'id' => $proof->id,
+            'url' => route($api ? 'api.v1.payment-proofs.show' : 'crm.payment-proofs.show', ['proof' => $proof->id]),
+            'width' => $proof->width,
+            'height' => $proof->height,
+            'created_at' => MarketTime::iso($proof->created_at),
+            'uploaded_by' => $proof->uploader?->name,
+            'can_delete' => $api && $proof->canDelete(),
         ];
     }
 

@@ -11,6 +11,7 @@ use App\Http\Controllers\Crm\DashboardController;
 use App\Http\Controllers\Crm\ExpenseVoucherController;
 use App\Http\Controllers\Crm\OverviewController;
 use App\Http\Controllers\Crm\PayableController;
+use App\Http\Controllers\Crm\PaymentProofController;
 use App\Http\Controllers\Crm\ReceiptController;
 use App\Http\Controllers\Crm\ReceiptExpenseController;
 use App\Http\Controllers\Crm\ReportAssistantController;
@@ -48,6 +49,9 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
 
     // Ảnh sản phẩm: danh mục dùng chung nên ai vào CRM cũng xem được.
     Route::get('/product-images/{product}', [ProductController::class, 'image'])->name('product-images.show');
+
+    // Ảnh chứng minh thanh toán vựa thêm ở app. Quyền theo chứng từ (đơn bán hoặc lần thu nợ), controller kiểm.
+    Route::get('/payment-proofs/{proof}', [PaymentProofController::class, 'show'])->whereNumber('proof')->name('payment-proofs.show');
 
     // Nhập hàng
     Route::middleware('crm.can:receipts')->group(function () {

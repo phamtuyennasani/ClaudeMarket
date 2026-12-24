@@ -4,6 +4,16 @@ import type { StallRef } from './crm';
 
 export type PaymentMethod = 'cash' | 'transfer';
 
+/** Ảnh chứng minh thanh toán vựa thêm ở app cho một đơn hoặc một lần thu nợ. */
+export type PaymentProof = {
+    id: number;
+    url: string;
+    width: number | null;
+    height: number | null;
+    created_at: string;
+    uploaded_by: string | null;
+};
+
 export type SaleRow = {
     id: number;
     code: string;
@@ -31,6 +41,8 @@ export type SaleRow = {
     payment_method_label: string;
     returned_amount: number;
     has_returns: boolean;
+    /** Số ảnh chứng minh thanh toán vựa đã thêm. */
+    proofs_count: number;
     stall: StallRef | null;
     work_date: string | null;
     /** "Ca ngày 15/12", "Ca sáng 15/12"; chỉ có ở chi tiết đơn. */
@@ -107,6 +119,7 @@ export type SaleEdit = {
 };
 
 export type SaleDetail = SaleRow & {
+    proofs: PaymentProof[];
     customer: {
         id: number;
         name: string;

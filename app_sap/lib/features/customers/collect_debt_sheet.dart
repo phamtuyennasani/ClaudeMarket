@@ -14,6 +14,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/payment_proofs.dart';
 import '../../widgets/transfer_qr.dart';
 import 'customers_api.dart';
 import 'customers_data.dart';
@@ -21,6 +22,7 @@ import 'customers_data.dart';
 /// E03 Thu nợ: ngăn trượt dưới (điện thoại) hoặc hộp giữa 760 có bàn phím số (tablet).
 /// Truyền [edit] để sửa số tiền một lần thu trong ca đang mở (`PUT /collections/{id}`);
 /// kèm [onReverse] thì hộp có thêm nút "Đảo lần thu này" (đóng hộp rồi gọi [onReverse]).
+/// Thu mới đã lên máy chủ thì mở tiếp hộp "Đã ghi lần thu" để thêm ảnh chứng minh thanh toán.
 /// Trả về kết quả đã lưu (khách với nợ mới), hoặc null nếu hủy.
 Future<CollectionResult?> showCollectDebt(
   BuildContext context,
@@ -69,28 +71,73 @@ Future<CollectionResult?> showCollectDebt(
     ),
   );
   if (reverse) onReverse?.call();
-  // Thu mới bằng chuyển khoản: giờ lần thu đã có mã thật, hiện mã QR có mã đó và chờ tiền về.
   final saved = result?.collection;
-  if (edit == null &&
-      saved != null &&
-      saved.method == SalePaymentMethod.transfer &&
-      saved.code != null &&
-      context.mounted &&
-      ProviderScope.containerOf(
-            context,
-            listen: false,
-          ).read(sessionProvider).bank !=
-          null) {
-    await showTransferWait(
-      context,
-      title: 'Đã ghi lần thu',
-      subtitle: '${saved.code}, ${customer.name}',
-      target: TransferTarget.collection(saved.id),
-      code: saved.code!,
-      amount: saved.amount,
-    );
+  if (edit == null && result != null && saved != null && context.mounted) {
+    await _showCollected(context, customer, result, saved);
   }
   return result;
+}
+
+/// Hộp "Đã ghi lần thu" sau khi thu mới: thêm được ảnh chứng minh thanh toán. Thu bằng chuyển
+/// khoản thì giờ lần thu đã có mã thật nên hiện mã QR có mã đó và chờ tiền về.
+Future<void> _showCollected(
+  BuildContext context,
+  WholesaleCustomer customer,
+  CollectionResult result,
+  DebtCollection saved,
+) async {
+  const title = 'Đã ghi lần thu';
+  final target = TransferTarget.collection(saved.id);
+  final code = saved.code;
+  final subtitle = code == null ? customer.name : '$code, ${customer.name}';
+  final proofs = PaymentProofsBlock(target: target, saved: saved.proofs);
+  final hasBank =
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(sessionProvider).bank !=
+      null;
+  if (saved.method == SalePaymentMethod.transfer && code != null && hasBank) {
+    await showTransferWait(
+      context,
+      title: title,
+      subtitle: subtitle,
+      target: target,
+      code: code,
+      amount: saved.amount,
+      extra: proofs,
+    );
+    return;
+  }
+  await showAppModal<void>(
+    context,
+    title: title,
+    subtitle: subtitle,
+    tabletWidth: 520,
+    builder: (context) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SummaryBox(
+          lines: [
+            SummaryLine('Số tiền thu', money(saved.amount), emphasis: true),
+            SummaryLine('Hình thức trả', saved.method.label),
+            SummaryLine('Nợ còn lại', money(result.customer.debt)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        proofs,
+      ],
+    ),
+    footer: (context) => ModalFooter(
+      actions: [
+        AppButton(
+          key: const Key('collected-close'),
+          label: 'Xong',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    ),
+  );
 }
 
 class _CollectBody extends ConsumerStatefulWidget {

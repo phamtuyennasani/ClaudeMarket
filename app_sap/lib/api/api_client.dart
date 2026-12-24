@@ -119,9 +119,10 @@ class ApiClient {
     required int length,
     required String filename,
     String field = 'file',
+    String? idempotencyKey,
   }) async {
     final request = http.MultipartRequest('POST', _uri(path))
-      ..headers.addAll(_headers())
+      ..headers.addAll(_headers(idempotencyKey: idempotencyKey))
       ..files.add(http.MultipartFile(field, data, length, filename: filename));
     return _run(() async {
       final streamed = await _client.send(request).timeout(uploadTimeout);

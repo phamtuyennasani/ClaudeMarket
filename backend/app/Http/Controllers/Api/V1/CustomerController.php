@@ -13,6 +13,7 @@ use App\Services\BankTransferService;
 use App\Services\CustomerImage;
 use App\Services\CustomerService;
 use App\Services\DebtService;
+use App\Services\PaymentProofService;
 use App\Services\ShiftService;
 use App\Support\MarketTime;
 use App\Support\VietText;
@@ -97,7 +98,7 @@ class CustomerController extends ApiController
 
         $page = DebtEntry::query()
             ->where('customer_id', $model->id)
-            ->with(['sale', 'collection.collector', 'user'])
+            ->with(['sale', 'collection.collector', 'collection.proofs.uploader', 'collection.proofs.shift', 'user'])
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
@@ -224,7 +225,7 @@ class CustomerController extends ApiController
         $customer = $this->find($request, $collection->customer_id);
 
         return response()->json([
-            'data' => Present::collection($collection->load('collector'), $shift->id),
+            'data' => Present::collection($collection->load(['collector', ...PaymentProofService::WITH]), $shift->id),
             'customer' => Present::customer($customer),
         ], $status);
     }

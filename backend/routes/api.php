@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OfflineController;
+use App\Http\Controllers\Api\V1\PaymentProofController;
 use App\Http\Controllers\Api\V1\PeriodController;
 use App\Http\Controllers\Api\V1\PushInstallationController;
 use App\Http\Controllers\Api\V1\ReceiptController;
@@ -63,6 +64,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('sales/{sale}/quote', [SaleController::class, 'quoteUpdate'])->whereNumber('sale')->name('sales.update.quote');
         Route::post('sales/{sale}/returns/quote', [SaleController::class, 'quoteReturn'])->whereNumber('sale')->name('sales.returns.quote');
         Route::post('sales/{sale}/returns', [SaleController::class, 'storeReturn'])->whereNumber('sale')->name('sales.returns.store');
+
+        // Ảnh chứng minh thanh toán của đơn và lần thu nợ
+        Route::post('sales/{sale}/proofs', [PaymentProofController::class, 'storeForSale'])->whereNumber('sale')->middleware('throttle:uploads')->name('sales.proofs.store');
+        Route::post('collections/{collection}/proofs', [PaymentProofController::class, 'storeForCollection'])->whereNumber('collection')->middleware('throttle:uploads')->name('collections.proofs.store');
+        Route::get('payment-proofs/{proof}', [PaymentProofController::class, 'show'])->whereNumber('proof')->name('payment-proofs.show');
+        Route::delete('payment-proofs/{proof}', [PaymentProofController::class, 'destroy'])->whereNumber('proof')->name('payment-proofs.destroy');
 
         // Nhận hàng và giá cho lái
         Route::get('receipts', [ReceiptController::class, 'index'])->name('receipts.index');

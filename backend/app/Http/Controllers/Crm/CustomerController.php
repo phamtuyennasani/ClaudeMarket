@@ -184,7 +184,7 @@ class CustomerController extends CrmController
 
         $page = DebtEntry::query()
             ->where('customer_id', $customer->id)
-            ->with(['sale', 'collection.collector', 'user'])
+            ->with(['sale', 'collection.collector', 'collection.proofs.uploader', 'user'])
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->paginate($this->perPage($request))

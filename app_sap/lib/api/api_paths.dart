@@ -124,6 +124,17 @@ abstract final class ApiPaths {
   /// Tiền chuyển khoản về của lần thu nợ (SePay báo qua webhook).
   static String collectionTransfer(int id) => '/collections/$id/transfer';
 
+  // --- Ảnh chứng minh thanh toán -------------------------------------------
+
+  /// `POST` (multipart, ô `image`): thêm một ảnh cho đơn bán.
+  static String saleProofs(int id) => '/sales/$id/proofs';
+
+  /// `POST` (multipart, ô `image`): thêm một ảnh cho lần thu nợ.
+  static String collectionProofs(int id) => '/collections/$id/proofs';
+
+  /// `GET`: tệp ảnh. `DELETE`: xóa ảnh chọn nhầm (ca đã thêm ảnh còn mở).
+  static String paymentProof(int id) => '/payment-proofs/$id';
+
   // --- Ca và chốt ca -------------------------------------------------------
 
   /// `GET`: các ca đã chốt.

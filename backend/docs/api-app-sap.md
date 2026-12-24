@@ -138,7 +138,7 @@ Mã lỗi: `LOT_INSUFFICIENT` (409, `meta.lot_id`, `meta.remaining_qty`), `CHANG
 | Lệnh | Việc |
 |---|---|
 | `GET /sales` | Đơn trong khoảng đang xem (mặc định ca đang mở), mới nhất trước, kèm `shift`, `period`, `filtered`, `summary`. |
-| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`. |
+| `GET /sales/{id}` | Chi tiết, có `can_edit`, `can_return`, `debt_payment_amount`, `shift`, `lines`, `returns`, `proofs` (xem "Ảnh chứng minh thanh toán"). |
 | `PUT /sales/{id}` | Sửa đơn. `lines` gồm dòng đang có `{id, quantity, unit_price?}` và dòng thêm mới (không có `id`), `extra_cash?`; hoặc `paid_amount?`, `payment_method?` để ghi lại số khách sỉ đã trả. `revision?` là bản của đơn app đang hiện. |
 | `POST /sales/{id}/quote` | Tính thử một lần sửa đơn, không lưu. Cùng nội dung với `PUT /sales/{id}`. |
 | `POST /sales/{id}/returns/quote` | Tính thử màn Khách trả hàng. |
@@ -333,6 +333,25 @@ Thương lái ghi vào sổ nợ trên CRM (23/12/2026), app chỉ hiện:
 - Thông báo cho người của vựa: `debt.collected`, `debt.adjusted`, `debt.collection_reversed` (thương lái đảo một lần thu), kèm `customer_id`.
 
 Mỗi lần thu nợ có `code` (16/12/2026), đánh số theo ca như mã đơn: `TN-<mã vựa>-<ngày của ca ddmmyy>-<số thứ tự 3 chữ số>`, ví dụ `TN-A1-111226-001`. Phần tiền dư lúc thanh toán đơn cũng là một lần thu nên cũng có mã. Lần thu ghi trước ngày này được đánh mã theo thứ tự ghi trong từng ca.
+
+### Ảnh chứng minh thanh toán (24/12/2026)
+
+Sau khi bán hoặc thu nợ thành công, vựa thêm ảnh màn hình chuyển khoản, biên nhận... để đối chiếu về sau. Ảnh không đổi tiền, nợ hay ca.
+
+| Lệnh | Việc |
+|---|---|
+| `POST /sales/{id}/proofs` | Thêm một ảnh cho đơn: multipart, ô `image` (JPG, PNG, WebP, tối đa 10 MB). Trả 201, `data` là ảnh. Nên gửi kèm `Idempotency-Key`. |
+| `POST /collections/{id}/proofs` | Như trên cho một lần thu nợ. |
+| `GET /payment-proofs/{id}` | Tệp ảnh, tải kèm token. |
+| `DELETE /payment-proofs/{id}` | Xóa ảnh chọn nhầm. Chỉ khi ca đã thêm ảnh còn mở. |
+
+- Mỗi ảnh: `{id, url, width, height, created_at, uploaded_by, can_delete}`. Chi tiết đơn, lần thu trả về và lần thu trong sổ nợ có `proofs` (cũ trước); danh sách `GET /sales` chỉ có `proofs_count`.
+- Mỗi đơn, mỗi lần thu tối đa 5 ảnh. Máy chủ thu nhỏ còn cạnh dài 1600 điểm ảnh rồi lưu WebP, giữ mãi: thời gian lưu ảnh ở trang Cài đặt của CRM chỉ áp dụng cho ảnh, video nhận hàng.
+- Thêm được cả khi ca của đơn hoặc lần thu đã chốt. Ảnh thuộc ca đang mở lúc thêm; ca đó chốt rồi thì ảnh không xóa được nữa.
+- Không thêm được cho lần thu đã đảo (`COLLECTION_REVERSED`), lần thu của thương lái (`COLLECTION_BY_WHOLESALER`), phần tiền dư của đơn (`COLLECTION_FROM_SALE`, thêm ở đơn đó).
+- Giới hạn tần suất như tải ảnh phiếu nhập.
+
+Mã lỗi: `PROOF_LIMIT` (`meta.max_images`), `PROOF_LOCKED`, `PROOF_NOT_FOUND`.
 
 ### Chuyển khoản bằng mã QR và webhook SePay
 

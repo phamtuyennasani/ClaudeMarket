@@ -74,7 +74,7 @@ class SaleController extends CrmController
         $page = $base
             ->when($status !== null, fn ($b) => $b->where('payment_status', $status))
             ->with(['seller', 'customer', 'stall', 'shift'])
-            ->withCount('lines')
+            ->withCount(['lines', 'proofs'])
             ->orderByDesc('id')
             ->paginate($this->perPage($request))
             ->withQueryString();
@@ -308,7 +308,7 @@ class SaleController extends CrmController
     private function detail(User $user, int $id): array
     {
         $sale = Sale::query()
-            ->with(['seller', 'customer', 'stall', 'shift', 'lines.product', 'lines.lot.supplier', 'returns.lines', 'returns.user', 'returns.shift'])
+            ->with(['seller', 'customer', 'stall', 'shift', 'lines.product', 'lines.lot.supplier', 'returns.lines', 'returns.user', 'returns.shift', 'proofs.uploader'])
             ->findOrFail($id);
         CrmAccess::assertStall($user, $sale->stall_id);
 

@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/paged.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/payment_method.dart';
+import '../../data/payment_proofs.dart';
 import '../../data/session.dart';
 import '../../widgets/display.dart' show InitialsAvatar;
 
@@ -269,6 +270,7 @@ class DebtCollection {
     this.offlineAt,
     this.code,
     this.byWholesaler = false,
+    this.proofs = const [],
   });
 
   factory DebtCollection.fromJson(Json j) => DebtCollection(
@@ -288,6 +290,7 @@ class DebtCollection {
     canEdit: j.flag('can_edit'),
     canReverse: j.flag('can_reverse'),
     byWholesaler: j.flag('by_wholesaler'),
+    proofs: j.listOf('proofs', PaymentProof.fromJson),
   );
 
   final int id;
@@ -323,6 +326,13 @@ class DebtCollection {
 
   /// Thương lái thu trên CRM và giữ tiền: không thuộc ca nào, vựa không sửa, không đảo.
   final bool byWholesaler;
+
+  /// Ảnh chứng minh thanh toán của lần thu.
+  final List<PaymentProof> proofs;
+
+  /// Vựa thêm ảnh được: lần thu của vựa còn hiệu lực, không phải tiền dư của một đơn (ảnh khi
+  /// đó thuộc về đơn).
+  bool get canAddProof => !isReversed && !byWholesaler && saleId == null;
 }
 
 /// Một dòng sổ nợ (`ledger` của `GET /customers/{id}`), mới nhất trước.
@@ -397,6 +407,14 @@ class LedgerEntry {
   /// Dòng thu nợ (không tính dòng đảo) còn đảo được.
   bool get isReversibleCollection =>
       kind == LedgerKind.collection && (collection?.canReverse ?? false);
+
+  /// Lần thu của dòng này nếu bấm vào thì có ảnh thanh toán để xem, hoặc còn thêm được
+  /// ([offline]: mất mạng thì chỉ xem). Tiền dư của đơn thì ảnh nằm ở đơn.
+  DebtCollection? proofCollection({required bool offline}) {
+    final c = collection;
+    if (kind != LedgerKind.collection || c == null || sale != null) return null;
+    return c.proofs.isNotEmpty || (c.canAddProof && !offline) ? c : null;
+  }
 }
 
 /// Số liệu của khách trong ca đang mở (`shift` của `GET /customers/{id}`).

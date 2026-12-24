@@ -627,6 +627,7 @@ class _TransferReceived extends StatelessWidget {
 
 /// Hộp mã QR chờ tiền về của đơn hay lần thu đã lưu (sau khi lưu lần thu, nút "Hiện mã QR"
 /// ở chi tiết đơn). Đóng lúc nào cũng được: tiền về sau thì máy chủ vẫn ghi và báo về app.
+/// [extra] là phần thêm dưới mã QR (khối ảnh chứng minh thanh toán của lần thu vừa ghi).
 /// Trả về trạng thái mới nhất máy chủ báo trong lúc hộp mở (`null` khi chưa hỏi được lần nào).
 Future<TransferStatus?> showTransferWait(
   BuildContext context, {
@@ -635,6 +636,7 @@ Future<TransferStatus?> showTransferWait(
   required TransferTarget target,
   required String code,
   required int amount,
+  Widget? extra,
 }) async {
   TransferStatus? latest;
   await showAppModal<void>(
@@ -642,11 +644,17 @@ Future<TransferStatus?> showTransferWait(
     title: title,
     subtitle: subtitle,
     tabletWidth: 520,
-    builder: (context) => TransferWaitPanel(
-      target: target,
-      code: code,
-      amount: amount,
-      onStatus: (s) => latest = s,
+    builder: (context) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TransferWaitPanel(
+          target: target,
+          code: code,
+          amount: amount,
+          onStatus: (s) => latest = s,
+        ),
+        if (extra != null) ...[const SizedBox(height: 14), extra],
+      ],
     ),
     footer: (context) => _TransferWaitFooter(target: target),
   );

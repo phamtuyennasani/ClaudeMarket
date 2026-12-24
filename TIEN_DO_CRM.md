@@ -1311,6 +1311,25 @@ Trước đây lô của phiếu đã hoàn tất hoặc khoản đã trả nhà
 - Migration `2026_12_31_130000_add_mode_to_stock_adjustments_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. Các lần điều chỉnh cũ đều là tính lại tiền nhà cung cấp.
 - Kiểm tra: máy chủ 748 đạt; đã điều chỉnh cả hai cách trên phiếu hoàn tất với dữ liệu mẫu, xem ở cỡ máy tính và điện thoại, giao diện sáng và tối.
 
+Đã commit `3ac7219` và lên VPS ngày 24/12/2026 (deploy-crm chạy cả hai migration), APK bản dựng số 14.
+
+### 2.85 Ảnh chứng minh thanh toán của đơn và lần thu nợ (24/12/2026)
+
+Vựa thêm ảnh màn hình chuyển khoản, biên nhận... ngay sau khi bán hoặc thu nợ thành công, để đối chiếu về sau.
+
+- **App sạp:**
+  - Hộp "Đã lưu đơn" có khối Ảnh chứng minh thanh toán: chụp hoặc chọn nhiều ảnh có sẵn, tối đa 5 ảnh. Đơn ghi nợ hết (khách không đưa tiền) thì không có khối này.
+  - Thu nợ xong mở hộp "Đã ghi lần thu" (trước đây chỉ chuyển khoản mới có hộp này, tiền mặt chỉ hiện thông báo) có cùng khối ảnh.
+  - Thêm và xem lại sau ở chi tiết đơn, hoặc bấm lần thu trong sổ nợ (dòng có dấu "Thêm ảnh", "2 ảnh"). Ca đã chốt vẫn thêm được.
+  - Đóng hộp lúc đang gửi thì ảnh vẫn gửi tiếp. Gửi lỗi thì giữ ảnh, có nút Gửi lại; mất mạng thì có mạng tự gửi. Ảnh chưa gửi chỉ nằm trong bộ nhớ: tắt hẳn app thì phải chọn lại.
+  - Đơn, lần thu lưu lúc mất mạng chưa có trên máy chủ nên chưa thêm ảnh được; gửi xong thì thêm ở chi tiết đơn, sổ nợ.
+- **CRM chỉ xem:** Đơn bán ghi số ảnh ở cột Khách trả, chi tiết đơn hiện ảnh nhỏ; Sổ nợ có nút "1 ảnh thanh toán" ở lần thu. Hộp xem ảnh ghi giờ và người thêm. Ảnh của đơn theo quyền Đơn bán, ảnh của lần thu theo quyền Khách của vựa.
+- **Xóa ảnh:** chỉ ở app, khi ca đã thêm ảnh còn mở. Chốt ca rồi thì giữ lại. Thêm, xóa đều ghi vào Nhật ký hoạt động.
+- Ảnh thu nhỏ còn cạnh dài 1600 điểm ảnh (WebP), nằm ở ổ riêng tư, giữ mãi, không theo thời gian lưu ảnh ở trang Cài đặt. `market:clear-business-data` xóa cả ảnh này.
+- Migration `2026_12_31_140000_create_payment_proofs_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. API ở `docs/api-app-sap.md`, mục "Ảnh chứng minh thanh toán".
+- Kiểm tra: máy chủ 756 đạt, app 1.063 đạt; đã thu nợ, bán hàng và gửi ảnh thật từ bản web của app vào máy chủ nháp, xem ở điện thoại, tablet và trên CRM, giao diện sáng và tối. Chưa thử máy ảnh trên máy Android thật.
+- Vựa cần cài APK mới (từ bản dựng số 15) mới thêm được ảnh.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

@@ -411,6 +411,10 @@ void main() {
       expect(find.text('Quán cơm Út Mười'), findsWidgets);
       expect(find.text('Đang tải danh sách khách'), findsNothing);
       await _settle(tester);
+      // Hộp "Đã ghi lần thu" mở để thêm ảnh thanh toán; đóng thì báo nợ còn lại.
+      expect(find.text('Đã ghi lần thu'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('collected-close')));
+      await _settle(tester);
 
       expect(FakeApi.bodies['POST /customers/1/collections'], {
         'amount': 1000000,
@@ -1009,6 +1013,10 @@ void main() {
         'payment_method': 'cash',
       });
       expect(key, matches(RegExp(r'^[0-9a-f-]{36}$')));
+      // Hộp "Đã ghi lần thu" mở để thêm ảnh thanh toán; đóng thì báo nợ còn lại.
+      expect(find.text('Đã ghi lần thu'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('collected-close')));
+      await _settle(tester);
       expect(find.text('Đã thu nợ, nợ còn 3.060.000đ'), findsOneWidget);
       expect(_path(router), '/khach/1');
       expect(FakeApi.calls, contains('GET /me'));
@@ -1353,7 +1361,11 @@ void main() {
       await tester.enterText(_amountField, '1000000');
       await tester.tap(find.text('Lưu lần thu'));
       await _settle(tester);
-      expect(find.text('Đã ghi lần thu'), findsNothing);
+      expect(find.byKey(const Key('transfer-qr')), findsNothing);
+      // Hộp "Đã ghi lần thu" mở để thêm ảnh thanh toán; đóng thì báo nợ còn lại.
+      expect(find.text('Đã ghi lần thu'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('collected-close')));
+      await _settle(tester);
       expect(find.textContaining('Đã thu nợ, nợ còn'), findsOneWidget);
       expect(FakeApi.calls.where((c) => c.endsWith('/transfer')), isEmpty);
       await unmountApp(tester);

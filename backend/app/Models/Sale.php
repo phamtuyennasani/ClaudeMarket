@@ -92,6 +92,16 @@ class Sale extends Model
     }
 
     /**
+     * Ảnh chứng minh thanh toán vựa thêm ở app, cũ trước.
+     *
+     * @return HasMany<PaymentProof, $this>
+     */
+    public function proofs(): HasMany
+    {
+        return $this->hasMany(PaymentProof::class)->orderBy('id');
+    }
+
+    /**
      * Lần thu nợ sinh từ đơn: tiền dư lúc thanh toán, hoặc phần cấn nợ cũ khi sửa giảm đơn.
      *
      * @return HasMany<DebtCollection, $this>

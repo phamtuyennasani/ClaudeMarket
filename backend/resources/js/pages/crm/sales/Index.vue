@@ -10,6 +10,7 @@ import FilterField from '@/components/crm/FilterField.vue';
 import OfflineMark from '@/components/crm/OfflineMark.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
+import PaymentProofs from '@/components/crm/PaymentProofs.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
 import Segmented from '@/components/crm/Segmented.vue';
 import StallCode from '@/components/crm/StallCode.vue';
@@ -29,7 +30,13 @@ import {
     qty,
     time,
 } from '@/lib/format';
-import { IconEdit, IconInfo, IconReceipt, IconUndo } from '@/lib/icons';
+import {
+    IconEdit,
+    IconImage,
+    IconInfo,
+    IconReceipt,
+    IconUndo,
+} from '@/lib/icons';
 import { PAYMENT_STATUS } from '@/lib/status';
 import type {
     Paged,
@@ -486,6 +493,14 @@ function openSale(id: number) {
                                 </div>
                             </template>
                             <span v-else class="text-ink-3">–</span>
+                            <div
+                                v-if="row.proofs_count > 0"
+                                class="inline-flex items-center gap-1 text-xs text-brand-strong"
+                                title="Vựa đã thêm ảnh chứng minh thanh toán"
+                            >
+                                <IconImage width="13" height="13" />
+                                {{ row.proofs_count }} ảnh
+                            </div>
                         </td>
                         <td class="r">
                             <template v-if="row.debt_amount > 0">
@@ -662,6 +677,17 @@ function openSale(id: number) {
                     <span class="min-w-0 break-words">{{ sale.note }}</span>
                 </div>
             </div>
+
+            <template v-if="sale.proofs.length > 0">
+                <div class="text-[13px] font-semibold">
+                    Ảnh chứng minh thanh toán
+                </div>
+                <PaymentProofs
+                    :key="sale.id"
+                    :proofs="sale.proofs"
+                    :document="`đơn ${sale.code}`"
+                />
+            </template>
 
             <div class="text-[13px] font-semibold">Lịch sử</div>
             <ol class="flex flex-col text-[13.5px]">

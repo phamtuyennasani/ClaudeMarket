@@ -10,12 +10,13 @@ import EmptyState from '@/components/crm/EmptyState.vue';
 import OfflineMark from '@/components/crm/OfflineMark.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
+import PaymentProofs from '@/components/crm/PaymentProofs.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import { useCrumbs } from '@/composables/useCrumbs';
 import { dayMonth, money, phone, time } from '@/lib/format';
 import { IconEdit, IconSliders, IconUndo, IconWallet } from '@/lib/icons';
-import type { CustomerRow, Paged } from '@/types';
+import type { CustomerRow, Paged, PaymentProof } from '@/types';
 
 // T13 Sổ nợ một khách. Nợ cộng dồn theo khách, không theo từng đơn.
 // Thương lái thu nợ, điều chỉnh nợ và đảo lần thu tại đây; nhân viên thương lái chỉ xem.
@@ -55,6 +56,8 @@ type Entry = {
         /** Giờ máy lúc vựa thu khi mất mạng; null là gửi ngay. */
         offline_at: string | null;
         can_reverse: boolean;
+        /** Ảnh chứng minh thanh toán vựa thêm ở app. */
+        proofs: PaymentProof[];
     } | null;
 };
 
@@ -347,6 +350,19 @@ function detail(entry: Entry): string {
                             >
                                 {{ typedNote(entry) }}
                             </p>
+                            <div
+                                v-if="
+                                    entry.type === 'collection' &&
+                                    entry.collection?.proofs.length
+                                "
+                                class="mt-0.5"
+                            >
+                                <PaymentProofs
+                                    compact
+                                    :proofs="entry.collection.proofs"
+                                    :document="`lần thu ${entry.collection.code ?? ''}`"
+                                />
+                            </div>
                             <div v-if="offline(entry)" class="mt-0.5">
                                 <OfflineMark
                                     :at="offline(entry)!.at"

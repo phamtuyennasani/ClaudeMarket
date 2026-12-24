@@ -13,6 +13,7 @@ import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/display.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/payment_proofs.dart';
 import '../../widgets/transfer_qr.dart';
 import 'orders_api.dart';
 import 'orders_data.dart';
@@ -317,6 +318,15 @@ class OrderDetailBody extends StatelessWidget {
             code: sale.code,
             subtitle: sale.customerLabel,
             canShowQr: at == null,
+          ),
+        ],
+        // Đơn ghi nợ hết thì không có khoản nào để chứng minh.
+        if (sale.proofs.isNotEmpty || (sale.cashGiven > 0 && at == null)) ...[
+          gap,
+          PaymentProofsBlock(
+            target: TransferTarget.sale(sale.id),
+            saved: sale.proofs,
+            canAdd: at == null,
           ),
         ],
         if (sale.returns.isNotEmpty) ...[gap, _ReturnsList(sale: sale)],

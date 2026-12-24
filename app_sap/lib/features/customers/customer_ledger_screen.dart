@@ -10,6 +10,7 @@ import '../../core/paged.dart';
 import '../../core/theme.dart';
 import '../../data/offline/outbox.dart';
 import '../../data/session.dart';
+import '../../data/transfer_qr.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/app_page.dart';
 import '../../widgets/buttons.dart';
@@ -17,6 +18,7 @@ import '../../widgets/display.dart';
 import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
+import '../../widgets/payment_proofs.dart';
 import 'add_customer_sheet.dart';
 import 'collect_debt_sheet.dart';
 import 'customers_api.dart';
@@ -188,10 +190,24 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   }
 
   /// Dòng gắn với đơn (đơn ghi nợ, trả hàng, tiền dư) thì mở chi tiết đơn.
-  void _openOrder(LedgerEntry e) {
-    final sale = e.sale;
-    if (sale == null) return;
-    context.push('/don/${sale.id}');
+  /// Bấm một dòng sổ: đơn thì mở chi tiết đơn, lần thu thì xem và thêm ảnh thanh toán.
+  void _openEntry(LedgerEntry e, {required bool offline}) {
+    if (e.sale case final sale?) {
+      context.push('/don/${sale.id}');
+      return;
+    }
+    final c = e.proofCollection(offline: offline);
+    if (c == null) return;
+    showPaymentProofs(
+      context,
+      target: TransferTarget.collection(c.id),
+      saved: c.proofs,
+      canAdd: c.canAddProof && !offline,
+      subtitle: [
+        ?c.code,
+        '${money(c.amount)} ngày ${dayMonth(c.createdAt)}',
+      ].join(', '),
+    );
   }
 
   @override
@@ -481,7 +497,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                         first: i == 0,
                         today: today,
                         action: _action(data, data.entries[i], tablet: false),
-                        onTap: () => _openOrder(data.entries[i]),
+                        offline: data.offline,
+                        onTap: () =>
+                            _openEntry(data.entries[i], offline: data.offline),
                       ),
                   ],
                 ),
@@ -561,20 +579,32 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             AppTable(
               columns: _columns,
               rowHeight: 51,
-              onRowTap: (i) => _openOrder(data.entries[i]),
+              onRowTap: (i) =>
+                  _openEntry(data.entries[i], offline: data.offline),
               rows: [
                 for (final e in data.entries)
                   [
                     Text(dayTimeLabel(e.at, today), maxLines: 1, style: cell),
                     LedgerTag(e),
-                    Tooltip(
-                      message: ledgerDocument(e),
-                      child: Text(
-                        ledgerDocument(e),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: cell,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Tooltip(
+                            message: ledgerDocument(e),
+                            child: Text(
+                              ledgerDocument(e),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: cell,
+                            ),
+                          ),
+                        ),
+                        if (e.proofCollection(offline: data.offline)
+                            case final c?) ...[
+                          const SizedBox(width: 10),
+                          _mark(c, offline: data.offline),
+                        ],
+                      ],
                     ),
                     Text(
                       signedMoney(e.amount),
@@ -602,12 +632,19 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   }
 }
 
+ProofMark _mark(DebtCollection c, {required bool offline}) => ProofMark(
+  target: TransferTarget.collection(c.id),
+  saved: c.proofs,
+  canAdd: c.canAddProof && !offline,
+);
+
 /// Một dòng sổ nợ trên điện thoại: nhãn loại và số phát sinh, chứng từ, giờ và nợ sau.
 class _PhoneEntry extends StatelessWidget {
   const _PhoneEntry({
     required this.entry,
     required this.first,
     required this.today,
+    required this.offline,
     this.action,
     this.onTap,
   });
@@ -616,17 +653,21 @@ class _PhoneEntry extends StatelessWidget {
 
   /// Giờ máy chủ (`Session.serverTime`), để biết dòng nào là "Hôm nay".
   final DateTime? today;
+
+  /// Mất mạng: sổ là bản giữ trên máy, chưa thêm ảnh được.
+  final bool offline;
   final Widget? action;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final e = entry;
+    final proofs = e.proofCollection(offline: offline);
     final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 18);
     return Material(
       color: AppColors.surface,
       child: InkWell(
-        onTap: e.sale != null ? onTap : null,
+        onTap: e.sale != null || proofs != null ? onTap : null,
         child: Container(
           decoration: BoxDecoration(
             border: first
@@ -665,6 +706,10 @@ class _PhoneEntry extends StatelessWidget {
                           '${dayTimeLabel(e.at, today)}, nợ sau ${money(e.balanceAfter)}',
                           style: sub,
                         ),
+                        if (proofs != null) ...[
+                          const SizedBox(height: 5),
+                          _mark(proofs, offline: offline),
+                        ],
                       ],
                     ),
                   ),
