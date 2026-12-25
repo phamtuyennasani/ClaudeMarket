@@ -571,6 +571,22 @@
         @apply flex min-w-0 flex-col gap-1 text-[13px] font-medium text-ink-2;
     }
 
+    /*
+     * Các ô nhập đứng cạnh nhau: nhãn, ô nhập và câu báo lỗi nằm trên ba hàng chung, nên nhãn nào dài phải xuống
+     * dòng hay ô nào có lỗi thì các ô nhập vẫn thẳng hàng. Mỗi .crm-field con chỉ được có một phần tử ô nhập.
+     */
+    .crm-field-row {
+        @apply grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-3 gap-y-1;
+    }
+
+    .crm-field-row > .crm-field {
+        @apply row-span-3 grid grid-rows-subgrid;
+    }
+
+    .crm-field-row > .crm-field > :first-child {
+        @apply self-end;
+    }
+
     .crm-label {
         @apply mb-1 block text-[13px] font-medium text-ink-2;
     }

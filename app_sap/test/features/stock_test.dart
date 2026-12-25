@@ -290,12 +290,28 @@ void main() {
   );
 
   /// Ô nhập đứng ngay dưới nhãn [label] trong hộp Phân lại hàng.
-  Finder fieldUnder(String label) => find.descendant(
-    of: find
-        .ancestor(of: find.text(label), matching: find.byType(Column))
-        .first,
-    matching: find.byType(TextField),
-  );
+  /// Ô nhập nằm ngay dưới nhãn, kể cả khi nhãn và ô nhập ở hai hàng riêng.
+  Finder fieldUnder(String label) {
+    Offset topLeft(Element e) =>
+        (e.renderObject! as RenderBox).localToGlobal(Offset.zero);
+    final at = topLeft(find.text(label).evaluate().single);
+    final columns = find.ancestor(
+      of: find.text(label),
+      matching: find.byType(Column),
+    );
+    for (var i = 0; i < columns.evaluate().length; i++) {
+      final below =
+          find
+              .descendant(of: columns.at(i), matching: find.byType(TextField))
+              .evaluate()
+              .where((e) => topLeft(e).dy > at.dy)
+              .where((e) => (topLeft(e).dx - at.dx).abs() < 30)
+              .toList()
+            ..sort((x, y) => topLeft(x).dy.compareTo(topLeft(y).dy));
+      if (below.isNotEmpty) return find.byWidget(below.first.widget);
+    }
+    throw StateError('Không thấy ô nhập dưới nhãn "$label"');
+  }
 
   Future<void> openRepack(WidgetTester tester) async {
     await tester.ensureVisible(find.text('Phân lại hàng'));
@@ -430,6 +446,27 @@ void main() {
     await tester.pump();
     expect(find.text('Bán theo thùng là chính'), findsOneWidget);
     expect(find.text('Bán theo bịch là chính'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('D03: tên quy cách trống hay dài thì hai ô nhập vẫn thẳng hàng', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());
+    setScreenSize(tester, const Size(360, 640));
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+    await openRepack(tester);
+
+    for (final name in ['bịch', '', 'thùng xốp loại lớn']) {
+      await tester.enterText(fieldUnder('Tên quy cách'), name);
+      await tester.pump();
+      final size = 'Một ${name.isEmpty ? 'quy cách' : name} mấy kg';
+      expect(
+        tester.getTopLeft(fieldUnder(size)).dy,
+        tester.getTopLeft(fieldUnder('Tên quy cách')).dy,
+        reason: 'tên quy cách "$name"',
+      );
+    }
     await unmountApp(tester);
   });
 

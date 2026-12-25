@@ -221,11 +221,10 @@ function submit() {
             Đóng phần còn lại sang quy cách khác
         </label>
         <template v-if="repack">
-            <div class="flex flex-wrap gap-3">
+            <div class="crm-field-row">
                 <Field
                     label="Tên quy cách"
                     required
-                    class="flex-[1_1_120px]"
                     :error="action.errors.value['packaging.unit_name']"
                 >
                     <input
@@ -236,9 +235,10 @@ function submit() {
                     />
                 </Field>
                 <Field
-                    :label="`Một ${unit || 'quy cách'} bao nhiêu ${base}`"
+                    :label="
+                        unit ? `Một ${unit} bao nhiêu ${base}` : `Số ${base}`
+                    "
                     required
-                    class="flex-[1_1_150px]"
                     :error="sizeError"
                 >
                     <input
@@ -252,9 +252,8 @@ function submit() {
                     />
                 </Field>
                 <Field
-                    :label="`Giá bán một ${unit || 'quy cách'}`"
+                    :label="unit ? `Giá bán một ${unit}` : 'Giá bán'"
                     required
-                    class="flex-[1_1_150px]"
                     :error="action.errors.value['packaging.sale_price']"
                 >
                     <MoneyInput v-model="price" />

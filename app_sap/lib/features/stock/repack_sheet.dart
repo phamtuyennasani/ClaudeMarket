@@ -249,8 +249,9 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
     }
   }
 
+  /// [label] null khi nhãn đã nằm ở hàng riêng phía trên.
   Widget _field(
-    String label,
+    String? label,
     TextEditingController controller, {
     required VoidCallback clear,
     String? error,
@@ -261,7 +262,7 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
   }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      FieldLabel(label),
+      if (label != null) FieldLabel(label),
       AppTextField(
         controller: controller,
         hint: hint,
@@ -329,12 +330,21 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
         ),
         if (_repack) ...[
           gap,
+          // Nhãn nằm hàng riêng: tên quy cách dài làm nhãn xuống dòng thì hai ô nhập vẫn thẳng hàng.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              const Expanded(child: FieldLabel('Tên quy cách')),
+              const SizedBox(width: 12),
+              Expanded(child: FieldLabel('Một $unit mấy $_base')),
+            ],
+          ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _field(
-                  'Tên quy cách',
+                  null,
                   _unit,
                   hint: 'bịch',
                   error: _unitError,
@@ -345,7 +355,7 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
               const SizedBox(width: 12),
               Expanded(
                 child: _field(
-                  'Một $unit mấy $_base',
+                  null,
                   _size,
                   decimal: true,
                   error: _sizeError,
