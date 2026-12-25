@@ -25,7 +25,8 @@ use Illuminate\Support\Str;
 
 /**
  * Ca làm việc của vựa. Mỗi vựa luôn có đúng một ca đang mở:
- * chốt ca nào thì ca kế tiếp tự mở ngay.
+ * chốt ca nào thì ca kế tiếp tự mở ngay. Ca mang ngày lúc mở cho tới khi chốt,
+ * dù giao dịch đầu tiên tới hôm sau mới có.
  */
 class ShiftService
 {
@@ -49,35 +50,7 @@ class ShiftService
             $query->lockForUpdate();
         }
 
-        $shift = $query->first() ?? $this->open($stall);
-
-        return $lock ? $this->redateIfEmpty($shift) : $shift;
-    }
-
-    /**
-     * Vựa nghỉ bán rồi bán lại: ca rỗng còn mang ngày cũ thì lấy ngày và loại ca của giao dịch đầu tiên,
-     * tính theo giờ chuyển ngày (giao dịch trước giờ đó thuộc ngày hôm trước). Vựa 2 ca nghỉ buổi tối
-     * cũng vậy: ca tối rỗng thành ca sáng hôm sau.
-     */
-    private function redateIfEmpty(Shift $shift): Shift
-    {
-        [$day, $slot] = $this->slotAt($shift->stall, MarketTime::now());
-
-        if (! self::isAfter($day, $slot, $shift) || $this->hasTransactions($shift)) {
-            return $shift;
-        }
-
-        $taken = Shift::query()
-            ->where('stall_id', $shift->stall_id)
-            ->whereDate('work_date', $day->toDateString())
-            ->where('slot', $slot)
-            ->exists();
-
-        if (! $taken) {
-            $shift->forceFill(['work_date' => $day->toDateString(), 'slot' => $slot])->save();
-        }
-
-        return $shift;
+        return $query->first() ?? $this->open($stall);
     }
 
     /**
@@ -109,14 +82,8 @@ class ShiftService
         return [$day->toDateString(), $slot->order()] > [$shift->day()->toDateString(), $shift->slot->order()];
     }
 
-    /** Ca đã có giao dịch: nhận hàng, đơn bán, thu nợ hoặc khách trả hàng. */
-    public function hasTransactions(Shift $shift): bool
-    {
-        return self::withTransactionsQuery()->whereKey($shift->id)->exists();
-    }
-
     /**
-     * Cùng tiêu chí với hasTransactions, lọc nhiều ca trong một truy vấn.
+     * Các ca đã có giao dịch: nhận hàng, đơn bán, thu nợ hoặc khách trả hàng.
      *
      * @return Builder<Shift>
      */

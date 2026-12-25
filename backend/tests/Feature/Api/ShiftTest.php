@@ -181,48 +181,57 @@ class ShiftTest extends MarketTestCase
             ->assertJsonPath('code', 'SHIFT_NOT_DUE');
     }
 
-    public function test_an_empty_shift_moves_to_the_new_business_day_at_the_rollover_hour(): void
+    public function test_an_empty_shift_keeps_the_day_it_was_opened_until_it_is_closed(): void
     {
-        // Sạp A1 có giao dịch ngay từ đầu nên dùng hai vựa mới chưa bán gì, ca mở từ 08/12 rồi nghỉ bán.
+        // Sạp A1 có giao dịch ngay từ đầu nên dùng hai vựa mới chưa bán gì, ca mở lúc 10:48 ngày 08/12.
         $cases = [
-            // Bán lúc 05:59 ngày 10/12: chưa tới giờ chuyển ngày nên thuộc ngày bán 09/12.
-            ['A3', '0935555450', '2026-12-10 05:59:00', '2026-12-09'],
-            // Bán đúng 06:00 thì đã là ngày bán 10/12.
-            ['A4', '0935555451', '2026-12-10 06:00:00', '2026-12-10'],
+            // Bán đêm: sáng hôm sau mới nhận hàng, nhập đơn, rồi chốt ngay sáng đó.
+            ['A3', '0935555450', '2026-12-09 09:17:00', '2026-12-09 10:47:00', '2026-12-09'],
+            // Nghỉ mấy ngày mới bán lại: vẫn là ca 08/12, chốt xong ca kế lấy ngày lúc mở.
+            ['A4', '0935555451', '2026-12-11 09:17:00', '2026-12-11 10:47:00', '2026-12-11'],
         ];
 
-        foreach ($cases as [$code, $phone, $firstSaleAt, $workDate]) {
-            Date::setTestNow(CarbonImmutable::parse('2026-12-08 13:42:00', 'Asia/Ho_Chi_Minh'));
+        foreach ($cases as [$code, $phone, $firstSaleAt, $closedAt, $nextDate]) {
+            Date::setTestNow(CarbonImmutable::parse('2026-12-08 10:48:00', 'Asia/Ho_Chi_Minh'));
 
             $stall = Stall::create(['code' => $code, 'name' => 'Vựa '.$code]);
             Sanctum::actingAs($this->makeStaff($stall, $phone, 'Nhân viên '.$code), ['stall-app']);
             $lot = $this->makeLot($stall, 'Su su', 'Bịch 10 kg', 10, 95000, '2026-12-08 05:00');
-            $sale = [
-                'customer_id' => null,
-                'cash_given' => 95000,
-                'lines' => [['lot_id' => $lot->id, 'quantity' => 1, 'unit_price' => 95000]],
-            ];
 
             $id = $this->getJson('/api/v1/shifts/current')->assertOk()
                 ->assertJsonPath('data.work_date', '2026-12-08')
                 ->json('data.id');
 
-            // Ca rỗng lấy ngày của giao dịch đầu tiên, vẫn là ca đó chứ không mở ca khác.
             Date::setTestNow(CarbonImmutable::parse($firstSaleAt, 'Asia/Ho_Chi_Minh'));
-            $this->postJson('/api/v1/sales', $sale)->assertCreated();
+            $this->postJson('/api/v1/sales', [
+                'customer_id' => null,
+                'cash_given' => 95000,
+                'lines' => [['lot_id' => $lot->id, 'quantity' => 1, 'unit_price' => 95000]],
+            ])->assertCreated()->assertJsonPath('data.code', 'DB-'.$code.'-081226-001');
             $this->getJson('/api/v1/shifts/current')->assertOk()
                 ->assertJsonPath('data.id', $id)
-                ->assertJsonPath('data.work_date', $workDate);
+                ->assertJsonPath('data.work_date', '2026-12-08')
+                ->assertJsonPath('data.orders_count', 1);
 
-            // Đã có giao dịch thì ca giữ nguyên ngày cho tới khi vựa chốt, bán tiếp hôm sau cũng vậy.
-            Date::setTestNow(CarbonImmutable::parse('2026-12-11 06:30:00', 'Asia/Ho_Chi_Minh'));
-            $this->postJson('/api/v1/sales', $sale)->assertCreated();
-            $this->getJson('/api/v1/shifts/current')->assertOk()
-                ->assertJsonPath('data.id', $id)
-                ->assertJsonPath('data.work_date', $workDate)
-                ->assertJsonPath('data.orders_count', 2);
-
-            $this->assertSame(1, Shift::query()->where('stall_id', $stall->id)->count(), $code);
+            Date::setTestNow(CarbonImmutable::parse($closedAt, 'Asia/Ho_Chi_Minh'));
+            $this->closeShiftCleanly();
+            $this->assertSame('2026-12-08', Shift::query()->findOrFail($id)->work_date->toDateString(), $code);
+            $this->getJson('/api/v1/shifts/current')->assertOk()->assertJsonPath('data.work_date', $nextDate);
+            $this->assertSame(2, Shift::query()->where('stall_id', $stall->id)->count(), $code);
         }
+    }
+
+    public function test_an_empty_shift_can_be_closed_the_next_day_without_changing_its_date(): void
+    {
+        Date::setTestNow(CarbonImmutable::parse('2026-12-08 10:48:00', 'Asia/Ho_Chi_Minh'));
+        $stall = Stall::create(['code' => 'A3', 'name' => 'Vựa A3']);
+        Sanctum::actingAs($this->makeStaff($stall, '0935555450', 'Nhân viên A3'), ['stall-app']);
+        $id = $this->getJson('/api/v1/shifts/current')->assertOk()->json('data.id');
+
+        Date::setTestNow(CarbonImmutable::parse('2026-12-09 07:00:00', 'Asia/Ho_Chi_Minh'));
+        $this->postJson('/api/v1/shifts/current/close', ['lines' => []])->assertOk()
+            ->assertJsonPath('closed.id', $id)
+            ->assertJsonPath('closed.label', 'Ca ngày 08/12')
+            ->assertJsonPath('current.label', 'Ca ngày 09/12');
     }
 }

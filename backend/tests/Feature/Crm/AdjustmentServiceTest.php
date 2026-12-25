@@ -214,6 +214,6 @@ class AdjustmentServiceTest extends CrmTestCase
         $this->service->create($this->admin, $lot->id, -1, 'Sửa số đầu kỳ');
 
         $this->assertSame(50000, $lot->refresh()->remaining_qty);
-        $this->assertFalse($shifts->hasTransactions($shifts->current($this->stallB)));
+        $this->assertFalse(ShiftService::withTransactionsQuery()->whereKey($shifts->current($this->stallB)->id)->exists());
     }
 }

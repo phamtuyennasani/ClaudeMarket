@@ -11,7 +11,7 @@ final class MarketSettings
 {
     /** @var array<string, string> */
     public const DEFAULTS = [
-        // Giao dịch trước giờ này tính cho ngày hôm trước khi đặt ngày cho ca rỗng.
+        // Vựa 2 ca: ca sáng bắt đầu, ca tối kết thúc ở giờ này. Vựa 1 ca lấy ngày lịch lúc mở ca, không theo giờ này.
         'rollover_time' => '06:00',
         'close_remind_time' => '07:00',
         'close_alert_time' => '09:00',

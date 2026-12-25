@@ -60,13 +60,13 @@ Mô hình mới: `Supplier`, `StockAdjustment`, `SupplierPayment`, `Announcement
 | Sạp chốt ca nhiều lần một ngày | Ca mang ngày hôm nay thì hôm sau mới chốt (`SHIFT_NOT_DUE`) | Có |
 | Hao hụt không bắt ghi chú | Lô có hao hụt phải có ghi chú (`SHRINK_NOTE_REQUIRED`) | Có |
 | Giá báo khóa cứng | Sạp sửa được tới khi dòng có giá vốn; chưa có giá báo thì vẫn nhập lần đầu | Có |
-| Ca rỗng không đổi ngày | Ca rỗng lấy ngày của giao dịch đầu tiên, theo giờ chuyển ngày 06:00 | Có |
+| Ca tự nhảy ngày khi có đơn | Từ 25/12/2026: ca mở ngày nào mang ngày đó tới khi chốt, chốt xong mới sinh ca kế tiếp | Có |
 | Sạp thấy phiếu đã hủy | Sạp không thấy phiếu nháp và phiếu hủy; mở phiếu hủy trả `RECEIPT_CANCELLED` | Có |
 | Không kiểm phiếu đã đổi lúc sạp nhận | App gửi `revision`, lệch thì trả `RECEIPT_CHANGED` | Có |
 | Chưa tự xóa ảnh, video sau 2 tháng | Lệnh `market:prune-receipt-media` chạy 02:00 mỗi ngày, xóa cả tệp lẫn dòng dữ liệu | Có |
 | `MarketDemoSeeder` tạo nợ đầu kỳ | Viết lại, mọi số bắt đầu từ 0 (mục 2.5) | Có |
 
-Lưu ý về ca rỗng: ca chỉ đổi ngày ở giao dịch đầu tiên (bán, nhận hàng, thu nợ, trả hàng). Chỉ mở màn hình ca thì ca vẫn hiện ngày cũ. Bán lúc 05:59 thuộc ngày bán hôm trước, từ 06:00 thuộc ngày hôm đó.
+Lưu ý về ca rỗng (đổi ngày 25/12/2026 theo yêu cầu người dùng): ca không còn lấy ngày của giao dịch đầu tiên. Vựa bán đêm, sáng hôm sau mới nhận hàng và nhập đơn, nên quy tắc cũ làm ca 24/12 của G21 nhảy sang 25/12 và không chốt được. Vựa nghỉ nhiều ngày thì ca vẫn mang ngày cũ, chốt ca đó trước khi bán lại. Giờ chuyển ngày chỉ còn dùng cho vựa 2 ca.
 
 Hai điểm còn lệch ghi ở đây trước kia (sửa đơn chưa thêm được dòng mới, giảm đơn chưa cấn vào tổng nợ của khách) đã sửa ở mục 2.10.
 
@@ -962,7 +962,7 @@ Theo `ClaudeMarket-thiet-ke-081226/KE_HOACH_2_CA_MOI_NGAY.md`. Mọi vựa vẫn
 |---|---|
 | Migration `2026_12_19_090000_add_slots_to_shifts_table` | `shifts.slot` (`full`, `morning`, `night`), khóa duy nhất theo vựa, ngày, loại ca. `stalls.shift_mode` (`one`, `two`) và `shift_mode_from`. **Đã chạy trên MySQL `claude_market` của máy phát triển.** Không lùi được khi đã có ngày hai ca |
 | `ShiftSlot`, `ShiftMode`, `Shift` | Tên ca, giờ bắt đầu, kết thúc, giờ được chốt (`label`, `dueAt`, `isDue`) nằm một chỗ. Nơi khác không tự so ngày với hôm nay |
-| `ShiftService` | Mở ca kế theo giờ lúc mở; ca rỗng đổi cả ngày lẫn loại ca; chốt được từ `dueAt`; `changeMode` đổi số ca mỗi ngày, có hiệu lực từ ngày bán sau ca đang mở, đổi lại trước ngày đó là hủy |
+| `ShiftService` | Mở ca kế theo giờ lúc mở; ca giữ nguyên ngày và loại ca tới khi chốt; chốt được từ `dueAt`; `changeMode` đổi số ca mỗi ngày, có hiệu lực từ ngày bán sau ca đang mở, đổi lại trước ngày đó là hủy |
 | Mã đơn, mã thu nợ | Ca tối đếm tiếp số của ca sáng cùng ngày (`Shift::codeNumber`), dạng mã không đổi nên SePay vẫn nhận ra |
 | Nhắc và báo chưa chốt | Ca sáng nhắc 18:30, báo 20:00 trong ngày; ca tối dùng hai giờ của ca cả ngày, sáng hôm sau |
 | Cài đặt | Bốn khóa mới: `night_start_time`, `close_early_minutes`, `morning_remind_time`, `morning_alert_time`. Trang Cài đặt chưa có ô, lưu trang vẫn giữ giá trị đang dùng |

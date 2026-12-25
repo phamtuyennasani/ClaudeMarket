@@ -64,7 +64,7 @@ const SECTIONS: {
             {
                 key: 'rollover_time',
                 label: 'Giờ chuyển ngày',
-                help: 'Ca không có giao dịch lấy ngày của giao dịch đầu tiên; giao dịch trước giờ này tính cho ngày hôm trước.',
+                help: 'Dùng cho vựa bán 2 ca: ca sáng bắt đầu, ca tối kết thúc ở giờ này. Vựa bán 1 ca thì ca mở ngày nào mang ngày đó tới khi chốt.',
                 type: 'time',
             },
             {

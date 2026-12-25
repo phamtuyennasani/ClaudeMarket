@@ -222,7 +222,7 @@ class SaleController extends CrmController
         $data = $request->validate(self::returnRules());
         $quote = $this->returns->quote($sale, $data['lines']);
 
-        // Ca sẽ ghi nhận: đọc đúng như lúc lưu (ca rỗng của ngày cũ lấy ngày hôm nay) rồi hủy, không mở hay đổi ca.
+        // Ca sẽ ghi nhận: đọc đúng như lúc lưu rồi hủy, để tính thử không mở ca mới.
         DB::beginTransaction();
         try {
             $shift = $this->shifts->current($stall, lock: true)->label();

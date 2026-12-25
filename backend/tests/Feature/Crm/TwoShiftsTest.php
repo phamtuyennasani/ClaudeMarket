@@ -143,7 +143,7 @@ class TwoShiftsTest extends CrmWebTestCase
         $this->close()->assertOk()->assertJsonPath('closed.label', 'Ca sáng 09/12')->assertJsonPath('current.label', 'Ca sáng 10/12');
     }
 
-    public function test_an_empty_night_shift_becomes_the_next_morning_shift(): void
+    public function test_an_empty_shift_keeps_its_day_and_slot_until_it_is_closed(): void
     {
         $this->startTwoShifts();
         $this->sellOne();
@@ -151,18 +151,16 @@ class TwoShiftsTest extends CrmWebTestCase
         $this->close()->assertOk();
         $this->assertOpen('2026-12-09', 'night');
 
+        // Ca tối rỗng qua sáng hôm sau: đơn đầu tiên vẫn vào ca tối, chốt rồi mới có ca sáng.
         $this->at('2026-12-10 06:00');
-        $this->sellOne()->assertJsonPath('data.code', 'DB-A1-101226-001');
-        $this->assertOpen('2026-12-10', 'morning');
+        $this->sellOne()->assertJsonPath('data.code', 'DB-A1-091226-002');
+        $this->assertOpen('2026-12-09', 'night');
+        $this->close()->assertOk()->assertJsonPath('closed.label', 'Ca tối 09/12')->assertJsonPath('current.label', 'Ca sáng 10/12');
 
-        // Ca sáng rỗng thì đơn đầu tiên sau 18:00 chuyển nó thành ca tối.
-        $this->at('2026-12-10 18:00');
-        $this->close()->assertOk();
-        $this->at('2026-12-11 06:30');
-        $this->getJson('/api/v1/shifts/current')->assertOk();
-        $this->at('2026-12-11 19:00');
+        // Ca sáng rỗng thì đơn đầu tiên sau 18:00 vẫn vào ca sáng.
+        $this->at('2026-12-10 19:00');
         $this->sellOne();
-        $this->assertOpen('2026-12-11', 'night');
+        $this->assertOpen('2026-12-10', 'morning');
     }
 
     public function test_document_codes_continue_through_the_day_and_transfers_still_match(): void
