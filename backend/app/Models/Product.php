@@ -28,9 +28,13 @@ class Product extends Model
         );
     }
 
-    /** @return HasMany<ProductPackaging, $this> */
+    /**
+     * Quy cách chung của sản phẩm, không gồm quy cách riêng của từng lô.
+     *
+     * @return HasMany<ProductPackaging, $this>
+     */
     public function packagings(): HasMany
     {
-        return $this->hasMany(ProductPackaging::class)->orderBy('sort_order')->orderBy('id');
+        return $this->hasMany(ProductPackaging::class)->whereNull('lot_id')->orderBy('sort_order')->orderBy('id');
     }
 }

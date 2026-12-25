@@ -63,10 +63,10 @@ class StockPagesTest extends CrmWebTestCase
             ->where('lot.movements.0.qty', -40)
             ->where('lot.movements.0.balance_after', 40)
             ->where('lot.movements.0.user', 'Trần Thị Mai')
-            ->where('lot.can', ['change_default_price' => true, 'adjust' => true]));
+            ->where('lot.can', ['change_default_price' => true, 'adjust' => true, 'repack' => true]));
 
         $this->signIn($this->makeWholesale('viewer'))->get('/stock?lot='.$lot->id)->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('lot.can', ['change_default_price' => false, 'adjust' => false])
+            ->where('lot.can', ['change_default_price' => false, 'adjust' => false, 'repack' => false])
             ->missing('lot.cost_price')
             ->missing('lot.hub_profit'));
     }

@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Doanh thu gồm cả phần ghi nợ, đã trừ hàng trả ghi trong ca.
  * Tiền đã thu = tiền bán + thu nợ − đảo thu nợ − tiền trả lại khi khách trả hàng.
- * Lợi nhuận = doanh thu − giá cho lái của phần hàng đã bán, chỉ tính lô đã có giá cho lái.
+ * Lợi nhuận = doanh thu − giá cho lái của phần hàng đã bán và phần hư bỏ khi phân lại hàng, chỉ tính lô đã có
+ * giá cho lái. Hao hụt ghi lúc chốt ca không trừ vào lợi nhuận.
  */
 class MetricsService
 {
@@ -119,10 +120,11 @@ class MetricsService
     }
 
     /**
-     * Lượng bán ròng theo từng ca và từng lô, kèm lợi nhuận nếu lô đã có giá cho lái.
+     * Lượng bán ròng và phần hư bỏ khi phân lại hàng, theo từng ca và từng lô, kèm lợi nhuận nếu lô đã có giá cho lái.
+     * Lô chỉ bỏ hàng hư mà không bán trong ca cũng có một dòng, doanh thu 0 và lợi nhuận âm.
      *
      * @param  array<int, int>  $shiftIds
-     * @return array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, profit: int|null}>
+     * @return array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, spoiled_qty: int, profit: int|null}>
      */
     public function lotRows(array $shiftIds): array
     {
@@ -130,7 +132,7 @@ class MetricsService
             return [];
         }
 
-        /** @var array<string, array{shift_id: int, lot_id: int, amount: int, base_qty: int}> $acc */
+        /** @var array<string, array{shift_id: int, lot_id: int, amount: int, base_qty: int, spoiled_qty: int}> $acc */
         $acc = [];
 
         $sold = DB::table('sale_lines')
@@ -146,6 +148,7 @@ class MetricsService
                 'lot_id' => (int) $row->lot_id,
                 'amount' => (int) $row->a,
                 'base_qty' => Qty::milli($row->q),
+                'spoiled_qty' => 0,
             ];
         }
 
@@ -158,19 +161,49 @@ class MetricsService
 
         foreach ($returned as $row) {
             $key = $row->shift_id.':'.$row->lot_id;
-            $acc[$key] ??= ['shift_id' => (int) $row->shift_id, 'lot_id' => (int) $row->lot_id, 'amount' => 0, 'base_qty' => 0];
+            $acc[$key] ??= ['shift_id' => (int) $row->shift_id, 'lot_id' => (int) $row->lot_id, 'amount' => 0, 'base_qty' => 0, 'spoiled_qty' => 0];
             $acc[$key]['amount'] -= (int) $row->a;
             $acc[$key]['base_qty'] -= Qty::milli($row->q);
+        }
+
+        foreach (self::spoiled($shiftIds) as $row) {
+            $key = $row['shift_id'].':'.$row['lot_id'];
+            $acc[$key] ??= ['shift_id' => $row['shift_id'], 'lot_id' => $row['lot_id'], 'amount' => 0, 'base_qty' => 0, 'spoiled_qty' => 0];
+            $acc[$key]['spoiled_qty'] = $row['spoiled_qty'];
         }
 
         $lots = Lot::query()->whereIn('id', array_unique(array_column($acc, 'lot_id')))->get()->keyBy('id');
 
         $rows = [];
         foreach ($acc as $row) {
-            $cost = $lots->get($row['lot_id'])?->baoCostOf($row['base_qty']);
+            $cost = $lots->get($row['lot_id'])?->baoCostOf($row['base_qty'] + $row['spoiled_qty']);
             $rows[] = [...$row, 'profit' => $cost === null ? null : $row['amount'] - $cost];
         }
 
         return $rows;
+    }
+
+    /**
+     * Phần hư bỏ khi phân lại hàng, gom theo ca và lô.
+     *
+     * @param  array<int, int>  $shiftIds
+     * @return list<array{shift_id: int, lot_id: int, product_id: int, spoiled_qty: int}>
+     */
+    public static function spoiled(array $shiftIds): array
+    {
+        return array_values(DB::table('lot_repacks')
+            ->join('lots', 'lots.id', '=', 'lot_repacks.lot_id')
+            ->whereIn('lot_repacks.shift_id', $shiftIds)
+            ->where('lot_repacks.spoiled_qty', '>', 0)
+            ->groupBy('lot_repacks.shift_id', 'lot_repacks.lot_id', 'lots.product_id')
+            ->selectRaw('lot_repacks.shift_id as shift_id, lot_repacks.lot_id as lot_id, lots.product_id as product_id, SUM(lot_repacks.spoiled_qty) as q')
+            ->get()
+            ->map(fn (\stdClass $row): array => [
+                'shift_id' => (int) $row->shift_id,
+                'lot_id' => (int) $row->lot_id,
+                'product_id' => (int) $row->product_id,
+                'spoiled_qty' => Qty::milli($row->q),
+            ])
+            ->all());
     }
 }

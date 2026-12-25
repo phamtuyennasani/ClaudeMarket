@@ -159,11 +159,12 @@ class SaleController extends CrmController
             ->where('stall_id', $stall->id)
             ->where('remaining_qty', '>', 0)
             ->whereHas('product', fn ($q) => $q->where('is_active', true))
-            ->with(['product', 'receipt', 'supplier'])
+            ->with(['product', 'receipt', 'supplier', 'packagings'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
         $packagings = ProductPackaging::query()
+            ->whereNull('lot_id')
             ->whereIn('product_id', $lots->pluck('product_id')->unique())
             ->where('is_active', true)
             ->orderBy('sort_order')

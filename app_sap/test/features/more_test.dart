@@ -623,6 +623,21 @@ void main() {
     },
   );
 
+  test('thương lái phân lại hàng: bấm vào mở lô, không mở phiếu nhập', () {
+    final n = AppNotice(
+      id: 'n',
+      kind: 'lot.repacked',
+      title: 'Thương lái phân lại hàng',
+      body: '',
+      data: const {'lot_id': 7, 'receipt_id': 3},
+      createdAt: DateTime(2026, 12, 8, 8),
+      readAt: null,
+    );
+    expect(n.route, '/ton-kho/7');
+    expect(n.icon, AppIcons.package);
+    expect(n.tone, TagTone.orange);
+  });
+
   test('Thông báo thương lái xác nhận ca: nhận đủ thì xanh, lệch thì cam', () {
     AppNotice confirmed(Map<String, dynamic> data) => AppNotice(
       id: 'n1',

@@ -13,7 +13,8 @@ import { dayMonth, number, qty } from '@/lib/format';
 import { IconLayers } from '@/lib/icons';
 import type { CountLine, ProductOption, StallRef } from '@/types';
 
-// T18 Báo cáo hao hụt. Hao hụt chỉ ghi khi chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế, kèm ghi chú.
+// T18 Báo cáo hao hụt. Hao hụt ghi khi chốt ca (chênh giữa tồn trên sổ và tồn đếm thực tế) và khi phân lại hàng
+// (phần hư bỏ đi), đều kèm ghi chú.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -30,6 +31,8 @@ type Row = CountLine & {
     stall: StallRef | null;
     closed_by: string | null;
     closed_at: string | null;
+    /** Chỉ có ở dòng hàng hư bỏ khi phân lại hàng. */
+    repack_id?: number;
 };
 
 const props = defineProps<{
@@ -78,7 +81,7 @@ const stats = computed(() => [
     {
         label: `Tổng hao hụt, ${dayMonth(props.filters.from)} – ${dayMonth(props.filters.to)}`,
         value: sumByUnit(props.rows),
-        sub: `${props.rows.length} lô có hao hụt`,
+        sub: `${new Set(props.rows.map((row) => row.lot_id)).size} lô có hao hụt`,
     },
     ...props.by_stall.map((item) => ({
         label: item.stall?.name ?? 'Vựa',
@@ -112,7 +115,7 @@ watch(
 
     <PageHeader
         title="Hao hụt"
-        description="Hao hụt chỉ ghi khi vựa chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế, kèm ghi chú."
+        description="Ghi khi vựa chốt ca (tồn đếm được ít hơn tồn trên sổ) và khi phân lại hàng (phần hư bỏ đi), đều kèm ghi chú."
     />
 
     <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">
@@ -135,7 +138,7 @@ watch(
             v-if="rows.length === 0"
             :icon="IconLayers"
             title="Không có hao hụt trong kỳ"
-            description="Các ca đã chốt trong khoảng ngày này đều có tồn chốt bằng tồn trên sổ."
+            description="Các ca trong khoảng ngày này không bỏ hàng hư và đều có tồn chốt bằng tồn trên sổ."
         />
 
         <div v-else class="overflow-x-auto">
@@ -146,17 +149,18 @@ watch(
                         <th>Vựa</th>
                         <th>Lô</th>
                         <th>Sản phẩm</th>
+                        <th>Ghi lúc</th>
                         <th class="r">Tồn trên sổ</th>
-                        <th class="r">Tồn chốt</th>
+                        <th class="r">Tồn thực tế</th>
                         <th class="r">Hao hụt</th>
                         <th>Ghi chú</th>
-                        <th>Người chốt</th>
+                        <th>Người ghi</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr
                         v-for="row in shown"
-                        :key="`${row.shift_id}-${row.lot_id}`"
+                        :key="`${row.shift_id}-${row.lot_id}-${row.repack_id ?? 0}`"
                     >
                         <td>
                             <Link
@@ -176,6 +180,9 @@ watch(
                             </Link>
                         </td>
                         <td>{{ row.product_name }}</td>
+                        <td>
+                            {{ row.repack_id ? 'Phân lại hàng' : 'Chốt ca' }}
+                        </td>
                         <td class="r">
                             {{ qty(row.book_qty, row.base_unit ?? undefined) }}
                         </td>

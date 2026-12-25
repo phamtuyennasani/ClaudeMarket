@@ -77,13 +77,14 @@ class ReportController extends ApiController
             $salesPaid += $row['sales_paid'];
         }
 
-        // Lợi nhuận theo lô trong khoảng đang xem: mọi lô có bán, lợi nhuận cao nhất trước.
+        // Lợi nhuận theo lô trong khoảng đang xem: mọi lô có bán hoặc có bỏ hàng hư, lợi nhuận cao nhất trước.
         // Lô chưa có giá cho lái vẫn hiện, lợi nhuận để null ("thiếu giá") và xếp cuối.
         // Không lọc thì các dòng này đúng bằng MetricsService::lotRows.
-        /** @var array<int, array{base_qty: int, amount: int, profit: int|null}> $byLot */
+        /** @var array<int, array{base_qty: int, amount: int, spoiled_qty: int, profit: int|null}> $byLot */
         $byLot = [];
         foreach ($report['lot_rows'] as $row) {
-            $byLot[$row['lot_id']] ??= ['base_qty' => 0, 'amount' => 0, 'profit' => 0];
+            $byLot[$row['lot_id']] ??= ['base_qty' => 0, 'amount' => 0, 'spoiled_qty' => 0, 'profit' => 0];
+            $byLot[$row['lot_id']]['spoiled_qty'] += $row['spoiled_qty'];
             $byLot[$row['lot_id']]['base_qty'] += $row['base_qty'];
             $byLot[$row['lot_id']]['amount'] += $row['amount'];
             $byLot[$row['lot_id']]['profit'] = $row['profit'] === null || $byLot[$row['lot_id']]['profit'] === null
@@ -120,6 +121,8 @@ class ReportController extends ApiController
                 'sold_base_qty' => Qty::num($row['base_qty']),
                 'sold_units' => Qty::num(Qty::toUnits($row['base_qty'], $lot->unit_base_qty)),
                 'sold_amount' => $row['amount'],
+                // Hàng hư bỏ khi phân lại trong khoảng đang xem, tiền của nó đã trừ vào lợi nhuận.
+                'spoiled_qty' => Qty::num($row['spoiled_qty']),
                 'profit' => $row['profit'],
                 'missing_bao_price' => $row['profit'] === null,
                 // Còn lại và hao hụt là số của lô tính tới lúc xem, không riêng khoảng đang xem.

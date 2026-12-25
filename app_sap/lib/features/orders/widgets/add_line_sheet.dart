@@ -184,12 +184,12 @@ class AddLineState {
     priceText: priceText ?? this.priceText,
   );
 
-  /// Chọn lô: cách bán mặc định là quy cách của lô, giá theo cách bán đó.
+  /// Chọn lô: cách bán chọn sẵn là quy cách đang bày bán của lô, giá theo cách bán đó.
   AddLineState _withLot(PickLot l) => _withOption(
     l.options.isEmpty
         ? null
         : l.options.firstWhere(
-            (o) => o.isLotPackaging,
+            (o) => o.isDefault,
             orElse: () => l.options.first,
           ),
     lot: l,
@@ -552,7 +552,7 @@ class _LotCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final at = lot.receivedAt;
-    final own = lot.options.where((o) => o.isLotPackaging).firstOrNull;
+    final own = lot.options.where((o) => o.isDefault).firstOrNull;
     return AppCard(
       selected: selected,
       onTap: onTap,

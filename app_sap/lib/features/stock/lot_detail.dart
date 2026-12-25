@@ -14,6 +14,7 @@ import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
 import '../../widgets/modals.dart';
 import '../receive/widgets/receive_widgets.dart';
+import 'repack_sheet.dart';
 import 'stock_api.dart';
 import 'stock_data.dart';
 import 'widgets/stat_strip.dart';
@@ -33,6 +34,7 @@ class LotEditor {
     this.saving = false,
     this.fieldError,
     this.priceText = '',
+    this.packagingId,
   });
 
   /// `null` khi đường dẫn không phải id số.
@@ -48,6 +50,28 @@ class LotEditor {
   /// Chữ trong ô "Giá bán mặc định".
   final String priceText;
 
+  /// Quy cách riêng của lô đang sửa giá; `null` là quy cách nhập của lô.
+  final int? packagingId;
+
+  /// Quy cách riêng ứng với [packagingId].
+  LotPackaging? get own =>
+      lot?.ownPackagings.where((p) => p.id == packagingId).firstOrNull;
+
+  /// Giá đang có của quy cách đang sửa.
+  int? get currentPrice => switch (own) {
+    final p? => p.salePrice,
+    null => lot?.lot.defaultSalePrice,
+  };
+
+  /// "bịch", "thùng": một đơn vị của giá đang sửa.
+  String get priceUnit => own?.unitName ?? lot?.lot.unitName ?? '';
+
+  /// Giá cho lái quy theo quy cách đang sửa giá.
+  int? get baoPrice => switch (lot?.lot) {
+    final l? => l.baoPriceOf(own?.baseQty ?? l.unitBaseQty),
+    null => null,
+  };
+
   bool get loading => id != null && lot == null && error == null;
 
   static const _keep = Object();
@@ -58,6 +82,7 @@ class LotEditor {
     bool? saving,
     Object? fieldError = _keep,
     String? priceText,
+    Object? packagingId = _keep,
   }) => LotEditor(
     id: id,
     lot: lot ?? this.lot,
@@ -67,6 +92,9 @@ class LotEditor {
         ? this.fieldError
         : fieldError as String?,
     priceText: priceText ?? this.priceText,
+    packagingId: identical(packagingId, _keep)
+        ? this.packagingId
+        : packagingId as int?,
   );
 }
 
@@ -110,16 +138,15 @@ class LotEditorNotifier extends Notifier<LotEditor> {
     try {
       final fresh = await fetchLot(id);
       if (!ref.mounted || epoch != _epoch) return;
-      final before = state.lot?.lot.defaultSalePrice;
       // Ô chưa sửa (hoặc mới mở) thì điền giá hiện tại của lô.
       final untouched =
-          state.lot == null || parseMoney(state.priceText) == (before ?? 0);
-      final p = fresh.lot.defaultSalePrice;
-      state = state._copy(
-        lot: fresh,
-        error: null,
-        priceText: untouched ? (p == null ? '' : number(p)) : null,
-      );
+          state.lot == null ||
+          parseMoney(state.priceText) == (state.currentPrice ?? 0);
+      if (untouched) {
+        show(fresh);
+      } else {
+        state = state._copy(lot: fresh, error: null);
+      }
     } catch (e) {
       if (!ref.mounted || epoch != _epoch) return;
       state = state._copy(error: e);
@@ -129,6 +156,21 @@ class LotEditorNotifier extends Notifier<LotEditor> {
   void retry() {
     state = state._copy(error: null);
     load();
+  }
+
+  /// Hiện lô [fresh] vừa nhận từ máy chủ (tải lại, phân lại hàng xong): ô giá về giá của quy cách
+  /// đang bày bán.
+  void show(LotDetail fresh) {
+    state = state._copy(lot: fresh, error: null, fieldError: null);
+    selectPackaging(fresh.lot.salePackaging?.id);
+  }
+
+  /// Chọn quy cách để sửa giá: ô giá lấy giá đang có của quy cách đó.
+  void selectPackaging(int? packagingId) {
+    _idempotencyKey = null;
+    final next = state._copy(packagingId: packagingId, fieldError: null);
+    final p = next.currentPrice;
+    state = next._copy(priceText: p == null ? '' : number(p));
   }
 
   /// Người dùng gõ ô giá.
@@ -147,7 +189,7 @@ class LotEditorNotifier extends Notifier<LotEditor> {
       state = state._copy(fieldError: 'Nhập giá bán mặc định lớn hơn 0đ');
       return null;
     }
-    if (price == l.defaultSalePrice) {
+    if (price == state.currentPrice) {
       return (
         message: 'Giá bán mặc định giữ nguyên ${money(price)}',
         tone: null,
@@ -155,6 +197,8 @@ class LotEditorNotifier extends Notifier<LotEditor> {
     }
     final key = _idempotencyKey ??= ApiClient.newIdempotencyKey();
     final epoch = _epoch;
+    final own = state.own;
+    final bao = state.baoPrice;
     // Lấy trước khi chờ máy chủ: lưu xong vẫn báo được cho màn tồn kho dù màn này đã đóng.
     final stock = ref.read(stockRevisionProvider.notifier);
     state = state._copy(saving: true, fieldError: null);
@@ -162,6 +206,7 @@ class LotEditorNotifier extends Notifier<LotEditor> {
       final (fresh, belowBao) = await updateLotDefaultPrice(
         l.id,
         price,
+        packagingId: own?.id,
         idempotencyKey: key,
       );
       _idempotencyKey = null;
@@ -170,11 +215,11 @@ class LotEditorNotifier extends Notifier<LotEditor> {
         state = state._copy(lot: fresh, saving: false);
       }
       final what =
-          '${productLabel(l.productName, l.supplierName)} lô ${dayMonth(l.receivedAt)} thành ${money(price)}';
-      final warn = belowBao && l.baoPrice != null;
+          '${productLabel(l.productName, l.supplierName)} lô ${dayMonth(l.receivedAt)} thành ${money(price)}${own == null ? '' : ' một ${own.unitName}'}';
+      final warn = belowBao && bao != null;
       return (
         message: warn
-            ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá cho lái ${money(l.baoPrice!)}, vựa lỗ trên phần bán theo giá này.'
+            ? 'Đã đổi giá bán mặc định $what. Giá này thấp hơn giá cho lái ${money(bao)}, vựa lỗ trên phần bán theo giá này.'
             : 'Đã đổi giá bán mặc định $what',
         tone: warn ? ToastTone.warn : ToastTone.success,
       );
@@ -251,7 +296,14 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
               : 'thương lái ${d.adjustedUnits > 0 ? 'thêm' : 'bớt'} ${qty(d.adjustedUnits.abs())}',
         ),
         StatStripItem('Đã bán', lotUnits(l, d.soldUnits)),
-        StatStripItem('Còn lại', lotUnits(l, l.remainingUnits)),
+        StatStripItem(
+          'Còn lại',
+          lotRemaining(l),
+          // Đã phân lại hàng thì ghi thêm số theo đơn vị gốc để đối chiếu với số nhận.
+          caption: d.repacks.isEmpty || l.saleUnitName == l.baseUnit
+              ? null
+              : '${qty(l.remainingQty)} ${l.baseUnit}',
+        ),
       ],
     );
     final box = SummaryBox(
@@ -283,15 +335,35 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
       ],
     );
     final price = parseMoney(editor.priceText);
-    final bao = l.baoPrice;
+    final bao = editor.baoPrice;
     final below = bao != null && price > 0 && price < bao;
-    final current = l.defaultSalePrice == null
+    final now = editor.currentPrice;
+    final current = now == null
         ? 'Lô chưa có giá bán mặc định.'
-        : 'Đang là ${money(l.defaultSalePrice!)}.';
+        : 'Đang là ${money(now)}.';
+    final notifier = ref.read(provider.notifier);
     final field = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FieldLabel('Giá bán mặc định $per'),
+        // Lô có quy cách riêng (đã phân lại hàng): chọn quy cách để sửa giá.
+        if (d.ownPackagings.isNotEmpty) ...[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in <LotPackaging?>[...d.ownPackagings, null])
+                ChoiceChipButton(
+                  label: p?.label ?? l.packagingLabel,
+                  selected: editor.packagingId == p?.id,
+                  onTap: editor.saving
+                      ? null
+                      : () => notifier.selectPackaging(p?.id),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        FieldLabel('Giá bán mặc định một ${editor.priceUnit}'),
         AppTextField(
           controller: _controller,
           height: tablet ? 54 : 56,
@@ -300,9 +372,9 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           textAlign: TextAlign.right,
           keyboardType: TextInputType.number,
           inputFormatters: [MoneyInputFormatter()],
-          autofocus: d.canChangeDefaultPrice,
+          autofocus: d.canChangeDefaultPrice && d.ownPackagings.isEmpty,
           enabled: d.canChangeDefaultPrice && !editor.saving,
-          onChanged: ref.read(provider.notifier).setPrice,
+          onChanged: notifier.setPrice,
         ),
         if (editor.fieldError != null)
           FieldHint(editor.fieldError!, error: true)
@@ -320,9 +392,41 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           FieldHint('$current Giá mới chỉ áp dụng cho đơn tạo sau.'),
       ],
     );
-    final history = d.adjustments.isEmpty
+    final history = d.adjustments.isEmpty && d.repacks.isEmpty
         ? null
-        : _AdjustmentHistory(detail: d, tablet: tablet);
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (d.repacks.isNotEmpty)
+                _RepackHistory(detail: d, tablet: tablet),
+              if (d.repacks.isNotEmpty && d.adjustments.isNotEmpty)
+                const SizedBox(height: 16),
+              if (d.adjustments.isNotEmpty)
+                _AdjustmentHistory(detail: d, tablet: tablet),
+            ],
+          );
+    // Hàng để lâu có trái hư: bỏ phần hư, đóng phần còn lại sang quy cách khác cho riêng lô này.
+    final repack = d.canRepack
+        ? AppButton(
+            label: 'Phân lại hàng',
+            icon: AppIcons.package,
+            variant: ButtonVariant.secondary,
+            expand: true,
+            onPressed: editor.saving
+                ? null
+                : () async {
+                    final fresh = await showRepackSheet(context, d);
+                    if (fresh == null) return;
+                    notifier.show(fresh);
+                    if (!context.mounted) return;
+                    showToast(
+                      context,
+                      'Đã phân lại hàng, lô còn ${lotRemaining(fresh.lot)}',
+                      tone: ToastTone.success,
+                    );
+                  },
+          )
+        : null;
 
     if (tablet) {
       return Column(
@@ -332,6 +436,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
           const SizedBox(height: 14),
           box,
           const SizedBox(height: 13),
+          if (repack != null) ...[repack, const SizedBox(height: 15)],
           field,
           if (history != null) ...[const SizedBox(height: 18), history],
         ],
@@ -344,6 +449,7 @@ class _LotDetailBodyState extends ConsumerState<LotDetailBody> {
         const SizedBox(height: 12),
         box,
         const SizedBox(height: 12),
+        if (repack != null) ...[repack, const SizedBox(height: 12)],
         AppCard(
           padding: const EdgeInsets.fromLTRB(14, 13.5, 14, 16),
           child: field,
@@ -435,6 +541,84 @@ class _AdjustmentHistory extends StatelessWidget {
                         ],
                       );
                     },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Các lần phân lại hàng của lô, mới nhất trước.
+class _RepackHistory extends StatelessWidget {
+  const _RepackHistory({required this.detail, required this.tablet});
+
+  final LotDetail detail;
+  final bool tablet;
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = detail.lot.baseUnit;
+    final sub = AppText.s(12.5, c: AppColors.textSecondary, lh: 18);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle('Phân lại hàng', size: tablet ? 15.5 : 15),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.divider),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, r) in detail.repacks.indexed)
+                Container(
+                  decoration: BoxDecoration(
+                    border: i == 0
+                        ? null
+                        : Border(top: BorderSide(color: AppColors.divider)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.packagingLabel == null
+                            ? 'Bỏ hàng hư, giữ quy cách cũ'
+                            : '${r.whole ? 'Phân hết sang' : 'Phân thêm'} ${r.packagingLabel}'
+                                  '${r.salePrice == null ? '' : ', giá ${money(r.salePrice!)}'}',
+                        style: AppText.s(15, w: AppText.semibold, lh: 21),
+                      ),
+                      Text(
+                        r.spoiledQty > 0
+                            ? 'Bỏ hư ${qty(r.spoiledQty)} $unit, còn ${qty(r.afterQty)} $unit'
+                            : 'Không có hàng hư, còn ${qty(r.afterQty)} $unit',
+                        style: AppText.s(
+                          13.5,
+                          c: AppColors.textLabel,
+                          lh: 19.5,
+                        ),
+                      ),
+                      if (r.note case final note? when note.trim().isNotEmpty)
+                        Text(
+                          note,
+                          style: AppText.s(
+                            13.5,
+                            c: AppColors.textLabel,
+                            lh: 19.5,
+                          ),
+                        ),
+                      Text(
+                        '${dayMonth(r.createdAt)} ${time(r.createdAt)}'
+                        '${r.user == null ? '' : ', ${r.user}'}',
+                        style: sub,
+                      ),
+                    ],
                   ),
                 ),
             ],

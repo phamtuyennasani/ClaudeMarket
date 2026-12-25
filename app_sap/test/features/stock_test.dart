@@ -231,4 +231,280 @@ void main() {
     expect(find.text('Lưu giá mới'), findsOneWidget);
     await unmountApp(tester);
   });
+
+  // ---------------------------------------------------------------- D03 Phân lại hàng
+
+  /// Lô 1 (4 thùng 20 kg cà tím) còn hàng nên có nút Phân lại hàng.
+  Map<String, dynamic> lot1() {
+    final json = FakeApi.fixture('GET/lots/1');
+    (json['data'] as Map<String, dynamic>).addAll({
+      'can_repack': true,
+      'sale_packaging': null,
+      'own_packagings': <Object>[],
+      'repacks': <Object>[],
+    });
+    return json;
+  }
+
+  /// Lô 1 sau khi bỏ 8 kg hư và phân hết sang bịch 5 kg giá 90.000đ.
+  Map<String, dynamic> repackedLot1() {
+    final json = lot1();
+    const bag = {
+      'id': 77,
+      'label': 'Bịch 5 kg',
+      'unit_name': 'bịch',
+      'base_qty': 5,
+      'sale_price': 90000,
+      'remaining_units': 14.4,
+    };
+    (json['data'] as Map<String, dynamic>).addAll({
+      'remaining_qty': 72,
+      'remaining_units': 3.6,
+      'shrink_qty': 8,
+      'sale_packaging': bag,
+      'own_packagings': [bag],
+      'repacks': [
+        {
+          'id': 1,
+          'created_at': '2026-12-08T08:30:00+07:00',
+          'before_qty': 80,
+          'spoiled_qty': 8,
+          'after_qty': 72,
+          'packaging_label': 'Bịch 5 kg',
+          'unit_name': 'bịch',
+          'sale_price': 90000,
+          'whole': true,
+          'note': 'Để lâu bị dập',
+          'user': 'Trần Thị Mai',
+        },
+      ],
+    });
+    return json;
+  }
+
+  http.Response jsonOf(Object body, [int status = 200]) => http.Response(
+    jsonEncode(body),
+    status,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
+  /// Ô nhập đứng ngay dưới nhãn [label] trong hộp Phân lại hàng.
+  Finder fieldUnder(String label) => find.descendant(
+    of: find
+        .ancestor(of: find.text(label), matching: find.byType(Column))
+        .first,
+    matching: find.byType(TextField),
+  );
+
+  Future<void> openRepack(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Phân lại hàng'));
+    await tester.tap(find.text('Phân lại hàng'));
+    await _settle(tester);
+  }
+
+  Future<void> tapSave(WidgetTester tester) async {
+    await tester.tap(find.text('Lưu phân lại'));
+    await _settle(tester);
+  }
+
+  for (final (name, size) in [
+    ('điện thoại', phoneSize),
+    ('điện thoại nhỏ', const Size(360, 640)),
+    ('tablet', tabletSize),
+  ]) {
+    testWidgets('D03 $name: bỏ hàng hư, phân hết sang bịch cho riêng lô', (
+      tester,
+    ) async {
+      FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());
+      FakeApi.overrides['POST /lots/1/repack'] = (_) =>
+          jsonOf(repackedLot1(), 201);
+      setScreenSize(tester, size);
+      final errors = captureFlutterErrors();
+      await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+      await _settle(tester);
+      await openRepack(tester);
+
+      expect(find.text('Cà tím, lô nhận 05/12, còn 80 kg'), findsOneWidget);
+      await tester.enterText(fieldUnder('Hàng hư bỏ đi (kg)'), '8');
+      await tester.pump();
+      await tester.enterText(fieldUnder('Lý do hư'), 'Để lâu bị dập');
+      await tester.enterText(fieldUnder('Một bịch mấy kg'), '5');
+      await tester.enterText(fieldUnder('Giá bán một bịch'), '90000');
+      await tester.pump();
+      // 80 - 8 = 72 kg là 14 bịch 5 kg lẻ 2 kg; 8 kg theo giá cho lái 295.000đ một thùng 20 kg.
+      expect(find.text('72 kg'), findsOneWidget);
+      expect(find.text('14 bịch, lẻ 2 kg'), findsOneWidget);
+      expect(find.text('118.000đ'), findsOneWidget);
+
+      await tapSave(tester);
+      expect(
+        find.text(
+          'Bỏ 8 kg hàng hư, ghi vào hao hụt của ca. Phân hết sang bịch 5 kg, giá 90.000đ một bịch. '
+          'Lô còn 72 kg. Lưu rồi không hoàn tác được.',
+        ),
+        findsOneWidget,
+      );
+      expect(FakeApi.calls, isNot(contains('POST /lots/1/repack')));
+      await tester.tap(find.text('Lưu'));
+      await _settle(tester);
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /lots/1/repack'], {
+        'spoiled_qty': 8,
+        'note': 'Để lâu bị dập',
+        'packaging': {'unit_name': 'bịch', 'base_qty': 5, 'sale_price': 90000},
+        'whole': true,
+      });
+      // Màn chi tiết lô hiện ngay số còn và giá theo bịch.
+      expect(find.text('14,4 bịch'), findsOneWidget);
+      expect(find.text('72 kg'), findsOneWidget);
+      expect(find.text('Giá bán mặc định một bịch'), findsOneWidget);
+      expect(find.text('90.000'), findsOneWidget);
+      expect(find.text('Phân hết sang Bịch 5 kg, giá 90.000đ'), findsOneWidget);
+      expect(find.text('Bỏ hư 8 kg, còn 72 kg'), findsOneWidget);
+      expect(find.text('08/12 08:30, Trần Thị Mai'), findsOneWidget);
+      await unmountApp(tester);
+      expect(errors, isEmpty, reason: errors.join('\n\n'));
+    });
+  }
+
+  testWidgets('D03: thiếu số thì báo ở từng ô, không gửi', (tester) async {
+    FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+    await openRepack(tester);
+
+    await tapSave(tester);
+    expect(find.text('Nhập một bịch bao nhiêu kg'), findsOneWidget);
+    expect(find.text('Nhập giá bán một bịch'), findsOneWidget);
+
+    await tester.enterText(fieldUnder('Hàng hư bỏ đi (kg)'), '100');
+    await tester.pump();
+    await tapSave(tester);
+    expect(find.text('Lô chỉ còn 80 kg trên sổ'), findsOneWidget);
+    expect(find.text('Ghi lý do hàng hư'), findsOneWidget);
+
+    await tester.enterText(fieldUnder('Hàng hư bỏ đi (kg)'), '78');
+    await tester.enterText(fieldUnder('Một bịch mấy kg'), '5');
+    await tester.pump();
+    await tapSave(tester);
+    expect(
+      find.text('Sau khi bỏ hàng hư lô còn 2 kg, không đủ một bịch'),
+      findsOneWidget,
+    );
+
+    // Giá thấp hơn giá cho lái quy theo bịch: 295.000đ / 4 = 73.750đ.
+    await tester.enterText(fieldUnder('Hàng hư bỏ đi (kg)'), '');
+    await tester.enterText(fieldUnder('Giá bán một bịch'), '70000');
+    await tester.pump();
+    expect(
+      find.text(
+        'Thấp hơn giá cho lái 73.750đ một bịch: bán theo giá này thì vựa lỗ.',
+      ),
+      findsOneWidget,
+    );
+    expect(FakeApi.calls, isNot(contains('POST /lots/1/repack')));
+    await unmountApp(tester);
+  });
+
+  testWidgets(
+    'D03: chỉ bỏ hàng hư, giữ quy cách cũ; lỗi máy chủ hiện trong hộp',
+    (tester) async {
+      FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());
+      FakeApi.overrides['POST /lots/1/repack'] = (_) => jsonOf({
+        'message': 'Lô chỉ còn 3 kg trên sổ.',
+        'code': 'LOT_INSUFFICIENT',
+      }, 409);
+      setScreenSize(tester, phoneSize);
+      await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+      await openRepack(tester);
+
+      await tester.tap(find.text('Đóng phần còn lại sang quy cách khác'));
+      await tester.pump();
+      expect(find.text('Tên quy cách'), findsNothing);
+      await tester.enterText(fieldUnder('Hàng hư bỏ đi (kg)'), '4,5');
+      await tester.pump();
+      await tester.enterText(fieldUnder('Lý do hư'), 'Thối');
+      await tapSave(tester);
+      await tester.tap(find.text('Lưu'));
+      await _settle(tester);
+
+      expect(FakeApi.bodies['POST /lots/1/repack'], {
+        'spoiled_qty': 4.5,
+        'note': 'Thối',
+        'whole': true,
+      });
+      expect(find.text('Lô chỉ còn 3 kg trên sổ.'), findsOneWidget);
+      expect(find.text('Lưu phân lại'), findsOneWidget);
+      await unmountApp(tester);
+    },
+  );
+
+  testWidgets('D02: lô đã phân lại, sửa giá bịch hoặc giá thùng', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(repackedLot1());
+    FakeApi.overrides['PUT /lots/1/default-price'] = (_) =>
+        jsonOf({...repackedLot1(), 'below_bao_price': true});
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+
+    await tester.enterText(find.byType(TextField), '70000');
+    await tester.pump();
+    expect(
+      find.text('Thấp hơn giá cho lái 73.750đ: bán theo giá này thì vựa lỗ.'),
+      findsOneWidget,
+    );
+    // Chọn quy cách nhập thì ô lấy giá thùng, gửi không kèm quy cách.
+    await tester.tap(find.text('Thùng 20 kg'));
+    await tester.pump();
+    expect(find.text('340.000'), findsOneWidget);
+    expect(find.text('Giá bán mặc định một thùng'), findsOneWidget);
+
+    await tester.tap(find.text('Bịch 5 kg'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '70000');
+    await tester.tap(find.text('Lưu giá mới'));
+    await _settle(tester);
+    expect(FakeApi.bodies['PUT /lots/1/default-price'], {
+      'default_sale_price': 70000,
+      'packaging_id': 77,
+    });
+    expect(find.textContaining('thấp hơn giá cho lái 73.750đ'), findsOneWidget);
+    await unmountApp(tester);
+  });
+
+  testWidgets('D01: lô đã phân lại hiện số còn và giá theo quy cách mới', (
+    tester,
+  ) async {
+    final stock = FakeApi.fixture('GET/stock');
+    final first = (stock['data'] as List).first as Map<String, dynamic>;
+    ((first['lots'] as List).first as Map<String, dynamic>).addAll({
+      'remaining_qty': 72,
+      'remaining_units': 3.6,
+      'sale_packaging': (repackedLot1()['data'] as Map)['sale_packaging'],
+    });
+    FakeApi.overrides['GET /stock'] = (_) => jsonOf(stock);
+    for (final size in [phoneSize, tabletSize]) {
+      setScreenSize(tester, size);
+      await pumpApp(tester, '/ton-kho', routes: stockRoutes);
+      await _settle(tester);
+      expect(find.text('14,4 bịch'), findsOneWidget);
+      expect(
+        find.text(size == phoneSize ? 'Giá bán 90.000đ' : '90.000đ'),
+        findsOneWidget,
+      );
+      await unmountApp(tester);
+    }
+  });
+
+  testWidgets('D02: máy chủ bản cũ thì không có nút Phân lại hàng', (
+    tester,
+  ) async {
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+    expect(find.text('Phân lại hàng'), findsNothing);
+    expect(find.text('Giá bán mặc định một thùng'), findsOneWidget);
+    await unmountApp(tester);
+  });
 }

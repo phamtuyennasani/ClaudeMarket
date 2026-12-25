@@ -752,6 +752,7 @@ class SaleOption {
     required this.suggestedPrice,
     required this.maxQuantity,
     required this.isLotPackaging,
+    required this.isDefault,
     required this.isBaseUnit,
   });
 
@@ -763,6 +764,7 @@ class SaleOption {
     suggestedPrice: j.integerOrNull('suggested_price'),
     maxQuantity: j.numberOrNull('max_quantity') ?? 0,
     isLotPackaging: j.flag('is_lot_packaging'),
+    isDefault: j['is_default'] as bool? ?? j.flag('is_lot_packaging'),
     isBaseUnit: j.flag('is_base_unit'),
   );
 
@@ -773,6 +775,9 @@ class SaleOption {
   final int? suggestedPrice;
   final double maxQuantity;
   final bool isLotPackaging;
+
+  /// Cách bán chọn sẵn: quy cách nhập, hoặc quy cách mới khi lô đã phân lại hết.
+  final bool isDefault;
   final bool isBaseUnit;
 
   /// Cách bán gửi trong dòng mới, như `POST /sales`.

@@ -14,7 +14,8 @@ import { fold, money, number, qty } from '@/lib/format';
 import { IconLayers } from '@/lib/icons';
 import type { LotRow, SupplierOption } from '@/types';
 
-// T17 Báo cáo lợi nhuận theo lô. Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận.
+// T17 Báo cáo lợi nhuận theo lô. Lợi nhuận vựa tính trên phần đã bán trừ hàng hư khi phân lại, lợi nhuận
+// thương lái tính trên số thực nhận.
 defineOptions({
     layout: {
         breadcrumbs: [
@@ -91,7 +92,7 @@ function units(lot: LotRow, baseQty: number): string {
 
     <PageHeader
         title="Lợi nhuận theo lô"
-        description="Mỗi lô là một dòng phiếu đã nhận. Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận."
+        description="Mỗi lô là một dòng phiếu đã nhận. Lợi nhuận vựa tính trên phần đã bán, trừ tiền hàng hư khi phân lại hàng; lợi nhuận thương lái tính trên số thực nhận."
     />
 
     <Banner v-if="truncated_at !== null" tone="warn" title="Báo cáo chưa đủ.">

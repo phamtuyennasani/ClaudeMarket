@@ -76,6 +76,9 @@ String? lotSupplierText(StockLot l) =>
 /// "4 thùng", "142 kg", "300 bó"
 String lotUnits(StockLot l, double n) => '${qty(n)} ${l.unitName}';
 
+/// Số còn lại theo quy cách đang bày bán: "4 thùng", lô đã phân lại thì "30 bịch".
+String lotRemaining(StockLot l) => '${qty(l.saleUnits)} ${l.saleUnitName}';
+
 /// "22 thùng, 440 kg"; quy cách trùng đơn vị gốc (ký, bó) chỉ ghi một số.
 String productQtyText(StockProduct p) {
   final base = '${qty(p.remainingQty)} ${p.baseUnit}';

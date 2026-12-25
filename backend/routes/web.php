@@ -86,6 +86,9 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
         Route::get('/stock/closed', [StockController::class, 'closed'])->name('stock.closed');
         Route::put('/stock/lots/{lot}/default-price', [StockController::class, 'updateDefaultPrice'])
             ->middleware('crm.can:stock,act')->name('stock.default-price');
+        // Phân lại hàng làm giảm tồn nên cần quyền Điều chỉnh tồn.
+        Route::post('/stock/lots/{lot}/repack', [StockController::class, 'repack'])
+            ->middleware('crm.can:adjustments,act')->name('stock.repack');
     });
     Route::get('/adjustments', [AdjustmentController::class, 'index'])->middleware('crm.can:adjustments')->name('adjustments.index');
     Route::post('/adjustments', [AdjustmentController::class, 'store'])->middleware('crm.can:adjustments,act')->name('adjustments.store');

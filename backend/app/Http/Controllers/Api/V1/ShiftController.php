@@ -42,7 +42,7 @@ class ShiftController extends ApiController
         $page = Shift::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('status', ShiftStatus::Closed)
-            ->with(['closer', 'counts.lot.product', 'expenses'])
+            ->with(['closer', 'counts.lot.product', 'spoils.lot.product', 'expenses'])
             ->orderByDesc('work_date')
             ->orderByDesc('id')
             ->paginate($this->perPage($request, 20));
@@ -165,7 +165,7 @@ class ShiftController extends ApiController
         );
 
         return response()->json([
-            'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product', 'expenses'])),
+            'closed' => Present::shift($result['closed']->load(['closer', 'counts.lot.product', 'spoils.lot.product', 'expenses'])),
             'current' => Present::shift($result['next']->refresh()),
         ]);
     }

@@ -335,7 +335,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    lotUnits(l, l.remainingUnits),
+                    lotRemaining(l),
                     style: AppText.s(15, w: AppText.semibold, lh: 22),
                   ),
                   const SizedBox(width: 4),
@@ -356,12 +356,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
               Wrap(
                 spacing: 16,
                 children: [
-                  _phonePrice(
-                    'Giá bán',
-                    l.defaultSalePrice,
-                    'Chưa có giá bán',
-                    sub,
-                  ),
+                  _phonePrice('Giá bán', l.salePrice, 'Chưa có giá bán', sub),
                   _phonePrice(
                     'Giá cho lái',
                     l.baoPrice,
@@ -504,11 +499,9 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                     StatusTag('Tồn ${l.ageDays} ngày', tone: TagTone.warn),
                 ],
               ),
-              Text(lotUnits(l, l.remainingUnits), style: cell),
+              Text(lotRemaining(l), style: cell),
               Text(
-                l.defaultSalePrice == null
-                    ? 'Chưa có'
-                    : money(l.defaultSalePrice!),
+                l.salePrice == null ? 'Chưa có' : money(l.salePrice!),
                 style: cell,
               ),
               Text(

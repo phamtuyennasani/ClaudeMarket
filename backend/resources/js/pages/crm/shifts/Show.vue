@@ -24,7 +24,7 @@ import {
     time,
 } from '@/lib/format';
 import { IconAlert } from '@/lib/icons';
-import type { CountLine, ShiftRow } from '@/types';
+import type { CountLine, ShiftRow, SpoilLine } from '@/types';
 
 // T11 Chi tiết ca: số liệu của ca, bán theo lô và tồn chốt theo lô.
 // Ca đã chốt thì có thêm khối đối chiếu (thương lái nhận tiền vựa nộp rồi xác nhận ca)
@@ -52,12 +52,15 @@ const props = defineProps<{
         amount: number;
     };
     counts: CountLine[];
+    /** Hàng hư bỏ khi phân lại hàng trong ca. */
+    spoils: SpoilLine[];
     lots: {
         lot_id: number;
         lot_code: string | null;
         product_name: string | null;
         base_unit: string | null;
         sold_qty: number;
+        spoiled_qty: number;
         amount: number;
         profit: number | null;
     }[];
@@ -208,6 +211,19 @@ const confirmRows = computed(() => [
                 ? `${shrinkLines.value.length} trên ${props.counts.length} lô`
                 : 'Không có',
     },
+    ...(props.spoils.length > 0
+        ? [
+              {
+                  label: 'Hàng hư khi phân lại',
+                  value: props.spoils
+                      .map(
+                          (line) =>
+                              `${line.product_name} ${qty(line.shrink_qty, line.base_unit ?? undefined)}`,
+                      )
+                      .join(', '),
+              },
+          ]
+        : []),
     { label: 'Tiền bán hàng trong ca', value: money(props.stats.sales_paid) },
     { label: 'Tiền thu nợ cũ', value: money(props.stats.debt_collected) },
     ...(props.stats.cash_refunded > 0
@@ -571,12 +587,71 @@ onMounted(() => {
         </div>
     </section>
 
+    <section
+        v-if="spoils.length > 0"
+        class="crm-panel overflow-hidden"
+        style="--px: 12px; --py: 11px"
+    >
+        <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
+            <h2 class="crm-panel-title">Hàng hư khi phân lại hàng</h2>
+            <span class="text-xs text-ink-3">
+                đã trừ khỏi tồn trước lúc chốt, tính vào hao hụt của ca
+            </span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="crm-table">
+                <thead>
+                    <tr>
+                        <th>Lúc</th>
+                        <th>Lô</th>
+                        <th>Sản phẩm</th>
+                        <th class="r">Trước khi phân</th>
+                        <th class="r">Hàng hư</th>
+                        <th>Phân sang</th>
+                        <th>Lý do</th>
+                        <th>Người ghi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr v-for="line in spoils" :key="line.repack_id">
+                        <td>{{ full(line.repacked_at) }}</td>
+                        <td>
+                            <Link
+                                :href="`/stock?lot=${line.lot_id}`"
+                                class="crm-link"
+                            >
+                                {{ line.lot_code ?? `Lô ${line.lot_id}` }}
+                            </Link>
+                        </td>
+                        <td>{{ line.product_name }}</td>
+                        <td class="r">
+                            {{
+                                qty(line.book_qty, line.base_unit ?? undefined)
+                            }}
+                        </td>
+                        <td class="r font-medium text-danger-fg">
+                            {{
+                                qty(
+                                    line.shrink_qty,
+                                    line.base_unit ?? undefined,
+                                )
+                            }}
+                        </td>
+                        <td>{{ line.repacked_to ?? 'Giữ quy cách cũ' }}</td>
+                        <td class="wrap">{{ line.note ?? '' }}</td>
+                        <td>{{ line.repacked_by ?? '' }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     <section class="crm-panel overflow-hidden" style="--px: 12px; --py: 11px">
         <div class="flex flex-wrap items-baseline gap-2.5 px-5 py-3.5">
             <h2 class="crm-panel-title">Bán theo lô trong ca</h2>
             <span class="text-xs text-ink-3">
-                lượng bán đã trừ hàng khách trả; lô chưa có giá cho lái thì chưa
-                tính được lợi nhuận
+                lượng bán đã trừ hàng khách trả; lợi nhuận đã trừ tiền hàng hư
+                khi phân lại; lô chưa có giá cho lái thì chưa tính được
             </span>
         </div>
         <div class="overflow-x-auto">
@@ -586,6 +661,7 @@ onMounted(() => {
                         <th>Lô</th>
                         <th>Sản phẩm</th>
                         <th class="r">Bán ròng</th>
+                        <th v-if="spoils.length > 0" class="r">Hàng hư</th>
                         <th class="r">Tiền bán</th>
                         <th class="r">Lợi nhuận vựa</th>
                     </tr>
@@ -604,6 +680,11 @@ onMounted(() => {
                         <td class="r">
                             {{ qty(row.sold_qty, row.base_unit ?? undefined) }}
                         </td>
+                        <td v-if="spoils.length > 0" class="r">
+                            {{
+                                qty(row.spoiled_qty, row.base_unit ?? undefined)
+                            }}
+                        </td>
                         <td class="r">{{ money(row.amount) }}</td>
                         <td class="r">
                             <StatusBadge
@@ -616,7 +697,10 @@ onMounted(() => {
                         </td>
                     </tr>
                     <tr v-if="lots.length === 0">
-                        <td colspan="5" class="text-center text-ink-3">
+                        <td
+                            :colspan="spoils.length > 0 ? 6 : 5"
+                            class="text-center text-ink-3"
+                        >
                             Ca này chưa bán lô nào.
                         </td>
                     </tr>

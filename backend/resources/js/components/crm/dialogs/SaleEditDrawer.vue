@@ -113,7 +113,7 @@ function add(id: number | null) {
 
     if (lot) {
         const option = Math.max(
-            lot.sale_options.findIndex((item) => item.is_lot_packaging),
+            lot.sale_options.findIndex((item) => item.is_default),
             0,
         );
 

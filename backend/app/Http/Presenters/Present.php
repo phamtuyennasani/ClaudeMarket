@@ -7,7 +7,9 @@ use App\Models\Customer;
 use App\Models\DebtCollection;
 use App\Models\DebtEntry;
 use App\Models\Lot;
+use App\Models\LotRepack;
 use App\Models\PaymentProof;
+use App\Models\ProductPackaging;
 use App\Models\Receipt;
 use App\Models\ReceiptLine;
 use App\Models\ReceiptLineMedia;
@@ -71,7 +73,7 @@ final class Present
     /**
      * Ca làm việc. Ca đang mở chưa có số chốt: truyền [$stats] (MetricsService::forShift)
      * để có số đơn, doanh thu, tiền đã thu tính tới lúc này thay vì null.
-     * Nạp sẵn `counts.lot.product` thì có thêm hao hụt theo từng đơn vị gốc.
+     * Nạp sẵn `counts.lot.product` và `spoils.lot.product` thì có thêm hao hụt theo từng đơn vị gốc.
      *
      * @param  array{orders_count: int, revenue: int, collected: int}|null  $stats
      * @return array<string, mixed>
@@ -209,16 +211,19 @@ final class Present
     }
 
     /**
-     * Hao hụt lúc chốt ca, cộng theo đơn vị gốc của sản phẩm: [{unit: "kg", qty: 4}, {unit: "bó", qty: 2}].
+     * Hao hụt của ca (đếm thiếu lúc chốt và hàng hư bỏ khi phân lại), cộng theo đơn vị gốc của sản phẩm:
+     * [{unit: "kg", qty: 4}, {unit: "bó", qty: 2}].
      *
      * @return array<int, array{unit: string, qty: int|float}>
      */
     public static function shrinkByUnit(Shift $shift): array
     {
-        return $shift->counts
-            ->filter(fn ($count): bool => $count->shrink_qty > 0)
-            ->groupBy(fn ($count): string => $count->lot->product->base_unit)
-            ->map(fn ($items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('shrink_qty'))])
+        return $shift->counts->toBase()
+            ->map(fn ($count): array => ['unit' => $count->lot->product->base_unit, 'qty' => $count->shrink_qty])
+            ->concat($shift->spoils->toBase()->map(fn (LotRepack $r): array => ['unit' => $r->lot->product->base_unit, 'qty' => $r->spoiled_qty]))
+            ->filter(fn (array $row): bool => $row['qty'] > 0)
+            ->groupBy('unit')
+            ->map(fn ($items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('qty'))])
             ->sortKeys()
             ->values()
             ->all();
@@ -305,8 +310,49 @@ final class Present
             'remaining_qty' => Qty::num($lot->remaining_qty),
             'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $lot->unit_base_qty)),
             'default_sale_price' => $lot->default_sale_price,
+            // Quy cách đang bày bán khi phần còn lại đã phân hết sang quy cách khác; null là vẫn bán theo `packaging`.
+            'sale_packaging' => self::lotPackaging($lot, $lot->salePackaging()),
             'bao_price' => $lot->bao_price,
             'bao_price_locked' => $lot->isBaoPriceLocked(),
+        ];
+    }
+
+    /**
+     * Quy cách riêng của lô kèm giá bán và số còn lại tính theo nó.
+     *
+     * @return array{id: int, label: string, unit_name: string, base_qty: int|float|null, sale_price: int|null, remaining_units: int|float|null}|null
+     */
+    public static function lotPackaging(Lot $lot, ?ProductPackaging $packaging): ?array
+    {
+        return $packaging === null ? null : [
+            'id' => $packaging->id,
+            'label' => $packaging->label,
+            'unit_name' => $packaging->unit_name,
+            'base_qty' => Qty::num($packaging->base_qty),
+            'sale_price' => $packaging->sale_price,
+            'remaining_units' => Qty::num(Qty::toUnits($lot->remaining_qty, $packaging->base_qty)),
+        ];
+    }
+
+    /**
+     * Một lần phân lại hàng của lô.
+     *
+     * @return array<string, mixed>
+     */
+    public static function repack(LotRepack $repack): array
+    {
+        return [
+            'id' => $repack->id,
+            'created_at' => MarketTime::iso($repack->created_at),
+            'before_qty' => Qty::num($repack->before_qty),
+            'spoiled_qty' => Qty::num($repack->spoiled_qty),
+            'after_qty' => Qty::num($repack->after_qty),
+            'packaging_label' => $repack->packaging_label,
+            'unit_name' => $repack->unit_name,
+            'sale_price' => $repack->sale_price,
+            'whole' => $repack->is_whole,
+            'note' => $repack->note,
+            'user' => $repack->user?->name,
         ];
     }
 

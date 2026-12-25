@@ -9,6 +9,7 @@ use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
 use App\Models\DebtCollection;
 use App\Models\Lot;
+use App\Models\LotRepack;
 use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\ShiftCount;
@@ -117,7 +118,7 @@ class ShiftController extends CrmController
     {
         $user = $this->user($request);
         CrmAccess::assertStall($user, $shift->stall_id);
-        $shift->load(['stall', 'closer', 'confirmer', 'counts.lot.product', 'expenses']);
+        $shift->load(['stall', 'closer', 'confirmer', 'counts.lot.product', 'spoils.lot.product', 'spoils.user', 'expenses']);
 
         $stats = $this->metrics->forShift($shift);
 
@@ -130,6 +131,8 @@ class ShiftController extends CrmController
             'stats' => $stats,
             'offline_before' => $this->offlineBefore($shift),
             'counts' => $shift->counts->map(fn (ShiftCount $count): array => StockController::count($count))->all(),
+            // Hàng hư bỏ khi phân lại hàng trong ca, đã trừ khỏi tồn trước lúc chốt.
+            'spoils' => $shift->spoils->map(fn (LotRepack $repack): array => StockController::spoil($repack))->all(),
             'lots' => collect($rows)->map(function (array $row) use ($lots): array {
                 /** @var Lot|null $lot */
                 $lot = $lots->get($row['lot_id']);
@@ -140,6 +143,7 @@ class ShiftController extends CrmController
                     'product_name' => $lot?->product->name,
                     'base_unit' => $lot?->product->base_unit,
                     'sold_qty' => Qty::num($row['base_qty']),
+                    'spoiled_qty' => Qty::num($row['spoiled_qty']),
                     'amount' => $row['amount'],
                     'profit' => $row['profit'],
                 ];
@@ -260,10 +264,10 @@ class ShiftController extends CrmController
     }
 
     /**
-     * Các dòng đếm có hao hụt của những ca đã cho.
+     * Hao hụt của những ca đã cho: đếm thiếu lúc chốt và hàng hư bỏ khi phân lại hàng.
      *
      * @param  list<int>  $shiftIds
-     * @return Collection<int, ShiftCount>
+     * @return Collection<int, array{shift_id: int, unit: string, qty: int}>
      */
     private function shrinkCounts(array $shiftIds): Collection
     {
@@ -271,20 +275,25 @@ class ShiftController extends CrmController
             return new Collection;
         }
 
-        return ShiftCount::query()->whereIn('shift_id', $shiftIds)->where('shrink_qty', '>', 0)->with('lot.product')->get();
+        $counts = ShiftCount::query()->whereIn('shift_id', $shiftIds)->where('shrink_qty', '>', 0)->with('lot.product')->get()->toBase()
+            ->map(fn (ShiftCount $c): array => ['shift_id' => $c->shift_id, 'unit' => (string) $c->lot?->product?->base_unit, 'qty' => (int) $c->shrink_qty]);
+        $spoils = LotRepack::query()->whereIn('shift_id', $shiftIds)->where('spoiled_qty', '>', 0)->with('lot.product')->get()->toBase()
+            ->map(fn (LotRepack $r): array => ['shift_id' => $r->shift_id, 'unit' => (string) $r->lot?->product?->base_unit, 'qty' => (int) $r->spoiled_qty]);
+
+        return $counts->concat($spoils);
     }
 
     /**
      * Hao hụt cộng theo đơn vị gốc, vì không cộng lẫn kg với bó được.
      *
-     * @param  Collection<int, ShiftCount>  $counts
+     * @param  Collection<int, array{shift_id: int, unit: string, qty: int}>  $counts
      * @return list<array{unit: string, qty: int|float|null}>
      */
     private static function unitTotals(Collection $counts): array
     {
         return array_values($counts
-            ->groupBy(fn (ShiftCount $count): string => (string) $count->lot?->product?->base_unit)
-            ->map(fn (Collection $items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('shrink_qty'))])
+            ->groupBy('unit')
+            ->map(fn (Collection $items, string $unit): array => ['unit' => $unit, 'qty' => Qty::num((int) $items->sum('qty'))])
             ->sortKeys()
             ->all());
     }

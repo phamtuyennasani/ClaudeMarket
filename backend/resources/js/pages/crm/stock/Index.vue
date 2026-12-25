@@ -6,6 +6,7 @@ import Drawer from '@/components/crm/Drawer.vue';
 import EmptyState from '@/components/crm/EmptyState.vue';
 import FilterField from '@/components/crm/FilterField.vue';
 import MoneyInput from '@/components/crm/MoneyInput.vue';
+import RepackDialog from '@/components/crm/dialogs/RepackDialog.vue';
 import PageHeader from '@/components/crm/PageHeader.vue';
 import Pagination from '@/components/crm/Pagination.vue';
 import SearchInput from '@/components/crm/SearchInput.vue';
@@ -36,7 +37,13 @@ import {
     IconSliders,
 } from '@/lib/icons';
 import { canAct } from '@/lib/nav';
-import type { LotRow, StallRef, SupplierOption } from '@/types';
+import type {
+    LotPackaging,
+    LotRepack,
+    LotRow,
+    StallRef,
+    SupplierOption,
+} from '@/types';
 
 // T06 Tồn kho: tồn theo vựa và sản phẩm, mở ra từng lô; bấm mã lô để xem N01 Chi tiết lô.
 defineOptions({
@@ -67,7 +74,9 @@ type LotDetail = LotRow & {
         user: string | null;
         created_at: string;
     }[];
-    can: { change_default_price: boolean; adjust: boolean };
+    own_packagings: LotPackaging[];
+    repacks: LotRepack[];
+    can: { change_default_price: boolean; adjust: boolean; repack: boolean };
 };
 
 const props = defineProps<{
@@ -197,20 +206,31 @@ function closeLot() {
 
 // Đổi giá bán mặc định thay vựa (X18)
 const action = useAction();
-const editingPrice = ref(false);
 const newPrice = ref<number | null>(null);
+/** Giá đang sửa: 'lot' là giá mặc định của lô, số là quy cách riêng của lô, null là không sửa. */
+const editingPrice = ref<'lot' | number | null>(null);
+const repackOpen = ref(false);
 
 watch(
     () => props.lot?.id,
     () => {
-        editingPrice.value = false;
+        editingPrice.value = null;
+        repackOpen.value = false;
         action.clear();
     },
 );
 
-function startPrice() {
-    newPrice.value = props.lot?.default_sale_price ?? null;
-    editingPrice.value = true;
+/** Giá hiện tại của mục đang sửa. */
+const currentPrice = computed(() =>
+    typeof editingPrice.value === 'number'
+        ? (props.lot?.own_packagings.find((p) => p.id === editingPrice.value)
+              ?.sale_price ?? null)
+        : (props.lot?.default_sale_price ?? null),
+);
+
+function startPrice(target: 'lot' | number) {
+    editingPrice.value = target;
+    newPrice.value = currentPrice.value;
 }
 
 async function savePrice() {
@@ -234,7 +254,7 @@ async function savePrice() {
                     .join(', '),
             },
         ],
-        before: money(lot.default_sale_price),
+        before: money(currentPrice.value),
         after: money(newPrice.value),
         beforeLabel: 'Giá đang dùng',
         afterLabel: 'Giá mới',
@@ -244,10 +264,35 @@ async function savePrice() {
         action.run(
             'put',
             `/stock/lots/${lot.id}/default-price`,
-            { default_sale_price: newPrice.value },
-            () => (editingPrice.value = false),
+            {
+                default_sale_price: newPrice.value,
+                packaging_id:
+                    typeof editingPrice.value === 'number'
+                        ? editingPrice.value
+                        : null,
+            },
+            () => (editingPrice.value = null),
         );
     }
+}
+
+/** "bỏ hư 10 kg (dập), phân hết sang Bịch 5 kg giá 90.000đ". */
+function repackText(item: LotRepack, lot: LotRow): string {
+    const parts = [];
+
+    if (item.spoiled_qty > 0) {
+        parts.push(
+            `bỏ hư ${qty(item.spoiled_qty, lot.base_unit)}${item.note ? ` (${item.note})` : ''}`,
+        );
+    }
+
+    if (item.packaging_label) {
+        parts.push(
+            `${item.whole ? 'phân hết sang' : 'phân thêm'} ${item.packaging_label} giá ${money(item.sale_price)}`,
+        );
+    }
+
+    return `${parts.join(', ')}. Còn ${qty(item.after_qty, lot.base_unit)}.`;
 }
 
 function perUnit(value: number | null | undefined, lot: LotRow): string {
@@ -469,8 +514,21 @@ const MOVE_LOOK: Record<string, string> = {
                                     </StatusBadge>
                                 </td>
                                 <td class="r">
-                                    {{ qty(row.remaining_units) }}
-                                    {{ row.packaging.label.toLowerCase() }}
+                                    <template v-if="row.sale_packaging">
+                                        {{
+                                            qty(
+                                                row.sale_packaging
+                                                    .remaining_units,
+                                            )
+                                        }}
+                                        {{
+                                            row.sale_packaging.label.toLowerCase()
+                                        }}
+                                    </template>
+                                    <template v-else>
+                                        {{ qty(row.remaining_units) }}
+                                        {{ row.packaging.label.toLowerCase() }}
+                                    </template>
                                 </td>
                                 <td class="r">
                                     {{ qty(row.remaining_qty, row.base_unit) }}
@@ -498,7 +556,13 @@ const MOVE_LOOK: Record<string, string> = {
                                     </template>
                                 </td>
                                 <td class="r">
-                                    {{ money(row.default_sale_price) }}
+                                    {{
+                                        money(
+                                            row.sale_packaging
+                                                ? row.sale_packaging.sale_price
+                                                : row.default_sale_price,
+                                        )
+                                    }}
                                 </td>
                                 <td v-if="mayAdjust" class="r">
                                     <Link
@@ -586,7 +650,18 @@ const MOVE_LOOK: Record<string, string> = {
                         {{ qty(lot.remaining_qty, lot.base_unit)
                         }}<template v-if="lot.stock_only_qty !== 0"
                             >, chỉ đổi tồn
-                            {{ signed(lot.stock_only_qty, lot.base_unit) }}
+                            {{
+                                signed(lot.stock_only_qty, lot.base_unit)
+                            }} </template
+                        ><template v-if="lot.sale_packaging"
+                            >, bán theo
+                            {{ lot.sale_packaging.label.toLowerCase() }} được
+                            {{
+                                qty(
+                                    lot.sale_packaging.remaining_units,
+                                    lot.sale_packaging.unit_name,
+                                )
+                            }}
                         </template>
                     </div>
                 </div>
@@ -604,7 +679,7 @@ const MOVE_LOOK: Record<string, string> = {
                 <div class="items-center">
                     <span>Giá bán mặc định</span>
                     <span
-                        v-if="editingPrice"
+                        v-if="editingPrice === 'lot'"
                         class="flex items-center gap-2"
                         @keydown.enter.prevent="savePrice"
                     >
@@ -630,7 +705,7 @@ const MOVE_LOOK: Record<string, string> = {
                         <button
                             type="button"
                             class="crm-btn crm-btn-secondary crm-btn-sm"
-                            @click="editingPrice = false"
+                            @click="editingPrice = null"
                         >
                             Thôi
                         </button>
@@ -642,7 +717,60 @@ const MOVE_LOOK: Record<string, string> = {
                             <button
                                 type="button"
                                 class="crm-link"
-                                @click="startPrice"
+                                @click="startPrice('lot')"
+                            >
+                                đổi giá thay vựa
+                            </button>
+                        </template>
+                    </span>
+                </div>
+                <div
+                    v-for="own in lot.own_packagings"
+                    :key="own.id"
+                    class="items-center"
+                >
+                    <span>{{ own.label }}, riêng của lô này</span>
+                    <span
+                        v-if="editingPrice === own.id"
+                        class="flex items-center gap-2"
+                        @keydown.enter.prevent="savePrice"
+                    >
+                        <MoneyInput
+                            v-model="newPrice"
+                            v-focus
+                            class="w-32"
+                            compact
+                        />
+                        <button
+                            type="button"
+                            class="crm-btn crm-btn-primary crm-btn-sm"
+                            :disabled="
+                                action.busy.value ||
+                                newPrice === null ||
+                                newPrice <= 0 ||
+                                newPrice === own.sale_price
+                            "
+                            @click="savePrice"
+                        >
+                            Lưu
+                        </button>
+                        <button
+                            type="button"
+                            class="crm-btn crm-btn-secondary crm-btn-sm"
+                            @click="editingPrice = null"
+                        >
+                            Thôi
+                        </button>
+                    </span>
+                    <span v-else>
+                        {{ money(own.sale_price) }} một
+                        {{ own.unit_name.toLowerCase()
+                        }}<template v-if="lot.can.change_default_price"
+                            >,
+                            <button
+                                type="button"
+                                class="crm-link"
+                                @click="startPrice(own.id)"
                             >
                                 đổi giá thay vựa
                             </button>
@@ -660,7 +788,14 @@ const MOVE_LOOK: Record<string, string> = {
                             lot.stall_profit === null
                                 ? 'Chưa có giá cho lái'
                                 : money(lot.stall_profit)
-                        }}
+                        }}<template
+                            v-if="
+                                lot.stall_profit !== null &&
+                                (lot.spoiled_qty ?? 0) > 0
+                            "
+                            >, đã trừ
+                            {{ qty(lot.spoiled_qty, lot.base_unit) }} hàng hư
+                        </template>
                     </span>
                 </div>
                 <div v-if="lot.receipt_id">
@@ -675,6 +810,22 @@ const MOVE_LOOK: Record<string, string> = {
                     </span>
                 </div>
             </div>
+
+            <template v-if="lot.repacks.length > 0">
+                <div class="text-[13px] font-semibold">Phân lại hàng</div>
+                <ul class="flex flex-col gap-1.5 text-[13px]">
+                    <li v-for="item in lot.repacks" :key="item.id">
+                        <span class="text-ink-3">
+                            {{ dayMonth(item.created_at) }}
+                            {{ time(item.created_at)
+                            }}<template v-if="item.user"
+                                >, {{ item.user }}</template
+                            >:
+                        </span>
+                        {{ repackText(item, lot) }}
+                    </li>
+                </ul>
+            </template>
 
             <div class="text-[13px] font-semibold">Lịch sử biến động</div>
             <div class="-mx-5 overflow-x-auto" style="--px: 10px; --py: 9px">
@@ -747,6 +898,15 @@ const MOVE_LOOK: Record<string, string> = {
             >
                 Mở phiếu nhập
             </Link>
+            <button
+                v-if="lot.can.repack"
+                type="button"
+                class="crm-btn crm-btn-secondary"
+                @click="repackOpen = true"
+            >
+                <IconPackage />
+                Phân lại hàng
+            </button>
             <Link
                 v-if="lot.can.adjust && lot.remaining_qty >= 0"
                 :href="`/adjustments?new=1&lot_id=${lot.id}`"
@@ -757,4 +917,6 @@ const MOVE_LOOK: Record<string, string> = {
             </Link>
         </template>
     </Drawer>
+
+    <RepackDialog :open="repackOpen" :lot="lot" @close="repackOpen = false" />
 </template>

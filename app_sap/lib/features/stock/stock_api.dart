@@ -55,6 +55,40 @@ class StockSummary {
   final int noPriceLotsCount;
 }
 
+/// Quy cách riêng của một lô, có sau khi phân lại hàng ("Bịch 5 kg" giá 90.000đ).
+class LotPackaging {
+  const LotPackaging({
+    required this.id,
+    required this.label,
+    required this.unitName,
+    required this.baseQty,
+    required this.salePrice,
+    required this.remainingUnits,
+  });
+
+  factory LotPackaging.fromJson(Json j) => LotPackaging(
+    id: j.integer('id'),
+    label: j.str('label'),
+    unitName: j.str('unit_name'),
+    baseQty: j.number('base_qty'),
+    salePrice: j.integerOrNull('sale_price'),
+    remainingUnits: j.numberOrNull('remaining_units') ?? 0,
+  );
+
+  final int id;
+
+  /// "Bịch 5 kg".
+  final String label;
+  final String unitName;
+
+  /// Một [unitName] bằng bao nhiêu đơn vị gốc.
+  final double baseQty;
+  final int? salePrice;
+
+  /// Số còn lại của lô tính theo quy cách này.
+  final double remainingUnits;
+}
+
 /// Một lô còn hàng. Số `*_qty` theo đơn vị gốc (kg, bó), `*_units` theo quy cách nhập.
 class StockLot {
   const StockLot({
@@ -66,6 +100,7 @@ class StockLot {
     required this.isAging,
     required this.packagingLabel,
     required this.unitName,
+    required this.unitBaseQty,
     required this.receivedUnits,
     required this.remainingQty,
     required this.remainingUnits,
@@ -73,6 +108,7 @@ class StockLot {
     this.receiptCode,
     this.supplierName,
     this.defaultSalePrice,
+    this.salePackaging,
     this.baoPrice,
     this.baoPriceLocked = false,
   });
@@ -91,10 +127,15 @@ class StockLot {
       isAging: j.flag('is_aging'),
       packagingLabel: p.str('label'),
       unitName: p.str('unit_name'),
+      unitBaseQty: p.numberOrNull('base_qty') ?? 1,
       receivedUnits: j.number('received_units'),
       remainingQty: j.number('remaining_qty'),
       remainingUnits: j.number('remaining_units'),
       defaultSalePrice: j.integerOrNull('default_sale_price'),
+      salePackaging: switch (j.objOrNull('sale_packaging')) {
+        final s? => LotPackaging.fromJson(s),
+        null => null,
+      },
       baoPrice: j.integerOrNull('bao_price'),
       baoPriceLocked: j.flag('bao_price_locked'),
     );
@@ -123,14 +164,34 @@ class StockLot {
 
   /// "thùng", "bịch", "kg", "bó".
   final String unitName;
+
+  /// Một [unitName] bằng bao nhiêu đơn vị gốc: thùng 20 kg là 20.
+  final double unitBaseQty;
   final double receivedUnits;
   final double remainingQty;
   final double remainingUnits;
 
   /// Giá bán mặc định một quy cách; `null` là chưa có.
   final int? defaultSalePrice;
+
+  /// Quy cách đang bày bán khi phần còn lại của lô đã phân hết sang quy cách khác;
+  /// `null` là vẫn bán theo quy cách nhập [packagingLabel].
+  final LotPackaging? salePackaging;
+
+  /// Giá cho lái một quy cách nhập ([unitName]).
   final int? baoPrice;
   final bool baoPriceLocked;
+
+  /// Số còn lại và giá bán theo quy cách đang bày bán.
+  String get saleUnitName => salePackaging?.unitName ?? unitName;
+  double get saleUnits => salePackaging?.remainingUnits ?? remainingUnits;
+  int? get salePrice =>
+      salePackaging == null ? defaultSalePrice : salePackaging!.salePrice;
+
+  /// Giá cho lái của [factor] đơn vị gốc: bịch 5 kg của thùng 20 kg là một phần tư giá thùng.
+  int? baoPriceOf(double factor) => baoPrice == null || unitBaseQty <= 0
+      ? null
+      : (baoPrice! * factor / unitBaseQty).round();
 }
 
 /// Một sản phẩm còn hàng kèm các lô (lô cũ nhất trước).
@@ -219,6 +280,46 @@ class LotAdjustment {
   final String? user;
 }
 
+/// Một lần phân lại hàng của lô: bỏ phần hư, đóng phần còn lại sang quy cách khác.
+class LotRepack {
+  const LotRepack({
+    required this.createdAt,
+    required this.spoiledQty,
+    required this.afterQty,
+    required this.whole,
+    this.packagingLabel,
+    this.salePrice,
+    this.note,
+    this.user,
+  });
+
+  factory LotRepack.fromJson(Json j) => LotRepack(
+    createdAt: j.date('created_at'),
+    spoiledQty: j.number('spoiled_qty'),
+    afterQty: j.number('after_qty'),
+    whole: j.flag('whole'),
+    packagingLabel: j.strOrNull('packaging_label'),
+    salePrice: j.integerOrNull('sale_price'),
+    note: j.strOrNull('note'),
+    user: j.strOrNull('user'),
+  );
+
+  final DateTime createdAt;
+
+  /// Hàng hư bỏ đi và số còn lại sau đó, theo đơn vị gốc.
+  final double spoiledQty;
+  final double afterQty;
+
+  /// Phân hết phần còn lại, không còn bán theo quy cách nhập.
+  final bool whole;
+
+  /// `null` khi chỉ bỏ hàng hư, giữ quy cách cũ.
+  final String? packagingLabel;
+  final int? salePrice;
+  final String? note;
+  final String? user;
+}
+
 /// Chi tiết lô (D02): số nhận, bán, còn, hao hụt, giá và lịch sử điều chỉnh.
 class LotDetail {
   const LotDetail({
@@ -229,6 +330,9 @@ class LotDetail {
     required this.shrinkQty,
     required this.canChangeDefaultPrice,
     required this.adjustments,
+    this.canRepack = false,
+    this.ownPackagings = const [],
+    this.repacks = const [],
     this.avgSalePrice,
     this.profit,
   });
@@ -244,6 +348,11 @@ class LotDetail {
     shrinkQty: j.numberOrNull('shrink_qty') ?? 0,
     canChangeDefaultPrice: j.flag('can_change_default_price'),
     adjustments: j.listOf('adjustments', LotAdjustment.fromJson),
+    canRepack: j.flag('can_repack'),
+    ownPackagings: [
+      for (final p in j.objList('own_packagings')) LotPackaging.fromJson(p),
+    ],
+    repacks: [for (final r in j.objList('repacks')) LotRepack.fromJson(r)],
   );
 
   final StockLot lot;
@@ -267,6 +376,15 @@ class LotDetail {
 
   /// Mới nhất trước.
   final List<LotAdjustment> adjustments;
+
+  /// Lô còn hàng thì phân lại được; máy chủ bản cũ không gửi thì ẩn nút.
+  final bool canRepack;
+
+  /// Quy cách riêng của lô, quy cách đang bày bán đứng đầu.
+  final List<LotPackaging> ownPackagings;
+
+  /// Các lần phân lại hàng, mới nhất trước.
+  final List<LotRepack> repacks;
 }
 
 ApiClient get _api => ApiClient.instance;
@@ -280,17 +398,49 @@ Future<LotDetail> fetchLot(int id) async =>
     LotDetail.fromJson((await _api.get(ApiPaths.lot(id))).obj('data'));
 
 /// `PUT /lots/{id}/default-price`. Trả lô mới và `below_bao_price` (giá thấp hơn giá cho lái).
+/// [packagingId] là quy cách riêng của lô; bỏ trống thì đổi giá của quy cách nhập.
 ///
 /// Lỗi: `LOT_EMPTY` (409, lô đã hết hàng), `LOT_NOT_FOUND` (404).
 Future<(LotDetail, bool)> updateLotDefaultPrice(
   int id,
   int price, {
+  int? packagingId,
   required String idempotencyKey,
 }) async {
   final res = await _api.put(
     ApiPaths.lotDefaultPrice(id),
-    body: {'default_sale_price': price},
+    body: {'default_sale_price': price, 'packaging_id': ?packagingId},
     idempotencyKey: idempotencyKey,
   );
   return (LotDetail.fromJson(res.obj('data')), res.flag('below_bao_price'));
+}
+
+/// `POST /lots/{id}/repack`: bỏ [spoiledQty] hàng hư và (hoặc) đóng phần còn lại sang [packaging].
+/// Quy cách mới chỉ có ở lô này. Trả lô mới.
+///
+/// Lỗi: `LOT_EMPTY`, `LOT_INSUFFICIENT` (409), `PACKAGING_TOO_BIG`, `SHRINK_NOTE_REQUIRED` (422).
+Future<LotDetail> repackLot(
+  int id, {
+  required double spoiledQty,
+  String? note,
+  ({String unitName, double baseQty, int salePrice})? packaging,
+  required bool whole,
+  required String idempotencyKey,
+}) async {
+  final res = await _api.post(
+    ApiPaths.lotRepack(id),
+    body: {
+      'spoiled_qty': spoiledQty,
+      'note': ?note,
+      if (packaging != null)
+        'packaging': {
+          'unit_name': packaging.unitName,
+          'base_qty': packaging.baseQty,
+          'sale_price': packaging.salePrice,
+        },
+      'whole': whole,
+    },
+    idempotencyKey: idempotencyKey,
+  );
+  return LotDetail.fromJson(res.obj('data'));
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Presenters\CrmPresent;
 use App\Models\Lot;
+use App\Models\LotRepack;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Services\Crm\CrmAccess;
@@ -11,7 +12,7 @@ use App\Services\Crm\HubProfitService;
 use App\Services\Crm\StallReportService;
 use App\Services\LotStats;
 use App\Support\MarketTime;
-use App\Support\Qty;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -91,7 +92,7 @@ class ReportController extends CrmController
             ->when($request->integer('supplier_id') > 0, fn ($b) => $b->where('supplier_id', $request->integer('supplier_id')))
             ->where('received_at', '>=', $from->utc())
             ->where('received_at', '<', $to->addDay()->utc())
-            ->with(['product', 'stall', 'supplier', 'receipt'])
+            ->with(['product', 'stall', 'supplier', 'receipt', 'packagings'])
             ->orderByDesc('received_at')
             ->orderByDesc('id')
             ->limit(self::rowLimit() + 1)
@@ -123,7 +124,7 @@ class ReportController extends CrmController
         ]);
     }
 
-    /** T18 Hao hụt ghi lúc chốt ca, theo vựa và ca, kèm ghi chú và người chốt. */
+    /** T18 Hao hụt ghi lúc chốt ca và hàng hư bỏ khi phân lại hàng, theo vựa và ca, kèm ghi chú và người ghi. */
     public function shrinkage(Request $request): Response
     {
         $user = $this->user($request);
@@ -131,34 +132,55 @@ class ReportController extends CrmController
         $productId = $request->integer('product_id');
         [$from, $to] = $this->range($request, 7);
 
-        $counts = ShiftCount::query()
-            ->where('shrink_qty', '>', 0)
+        $scoped = fn (Builder $query) => $query
             ->when($productId > 0, fn ($b) => $b->whereHas('lot', fn ($l) => $l->where('product_id', $productId)))
             ->whereHas('shift', fn ($s) => CrmAccess::scope($s, $user)
                 ->when($stallId !== null, fn ($b) => $b->where('stall_id', $stallId))
                 ->whereDate('work_date', '>=', $from->toDateString())
-                ->whereDate('work_date', '<=', $to->toDateString()))
+                ->whereDate('work_date', '<=', $to->toDateString()));
+
+        $row = fn (Shift $shift, ?string $by): array => [
+            'shift_id' => $shift->id,
+            'work_date' => $shift->work_date->format('Y-m-d'),
+            'shift_label' => $shift->shortLabel(),
+            'stall' => CrmPresent::stallRef($shift->stall),
+            'closed_by' => $by,
+            'closed_at' => MarketTime::iso($shift->closed_at),
+        ];
+
+        // Mỗi nguồn lấy dư một dòng, gộp lại rồi mới cắt: đủ để biết kỳ có nhiều hơn giới hạn hay không.
+        $counts = ShiftCount::query()
+            ->tap($scoped)
+            ->where('shrink_qty', '>', 0)
             ->with(['shift.stall', 'shift.closer', 'lot.product'])
             ->orderByDesc('shift_id')
             ->orderBy('id')
             ->limit(self::rowLimit() + 1)
-            ->get();
-        $truncatedAt = self::cut($counts);
+            ->get()
+            ->toBase()
+            ->map(fn (ShiftCount $count): array => StockController::count($count) + $row($count->shift, $count->shift->closer?->name));
+        $spoils = LotRepack::query()
+            ->tap($scoped)
+            ->where('spoiled_qty', '>', 0)
+            ->with(['shift.stall', 'user', 'lot.product'])
+            ->orderByDesc('shift_id')
+            ->orderBy('id')
+            ->limit(self::rowLimit() + 1)
+            ->get()
+            ->toBase()
+            ->map(fn (LotRepack $repack): array => StockController::spoil($repack) + $row($repack->shift, $repack->user?->name));
+
+        $rows = $spoils->concat($counts)->sortByDesc('shift_id')->values();
+        $truncatedAt = $rows->count() > self::rowLimit() ? self::rowLimit() : null;
+        $rows = $rows->take(self::rowLimit());
 
         return Inertia::render('crm/reports/Shrinkage', [
-            'rows' => $counts->map(fn (ShiftCount $count): array => StockController::count($count) + [
-                'shift_id' => $count->shift_id,
-                'work_date' => $count->shift->work_date->format('Y-m-d'),
-                'shift_label' => $count->shift->shortLabel(),
-                'stall' => CrmPresent::stallRef($count->shift->stall),
-                'closed_by' => $count->shift->closer?->name,
-                'closed_at' => MarketTime::iso($count->shift->closed_at),
-            ])->all(),
-            'by_stall' => $counts->groupBy(fn (ShiftCount $c): int => $c->shift->stall_id)->map(fn (Collection $items): array => [
-                'stall' => CrmPresent::stallRef($items->first()->shift->stall),
+            'rows' => $rows->all(),
+            'by_stall' => $rows->groupBy(fn (array $r): int => (int) ($r['stall']['id'] ?? 0))->map(fn (Collection $items): array => [
+                'stall' => $items->first()['stall'] ?? null,
                 'lines_count' => $items->count(),
                 'shifts_count' => $items->pluck('shift_id')->unique()->count(),
-                'shrink_qty' => Qty::num((int) $items->sum('shrink_qty')),
+                'shrink_qty' => round((float) $items->sum('shrink_qty'), 3),
             ])->values()->all(),
             'truncated_at' => $truncatedAt,
             'products' => $this->productOptions($productId > 0 ? [$productId] : []),

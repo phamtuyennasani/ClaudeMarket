@@ -167,6 +167,16 @@ class Shift extends Model
         return $this->hasMany(ShiftExpense::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    /**
+     * Các lần phân lại hàng trong ca có bỏ hàng hư.
+     *
+     * @return HasMany<LotRepack, $this>
+     */
+    public function spoils(): HasMany
+    {
+        return $this->hasMany(LotRepack::class)->where('spoiled_qty', '>', 0)->orderBy('id');
+    }
+
     /** @return HasMany<ShiftCount, $this> */
     public function counts(): HasMany
     {

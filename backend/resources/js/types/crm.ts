@@ -77,6 +77,31 @@ export type ActivityRow = {
     created_at: string;
 };
 
+/** Quy cách riêng của một lô, có sau khi phân lại hàng. */
+export type LotPackaging = {
+    id: number;
+    label: string;
+    unit_name: string;
+    base_qty: number;
+    sale_price: number | null;
+    remaining_units: number;
+};
+
+/** Một lần phân lại hàng của lô: bỏ phần hư và (hoặc) đóng sang quy cách khác. */
+export type LotRepack = {
+    id: number;
+    created_at: string;
+    before_qty: number;
+    spoiled_qty: number;
+    after_qty: number;
+    packaging_label: string | null;
+    unit_name: string | null;
+    sale_price: number | null;
+    whole: boolean;
+    note: string | null;
+    user: string | null;
+};
+
 export type LotRow = {
     id: number;
     code: string | null;
@@ -107,6 +132,8 @@ export type LotRow = {
     remaining_qty: number;
     remaining_units: number;
     default_sale_price: number | null;
+    /** Quy cách đang bày bán khi phần còn lại đã phân hết sang quy cách khác; null là vẫn bán theo packaging. */
+    sale_packaging: LotPackaging | null;
     bao_price: number | null;
     bao_price_locked: boolean;
     sold_qty?: number;
@@ -115,6 +142,8 @@ export type LotRow = {
     avg_sale_price?: number | null;
     stall_profit?: number | null;
     shrink_qty?: number;
+    /** Phần hao hụt bỏ khi phân lại hàng, tiền của nó đã trừ vào lợi nhuận vựa. */
+    spoiled_qty?: number;
     /** Chỉ có khi người xem có quyền giá vốn. */
     cost_price?: number | null;
     hub_profit?: number | null;
@@ -131,6 +160,14 @@ export type CountLine = {
     counted_qty: number;
     shrink_qty: number;
     note: string | null;
+};
+
+/** Hàng hư bỏ khi phân lại hàng, cùng dạng dòng đếm: tồn trước, tồn sau, phần hao hụt. */
+export type SpoilLine = CountLine & {
+    repack_id: number;
+    repacked_to: string | null;
+    repacked_at: string;
+    repacked_by: string | null;
 };
 
 /** Loại ca: cả ngày (vựa 1 ca), ca sáng, ca tối. */
@@ -157,7 +194,7 @@ export type ShiftRow = {
     revenue: number | null;
     collected: number | null;
     shrink_qty: number | null;
-    /** Hao hụt lúc chốt cộng theo đơn vị gốc; chỉ có ở danh sách ca. */
+    /** Hao hụt của ca (đếm thiếu lúc chốt và hàng hư khi phân lại) cộng theo đơn vị gốc; chỉ có ở danh sách ca. */
     shrink_units?: UnitQty[];
     stall: StallRef | null;
     is_due: boolean;

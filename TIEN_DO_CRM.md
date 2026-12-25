@@ -1330,6 +1330,19 @@ Vựa thêm ảnh màn hình chuyển khoản, biên nhận... ngay sau khi bán
 - Kiểm tra: máy chủ 756 đạt, app 1.063 đạt; đã thu nợ, bán hàng và gửi ảnh thật từ bản web của app vào máy chủ nháp, xem ở điện thoại, tablet và trên CRM, giao diện sáng và tối. Chưa thử máy ảnh trên máy Android thật.
 - Vựa cần cài APK mới (từ bản dựng số 15) mới thêm được ảnh.
 
+### 2.86 Phân lại hàng của một lô (25/12/2026)
+
+Lô cà tím 20 thùng, qua ngày thứ ba có trái hư: vựa lựa bỏ phần hư, đóng phần còn lại thành bịch để bán. Trước đây phải thêm quy cách vào sản phẩm nên mọi lô cùng sản phẩm đều có quy cách đó; chủ CRM muốn chỉ một lô có.
+
+- **App sạp:** Tồn kho, mở lô, bấm Phân lại hàng. Nhập số kg hư và lý do, tên quy cách, số kg một bịch, giá một bịch; chọn phân hết hay vẫn bán cả quy cách cũ. Hỏi lại trước khi lưu vì không hoàn tác được. Cần có mạng. Ô đổi giá ở chi tiết lô chọn được giá bịch hay giá thùng.
+- **CRM:** chi tiết lô có nút Phân lại hàng (quyền Điều chỉnh tồn), vựa nhận thông báo.
+- **Quy cách mới chỉ thuộc lô đó** (`product_packagings.lot_id`); `Product::packagings()` chỉ trả quy cách chung. Không tạo lô mới; quy cách nhập, số nhận, giá cho lái và tiền nhà cung cấp giữ nguyên.
+- **Hàng hư** trừ tồn ngay, cộng vào hao hụt của ca, có ở báo cáo Hao hụt (cột Ghi lúc: Phân lại hàng) và chi tiết ca, trừ vào lợi nhuận vựa theo giá cho lái. Phần đếm thiếu lúc chốt ca vẫn không trừ lợi nhuận, như cũ.
+- Phân nhầm quy cách thì phân lại lần nữa, chọn đúng quy cách nhập là lô bán lại như cũ. Số kg hư ghi nhầm thì thương lái điều chỉnh tồn (Chỉ đổi tồn) để đưa số tồn về đúng; hao hụt của ca và tiền đã trừ vào lợi nhuận không đổi lại.
+- Migration `2027_01_01_090000_create_lot_repacks_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp. API ở `docs/api-app-sap.md`, mục "Phân lại hàng".
+- Đã thử trên máy ảo iPhone (phân hết sang bịch 5 kg, lô kia cùng sản phẩm không đổi) và trên CRM (phân một phần) với dữ liệu mẫu.
+- Vựa cần cài APK mới mới có nút này; app cũ vẫn bán được lô đã phân lại.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

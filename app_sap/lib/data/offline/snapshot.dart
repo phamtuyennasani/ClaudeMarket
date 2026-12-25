@@ -412,10 +412,11 @@ class OfflineView {
     for (var i = 0; i < left.length; i++) {
       left[i] = {...left[i], 'is_oldest': i == 0 && left.length > 1};
     }
-    final first = left.first.obj('packaging');
+    // Lô đã phân lại hàng thì tính theo quy cách đang bày bán, như máy chủ (`Lot::saleUnit`).
+    final first = _saleUnit(left.first);
     final unitBase = milli(first['base_qty']);
     final sameUnit = left.every((l) {
-      final pk = l.obj('packaging');
+      final pk = _saleUnit(l);
       return pk['unit_name'] == first['unit_name'] &&
           milli(pk['base_qty']) == unitBase;
     });
@@ -433,10 +434,16 @@ class OfflineView {
       'remaining_qty': qtyNum(total),
       'remaining_units': qtyNum(sameUnit ? toUnits(total, unitBase) : total),
       'unit_name': sameUnit ? first['unit_name'] : p['base_unit'],
-      'default_sale_price': left.first['default_sale_price'],
+      'default_sale_price': left.first['sale_packaging'] == null
+          ? left.first['default_sale_price']
+          : first['sale_price'],
       'price_unit_name': first['unit_name'],
     };
   }
+
+  /// Quy cách đang bày bán của lô: quy cách riêng khi đã phân hết, không thì quy cách nhập.
+  static Json _saleUnit(Json l) =>
+      l.objOrNull('sale_packaging') ?? l.obj('packaging');
 
   static Json _lot(Json l, int remaining) => {
     ...l,
@@ -444,6 +451,11 @@ class OfflineView {
     'remaining_units': qtyNum(
       toUnits(remaining, milli(l.obj('packaging')['base_qty'])),
     ),
+    if (l.objOrNull('sale_packaging') case final p?)
+      'sale_packaging': {
+        ...p,
+        'remaining_units': qtyNum(toUnits(remaining, milli(p['base_qty']))),
+      },
     'sale_options': [
       for (final o in l.objList('sale_options'))
         {

@@ -465,7 +465,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Bấm một sản phẩm để mở các lô. Bấm mã lô để xem chi tiết lô, phiếu nhập gốc và đổi giá bán mặc định thay vựa. ' +
-                    'Lô tồn lâu được ghi chú riêng.',
+                    'Lô tồn lâu được ghi chú riêng. Lô có hàng hư thì mở chi tiết lô, bấm <b>Phân lại hàng</b> để bỏ phần hư và đóng sang quy cách khác cho riêng lô đó.',
             },
             {
                 element: ACTIONS,
@@ -837,7 +837,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: TABLE,
                 title: 'Từng lô hàng',
                 side: 'top',
-                body: 'Lợi nhuận vựa tính trên phần đã bán, lợi nhuận thương lái tính trên số thực nhận. Bấm mã lô để xem chi tiết lô.',
+                body: 'Lợi nhuận vựa tính trên phần đã bán, trừ tiền hàng hư khi phân lại hàng; lợi nhuận thương lái tính trên số thực nhận. Bấm mã lô để xem chi tiết lô.',
             },
         ],
     },
@@ -856,7 +856,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 element: STATS,
                 title: 'Tổng hao hụt',
                 side: 'bottom',
-                body: 'Hao hụt chỉ ghi khi vựa chốt ca: chênh giữa tồn trên sổ và tồn đếm thực tế.',
+                body: 'Ghi khi vựa chốt ca (tồn đếm được ít hơn tồn trên sổ) và khi phân lại hàng (phần hư bỏ đi).',
             },
             {
                 element: TABLE,

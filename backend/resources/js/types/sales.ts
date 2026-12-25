@@ -148,6 +148,8 @@ export type SaleOption = {
     suggested_price: number | null;
     max_quantity: number;
     is_lot_packaging: boolean;
+    /** Cách bán chọn sẵn: quy cách nhập, hoặc quy cách mới khi lô đã phân lại hết. */
+    is_default: boolean;
     is_base_unit: boolean;
 };
 

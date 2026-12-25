@@ -1645,6 +1645,51 @@ void main() {
     },
   );
 
+  testWidgets('chọn lô: lô đã phân lại hàng thì chọn sẵn bịch với giá bịch', (
+    tester,
+  ) async {
+    final detail = FakeApi.fixture('GET/sell/products/1');
+    final lot = (detail['lots'] as List).first as Map<String, Object?>;
+    final options = (lot['sale_options'] as List).cast<Map<String, Object?>>();
+    for (final o in options) {
+      o['is_default'] = false;
+    }
+    lot['sale_options'] = [
+      {
+        'packaging_id': 77,
+        'label': 'Bịch 5 kg',
+        'unit_name': 'bịch',
+        'base_qty': 5,
+        'suggested_price': 90000,
+        'max_quantity': 14.4,
+        'is_lot_packaging': false,
+        'is_default': true,
+        'is_base_unit': false,
+        'factor_editable': true,
+      },
+      ...options,
+    ];
+    FakeApi.overrides['GET /sell/products/1'] = (_) =>
+        http.Response(jsonEncode(detail), 200, headers: _json);
+
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ban-hang', routes: _routes);
+    await _settle(tester);
+    await tester.tap(find.text('Cà tím'));
+    await _settle(tester);
+    expect(find.text('90.000'), findsOneWidget);
+    await tester.tap(find.text('Thêm vào đơn'));
+    await _settle(tester);
+
+    final line = FakeApi.container.read(orderDraftProvider).lines.single;
+    expect(line.packagingId, 77);
+    expect(line.byBaseUnit, isFalse);
+    expect(line.optionLabel, 'Bịch 5 kg');
+    expect(line.unitPrice, 90000);
+    expect(line.factor, 5);
+    await unmountApp(tester);
+  });
+
   testWidgets('chọn lô: lô bán theo ký thì đếm theo ký, không có "tổng"', (
     tester,
   ) async {

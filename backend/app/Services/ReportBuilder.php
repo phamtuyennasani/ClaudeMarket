@@ -30,7 +30,7 @@ class ReportBuilder
      * @return array{
      *     summary: array{orders_count: int, revenue: int, profit: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int|null, cash_collected: int|null, transfer_collected: int|null, sold: array{units: array<int, array{unit: string, qty: int|float}>, base: array<int, array{unit: string, qty: int|float}>}|null},
      *     by_shift: array<int, array{revenue: int, profit: int}>,
-     *     lot_rows: array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, profit: int|null}>,
+     *     lot_rows: array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, spoiled_qty: int, profit: int|null}>,
      *     by_product: array<int, array<string, mixed>>,
      *     by_customer: array<int, array<string, mixed>>,
      *     by_customer_total: array{orders_count: int, revenue: int, paid_at_sale: int, new_debt: int, debt_collected: int, collected: int, cash_collected: int, transfer_collected: int},
@@ -44,9 +44,11 @@ class ReportBuilder
         $productOrders = $productIds === null ? [] : $this->ordersWithProducts($shiftIds, $productIds);
         $collected = $this->collections($shiftIds);
         $refunds = $this->refunds($shiftIds);
+        // Hàng hư bỏ khi phân lại không thuộc khách nào: lọc theo khách thì không tính.
+        $spoiled = $customers === null ? MetricsService::spoiled($shiftIds) : [];
 
-        $lots = Lot::query()->whereIn('id', array_unique(array_column($rows, 'lot_id')))->with('supplier')->get()->keyBy('id');
-        $products = Product::query()->whereIn('id', array_unique(array_column($rows, 'product_id')))->get()->keyBy('id');
+        $lots = Lot::query()->whereIn('id', array_unique([...array_column($rows, 'lot_id'), ...array_column($spoiled, 'lot_id')]))->with('supplier')->get()->keyBy('id');
+        $products = Product::query()->whereIn('id', array_unique([...array_column($rows, 'product_id'), ...array_column($spoiled, 'product_id')]))->get()->keyBy('id');
 
         $productSet = $productIds === null ? null : array_flip($productIds);
         $matchesCustomer = fn (int $key): bool => $customers === null || $customers->matches($key === self::RETAIL ? null : $key);
@@ -55,7 +57,9 @@ class ReportBuilder
             fn (array $r): bool => ($productSet === null || isset($productSet[$r['product_id']])) && $matchesCustomer($r['customer']),
         ));
 
-        $lotRows = $this->lotRows($filtered, $lots);
+        $spoiled = array_values(array_filter($spoiled, fn (array $r): bool => $productSet === null || isset($productSet[$r['product_id']])));
+
+        $lotRows = $this->lotRows($filtered, $lots, $spoiled);
 
         $byShift = [];
         foreach ($lotRows as $row) {
@@ -106,7 +110,7 @@ class ReportBuilder
             ],
             'by_shift' => $byShift,
             'lot_rows' => $lotRows,
-            'by_product' => $this->byProduct($filtered, $lots, $products, withShare: true),
+            'by_product' => $this->byProduct($filtered, $lots, $products, withShare: true, spoiled: $spoiled),
             'by_customer' => $byCustomer,
             'by_customer_total' => $total,
             'product_options' => array_map(fn (array $p): array => [
@@ -302,23 +306,30 @@ class ReportBuilder
      *
      * @param  array<int, array{shift_id: int, lot_id: int, product_id: int, customer: int, amount: int, base_qty: int}>  $rows
      * @param  Collection<int, Lot>  $lots
-     * @return array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, profit: int|null}>
+     * @param  array<int, array{shift_id: int, lot_id: int, product_id: int, spoiled_qty: int}>  $spoiled
+     * @return array<int, array{shift_id: int, lot_id: int, amount: int, base_qty: int, spoiled_qty: int, profit: int|null}>
      */
-    private function lotRows(array $rows, Collection $lots): array
+    private function lotRows(array $rows, Collection $lots, array $spoiled = []): array
     {
-        /** @var array<string, array{shift_id: int, lot_id: int, amount: int, base_qty: int}> $acc */
+        /** @var array<string, array{shift_id: int, lot_id: int, amount: int, base_qty: int, spoiled_qty: int}> $acc */
         $acc = [];
 
         foreach ($rows as $row) {
             $key = $row['shift_id'].':'.$row['lot_id'];
-            $acc[$key] ??= ['shift_id' => $row['shift_id'], 'lot_id' => $row['lot_id'], 'amount' => 0, 'base_qty' => 0];
+            $acc[$key] ??= ['shift_id' => $row['shift_id'], 'lot_id' => $row['lot_id'], 'amount' => 0, 'base_qty' => 0, 'spoiled_qty' => 0];
             $acc[$key]['amount'] += $row['amount'];
             $acc[$key]['base_qty'] += $row['base_qty'];
         }
 
+        foreach ($spoiled as $row) {
+            $key = $row['shift_id'].':'.$row['lot_id'];
+            $acc[$key] ??= ['shift_id' => $row['shift_id'], 'lot_id' => $row['lot_id'], 'amount' => 0, 'base_qty' => 0, 'spoiled_qty' => 0];
+            $acc[$key]['spoiled_qty'] += $row['spoiled_qty'];
+        }
+
         $out = [];
         foreach ($acc as $row) {
-            $cost = $lots->get($row['lot_id'])?->baoCostOf($row['base_qty']);
+            $cost = $lots->get($row['lot_id'])?->baoCostOf($row['base_qty'] + $row['spoiled_qty']);
             $out[] = [...$row, 'profit' => $cost === null ? null : $row['amount'] - $cost];
         }
 
@@ -331,14 +342,20 @@ class ReportBuilder
      * @param  array<int, array{shift_id: int, lot_id: int, product_id: int, customer: int, amount: int, base_qty: int}>  $rows
      * @param  Collection<int, Lot>  $lots
      * @param  Collection<int, Product>  $products
+     * @param  array<int, array{shift_id: int, lot_id: int, product_id: int, spoiled_qty: int}>  $spoiled
      * @return array<int, array<string, mixed>>
      */
-    private function byProduct(array $rows, Collection $lots, Collection $products, bool $withShare): array
+    private function byProduct(array $rows, Collection $lots, Collection $products, bool $withShare, array $spoiled = []): array
     {
         /** @var array<int, array<int, array{shift_id: int, lot_id: int, product_id: int, customer: int, amount: int, base_qty: int}>> $grouped */
         $grouped = [];
         foreach ($rows as $row) {
             $grouped[$row['product_id']][] = $row;
+        }
+        $spoiledBy = [];
+        foreach ($spoiled as $row) {
+            $spoiledBy[$row['product_id']][] = $row;
+            $grouped[$row['product_id']] ??= [];
         }
 
         $out = [];
@@ -357,7 +374,7 @@ class ReportBuilder
             }
             arsort($suppliers);
 
-            foreach ($this->lotRows($items, $lots) as $row) {
+            foreach ($this->lotRows($items, $lots, $spoiledBy[$productId] ?? []) as $row) {
                 if ($row['profit'] === null) {
                     $missing[$row['lot_id']] = true;
                 } else {

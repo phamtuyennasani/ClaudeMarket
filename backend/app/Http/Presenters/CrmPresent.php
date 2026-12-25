@@ -61,6 +61,7 @@ final class CrmPresent
         'debt.proof_added' => 'Thêm ảnh thanh toán của lần thu nợ',
         'debt.proof_removed' => 'Xóa ảnh thanh toán của lần thu nợ',
         'lot.default_price_changed' => 'Đổi giá bán mặc định',
+        'lot.repacked' => 'Phân lại hàng',
         'payable.paid' => 'Đánh dấu đã trả nhà cung cấp',
         'payable.unpaid' => 'Bỏ đánh dấu đã trả',
         'expense.created' => 'Tạo phiếu chi',
@@ -201,7 +202,7 @@ final class CrmPresent
      * Chi tiết phiếu. Cần nạp sẵn stall, creator, receiver, canceller, parent, lots và các quan hệ product, supplier,
      * media, overReceipt, overResolver của lines.
      *
-     * @param  array<int, array{sold_base_qty: int, sold_amount: int}>  $stats  Số đã bán của từng lô.
+     * @param  array<int, array{sold_base_qty: int, sold_amount: int, spoiled_base_qty?: int}>  $stats  Số đã bán của từng lô.
      * @param  array<int, int>  $paidSupplierIds  Nhà cung cấp đã được đánh dấu trả trên phiếu này.
      * @return array<string, mixed>
      */
@@ -321,7 +322,7 @@ final class CrmPresent
     /**
      * Một lô ở trang Tồn kho và các báo cáo. Cần nạp sẵn product, stall, supplier, receipt.
      *
-     * @param  array{sold_base_qty: int, sold_amount: int}|null  $stat
+     * @param  array{sold_base_qty: int, sold_amount: int, spoiled_base_qty?: int}|null  $stat
      * @return array<string, mixed>
      */
     public static function lot(Lot $lot, bool $cost, ?array $stat = null): array
@@ -348,6 +349,8 @@ final class CrmPresent
                 'avg_sale_price' => $sold['avg_sale_price'],
                 'stall_profit' => $sold['profit'],
                 'shrink_qty' => Qty::num($lot->shrinkQty($stat['sold_base_qty'])),
+                // Phần hao hụt bỏ khi phân lại hàng: tiền của nó đã trừ vào lợi nhuận vựa.
+                'spoiled_qty' => $sold['spoiled_qty'],
             ];
         }
 

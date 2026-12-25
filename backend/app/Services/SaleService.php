@@ -736,7 +736,7 @@ class SaleService
     /**
      * Kiểm và quy đổi các dòng của đơn theo lô và cách bán. Mỗi dòng bán theo một trong ba cách:
      * quy cách nhập của lô (hệ số của lô), đơn vị gốc (`by_base_unit`, hệ số 1), hoặc quy cách
-     * khác của sản phẩm (hệ số mặc định, vựa sửa được bằng `unit_base_qty`).
+     * khác của sản phẩm hoặc quy cách riêng của lô (hệ số mặc định, vựa sửa được bằng `unit_base_qty`).
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @param  Collection<int, Lot>  $lots
@@ -746,11 +746,13 @@ class SaleService
     {
         $packagings = ProductPackaging::query()
             ->whereIn('product_id', $lots->pluck('product_id')->unique()->all())
+            ->where(fn ($q) => $q->whereNull('lot_id')->orWhereIn('lot_id', $lots->modelKeys()))
             ->where('is_active', true)
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
-        $byProduct = $packagings->groupBy('product_id');
+        $byProduct = $packagings->whereNull('lot_id')->groupBy('product_id');
+        $byLot = $packagings->whereNotNull('lot_id')->groupBy('lot_id');
         $byId = $packagings->keyBy('id');
 
         $prepared = [];
@@ -771,7 +773,7 @@ class SaleService
             $factorEditable = false;
 
             if (filter_var($line['by_base_unit'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
-                $base = self::baseUnitOf($lot, $byProduct->get($lot->product_id, []));
+                $base = self::baseUnitOf($lot, [...$byLot->get($lot->id, []), ...$byProduct->get($lot->product_id, [])]);
                 $label = $base['label'];
                 $unitName = $base['unit_name'];
                 $unitBase = Qty::SCALE;
@@ -779,7 +781,8 @@ class SaleService
             } elseif (isset($line['packaging_id']) && (int) $line['packaging_id'] !== $lot->packaging_id) {
                 $packaging = $byId->get((int) $line['packaging_id']);
 
-                if ($packaging === null || $packaging->product_id !== $lot->product_id) {
+                // Quy cách riêng của lô khác cũng không dùng được, dù cùng sản phẩm.
+                if ($packaging === null || $packaging->product_id !== $lot->product_id || ($packaging->lot_id !== null && $packaging->lot_id !== $lot->id)) {
                     throw DomainException::invalid('Quy cách bán không hợp với sản phẩm của lô.', 'PACKAGING_INVALID', ['lot_id' => $lot->id]);
                 }
 

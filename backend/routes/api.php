@@ -85,6 +85,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('stock', [StockController::class, 'index'])->name('stock.index');
         Route::get('lots/{lot}', [StockController::class, 'show'])->whereNumber('lot')->name('lots.show');
         Route::put('lots/{lot}/default-price', [StockController::class, 'updateDefaultPrice'])->whereNumber('lot')->name('lots.default-price');
+        Route::post('lots/{lot}/repack', [StockController::class, 'repack'])->whereNumber('lot')->name('lots.repack');
 
         // Khách sỉ và công nợ
         Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');

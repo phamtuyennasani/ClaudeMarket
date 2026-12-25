@@ -28,7 +28,7 @@ class ClearBusinessData extends Command
     /** Bảng xóa hết, bảng con đứng trước bảng cha. */
     public const CLEARED = [
         'bank_transfers', 'payment_proofs', 'debt_entries', 'sale_return_lines', 'sale_returns', 'debt_collections', 'sale_lines', 'sales',
-        'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lots',
+        'shift_counts', 'shift_expenses', 'stock_movements', 'stock_adjustments', 'lot_repacks', 'lots',
         'receipt_line_media', 'receipt_expenses', 'supplier_payments', 'receipt_lines', 'receipts',
         'expense_voucher_images', 'expense_vouchers', 'expense_kinds',
         'customers', 'shifts', 'assistant_receipt_memories', 'assistant_business_memories', 'mam_conversations', 'mam_documents', 'mam_schedules', 'mam_usage', 'mam_decisions', 'mam_misses', 'mam_cards', 'mam_aliases', 'mam_examples', 'mam_vectors', 'product_packagings', 'products', 'suppliers',

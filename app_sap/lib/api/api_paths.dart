@@ -95,6 +95,9 @@ abstract final class ApiPaths {
   /// `PUT`: đổi giá bán mặc định của lô.
   static String lotDefaultPrice(int id) => '/lots/$id/default-price';
 
+  /// `POST`: bỏ hàng hư, đóng phần còn lại sang quy cách riêng của lô (D03).
+  static String lotRepack(int id) => '/lots/$id/repack';
+
   // --- Khách sỉ và công nợ -------------------------------------------------
 
   /// `GET`: danh sách khách. `POST`: thêm khách.

@@ -33,6 +33,8 @@ extension NoticeView on AppNotice {
     'receipt.bao_price_changed' => AppIcons.edit,
     'receipt.bao_price_reminder' => AppIcons.alert,
     'lot.default_price_changed' => AppIcons.tag,
+    // Thương lái phân lại hàng thay vựa: bấm vào mở lô.
+    'lot.repacked' => AppIcons.package,
     'shift.close_reminder' => AppIcons.clock,
     'shift.confirmed' => _confirmDiff == 0 ? AppIcons.check : AppIcons.alert,
     'transfer.received' => AppIcons.check,
@@ -52,7 +54,8 @@ extension NoticeView on AppNotice {
     'receipt.bao_price_changed' ||
     'receipt.bao_price_reminder' ||
     'receipt.over_dismissed' ||
-    'lot.default_price_changed' => TagTone.orange,
+    'lot.default_price_changed' ||
+    'lot.repacked' => TagTone.orange,
     // Thương lái nhận đủ thì xanh lá, nhận thiếu hoặc thừa thì cam để vựa chú ý.
     'shift.confirmed' => _confirmDiff == 0 ? TagTone.success : TagTone.orange,
     // Tiền chuyển khoản về (webhook SePay): đủ thì xanh lá, thiếu hoặc dư thì cam.
@@ -81,7 +84,7 @@ extension NoticeView on AppNotice {
               'receipt.over_created'
           when receipt != null:
         return '/nhan-hang/$receipt/gia-bao';
-      case 'lot.default_price_changed' when lot != null:
+      case 'lot.default_price_changed' || 'lot.repacked' when lot != null:
         return '/ton-kho/$lot';
     }
     if (kind.startsWith('shift.')) return '/ca';

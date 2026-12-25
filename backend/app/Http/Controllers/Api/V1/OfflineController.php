@@ -13,6 +13,7 @@ use App\Models\Stall;
 use App\Services\ProductImage;
 use App\Support\MarketTime;
 use App\Support\Qty;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -35,7 +36,7 @@ class OfflineController extends ApiController
             ->where('stall_id', $stall->id)
             ->where('remaining_qty', '>', 0)
             ->whereHas('product', fn ($query) => $query->where('is_active', true))
-            ->with(['product.packagings', 'receipt', 'supplier'])
+            ->with(['product.packagings', 'receipt', 'supplier', 'packagings'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -157,6 +158,7 @@ class OfflineController extends ApiController
         $lot->setRelation('product', $line->product);
         $lot->setRelation('receipt', $receipt);
         $lot->setRelation('supplier', $line->supplier);
+        $lot->setRelation('packagings', new EloquentCollection);
 
         return SellController::lotEntries(collect([$lot]), $packagings)[0];
     }

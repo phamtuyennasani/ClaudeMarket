@@ -9,6 +9,7 @@ use App\Enums\ShiftStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
 use App\Models\Lot;
+use App\Models\LotRepack;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Models\ShiftExpense;
@@ -280,7 +281,8 @@ class ShiftService
                 );
             }
 
-            $shrinkTotal = 0;
+            // Hàng hư đã bỏ khi phân lại hàng trong ca cũng là hao hụt của ca; tồn trên sổ lúc này đã trừ rồi.
+            $shrinkTotal = Qty::milli(LotRepack::query()->where('shift_id', $shift->id)->sum('spoiled_qty'));
 
             foreach ($lots as $lot) {
                 $line = $input->get($lot->id);

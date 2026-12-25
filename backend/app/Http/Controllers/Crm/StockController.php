@@ -7,6 +7,8 @@ use App\Exceptions\DomainException;
 use App\Http\Presenters\CrmPresent;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
+use App\Models\LotRepack;
+use App\Models\ProductPackaging;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Models\StockMovement;
@@ -15,6 +17,7 @@ use App\Services\Activity;
 use App\Services\Crm\CrmAccess;
 use App\Services\LotStats;
 use App\Services\Notifier;
+use App\Services\RepackService;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use App\Support\VietText;
@@ -31,7 +34,10 @@ use Inertia\Response;
  */
 class StockController extends CrmController
 {
-    public function __construct(private readonly LotStats $lotStats) {}
+    public function __construct(
+        private readonly LotStats $lotStats,
+        private readonly RepackService $repacks,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -51,7 +57,7 @@ class StockController extends CrmController
             ->when($q !== '', fn ($b) => $b->whereHas('product', fn ($p) => $p->where('search_name', 'like', '%'.$q.'%')))
             ->when(! $request->boolean('include_empty'), fn ($b) => $b->where('remaining_qty', '>', 0))
             ->when($request->boolean('aging'), fn ($b) => $b->where('remaining_qty', '>', 0)->where('received_at', '<', $agingBefore))
-            ->with(['product', 'stall', 'supplier', 'receipt'])
+            ->with(['product', 'stall', 'supplier', 'receipt', 'packagings'])
             ->orderBy('stall_id')
             ->orderBy('product_id')
             ->orderBy('received_at')
@@ -146,7 +152,10 @@ class StockController extends CrmController
         ]);
     }
 
-    /** Đổi giá bán mặc định của một lô thay vựa. Vựa nhận thông báo, giá mới áp dụng cho các đơn tạo sau. */
+    /**
+     * Đổi giá bán mặc định của một lô thay vựa, hoặc giá của quy cách riêng của lô khi gửi `packaging_id`.
+     * Vựa nhận thông báo, giá mới áp dụng cho các đơn tạo sau.
+     */
     public function updateDefaultPrice(Request $request, Lot $lot): RedirectResponse
     {
         $user = $this->user($request);
@@ -154,22 +163,21 @@ class StockController extends CrmController
 
         $data = $request->validate([
             'default_sale_price' => ['required', 'integer', 'min:1', 'max:1000000000'],
+            'packaging_id' => ['nullable', 'integer'],
         ]);
         $price = (int) $data['default_sale_price'];
+        $packagingId = isset($data['packaging_id']) ? (int) $data['packaging_id'] : null;
 
-        $changed = DB::transaction(function () use ($lot, $price, $user): bool {
+        $changed = DB::transaction(function () use ($lot, $price, $packagingId, $user): bool {
             $model = Lot::query()->whereKey($lot->id)->lockForUpdate()->with(['product', 'receipt'])->firstOrFail();
 
             if ($model->remaining_qty <= 0) {
                 throw DomainException::conflict('Lô đã hết hàng nên không đổi giá bán mặc định nữa.', 'LOT_EMPTY');
             }
-            if ($model->default_sale_price === $price) {
+            $before = RepackService::setPrice($model, $packagingId, $price);
+            if ($before === $price) {
                 return false;
             }
-
-            $before = $model->default_sale_price;
-            $model->default_sale_price = $price;
-            $model->save();
 
             $name = $model->product->name;
             Activity::log($model->stall_id, $user, 'lot.default_price_changed', $model, ['before' => $before, 'after' => $price],
@@ -185,6 +193,19 @@ class StockController extends CrmController
         return back()->with('success', $changed ? 'Đã đổi giá bán mặc định và báo cho vựa.' : 'Giá bán mặc định không đổi.');
     }
 
+    /** Phân lại hàng của một lô thay vựa: bỏ phần hư, đóng phần còn lại sang quy cách riêng của lô. Vựa nhận thông báo. */
+    public function repack(Request $request, Lot $lot): RedirectResponse
+    {
+        $user = $this->user($request);
+        CrmAccess::assertStall($user, $lot->stall_id);
+
+        /** @var array{spoiled_qty?: int|float|string|null, note?: string|null, packaging?: array{unit_name: string, base_qty: int|float|string, sale_price: int}|null, whole?: bool|null} $data */
+        $data = $request->validate(RepackService::rules(), [], RepackService::attributes());
+        $this->repacks->create($user, $lot->stall_id, $lot->id, $data);
+
+        return back()->with('success', 'Đã phân lại hàng và báo cho vựa.');
+    }
+
     /**
      * N01 Chi tiết lô: số liệu, ba giá và lịch sử biến động.
      *
@@ -192,7 +213,7 @@ class StockController extends CrmController
      */
     private function lotDetail(User $user, int $id): array
     {
-        $lot = Lot::query()->with(['product', 'stall', 'supplier', 'receipt'])->findOrFail($id);
+        $lot = Lot::query()->with(['product', 'stall', 'supplier', 'receipt', 'packagings'])->findOrFail($id);
         CrmAccess::assertStall($user, $lot->stall_id);
 
         $movements = StockMovement::query()->where('lot_id', $lot->id)->orderByDesc('id')->limit(300)->get();
@@ -210,9 +231,12 @@ class StockController extends CrmController
                 'user' => $m->user_id === null ? null : ($users[$m->user_id] ?? null),
                 'created_at' => MarketTime::iso($m->created_at),
             ])->all(),
+            'own_packagings' => $lot->packagings->map(fn (ProductPackaging $p): ?array => Present::lotPackaging($lot, $p))->all(),
+            'repacks' => $lot->repacks()->with('user')->orderByDesc('id')->get()->map(fn (LotRepack $r): array => Present::repack($r))->all(),
             'can' => [
                 'change_default_price' => CrmAccess::canAct($user, 'stock') && $lot->remaining_qty > 0,
                 'adjust' => CrmAccess::canAct($user, 'adjustments'),
+                'repack' => CrmAccess::canAct($user, 'adjustments') && $lot->remaining_qty > 0,
             ],
         ];
     }
@@ -231,6 +255,31 @@ class StockController extends CrmController
             'counted_qty' => Qty::num($count->counted_qty),
             'shrink_qty' => Qty::num($count->shrink_qty),
             'note' => $count->note,
+        ];
+    }
+
+    /**
+     * Hàng hư bỏ khi phân lại hàng, cùng dạng với dòng đếm lúc chốt ca: tồn trước, tồn sau, phần hao hụt.
+     *
+     * @return array<string, mixed>
+     */
+    public static function spoil(LotRepack $repack): array
+    {
+        return [
+            'lot_id' => $repack->lot_id,
+            'lot_code' => $repack->lot?->code,
+            'product_name' => $repack->lot?->product?->name,
+            'base_unit' => $repack->lot?->product?->base_unit,
+            'packaging_label' => $repack->lot?->packaging_label,
+            'received_at' => $repack->lot === null ? null : MarketTime::iso($repack->lot->received_at),
+            'book_qty' => Qty::num($repack->before_qty),
+            'counted_qty' => Qty::num($repack->after_qty),
+            'shrink_qty' => Qty::num($repack->spoiled_qty),
+            'note' => $repack->note,
+            'repack_id' => $repack->id,
+            'repacked_to' => $repack->packaging_label,
+            'repacked_at' => MarketTime::iso($repack->created_at),
+            'repacked_by' => $repack->user?->name,
         ];
     }
 

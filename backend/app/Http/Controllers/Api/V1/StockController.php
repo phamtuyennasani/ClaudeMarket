@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\DomainException;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
+use App\Models\LotRepack;
+use App\Models\ProductPackaging;
 use App\Models\StockAdjustment;
 use App\Services\Activity;
 use App\Services\LotStats;
+use App\Services\RepackService;
 use App\Support\MarketTime;
 use App\Support\Qty;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +20,10 @@ use Illuminate\Support\Facades\DB;
 
 class StockController extends ApiController
 {
-    public function __construct(private readonly LotStats $lotStats) {}
+    public function __construct(
+        private readonly LotStats $lotStats,
+        private readonly RepackService $repacks,
+    ) {}
 
     /** Tồn kho của vựa: số trên sổ theo sản phẩm và từng lô còn hàng. */
     public function index(Request $request): JsonResponse
@@ -25,7 +31,7 @@ class StockController extends ApiController
         $lots = Lot::query()
             ->where('stall_id', $this->stall($request)->id)
             ->where('remaining_qty', '>', 0)
-            ->with(['product', 'receipt', 'supplier'])
+            ->with(['product', 'receipt', 'supplier', 'packagings'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -56,7 +62,7 @@ class StockController extends ApiController
                     'received_at' => $l['received_at'],
                     'age_days' => $l['age_days'],
                 ])->all(),
-                'no_price_lots_count' => $lots->filter(fn (Lot $l): bool => $l->default_sale_price === null || $l->default_sale_price <= 0)->count(),
+                'no_price_lots_count' => $lots->filter(fn (Lot $l): bool => ($l->saleUnit()['price'] ?? 0) <= 0)->count(),
             ],
             'data' => $products->all(),
         ]);
@@ -67,16 +73,21 @@ class StockController extends ApiController
         return response()->json(['data' => $this->present($this->find($request, $lot))]);
     }
 
-    /** Đổi giá bán mặc định của lô. Giá mới chỉ áp dụng cho đơn tạo sau. */
+    /**
+     * Đổi giá bán mặc định của lô, hoặc giá của một quy cách riêng của lô khi gửi `packaging_id`.
+     * Giá mới chỉ áp dụng cho đơn tạo sau.
+     */
     public function updateDefaultPrice(Request $request, int $lot): JsonResponse
     {
         $data = $request->validate([
             'default_sale_price' => ['required', 'integer', 'min:1', 'max:1000000000'],
+            'packaging_id' => ['nullable', 'integer'],
         ]);
+        $packagingId = isset($data['packaging_id']) ? (int) $data['packaging_id'] : null;
 
         $stall = $this->stall($request);
 
-        $model = DB::transaction(function () use ($stall, $lot, $data, $request) {
+        $model = DB::transaction(function () use ($stall, $lot, $data, $packagingId, $request) {
             $model = Lot::query()->where('stall_id', $stall->id)->whereKey($lot)->lockForUpdate()->first();
 
             if ($model === null) {
@@ -87,24 +98,35 @@ class StockController extends ApiController
                 throw DomainException::conflict('Lô đã hết hàng nên không đổi giá bán mặc định nữa.', 'LOT_EMPTY');
             }
 
-            $before = $model->default_sale_price;
-            $model->default_sale_price = (int) $data['default_sale_price'];
-            $model->save();
+            $before = RepackService::setPrice($model, $packagingId, (int) $data['default_sale_price']);
 
             Activity::log($stall->id, $this->user($request), 'lot.default_price_changed', $model, [
                 'before' => $before,
-                'after' => $model->default_sale_price,
+                'after' => (int) $data['default_sale_price'],
             ]);
 
             return $model;
         });
 
         $fresh = $this->find($request, $model->id);
+        $factor = $fresh->packagings->firstWhere('id', $packagingId)->base_qty ?? $fresh->unit_base_qty;
 
         return response()->json([
             'data' => $this->present($fresh),
-            'below_bao_price' => $fresh->bao_price !== null && $fresh->default_sale_price < $fresh->bao_price,
+            // So theo cùng một quy cách: giá cho lái tính cho quy cách nhập của lô.
+            'below_bao_price' => $fresh->bao_price !== null && (int) $data['default_sale_price'] < $fresh->baoCostOf($factor),
         ]);
+    }
+
+    /** Phân lại hàng của một lô: bỏ phần hư, đóng phần còn lại sang quy cách riêng của lô này. */
+    public function repack(Request $request, int $lot): JsonResponse
+    {
+        /** @var array{spoiled_qty?: int|float|string|null, note?: string|null, packaging?: array{unit_name: string, base_qty: int|float|string, sale_price: int}|null, whole?: bool|null} $data */
+        $data = $request->validate(RepackService::rules(), [], RepackService::attributes());
+
+        $this->repacks->create($this->user($request), $this->stall($request)->id, $lot, $data);
+
+        return response()->json(['data' => $this->present($this->find($request, $lot))], 201);
     }
 
     /** @return array<string, mixed> */
@@ -133,6 +155,11 @@ class StockController extends ApiController
             'stock_only_units' => $units((int) $lot->stock_only_qty),
             'shrink_qty' => Qty::num($lot->shrinkQty($stat['sold_base_qty'])),
             'can_change_default_price' => $lot->remaining_qty > 0,
+            'can_repack' => $lot->remaining_qty > 0,
+            // Mọi quy cách riêng của lô, quy cách đang bày bán đứng đầu.
+            'own_packagings' => $lot->packagings->map(fn (ProductPackaging $p): ?array => Present::lotPackaging($lot, $p))->all(),
+            // Lịch sử phân lại hàng của lô, mới nhất trước.
+            'repacks' => $lot->repacks()->with('user')->orderByDesc('id')->get()->map(fn (LotRepack $r): array => Present::repack($r))->all(),
             // Lịch sử điều chỉnh tồn của thương lái trên lô này, mới nhất trước.
             'adjustments' => $adjustments->map(fn (StockAdjustment $a): array => [
                 'id' => $a->id,
@@ -154,7 +181,7 @@ class StockController extends ApiController
     {
         $lot = Lot::query()
             ->where('stall_id', $this->stall($request)->id)
-            ->with(['product', 'receipt', 'supplier'])
+            ->with(['product', 'receipt', 'supplier', 'packagings'])
             ->find($id);
 
         if ($lot === null) {

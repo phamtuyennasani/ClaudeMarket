@@ -194,6 +194,7 @@ class SaleTest extends MarketTestCase
             'suggested_price' => 10000,
             'max_quantity' => 50,
             'is_lot_packaging' => false,
+            'is_default' => false,
             'is_base_unit' => true,
             'factor_editable' => false,
         ], $options[1]);

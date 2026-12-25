@@ -77,6 +77,7 @@ class SaleOption {
     required this.suggestedPrice,
     required this.maxQuantity,
     required this.isLotPackaging,
+    required this.isDefault,
     required this.isBaseUnit,
     required this.factorEditable,
   });
@@ -89,6 +90,7 @@ class SaleOption {
     suggestedPrice: j.integerOrNull('suggested_price'),
     maxQuantity: j.number('max_quantity'),
     isLotPackaging: j.flag('is_lot_packaging'),
+    isDefault: j['is_default'] as bool? ?? j.flag('is_lot_packaging'),
     isBaseUnit: j.flag('is_base_unit'),
     factorEditable: j.flag('factor_editable'),
   );
@@ -104,6 +106,10 @@ class SaleOption {
   final int? suggestedPrice;
   final double maxQuantity;
   final bool isLotPackaging;
+
+  /// Cách bán chọn sẵn: quy cách nhập, hoặc quy cách mới khi lô đã phân lại hết. Máy chủ và
+  /// bản chụp cũ không có `is_default` thì là quy cách nhập.
+  final bool isDefault;
   final bool isBaseUnit;
   final bool factorEditable;
 
@@ -165,13 +171,13 @@ class SellLot {
   final String baseUnit;
   final List<SaleOption> saleOptions;
 
-  /// Cách bán theo quy cách nhập của lô.
+  /// Cách bán chọn sẵn của lô.
   SaleOption get lotOption => saleOptions.firstWhere(
-    (o) => o.isLotPackaging,
+    (o) => o.isDefault,
     orElse: () => saleOptions.first,
   );
 
-  /// Cách bán cùng loại với [option] ở lô này; không có thì theo quy cách của lô.
+  /// Cách bán cùng loại với [option] ở lô này; không có thì theo cách bán chọn sẵn của lô.
   SaleOption optionLike(SaleOption? option) {
     if (option == null) return lotOption;
     return saleOptions.firstWhere(

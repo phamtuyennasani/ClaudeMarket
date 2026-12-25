@@ -171,6 +171,39 @@ void main() {
       expect(options['Bịch 10 kg'], 4);
     });
 
+    test('lô đã phân lại hàng: số còn và giá theo quy cách mới', () {
+      final snapshot = _snapshot();
+      final product = snapshot.products.firstWhere((p) => p['id'] == 1);
+      final lot = (product['lots'] as List).cast<Json>().first;
+      lot['sale_packaging'] = {
+        'id': 77,
+        'label': 'Bịch 5 kg',
+        'unit_name': 'bịch',
+        'base_qty': 5,
+        'sale_price': 90000,
+        'remaining_units': 16,
+      };
+      // Bán 2 bịch của lô 1, bán hết lô còn lại.
+      final other = (product['lots'] as List).cast<Json>().last;
+      final v = OfflineView(
+        snapshot,
+        soldMilli: {
+          lot['id'] as int: toBaseMilli(2, 5),
+          other['id'] as int: milli(other['remaining_qty']),
+        },
+        debtDelta: const {},
+      );
+      final eggplant = v.products.firstWhere((p) => p['id'] == 1);
+      expect(eggplant['remaining_qty'], 70);
+      expect(eggplant['remaining_units'], 14);
+      expect(eggplant['unit_name'], 'bịch');
+      expect(eggplant['default_sale_price'], 90000);
+      expect(eggplant['price_unit_name'], 'bịch');
+      final left = (v.productLots(1)!['lots'] as List).cast<Json>().single;
+      expect((left['sale_packaging'] as Json)['remaining_units'], 14);
+      expect(left['remaining_units'], 3.5);
+    });
+
     test('bán hết một lô: lô biến mất, lô còn lại không còn là "cũ nhất"', () {
       final v = view(lots: {1: 80000});
       final lots = (v.productLots(1)!['lots'] as List).cast<Json>();

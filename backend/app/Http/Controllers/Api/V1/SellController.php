@@ -33,7 +33,7 @@ class SellController extends ApiController
                 $query->where('is_active', true)
                     ->when($q !== '', fn ($p) => $p->where('search_name', 'like', '%'.$q.'%'));
             })
-            ->with(['product', 'supplier'])
+            ->with(['product', 'supplier', 'packagings'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -59,7 +59,7 @@ class SellController extends ApiController
             ->where('stall_id', $stall->id)
             ->where('product_id', $model->id)
             ->where('remaining_qty', '>', 0)
-            ->with(['product', 'receipt', 'supplier'])
+            ->with(['product', 'receipt', 'supplier', 'packagings'])
             ->orderBy('received_at')
             ->orderBy('id')
             ->get();
@@ -121,7 +121,9 @@ class SellController extends ApiController
         /** @var Lot $first */
         $first = $lots->first();
         $remaining = (int) $lots->sum('remaining_qty');
-        $sameUnit = $lots->every(fn (Lot $l): bool => $l->unit_name === $first->unit_name && $l->unit_base_qty === $first->unit_base_qty);
+        // Lô đã phân lại hàng thì tính theo quy cách đang bày bán, không theo quy cách nhập.
+        $unit = $first->saleUnit();
+        $sameUnit = $lots->every(fn (Lot $l): bool => array_diff_key($l->saleUnit(), ['price' => 0]) === array_diff_key($unit, ['price' => 0]));
 
         return [
             'id' => $first->product_id,
@@ -135,10 +137,10 @@ class SellController extends ApiController
             'remaining_qty' => Qty::num($remaining),
             // Khi các lô cùng quy cách thì hiện số theo quy cách, ví dụ 13 thùng. Các lô khác quy cách
             // thì `unit_name` là đơn vị gốc nên số cũng theo đơn vị gốc (app vựa bản cũ cần số này, gửi null là lỗi).
-            'remaining_units' => Qty::num($sameUnit ? Qty::toUnits($remaining, $first->unit_base_qty) : $remaining),
-            'unit_name' => $sameUnit ? $first->unit_name : $first->product->base_unit,
-            'default_sale_price' => $first->default_sale_price,
-            'price_unit_name' => $first->unit_name,
+            'remaining_units' => Qty::num($sameUnit ? Qty::toUnits($remaining, $unit['unit_base_qty']) : $remaining),
+            'unit_name' => $sameUnit ? $unit['unit_name'] : $first->product->base_unit,
+            'default_sale_price' => $unit['price'],
+            'price_unit_name' => $unit['unit_name'],
         ];
     }
 
@@ -146,13 +148,16 @@ class SellController extends ApiController
      * Các cách bán của một lô: theo quy cách nhập của lô (hệ số của lô), theo quy cách khác
      * của sản phẩm (hệ số mặc định, vựa sửa được trên dòng bán) và theo đơn vị gốc.
      * Đơn vị gốc luôn có, kể cả khi thương lái không khai quy cách hệ số 1.
+     * Lô đã phân lại hàng có thêm quy cách riêng của nó kèm giá riêng; phân hết thì quy cách đó đứng đầu và là
+     * cách bán chọn sẵn (`is_default`).
      *
      * @param  Collection<int, ProductPackaging>  $packagings  Quy cách đang dùng của sản phẩm.
      * @return array<int, array<string, mixed>>
      */
     private static function saleOptions(Lot $lot, Collection $packagings): array
     {
-        $option = function (?int $id, string $label, string $unit, int $factor, bool $isLot) use ($lot): array {
+        $default = $lot->salePackaging()?->id;
+        $option = function (?int $id, string $label, string $unit, int $factor, bool $isLot, ?int $price = null) use ($lot, $default): array {
             $isBase = $factor === Qty::SCALE;
 
             return [
@@ -160,11 +165,12 @@ class SellController extends ApiController
                 'label' => $label,
                 'unit_name' => $unit,
                 'base_qty' => Qty::num($factor),
-                'suggested_price' => $lot->default_sale_price === null || $lot->unit_base_qty <= 0
+                'suggested_price' => $price ?? ($lot->default_sale_price === null || $lot->unit_base_qty <= 0
                     ? null
-                    : (int) round($lot->default_sale_price * $factor / $lot->unit_base_qty),
+                    : (int) round($lot->default_sale_price * $factor / $lot->unit_base_qty)),
                 'max_quantity' => Qty::num(Qty::toUnits($lot->remaining_qty, $factor)),
                 'is_lot_packaging' => $isLot,
+                'is_default' => $default === null ? $isLot : $id === $default,
                 'is_base_unit' => $isBase,
                 'factor_editable' => ! $isLot && ! $isBase,
             ];
@@ -173,7 +179,13 @@ class SellController extends ApiController
         // Quy cách nhập của lô dùng hệ số của lần nhập, không dùng hệ số mặc định của sản phẩm.
         $ofLot = $option($lot->packaging_id, $lot->packaging_label, $lot->unit_name, $lot->unit_base_qty, true);
 
+        // Quy cách riêng thay cho quy cách chung cùng tên, cùng hệ số của sản phẩm (và cho đơn vị gốc nếu hệ số là 1).
+        $own = $lot->packagings->toBase();
         $options = $packagings
+            ->reject(fn (ProductPackaging $p): bool => $p->id !== $lot->packaging_id && $own->contains(
+                fn (ProductPackaging $o): bool => $o->base_qty === $p->base_qty
+                    && ($p->base_qty === Qty::SCALE || mb_strtolower($o->unit_name) === mb_strtolower($p->unit_name)),
+            ))
             ->map(fn (ProductPackaging $p): array => $p->id === $lot->packaging_id
                 ? $ofLot
                 : $option($p->id, $p->label, $p->unit_name, $p->base_qty, false))
@@ -182,6 +194,10 @@ class SellController extends ApiController
         if ($options->where('is_lot_packaging', true)->isEmpty()) {
             $options->prepend($ofLot);
         }
+
+        [$first, $rest] = $own->map(fn (ProductPackaging $p): array => $option($p->id, $p->label, $p->unit_name, $p->base_qty, false, $p->sale_price))
+            ->partition('is_default', true);
+        $options = $first->concat($options)->concat($rest)->values();
 
         if ($options->where('is_base_unit', true)->isEmpty()) {
             $base = SaleService::baseUnitOf($lot, $packagings);

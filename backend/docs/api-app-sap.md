@@ -291,7 +291,8 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 |---|---|
 | `GET /stock` | `summary` (số lô còn hàng, số sản phẩm, lô tồn quá 2 ngày, lô chưa có giá bán) và sản phẩm kèm các lô. `summary.aging_lots` chỉ liệt kê tối đa 5 lô cũ nhất để hiện ở hộp cảnh báo; đủ số ở `aging_lots_count`, đủ danh sách là các lô có `is_aging` trong `data`. Mỗi lô có `supplier_name` (22/12/2026): tên nhà cung cấp hàng của lô, hiện dưới ngày nhận; lô không có nhà cung cấp thì `null`. |
 | `GET /lots/{id}` | Thực nhận, đã bán, còn lại, hao hụt, giá báo, giá bán bình quân, lợi nhuận trên lô, và `adjustments` (lịch sử điều chỉnh tồn). |
-| `PUT /lots/{id}/default-price` | `default_sale_price`. Chỉ khi lô còn hàng. Trả `below_bao_price` để app cảnh báo bán lỗ. |
+| `PUT /lots/{id}/default-price` | `default_sale_price`, `packaging_id?`. Chỉ khi lô còn hàng. Có `packaging_id` thì đổi giá của quy cách riêng của lô (xem Phân lại hàng), bỏ trống thì đổi giá của quy cách nhập. Trả `below_bao_price` để app cảnh báo bán lỗ, so với giá báo quy theo quy cách đó. |
+| `POST /lots/{id}/repack` | Phân lại hàng (D03, 25/12/2026): `spoiled_qty?`, `note?`, `packaging?` (`unit_name`, `base_qty`, `sale_price`), `whole?` (mặc định `true`). Trả 201, `data` là chi tiết lô như `GET /lots/{id}`. |
 
 Điều chỉnh tồn của đầu mối trên lô:
 
@@ -299,6 +300,16 @@ Mã lỗi: `RECEIPT_NOT_FOUND`, `RECEIPT_NOT_WAITING`, `RECEIPT_CHANGED`, `RECEI
 - Từ 24/12/2026 mỗi lần điều chỉnh có `mode`: `supplier` (sửa số thực nhận, tính lại tiền nhà cung cấp) hoặc `stock` (chỉ đổi tồn). Lần `stock` không nằm trong `adjusted_qty` và số thực nhận; chi tiết lô có tổng riêng ở `stock_only_units`. App chưa dùng hai trường này: lịch sử điều chỉnh vẫn hiện đủ cả hai loại.
 - Chi tiết lô có thêm `net_received_qty` và `net_received_units` (thực nhận sau điều chỉnh), `adjusted_units`, và `adjustments` xếp mới nhất trước. Mỗi lần có `created_at`, `before_qty`, `delta_qty`, `after_qty` (đơn vị gốc), `before_units`, `delta_units`, `after_units` (theo quy cách nhập), `note` và `user` (người điều chỉnh).
 - `shrink_qty` = thực nhận sau điều chỉnh + các lần chỉ đổi tồn − đã bán − còn lại. Phần đầu mối điều chỉnh không tính là hao hụt.
+
+Phân lại hàng (25/12/2026): lô để vài ngày có hàng hư, sạp bỏ phần hư rồi đóng phần còn lại sang quy cách khác cho riêng lô đó.
+
+- `spoiled_qty` theo đơn vị gốc (kg), lớn hơn 0 thì phải có `note`. Trừ tồn ngay, ghi một dòng `shrinkage` ở lịch sử lô, tính vào hao hụt của ca đang mở và trừ giá báo của phần hư khỏi lợi nhuận sạp.
+- `packaging` là quy cách mới, chỉ có ở lô này: không thêm vào sản phẩm, lô khác và phiếu nhập sau không thấy. `whole: true` là phân hết, lô bày bán theo quy cách mới; `false` là lô bán cả hai. Trùng tên và hệ số với quy cách riêng đã có thì đổi giá; trùng quy cách nhập thì lô bán lại theo quy cách nhập với giá mới. Phải có `spoiled_qty` lớn hơn 0 hoặc `packaging`.
+- Quy cách nhập, số nhận, giá báo của lô và tiền nhà cung cấp giữ nguyên. Không có lệnh hoàn tác.
+- Mọi lô có `sale_packaging`: quy cách đang bày bán (`id`, `label`, `unit_name`, `base_qty`, `sale_price`, `remaining_units`), `null` là vẫn bán theo `packaging`. `remaining_units` và `default_sale_price` của lô vẫn theo quy cách nhập để app cũ chạy được. Riêng các số gộp theo sản phẩm (`remaining_units`, `unit_name`, `default_sale_price`, `price_unit_name`) theo quy cách đang bày bán.
+- Chi tiết lô có thêm `can_repack`, `own_packagings` (mọi quy cách riêng của lô) và `repacks` (lịch sử, mới nhất trước).
+- `sale_options` của `GET /sell/products/{id}` có thêm quy cách riêng của lô kèm giá riêng, và `is_default`: cách bán chọn sẵn.
+- Mã lỗi: `LOT_NOT_FOUND` (404), `LOT_EMPTY`, `LOT_INSUFFICIENT` (409), `REPACK_EMPTY`, `PACKAGING_TOO_BIG`, `PACKAGING_INVALID`, `SHRINK_NOTE_REQUIRED` (422). Thương lái phân lại thay trên CRM thì sạp nhận thông báo `lot.repacked`.
 
 ## Khách sỉ và công nợ (E01 đến E05, A04)
 
@@ -452,7 +463,7 @@ Khoản chi của ca (thêm ngày 10/12/2026), gửi trong `expenses` lúc chố
 Số liệu của ca (`shift` trong mọi kết quả):
 
 - Ca đang mở có `orders_count`, `revenue`, `collected` tính tới lúc xem. Ca vừa mở sau khi chốt có `orders_count` bằng 0.
-- Ca đã chốt có thêm `shrink_by_unit`: hao hụt lúc chốt cộng theo đơn vị gốc, ví dụ `[{"unit": "bó", "qty": 2}, {"unit": "kg", "qty": 4}]`. App hiện số hao hụt từ trường này. `shrink_qty` cộng chung mọi đơn vị nên chỉ dùng để biết ca có hao hụt hay không. Ca đang mở có `shrink_by_unit` là `null`.
+- Ca đã chốt có thêm `shrink_by_unit`: hao hụt của ca (đếm thiếu lúc chốt cộng hàng hư khi phân lại hàng) theo đơn vị gốc, ví dụ `[{"unit": "bó", "qty": 2}, {"unit": "kg", "qty": 4}]`. App hiện số hao hụt từ trường này. `shrink_qty` cộng chung mọi đơn vị nên chỉ dùng để biết ca có hao hụt hay không. Ca đang mở có `shrink_by_unit` là `null`.
 
 Mã lỗi: `SHIFT_NOT_DUE`, `SHIFT_ALREADY_CLOSED`, `STOCK_CHANGED`, `LOT_NOT_FOUND`, `COUNT_OUT_OF_RANGE`, `SHRINK_NOTE_REQUIRED`, `EXPENSE_NAME_REQUIRED`, `EXPENSE_AMOUNT_REQUIRED`, `EXPENSE_INVALID`.
 
@@ -526,6 +537,7 @@ Mỗi dòng của `profit_by_lot`:
 - `sold_base_qty`, `sold_units`, `sold_amount`, `profit`: phần bán trong khoảng đang xem, đã trừ hàng khách trả.
 - Lô chưa có giá báo vẫn nằm trong danh sách, xếp cuối, với `profit` là `null` và `missing_bao_price: true`. App ghi "thiếu giá", không ghi 0.
 - `remaining_qty`, `remaining_units`, `shrink_qty`: số còn lại và hao hụt của lô tính tới lúc xem, không riêng khoảng đang xem.
+- `spoiled_qty` (25/12/2026): hàng hư khi phân lại hàng trong khoảng đang xem; giá báo của phần này đã trừ vào `profit`. Lọc theo khách thì không tính.
 - `profit_by_lot_truncated_at` khác `null` khi số lô vượt giới hạn tải (mặc định 2.000): danh sách chưa đủ.
 
 `by_product` (sau mọi lọc, doanh thu cao nhất trước):
