@@ -1334,7 +1334,7 @@ Vựa thêm ảnh màn hình chuyển khoản, biên nhận... ngay sau khi bán
 
 Lô cà tím 20 thùng, qua ngày thứ ba có trái hư: vựa lựa bỏ phần hư, đóng phần còn lại thành bịch để bán. Trước đây phải thêm quy cách vào sản phẩm nên mọi lô cùng sản phẩm đều có quy cách đó; chủ CRM muốn chỉ một lô có.
 
-- **App sạp:** Tồn kho, mở lô, bấm Phân lại hàng. Nhập số kg hư và lý do, tên quy cách, số kg một bịch, giá một bịch; chọn phân hết hay vẫn bán cả quy cách cũ. Hỏi lại trước khi lưu vì không hoàn tác được. Cần có mạng. Ô đổi giá ở chi tiết lô chọn được giá bịch hay giá thùng.
+- **App sạp:** Tồn kho, mở lô, bấm Phân lại hàng. Nhập số kg hư và lý do, tên quy cách, số kg một bịch, giá một bịch; chọn quy cách bày bán là chính ("Bán theo bịch là chính" hay "Bán theo thùng là chính"); chọn nút nào thì lô vẫn bán được cả hai. Hỏi lại trước khi lưu vì không hoàn tác được. Cần có mạng. Ô đổi giá ở chi tiết lô chọn được giá bịch hay giá thùng.
 - **CRM:** chi tiết lô có nút Phân lại hàng (quyền Điều chỉnh tồn), vựa nhận thông báo.
 - **Quy cách mới chỉ thuộc lô đó** (`product_packagings.lot_id`); `Product::packagings()` chỉ trả quy cách chung. Không tạo lô mới; quy cách nhập, số nhận, giá cho lái và tiền nhà cung cấp giữ nguyên.
 - **Hàng hư** trừ tồn ngay, cộng vào hao hụt của ca, có ở báo cáo Hao hụt (cột Ghi lúc: Phân lại hàng) và chi tiết ca, trừ vào lợi nhuận vựa theo giá cho lái. Phần đếm thiếu lúc chốt ca vẫn không trừ lợi nhuận, như cũ.

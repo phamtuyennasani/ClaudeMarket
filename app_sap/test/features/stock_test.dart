@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:app_sap/features/stock/routes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -339,7 +340,8 @@ void main() {
       await tapSave(tester);
       expect(
         find.text(
-          'Bỏ 8 kg hàng hư, ghi vào hao hụt của ca. Phân hết sang bịch 5 kg, giá 90.000đ một bịch. '
+          'Bỏ 8 kg hàng hư, ghi vào hao hụt của ca. Đóng sang bịch 5 kg, giá 90.000đ một bịch. '
+          'Bán theo bịch là chính. '
           'Lô còn 72 kg. Lưu rồi không hoàn tác được.',
         ),
         findsOneWidget,
@@ -367,6 +369,69 @@ void main() {
       expect(errors, isEmpty, reason: errors.join('\n\n'));
     });
   }
+
+  testWidgets('D03: hai nút ghi rõ quy cách bán là chính', (tester) async {
+    FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());
+    FakeApi.overrides['POST /lots/1/repack'] = (_) => jsonOf(lot1(), 201);
+    setScreenSize(tester, const Size(360, 640));
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+    await openRepack(tester);
+
+    // Máy hẹp: chữ hiện đủ, không bị cắt bằng dấu ba chấm.
+    for (final label in ['Bán theo bịch là chính', 'Bán theo thùng là chính']) {
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(label), matching: find.byType(RichText)),
+      );
+      expect(text.didExceedMaxLines, isFalse, reason: label);
+    }
+
+    // Trùng tên với quy cách đang bán thì ghi thêm khối lượng.
+    await tester.enterText(fieldUnder('Tên quy cách'), 'Thùng');
+    await tester.pump();
+    expect(find.text('Bán theo thùng mới là chính'), findsOneWidget);
+    expect(find.text('Bán theo thùng 20 kg là chính'), findsOneWidget);
+    await tester.enterText(fieldUnder('Một thùng mấy kg'), '10');
+    await tester.pump();
+    expect(find.text('Bán theo thùng 10 kg là chính'), findsOneWidget);
+
+    // Chọn nút thứ hai thì gửi whole là false.
+    await tester.enterText(fieldUnder('Tên quy cách'), 'bịch');
+    await tester.pump();
+    await tester.enterText(fieldUnder('Giá bán một bịch'), '170000');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Bán theo thùng là chính'));
+    await tester.tap(find.text('Bán theo thùng là chính'));
+    await tester.pump();
+    await tapSave(tester);
+    expect(
+      find.textContaining('một bịch. Bán theo thùng là chính.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Lưu'));
+    await _settle(tester);
+    expect((FakeApi.bodies['POST /lots/1/repack']! as Map)['whole'], isFalse);
+    await unmountApp(tester);
+  });
+
+  testWidgets('D03: lô đang bán theo bịch thì nút thứ hai giữ bịch đó', (
+    tester,
+  ) async {
+    FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(repackedLot1());
+    setScreenSize(tester, phoneSize);
+    await pumpApp(tester, '/ton-kho/1', routes: stockRoutes);
+    await tester.ensureVisible(find.text('Phân lại hàng').first);
+    await tester.tap(find.text('Phân lại hàng').first);
+    await _settle(tester);
+
+    expect(find.text('Bán theo bịch mới là chính'), findsOneWidget);
+    expect(find.text('Bán theo bịch 5 kg là chính'), findsOneWidget);
+    // Muốn bán lại theo thùng thì nhập đúng quy cách thùng.
+    await tester.enterText(fieldUnder('Tên quy cách'), 'thùng');
+    await tester.pump();
+    expect(find.text('Bán theo thùng là chính'), findsOneWidget);
+    expect(find.text('Bán theo bịch là chính'), findsOneWidget);
+    await unmountApp(tester);
+  });
 
   testWidgets('D03: thiếu số thì báo ở từng ô, không gửi', (tester) async {
     FakeApi.overrides['GET /lots/1'] = (_) => jsonOf(lot1());

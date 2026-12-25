@@ -77,7 +77,7 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
   /// Đóng phần còn lại sang quy cách khác; bỏ tích là chỉ bỏ hàng hư.
   bool _repack = true;
 
-  /// Phân hết phần còn lại; không thì lô bán cả hai quy cách.
+  /// Quy cách mới bày bán là chính; không thì giữ quy cách lô đang bày bán. Lô bán được cả hai.
   bool _whole = true;
 
   String? _spoiledError;
@@ -124,6 +124,28 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
     final count = (_after / _factor + 1e-6).floor();
     final odd = _round(_after - count * _factor);
     return '$count $_unitName${odd > 0 ? ', lẻ ${qty(odd)} $_base' : ''}';
+  }
+
+  /// Chữ của hai nút: quy cách nào bày bán là chính sau khi lưu. Hai quy cách trùng tên
+  /// (bịch 5 kg, bịch 10 kg) thì ghi thêm khối lượng cho khỏi lẫn.
+  String _mainLabel(bool whole) {
+    final current = _lot.saleUnitName.toLowerCase();
+    final sameName = _unitName == current;
+    final String name;
+    if (whole) {
+      name = _unitName.isEmpty
+          ? 'quy cách mới'
+          : !sameName
+          ? _unitName
+          : _factor > 0
+          ? '$_unitName ${qty(_factor)} $_base'
+          : '$_unitName mới';
+    } else {
+      name = sameName
+          ? (_lot.salePackaging?.label ?? _lot.packagingLabel).toLowerCase()
+          : current;
+    }
+    return 'Bán theo $name là chính';
   }
 
   bool _validate() {
@@ -180,7 +202,7 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
         if (_lost > 0)
           'Bỏ ${qty(_lost)} $_base hàng hư, ghi vào hao hụt của ca.',
         if (_repack)
-          '${_whole ? 'Phân hết' : 'Phân thêm'} sang $_unitName ${qty(_factor)} $_base, giá ${money(price)} một $_unitName.',
+          'Đóng sang $_unitName ${qty(_factor)} $_base, giá ${money(price)} một $_unitName. ${_mainLabel(_whole)}.',
         'Lô còn ${qty(_after)} $_base. Lưu rồi không hoàn tác được.',
       ].join(' '),
       confirmLabel: 'Lưu',
@@ -349,11 +371,10 @@ class _RepackBodyState extends ConsumerState<_RepackBody> {
           SegmentedTabs<bool>(
             options: const [true, false],
             selected: _whole,
-            // Tên đủ của quy cách nhập: lô "Bịch 10 kg" cũng có thể phân sang bịch nhỏ hơn.
-            labelOf: (v) => v
-                ? 'Phân hết'
-                : 'Vẫn bán cả ${_lot.packagingLabel.toLowerCase()}',
-            flexOf: (v) => v ? 2 : 3,
+            labelOf: _mainLabel,
+            // Máy hẹp hoặc tên quy cách dài thì chữ xuống dòng, không bị cắt.
+            height: 56,
+            maxLines: 2,
             onChanged: (v) => _changed(() => _whole = v),
           ),
         ],

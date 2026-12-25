@@ -62,6 +62,31 @@ const packs = computed(() => {
     return `${qty(count, unit.value)}${odd > 0 ? `, lẻ ${qty(odd, base.value)}` : ''}`;
 });
 
+/**
+ * Chữ của hai nút: quy cách nào bày bán là chính sau khi lưu. Nút thứ hai giữ quy cách lô đang bày bán.
+ * Hai quy cách trùng tên (bịch 5 kg, bịch 10 kg) thì ghi thêm khối lượng cho khỏi lẫn.
+ */
+const mainOptions = computed(() => {
+    const current = props.lot?.sale_packaging ?? props.lot?.packaging;
+    const currentUnit = current?.unit_name.toLowerCase() ?? '';
+    const sameName = unit.value === currentUnit;
+    const next = !unit.value
+        ? 'quy cách mới'
+        : !sameName
+          ? unit.value
+          : size.value > 0
+            ? `${unit.value} ${qty(size.value, base.value)}`
+            : `${unit.value} mới`;
+
+    return [
+        { value: true, label: `Bán theo ${next} là chính` },
+        {
+            value: false,
+            label: `Bán theo ${sameName ? current?.label.toLowerCase() : currentUnit} là chính`,
+        },
+    ];
+});
+
 const spoiledError = computed(() =>
     lost.value > left.value
         ? `Lô chỉ còn ${qty(left.value, base.value)} trên sổ.`
@@ -237,13 +262,7 @@ function submit() {
             </div>
             <Segmented
                 v-model="whole"
-                :options="[
-                    { value: true, label: 'Phân hết phần còn lại' },
-                    {
-                        value: false,
-                        label: `Vẫn bán cả ${lot?.packaging.label.toLowerCase() ?? ''}`,
-                    },
-                ]"
+                :options="mainOptions"
                 class="self-start"
             />
         </template>

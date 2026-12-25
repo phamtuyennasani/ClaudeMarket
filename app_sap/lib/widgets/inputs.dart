@@ -386,6 +386,7 @@ class SegmentedTabs<T> extends StatelessWidget {
     this.height = 48,
     this.fill = true,
     this.flexOf,
+    this.maxLines = 1,
   });
 
   final List<T> options;
@@ -401,6 +402,9 @@ class SegmentedTabs<T> extends StatelessWidget {
   /// Phần bề rộng của từng nút khi [fill], cho nhãn dài ngắn lệch nhau
   /// ("Ghi nợ | Tiền mặt | Chuyển khoản"). Bỏ trống thì chia đều.
   final int Function(T)? flexOf;
+
+  /// Số dòng tối đa của một nút; nhãn dài hơn thì cắt bằng dấu ba chấm.
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -444,7 +448,8 @@ class SegmentedTabs<T> extends StatelessWidget {
                       : const EdgeInsets.symmetric(horizontal: 14),
                   child: Text(
                     labelOf(options[i]),
-                    maxLines: 1,
+                    maxLines: maxLines,
+                    textAlign: TextAlign.center,
                     overflow: TextOverflow.ellipsis,
                     style: AppText.s(
                       14.5,
