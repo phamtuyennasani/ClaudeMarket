@@ -344,6 +344,71 @@ class ReceiptPagesTest extends CrmWebTestCase
         $this->assertSame(60000, $line->cost_price);
     }
 
+    public function test_owner_confirms_the_stall_has_paid_once_every_lot_has_a_bao_price(): void
+    {
+        $waiting = $this->sendReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000]]);
+        $receipt = $this->receivedReceipt($this->stall, [
+            ['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000],
+            ['Cà tím', 'Thùng 20 kg', 3, 'Lâm Đồng', 340000],
+        ]);
+        $this->signIn($this->admin);
+
+        // Phiếu chưa nhận hàng, hoặc còn dòng thiếu giá cho lái: chưa xác nhận được.
+        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('receipts.data.0.id', $receipt->id)
+            ->where('receipts.data.0.bao_done_count', 1)
+            ->where('receipts.data.0.stall_payable', false)
+            ->where('receipts.data.0.stall_paid_at', null)
+            ->where('receipts.data.1.stall_payable', false));
+        foreach ([$waiting, $receipt] as $blocked) {
+            $this->act('post', '/receipts/'.$blocked->id.'/stall-paid')
+                ->assertSessionHas('error', 'Phiếu chưa đủ giá cho lái nên chưa xác nhận thanh toán được.');
+            $this->assertNull($blocked->refresh()->stall_paid_at);
+        }
+
+        // Đủ giá cho lái thì xác nhận được, không cần giá vốn.
+        $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000]]);
+        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page->where('receipts.data.0.stall_payable', true));
+        $this->act('post', '/receipts/'.$receipt->id.'/stall-paid')
+            ->assertRedirect('/')
+            ->assertSessionHas('success', 'Đã xác nhận vựa thanh toán phiếu '.$receipt->code.'.');
+
+        $receipt->refresh();
+        $this->assertNotNull($receipt->stall_paid_at);
+        $this->assertSame($this->admin->id, $receipt->stall_paid_by);
+        $this->assertSame(ReceiptStatus::Received, $receipt->status);
+        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('receipts.data.0.stall_paid_by', 'Thương lái')
+            ->whereNot('receipts.data.0.stall_paid_at', null));
+        $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('history.0.action', 'receipt.stall_paid')
+            ->where('history.0.action_label', 'Xác nhận vựa đã thanh toán'));
+
+        // Bấm hai lần (hai tab cùng mở) thì lần sau bị từ chối.
+        $this->act('post', '/receipts/'.$receipt->id.'/stall-paid')->assertSessionHas('error');
+
+        // Bấm nhầm thì bỏ xác nhận được.
+        $this->act('delete', '/receipts/'.$receipt->id.'/stall-paid')->assertSessionHas('success');
+        $this->assertNull($receipt->refresh()->stall_paid_at);
+        $this->assertNull($receipt->stall_paid_by);
+        $this->act('delete', '/receipts/'.$receipt->id.'/stall-paid')->assertSessionHas('error');
+    }
+
+    public function test_only_the_owner_can_confirm_the_stall_has_paid(): void
+    {
+        $receipt = $this->receivedReceipt($this->stall, [['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000]]);
+
+        // Kế toán có quyền thao tác phiếu nhập vẫn chỉ xem được cột này.
+        $this->signIn($this->makeWholesale('accountant'));
+        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page->where('receipts.data.0.stall_payable', true));
+        $this->act('post', '/receipts/'.$receipt->id.'/stall-paid')->assertForbidden();
+        $this->assertNull($receipt->refresh()->stall_paid_at);
+
+        $receipt->forceFill(['stall_paid_at' => now(), 'stall_paid_by' => $this->admin->id])->save();
+        $this->act('delete', '/receipts/'.$receipt->id.'/stall-paid')->assertForbidden();
+        $this->assertNotNull($receipt->refresh()->stall_paid_at);
+    }
+
     public function test_media_is_streamed_only_inside_the_stall_scope(): void
     {
         Storage::fake('local');

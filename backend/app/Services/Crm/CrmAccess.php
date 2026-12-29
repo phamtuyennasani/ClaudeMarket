@@ -25,7 +25,7 @@ final class CrmAccess
      * @var array<string, array{group: string, label: string, desc: string, max: int, cost?: bool}>
      */
     public const FEATURES = [
-        'receipts' => ['group' => 'Nhập hàng và kho', 'label' => 'Phiếu nhập hàng', 'desc' => 'Tạo, sửa, hủy phiếu; nhận hàng thay; về giá cho lái thay; xác nhận thiếu hàng; hoàn tất', 'max' => 2],
+        'receipts' => ['group' => 'Nhập hàng và kho', 'label' => 'Phiếu nhập hàng', 'desc' => 'Tạo, sửa, hủy phiếu; nhận hàng thay; về giá cho lái thay; xác nhận thiếu hàng; hoàn tất. Xác nhận vựa đã thanh toán chỉ thương lái làm được', 'max' => 2],
         'stock' => ['group' => 'Nhập hàng và kho', 'label' => 'Tồn kho', 'desc' => 'Đổi giá bán mặc định thay vựa', 'max' => 2],
         'adjustments' => ['group' => 'Nhập hàng và kho', 'label' => 'Điều chỉnh tồn', 'desc' => 'Tạo điều chỉnh tồn', 'max' => 2],
         'sales' => ['group' => 'Hoạt động của vựa', 'label' => 'Đơn bán và khách trả hàng', 'desc' => 'Xem đơn và các lần trả hàng. Sửa đơn và ghi khách trả hàng chỉ thương lái làm được', 'max' => 1],

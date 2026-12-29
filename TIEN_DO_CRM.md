@@ -1343,6 +1343,16 @@ Lô cà tím 20 thùng, qua ngày thứ ba có trái hư: vựa lựa bỏ phầ
 - Đã thử trên máy ảo iPhone (phân hết sang bịch 5 kg, lô kia cùng sản phẩm không đổi) và trên CRM (phân một phần) với dữ liệu mẫu.
 - Vựa cần cài APK mới mới có nút này; app cũ vẫn bán được lô đã phân lại.
 
+### 2.87 Phiếu nhập hàng: lọc vựa và cột Thanh toán (29/12/2026)
+
+- **Ô lọc Vựa** luôn hiện ở danh sách phiếu (trước đây chỉ hiện khi trang mở kèm sẵn một vựa).
+- **Cột Thanh toán**, sau cột Lợi nhuận thương lái: thương lái xác nhận vựa đã trả tiền lấy hàng của phiếu. Chỉ là dấu xác nhận, không ghi số tiền, không đổi sổ hay lợi nhuận nào.
+  - Nút Xác nhận chỉ hiện khi vựa đã nhận hàng và mọi lô của phiếu đã có giá cho lái. Phiếu chưa đủ giá hiện dấu gạch.
+  - Xác nhận rồi thì hiện Đã thanh toán kèm ngày, rê chuột thấy người xác nhận và giờ. Bấm nhầm thì bỏ xác nhận được. Cả hai việc ghi vào lịch sử phiếu và Nhật ký.
+  - Chỉ thương lái xác nhận được; nhân viên thương lái thấy trạng thái, không có nút.
+- Bảng thu gọn khi màn hẹp: tiêu đề Lợi nhuận thương lái, nhãn Quá hạn và dòng "Phần dư của" tự xuống dòng.
+- Migration `2027_01_01_100000_add_stall_paid_to_receipts_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

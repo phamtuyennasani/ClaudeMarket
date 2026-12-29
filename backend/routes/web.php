@@ -77,6 +77,12 @@ Route::middleware(['auth', 'crm'])->name('crm.')->group(function () {
             Route::delete('/receipts/{receipt}/expenses/{expense}', [ReceiptExpenseController::class, 'destroy'])->name('receipts.expenses.destroy');
         });
 
+        // Xác nhận vựa đã trả tiền lấy hàng: chỉ thương lái, không cấp cho nhân viên thương lái.
+        Route::middleware('crm.can:owner')->group(function () {
+            Route::post('/receipts/{receipt}/stall-paid', [ReceiptController::class, 'markStallPaid'])->name('receipts.stall-paid');
+            Route::delete('/receipts/{receipt}/stall-paid', [ReceiptController::class, 'unmarkStallPaid'])->name('receipts.stall-paid.destroy');
+        });
+
         Route::get('/receipts/{receipt}', [ReceiptController::class, 'show'])->name('receipts.show');
     });
 

@@ -88,6 +88,8 @@ final class CrmPresent
         'receipt.expense_deleted' => 'Xóa chi phí phát sinh phiếu nhập',
         'receipt.completed' => 'Hoàn tất phiếu',
         'receipt.cancelled' => 'Hủy phiếu',
+        'receipt.stall_paid' => 'Xác nhận vựa đã thanh toán',
+        'receipt.stall_unpaid' => 'Bỏ xác nhận vựa đã thanh toán',
         'sale.created' => 'Tạo đơn bán',
         'sale.updated' => 'Sửa đơn bán',
         'sale.returned' => 'Khách trả hàng',
@@ -135,7 +137,7 @@ final class CrmPresent
     }
 
     /**
-     * Một dòng ở danh sách phiếu. Cần nạp sẵn stall, creator, parent, lines.supplier và lots.
+     * Một dòng ở danh sách phiếu. Cần nạp sẵn stall, creator, parent, stallPaidConfirmer, lines.supplier và lots.
      * Số dòng đã có giá vốn và lợi nhuận thương lái chỉ trả khi người xem có quyền giá vốn.
      *
      * @return array<string, mixed>
@@ -189,6 +191,10 @@ final class CrmPresent
             'bao_price_due_at' => MarketTime::iso($receipt->bao_price_due_at),
             'bao_missing_count' => $baoMissing,
             'bao_price_overdue' => $baoMissing > 0 && $receipt->bao_price_due_at !== null && $receipt->bao_price_due_at->isPast(),
+            // Vựa trả tiền lấy hàng: đủ giá cho lái mới xác nhận được, và chỉ là dấu xác nhận của thương lái.
+            'stall_payable' => $receipt->hasAllBaoPrices(),
+            'stall_paid_at' => MarketTime::iso($receipt->stall_paid_at),
+            'stall_paid_by' => $receipt->stallPaidConfirmer?->name,
         ];
     }
 
@@ -199,8 +205,8 @@ final class CrmPresent
     }
 
     /**
-     * Chi tiết phiếu. Cần nạp sẵn stall, creator, receiver, canceller, parent, lots và các quan hệ product, supplier,
-     * media, overReceipt, overResolver của lines.
+     * Chi tiết phiếu. Cần nạp sẵn stall, creator, receiver, canceller, parent, stallPaidConfirmer, lots và các quan hệ
+     * product, supplier, media, overReceipt, overResolver của lines.
      *
      * @param  array<int, array{sold_base_qty: int, sold_amount: int, spoiled_base_qty?: int}>  $stats  Số đã bán của từng lô.
      * @param  array<int, int>  $paidSupplierIds  Nhà cung cấp đã được đánh dấu trả trên phiếu này.

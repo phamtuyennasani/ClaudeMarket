@@ -116,11 +116,15 @@ class _AppTextFieldState extends State<AppTextField> {
   @override
   void initState() {
     super.initState();
-    _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+    _focus.addListener(_onFocusChange);
   }
+
+  void _onFocusChange() => setState(() => _focused = _focus.hasFocus);
 
   @override
   void dispose() {
+    // Con trỏ của màn cha còn sống sau khi ô này đóng, nên phải tự gỡ.
+    _focus.removeListener(_onFocusChange);
     if (widget.focusNode == null) _focus.dispose();
     super.dispose();
   }

@@ -25,6 +25,7 @@ class Receipt extends Model
             'received_at' => 'datetime',
             'bao_price_due_at' => 'datetime',
             'completed_at' => 'datetime',
+            'stall_paid_at' => 'datetime',
         ];
     }
 
@@ -83,6 +84,16 @@ class Receipt extends Model
         return $this->belongsTo(User::class, 'cancelled_by');
     }
 
+    /**
+     * Người xác nhận vựa đã trả tiền lấy hàng của phiếu.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function stallPaidConfirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'stall_paid_by');
+    }
+
     /** @return HasMany<ReceiptExpense, $this> */
     public function expenses(): HasMany
     {
@@ -93,5 +104,13 @@ class Receipt extends Model
     public function lots(): HasMany
     {
         return $this->hasMany(Lot::class);
+    }
+
+    /** Vựa đã nhận hàng và mọi lô của phiếu đã có giá cho lái: lúc này mới biết vựa phải trả bao nhiêu. */
+    public function hasAllBaoPrices(): bool
+    {
+        return $this->status->isReceived()
+            && $this->lots->isNotEmpty()
+            && $this->lots->every(fn (Lot $lot): bool => $lot->bao_price !== null);
     }
 }

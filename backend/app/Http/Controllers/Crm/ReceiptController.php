@@ -72,7 +72,7 @@ class ReceiptController extends CrmController
         $page = $base
             ->when($status !== null, fn ($q) => $q->where('status', $status))
             ->when($onlyOver, $over)
-            ->with(['stall', 'creator', 'parent', 'lines.supplier', 'lots'])
+            ->with(['stall', 'creator', 'parent', 'stallPaidConfirmer', 'lines.supplier', 'lots'])
             ->orderByDesc('receipt_date')
             ->orderByDesc('id')
             ->paginate($this->perPage($request))
@@ -118,7 +118,7 @@ class ReceiptController extends CrmController
         }
 
         $receipt->load([
-            'stall', 'creator', 'receiver', 'canceller', 'parent', 'lines.product', 'lines.supplier', 'lines.media',
+            'stall', 'creator', 'receiver', 'canceller', 'parent', 'stallPaidConfirmer', 'lines.product', 'lines.supplier', 'lines.media',
             'lines.overReceipt', 'lines.overResolver', 'lots',
         ]);
         $seesCost = CrmAccess::seesCost($user);
@@ -305,6 +305,21 @@ class ReceiptController extends CrmController
         $this->receipts->complete($this->user($request), $receipt);
 
         return back()->with('success', 'Đã hoàn tất phiếu '.$receipt->code.'.');
+    }
+
+    /** Xác nhận vựa đã trả tiền lấy hàng của phiếu: chỉ thương lái, không kèm số tiền. */
+    public function markStallPaid(Request $request, Receipt $receipt): RedirectResponse
+    {
+        $this->receipts->markStallPaid($this->user($request), $receipt);
+
+        return back()->with('success', 'Đã xác nhận vựa thanh toán phiếu '.$receipt->code.'.');
+    }
+
+    public function unmarkStallPaid(Request $request, Receipt $receipt): RedirectResponse
+    {
+        $this->receipts->unmarkStallPaid($this->user($request), $receipt);
+
+        return back()->with('success', 'Đã bỏ xác nhận thanh toán của phiếu '.$receipt->code.'.');
     }
 
     /** H13 Ảnh và video vựa chụp lúc nhận hàng. */

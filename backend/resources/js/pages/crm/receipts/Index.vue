@@ -12,9 +12,17 @@ import StallCode from '@/components/crm/StallCode.vue';
 import StallSelect from '@/components/crm/StallSelect.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import TabBar from '@/components/crm/TabBar.vue';
+import { useAction } from '@/composables/useAction';
+import { confirm } from '@/composables/useConfirm';
 import { useFilters } from '@/composables/useFilters';
-import { date, dayMonth, money } from '@/lib/format';
-import { IconPlus, IconTruck } from '@/lib/icons';
+import { date, dateTime, dayMonth, money } from '@/lib/format';
+import {
+    IconAlert,
+    IconCheck,
+    IconPlus,
+    IconTruck,
+    IconUndo,
+} from '@/lib/icons';
 import { canAct } from '@/lib/nav';
 import { RECEIPT_ORDER, RECEIPT_OVER, RECEIPT_STATUS } from '@/lib/status';
 import type { Paged, ReceiptStatus, StallRef, SupplierOption } from '@/types';
@@ -53,6 +61,10 @@ type Row = {
     /** Chỉ có khi người xem có quyền giá vốn. */
     cost_done_count?: number;
     hub_profit?: number | null;
+    /** Vựa đã nhận hàng và mọi lô đủ giá cho lái: xác nhận thanh toán được. */
+    stall_payable: boolean;
+    stall_paid_at: string | null;
+    stall_paid_by: string | null;
 };
 
 const props = defineProps<{
@@ -74,7 +86,10 @@ const props = defineProps<{
 const page = usePage();
 const mayCreate = computed(() => canAct(page.props.auth, 'receipts'));
 const seesCost = computed(() => page.props.auth.sees_cost === true);
+// Xác nhận vựa đã thanh toán: chỉ thương lái, máy chủ kiểm lại.
+const mayConfirmPaid = computed(() => page.props.auth.user?.is_owner === true);
 const filters = useFilters(props.filters);
+const action = useAction();
 
 const total = computed(() =>
     Object.values(props.counts).reduce((sum, n) => sum + n, 0),
@@ -135,6 +150,51 @@ function supplierText(names: string[]): string {
 
     return names.length === 1 ? names[0] : `${names[0]}, +${names.length - 1}`;
 }
+
+function paidTitle(row: Row): string {
+    return row.stall_paid_by
+        ? `${row.stall_paid_by} xác nhận lúc ${dateTime(row.stall_paid_at)}`
+        : `Xác nhận lúc ${dateTime(row.stall_paid_at)}`;
+}
+
+function paidDetails(row: Row) {
+    return [
+        {
+            label: 'Phiếu',
+            value: `${row.code}, ngày ${date(row.receipt_date)}`,
+        },
+        { label: 'Vựa', value: row.stall?.name ?? '–' },
+    ];
+}
+
+async function markPaid(row: Row) {
+    const ok = await confirm({
+        title: 'Xác nhận vựa đã thanh toán?',
+        body: 'Đánh dấu vựa đã trả tiền lấy hàng của phiếu này. Không ghi số tiền và không đổi sổ nào.',
+        icon: IconCheck,
+        confirmText: 'Đã thanh toán',
+        details: paidDetails(row),
+    });
+
+    if (ok) {
+        action.run('post', `/receipts/${row.id}/stall-paid`);
+    }
+}
+
+async function unmarkPaid(row: Row) {
+    const ok = await confirm({
+        title: 'Bỏ xác nhận thanh toán?',
+        body: 'Phiếu quay về chưa thanh toán. Xác nhận lại được bất cứ lúc nào.',
+        tone: 'yellow',
+        icon: IconAlert,
+        confirmText: 'Bỏ xác nhận',
+        details: paidDetails(row),
+    });
+
+    if (ok) {
+        action.run('delete', `/receipts/${row.id}/stall-paid`);
+    }
+}
 </script>
 
 <template>
@@ -142,7 +202,7 @@ function supplierText(names: string[]): string {
 
     <PageHeader title="Phiếu nhập hàng" :description="summary" />
 
-    <section class="crm-panel" style="--py: 13px">
+    <section class="crm-panel" style="--px: 10px; --py: 13px">
         <TabBar
             :tabs="tabs"
             :model-value="filters.state.status"
@@ -179,13 +239,7 @@ function supplierText(names: string[]): string {
                     "
                 />
             </FilterField>
-            <!-- Bộ mẫu không có ô lọc vựa ở danh sách phiếu; ô này chỉ hiện khi trang được mở kèm vựa, để thấy và bỏ lọc được. -->
-            <FilterField
-                v-if="filters.state.stall_id"
-                label="Vựa"
-                :basis="160"
-                :max="200"
-            >
+            <FilterField label="Vựa" :basis="160" :max="200">
                 <StallSelect
                     class="[&>button]:h-9 [&>button]:px-3"
                     :model-value="filters.state.stall_id"
@@ -252,7 +306,10 @@ function supplierText(names: string[]): string {
                         <th>Trạng thái</th>
                         <th>Giá cho lái</th>
                         <th v-if="seesCost">Giá vốn</th>
-                        <th v-if="seesCost" class="r">Lợi nhuận thương lái</th>
+                        <th v-if="seesCost" class="r whitespace-normal">
+                            Lợi nhuận thương lái
+                        </th>
+                        <th>Thanh toán</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -272,9 +329,12 @@ function supplierText(names: string[]): string {
                             </Link>
                             <div
                                 v-if="row.parent"
-                                class="text-[13px] text-ink-3"
+                                class="text-[13px] whitespace-normal text-ink-3"
                             >
-                                Phần dư của {{ row.parent.code }}
+                                Phần dư của
+                                <span class="whitespace-nowrap">
+                                    {{ row.parent.code }}
+                                </span>
                             </div>
                         </td>
                         <td>{{ date(row.receipt_date) }}</td>
@@ -300,7 +360,7 @@ function supplierText(names: string[]): string {
                         <td>
                             <span
                                 v-if="isPricing(row)"
-                                class="flex items-center gap-2"
+                                class="flex flex-wrap items-center gap-x-2 gap-y-0.5"
                             >
                                 {{ row.bao_done_count }}/{{ row.lots_count }}
                                 <StatusBadge
@@ -334,6 +394,45 @@ function supplierText(names: string[]): string {
                                 <template v-else>
                                     {{ money(row.hub_profit) }}
                                 </template>
+                            </template>
+                            <span v-else class="text-ink-3">–</span>
+                        </td>
+                        <td>
+                            <template v-if="row.stall_paid_at">
+                                <StatusBadge tone="ok" :title="paidTitle(row)">
+                                    Đã thanh toán
+                                </StatusBadge>
+                                <div
+                                    class="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-3"
+                                >
+                                    {{ date(row.stall_paid_at) }}
+                                    <button
+                                        v-if="mayConfirmPaid"
+                                        type="button"
+                                        class="-my-1 rounded p-1 hover:text-ink"
+                                        title="Bỏ xác nhận"
+                                        :aria-label="`Bỏ xác nhận thanh toán phiếu ${row.code}`"
+                                        :disabled="action.busy.value"
+                                        @click.stop="unmarkPaid(row)"
+                                    >
+                                        <IconUndo class="size-3.5" />
+                                    </button>
+                                </div>
+                            </template>
+                            <template v-else-if="row.stall_payable">
+                                <button
+                                    v-if="mayConfirmPaid"
+                                    type="button"
+                                    class="crm-btn crm-btn-secondary crm-btn-sm"
+                                    :aria-label="`Xác nhận vựa đã thanh toán phiếu ${row.code}`"
+                                    :disabled="action.busy.value"
+                                    @click.stop="markPaid(row)"
+                                >
+                                    Xác nhận
+                                </button>
+                                <StatusBadge v-else tone="warn">
+                                    Chưa thanh toán
+                                </StatusBadge>
                             </template>
                             <span v-else class="text-ink-3">–</span>
                         </td>

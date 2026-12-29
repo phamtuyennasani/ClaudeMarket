@@ -629,6 +629,46 @@ class ReceiptAdminService
     }
 
     /**
+     * Xác nhận vựa đã trả tiền lấy hàng của phiếu. Chỉ đánh dấu: không ghi số tiền, không đổi sổ hay lợi nhuận nào.
+     * Phiếu phải đủ giá cho lái, vì chưa có giá thì chưa biết vựa phải trả bao nhiêu.
+     */
+    public function markStallPaid(User $actor, Receipt $receipt): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt) {
+            $receipt = $this->lock($actor, $receipt);
+
+            if ($receipt->stall_paid_at !== null) {
+                throw DomainException::conflict('Phiếu này đã được xác nhận thanh toán. Tải lại trang để xem.', 'RECEIPT_ALREADY_STALL_PAID');
+            }
+            if (! $receipt->hasAllBaoPrices()) {
+                throw DomainException::conflict('Phiếu chưa đủ giá cho lái nên chưa xác nhận thanh toán được.', 'RECEIPT_MISSING_BAO_PRICE');
+            }
+
+            $receipt->forceFill(['stall_paid_at' => now(), 'stall_paid_by' => $actor->id])->save();
+            $this->history($receipt, $actor, 'receipt.stall_paid', 'status', 'Xác nhận vựa đã thanh toán tiền lấy hàng', 'Chưa thanh toán', 'Đã thanh toán');
+
+            return $receipt;
+        });
+    }
+
+    /** Bỏ xác nhận khi bấm nhầm phiếu. */
+    public function unmarkStallPaid(User $actor, Receipt $receipt): Receipt
+    {
+        return DB::transaction(function () use ($actor, $receipt) {
+            $receipt = $this->lock($actor, $receipt);
+
+            if ($receipt->stall_paid_at === null) {
+                throw DomainException::conflict('Phiếu này chưa được xác nhận thanh toán. Tải lại trang để xem.', 'RECEIPT_NOT_STALL_PAID');
+            }
+
+            $receipt->forceFill(['stall_paid_at' => null, 'stall_paid_by' => null])->save();
+            $this->history($receipt, $actor, 'receipt.stall_unpaid', 'status', 'Bỏ xác nhận vựa đã thanh toán', 'Đã thanh toán', 'Chưa thanh toán');
+
+            return $receipt;
+        });
+    }
+
+    /**
      * Mã các lô của phiếu mà vựa đã từng tự về giá cho lái, đọc từ nhật ký `receipt.bao_prices_saved`
      * (ReceiptService ghi mỗi lần vựa lưu giá cho lái, kèm từng lô đã đổi).
      *
