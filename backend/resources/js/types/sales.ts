@@ -41,6 +41,8 @@ export type SaleRow = {
     payment_method_label: string;
     returned_amount: number;
     has_returns: boolean;
+    /** Số món chưa chốt giá (0đ); lớn hơn 0 thì phải nhập giá trước khi chốt ca. */
+    unpriced_lines_count: number;
     /** Số ảnh chứng minh thanh toán vựa đã thêm. */
     proofs_count: number;
     stall: StallRef | null;

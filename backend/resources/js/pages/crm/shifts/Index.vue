@@ -51,6 +51,19 @@ type SheetLine = {
     book_qty: number;
 };
 
+type UnpricedSale = {
+    id: number;
+    code: string;
+    created_at: string;
+    customer_label: string;
+    lines: {
+        id: number;
+        product_name: string;
+        unit_name: string;
+        quantity: number;
+    }[];
+};
+
 const props = defineProps<{
     shifts: Paged<ShiftRow>;
     summary: {
@@ -77,6 +90,8 @@ const props = defineProps<{
     closing: {
         shift: ShiftRow;
         lines: SheetLine[];
+        /** Đơn còn món bán giá 0đ: nhập giá hết rồi mới chốt được. */
+        unpriced_sales: UnpricedSale[];
         /** Khoản chi vựa đã lưu nháp trên app, null khi vựa chưa lưu. */
         expense_draft: ExpenseDraft | null;
     } | null;
@@ -656,6 +671,38 @@ function reloadSheet() {
                 <IconAlert />
                 <span>Ca này chưa tới lúc chốt hoặc đã được chốt.</span>
             </div>
+            <div
+                v-if="closing.unpriced_sales.length > 0"
+                class="crm-note crm-note-warn"
+            >
+                <IconAlert />
+                <div class="min-w-0 flex-1">
+                    Còn {{ closing.unpriced_sales.length }} đơn chưa chốt giá.
+                    Mở từng đơn, bấm Sửa đơn để nhập giá rồi mới chốt ca được.
+                    <ul class="mt-1.5 flex flex-col gap-1">
+                        <li
+                            v-for="item in closing.unpriced_sales"
+                            :key="item.id"
+                        >
+                            <Link
+                                :href="`/sales?sale=${item.id}&shift_id=${closing.shift.id}`"
+                                class="font-semibold underline"
+                            >
+                                {{ item.code }}
+                            </Link>
+                            {{ item.customer_label }}:
+                            {{
+                                item.lines
+                                    .map(
+                                        (line) =>
+                                            `${line.product_name} ${qty(line.quantity, line.unit_name)}`,
+                                    )
+                                    .join(', ')
+                            }}
+                        </li>
+                    </ul>
+                </div>
+            </div>
 
             <div role="radiogroup" class="flex flex-col gap-0.5">
                 <label class="flex h-[34px] cursor-pointer items-center gap-2">
@@ -911,6 +958,7 @@ function reloadSheet() {
                 :disabled="
                     action.busy.value ||
                     !closing.shift.can_close ||
+                    closing.unpriced_sales.length > 0 ||
                     problem !== null
                 "
                 @click="submit"

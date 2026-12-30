@@ -74,7 +74,7 @@ class SaleController extends CrmController
         $page = $base
             ->when($status !== null, fn ($b) => $b->where('payment_status', $status))
             ->with(['seller', 'customer', 'stall', 'shift'])
-            ->withCount(['lines', 'proofs'])
+            ->withCount(['lines', 'proofs', 'returns', 'unpricedLines'])
             ->orderByDesc('id')
             ->paginate($this->perPage($request))
             ->withQueryString();

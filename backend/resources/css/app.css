@@ -716,6 +716,15 @@
         background-color: var(--color-subtle);
     }
 
+    /* Đơn còn món chưa chốt giá (0đ): nền cam nhạt, vạch ở mép trái để nhận ra giữa danh sách dài. */
+    .crm-table tr.is-unpriced {
+        background-color: var(--color-warn-row);
+    }
+
+    .crm-table tr.is-unpriced td:first-child {
+        box-shadow: inset 3px 0 0 var(--color-warn-strong);
+    }
+
     .crm-table tr.is-picked {
         background-color: var(--color-brand-tint);
     }

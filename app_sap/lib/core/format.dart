@@ -32,8 +32,12 @@ String offlineStamp(DateTime at, DateTime received) =>
     : '${time(at)} ${dayMonth(at)}';
 
 /// Đọc chuỗi tiền người dùng gõ ("1.000.000") ra số.
-int parseMoney(String text) =>
-    int.tryParse(text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+int parseMoney(String text) => parseMoneyOrNull(text) ?? 0;
+
+/// Như [parseMoney], ô trống là `null`: phân biệt chưa nhập với đã gõ số 0 (giá bán 0đ là chưa
+/// chốt giá).
+int? parseMoneyOrNull(String text) =>
+    int.tryParse(text.replaceAll(RegExp(r'[^0-9]'), ''));
 
 /// Bỏ dấu tiếng Việt để tìm "gõ không dấu cũng được".
 String foldVietnamese(String input) {

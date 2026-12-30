@@ -533,7 +533,8 @@ class SaleService
             'lines.*.by_base_unit' => ['nullable', 'boolean'],
             'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
-            'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:1', 'max:1000000000'],
+            // 0đ là chưa chốt giá, như lúc tạo đơn.
+            'lines.*.unit_price' => ['required_without:lines.*.id', 'nullable', 'integer', 'min:0', 'max:1000000000'],
             'extra_cash' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'revision' => ['nullable', 'integer', 'min:0'],
         ];

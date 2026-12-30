@@ -23,6 +23,7 @@ import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../../../widgets/transfer_qr.dart';
+import '../../../widgets/unpriced.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
 import '../sell_offline.dart';
@@ -51,6 +52,7 @@ class PaymentState {
     required this.customer,
     required this.total,
     required this.lineCount,
+    required this.unpricedCount,
     required this.given,
     required this.demoSaving,
     this.method = SalePaymentMethod.cash,
@@ -66,6 +68,9 @@ class PaymentState {
   final DraftCustomer customer;
   final int total;
   final int lineCount;
+
+  /// Số món bán giá 0đ, chưa chốt giá.
+  final int unpricedCount;
   final int given;
 
   /// Hình thức của tiền khách đưa: tiền mặt hay chuyển khoản.
@@ -124,6 +129,7 @@ class PaymentState {
     DraftCustomer? customer,
     int? total,
     int? lineCount,
+    int? unpricedCount,
     int? given,
     SalePaymentMethod? method,
     bool? credit,
@@ -137,6 +143,7 @@ class PaymentState {
     customer: customer ?? this.customer,
     total: total ?? this.total,
     lineCount: lineCount ?? this.lineCount,
+    unpricedCount: unpricedCount ?? this.unpricedCount,
     given: given ?? this.given,
     method: method ?? this.method,
     credit: credit ?? this.credit,
@@ -187,6 +194,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
       customer: draft.customer,
       total: draft.total,
       lineCount: draft.lineCount,
+      unpricedCount: _unpriced(draft),
       given: given,
       method: tab == PayTab.transfer
           ? SalePaymentMethod.transfer
@@ -196,6 +204,9 @@ class PaymentNotifier extends Notifier<PaymentState> {
       saving: demoSaving,
     );
   }
+
+  static int _unpriced(OrderDraft draft) =>
+      draft.lines.where((l) => l.unpriced).length;
 
   /// Thẻ và tiền khách đưa lúc mở màn: khách sỉ ở Ghi nợ, khách lẻ ở tiền mặt đủ đơn.
   ///
@@ -229,6 +240,7 @@ class PaymentNotifier extends Notifier<PaymentState> {
       customer: draft.customer,
       total: draft.total,
       lineCount: draft.lineCount,
+      unpricedCount: _unpriced(draft),
       credit: credit,
       given: credit
           ? 0
@@ -656,6 +668,10 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
           const TransferQrHint(saveLabel: 'Lưu đơn', document: 'mã đơn'),
           const SizedBox(height: 12),
         ],
+        if (c.unpricedCount > 0) ...[
+          UnpricedNote(count: c.unpricedCount),
+          const SizedBox(height: 10),
+        ],
         if (saveError != null) ...[
           _errorCallout(saveError, saving: true),
           const SizedBox(height: 10),
@@ -707,7 +723,11 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
     if (quote == null) {
       return const Skeleton(height: 76, radius: AppRadius.lg);
     }
-    return _ResultBox(quote: quote, retail: c.retail);
+    return _ResultBox(
+      quote: quote,
+      retail: c.retail,
+      unpriced: c.unpricedCount > 0,
+    );
   }
 
   /// Lỗi khi tính thử hoặc khi lưu. Lô không đủ thì có nút sửa dòng (hộp chọn lô tải lại tồn).
@@ -773,9 +793,16 @@ class _PaymentFormState extends ConsumerState<PaymentForm> {
 
 /// Khối "Kết quả": nhãn trạng thái và các dòng ghi nợ, trừ nợ, trả lại.
 class _ResultBox extends StatelessWidget {
-  const _ResultBox({required this.quote, required this.retail});
+  const _ResultBox({
+    required this.quote,
+    required this.retail,
+    required this.unpriced,
+  });
   final SaleQuote quote;
   final bool retail;
+
+  /// Đơn còn món 0đ chưa chốt giá.
+  final bool unpriced;
 
   @override
   Widget build(BuildContext context) {
@@ -807,10 +834,14 @@ class _ResultBox extends StatelessWidget {
                   style: AppText.s(15, w: AppText.semibold, lh: 22),
                 ),
               ),
-              StatusTag(
-                q.paymentStatusLabel,
-                tone: paymentTone(q.paymentStatus),
-              ),
+              // Đơn chưa chốt giá thì chưa thể gọi là "Trả đủ".
+              if (unpriced && q.paymentStatus == 'paid')
+                const UnpricedTag()
+              else
+                StatusTag(
+                  q.paymentStatusLabel,
+                  tone: paymentTone(q.paymentStatus),
+                ),
             ],
           ),
           for (final (label, value) in lines)

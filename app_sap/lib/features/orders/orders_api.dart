@@ -131,6 +131,9 @@ class SaleLine {
   /// Số còn trả được: đã mua trừ đã trả.
   final double returnableQuantity;
 
+  /// Bán giá 0đ, chưa chốt giá. Khách đã trả lại hết thì không cần giá nữa.
+  bool get unpriced => unitPrice == 0 && returnableQuantity > 0;
+
   /// Tồn của lô tính theo quy cách của dòng ("còn 21 bịch"), làm tròn xuống 3 số lẻ.
   double? get lotRemainingUnits {
     final q = lotRemainingQty;
@@ -255,6 +258,7 @@ class Sale {
     this.shift,
     this.canEdit = false,
     this.canReturn = false,
+    this.unpricedCount = 0,
     this.lines = const [],
     this.returns = const [],
     this.transfer,
@@ -293,6 +297,9 @@ class Sale {
       },
       canEdit: j.flag('can_edit'),
       canReturn: j.flag('can_return'),
+      unpricedCount:
+          j.integerOrNull('unpriced_lines_count') ??
+          lines.where((l) => l.unpriced).length,
       lines: lines,
       returns: j.listOf('returns', SaleReturn.fromJson),
       transfer: switch (j.objOrNull('transfer')) {
@@ -352,6 +359,11 @@ class Sale {
   final SaleShift? shift;
   final bool canEdit;
   final bool canReturn;
+
+  /// Số món chưa chốt giá (`unpriced_lines_count`). Lớn hơn 0 thì đơn được làm nổi và phải nhập
+  /// giá trước khi chốt ca.
+  final int unpricedCount;
+  bool get unpriced => unpricedCount > 0;
   final List<SaleLine> lines;
   final List<SaleReturn> returns;
 

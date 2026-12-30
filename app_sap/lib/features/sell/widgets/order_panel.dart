@@ -9,6 +9,7 @@ import '../../../widgets/customer_avatar.dart';
 import '../../../widgets/display.dart';
 import '../../../widgets/product_photo.dart';
 import '../../../widgets/supplier_text.dart';
+import '../../../widgets/unpriced.dart';
 import '../sell_data.dart';
 
 /// Ô khách của đơn đang tạo: [ÚM] Quán cơm Út Mười / Khách sỉ, đang nợ ... [›].
@@ -136,6 +137,11 @@ class OrderLineRow extends StatelessWidget {
                         lh: 16.5,
                       ),
                     ),
+                    if (line.unpriced)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: UnpricedTag(fontSize: 12),
+                      ),
                   ],
                 ),
               ),

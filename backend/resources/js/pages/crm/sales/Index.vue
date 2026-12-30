@@ -18,6 +18,7 @@ import StallSelect from '@/components/crm/StallSelect.vue';
 import StatStrip from '@/components/crm/StatStrip.vue';
 import StatusBadge from '@/components/crm/StatusBadge.vue';
 import TabBar from '@/components/crm/TabBar.vue';
+import UnpricedMark from '@/components/crm/UnpricedMark.vue';
 import { useFilters, visitWith } from '@/composables/useFilters';
 import {
     date,
@@ -31,6 +32,7 @@ import {
     time,
 } from '@/lib/format';
 import {
+    IconAlert,
     IconEdit,
     IconImage,
     IconInfo,
@@ -43,6 +45,7 @@ import type {
     PaymentMethod,
     SaleAmounts,
     SaleDetail,
+    SaleLine,
     SaleLineChange,
     SaleRow,
 } from '@/types';
@@ -178,6 +181,14 @@ function changeText(change: SaleLineChange): string {
 
     return `${name}: ${parts.join(', ')}`;
 }
+
+/** Món bán giá 0đ, chưa nhập giá; khách trả lại hết rồi thì không cần giá nữa. */
+const isUnpriced = (line: SaleLine) =>
+    line.unit_price === 0 && line.returnable_quantity > 0;
+
+/** Đơn chưa chốt giá thì chưa thể gọi là "Trả đủ", chỉ ghi nhãn Chưa chốt giá. */
+const showsPayment = (row: SaleRow) =>
+    row.unpriced_lines_count === 0 || row.payment_status !== 'paid';
 
 /** Vì sao sửa được hay không sửa được đơn đang xem. */
 const actionNote = computed(() => {
@@ -448,7 +459,10 @@ function openSale(id: number) {
                         v-for="row in sales.data"
                         :key="row.id"
                         class="is-link"
-                        :class="{ 'is-picked': sale?.id === row.id }"
+                        :class="{
+                            'is-unpriced': row.unpriced_lines_count > 0,
+                            'is-picked': sale?.id === row.id,
+                        }"
                         @click="openSale(row.id)"
                     >
                         <td>
@@ -459,6 +473,15 @@ function openSale(id: number) {
                             >
                                 {{ row.code }}
                             </button>
+                            <!-- Dưới mã đơn, không ở cột Thanh toán: màn hẹp phải cuộn ngang mới thấy cột đó. -->
+                            <div
+                                v-if="row.unpriced_lines_count > 0"
+                                class="mt-0.5"
+                            >
+                                <UnpricedMark
+                                    :count="row.unpriced_lines_count"
+                                />
+                            </div>
                         </td>
                         <td>
                             {{ dayMonth(row.created_at) }}
@@ -510,6 +533,7 @@ function openSale(id: number) {
                         </td>
                         <td>
                             <StatusBadge
+                                v-if="showsPayment(row)"
                                 class="font-semibold"
                                 :tone="
                                     PAYMENT_STATUS[row.payment_status]?.tone ??
@@ -518,6 +542,7 @@ function openSale(id: number) {
                             >
                                 {{ row.payment_status_label }}
                             </StatusBadge>
+                            <span v-else class="text-ink-3">–</span>
                             <StatusBadge
                                 v-if="row.has_returns"
                                 tone="idle"
@@ -580,7 +605,12 @@ function openSale(id: number) {
                         :at="sale.offline_at"
                         :received-at="sale.created_at"
                     />
+                    <UnpricedMark
+                        v-if="sale.unpriced_lines_count > 0"
+                        :count="sale.unpriced_lines_count"
+                    />
                     <StatusBadge
+                        v-if="showsPayment(sale)"
                         class="font-semibold"
                         :tone="
                             PAYMENT_STATUS[sale.payment_status]?.tone ?? 'idle'
@@ -588,6 +618,17 @@ function openSale(id: number) {
                     >
                         {{ sale.payment_status_label }}
                     </StatusBadge>
+                </span>
+            </div>
+
+            <div
+                v-if="sale.unpriced_lines_count > 0"
+                class="crm-note crm-note-warn"
+            >
+                <IconAlert />
+                <span>
+                    Đơn có {{ sale.unpriced_lines_count }} món chưa chốt giá
+                    (0đ). Nhập giá ở Sửa đơn trước khi chốt ca.
                 </span>
             </div>
 
@@ -605,7 +646,11 @@ function openSale(id: number) {
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="line in sale.lines" :key="line.id">
+                        <tr
+                            v-for="line in sale.lines"
+                            :key="line.id"
+                            :class="{ 'is-unpriced': isUnpriced(line) }"
+                        >
                             <td>
                                 <span class="font-medium">
                                     {{ line.product_name }},
@@ -628,7 +673,15 @@ function openSale(id: number) {
                                     trả {{ qty(line.returned_quantity) }}
                                 </div>
                             </td>
-                            <td class="r">{{ money(line.unit_price) }}</td>
+                            <td class="r">
+                                {{ money(line.unit_price) }}
+                                <div
+                                    v-if="isUnpriced(line)"
+                                    class="text-xs font-medium text-warn-strong"
+                                >
+                                    chưa chốt giá
+                                </div>
+                            </td>
                             <td class="r">{{ money(line.amount) }}</td>
                         </tr>
                     </tbody>

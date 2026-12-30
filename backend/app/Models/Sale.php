@@ -79,6 +79,16 @@ class Sale extends Model
         return $this->hasMany(SaleLine::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    /**
+     * Các dòng chưa chốt giá (0đ), xem {@see SaleLine::scopeUnpriced()}.
+     *
+     * @return HasMany<SaleLine, $this>
+     */
+    public function unpricedLines(): HasMany
+    {
+        return $this->hasMany(SaleLine::class)->unpriced();
+    }
+
     /** @return HasMany<SaleReturn, $this> */
     public function returns(): HasMany
     {

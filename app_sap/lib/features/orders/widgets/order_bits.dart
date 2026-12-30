@@ -9,8 +9,10 @@ import '../../../widgets/load_states.dart';
 import '../orders_api.dart';
 import '../orders_data.dart';
 import '../../../widgets/supplier_text.dart';
+import '../../../widgets/unpriced.dart';
 
-/// Nhãn trạng thái của đơn: "Trả đủ" / "Trả một phần" / "Ghi nợ", kèm "Có trả hàng".
+/// Nhãn trạng thái của đơn: "Trả đủ" / "Trả một phần" / "Ghi nợ", kèm "Có trả hàng". Đơn chưa
+/// chốt giá thì thay "Trả đủ" bằng "Chưa chốt giá".
 class OrderTags extends StatelessWidget {
   const OrderTags(
     this.sale, {
@@ -31,7 +33,8 @@ class OrderTags extends StatelessWidget {
     final tags = <Widget>[
       if (sale.hasReturns && returnFirst)
         const StatusTag('Có trả hàng', tone: TagTone.teal),
-      status,
+      if (sale.unpriced) const UnpricedTag(),
+      if (!sale.unpriced || sale.payment != SalePayment.paid) status,
       if (sale.hasReturns && !returnFirst)
         const StatusTag('Có trả hàng', tone: TagTone.teal),
     ];

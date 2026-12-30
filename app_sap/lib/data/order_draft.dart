@@ -128,6 +128,9 @@ class DraftLine {
   /// Thành tiền, làm tròn tới đồng như máy chủ.
   int get total => (quantity * unitPrice).round();
 
+  /// Bán với giá 0đ: chưa chốt giá, nhập sau.
+  bool get unpriced => unitPrice == 0;
+
   /// Người bán đã sửa hệ số (chỉ có ở cách bán thứ ba).
   bool get factorChanged => factorEditable && factor != defaultFactor;
 

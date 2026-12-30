@@ -533,6 +533,18 @@ class CountSheetNotifier extends Notifier<CountSheetModel> {
     }
   }
 
+  /// Tải lại bảng mà không đổi màn sang khung đang tải: vừa nhập giá cho đơn chưa chốt giá xong thì
+  /// tiền của ca và danh sách đơn đổi, số đã đếm giữ nguyên. Tải không được thì giữ bảng đang hiện,
+  /// lúc chốt máy chủ kiểm lại.
+  Future<void> refresh() async {
+    try {
+      final s = await fetchCountSheet();
+      if (ref.mounted) await _apply(s);
+    } on ApiException {
+      // Bỏ qua.
+    }
+  }
+
   /// Mất mạng: bảng đếm từ bản chụp trên máy (các lô còn hàng, số trên sổ đã trừ đơn chờ gửi,
   /// cộng lô nhận lúc mất mạng). `false` khi máy chưa có bản chụp.
   Future<bool> _loadOffline() async {

@@ -13,6 +13,7 @@ import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../../../widgets/supplier_text.dart';
+import '../../../widgets/unpriced.dart';
 import '../orders_api.dart';
 import '../orders_data.dart';
 
@@ -121,7 +122,9 @@ class AddLineState {
   }
 
   num? get quantity => parseQty(qtyText);
-  int get price => parseMoney(priceText);
+
+  /// `null` khi ô giá còn trống; 0đ là chưa chốt giá.
+  int? get price => parseMoneyOrNull(priceText);
 
   String? get qtyError {
     final o = option;
@@ -139,7 +142,7 @@ class AddLineState {
       lot != null &&
       option != null &&
       qtyError == null &&
-      price > 0;
+      price != null;
 
   NewSaleLine get result => NewSaleLine(
     productName: product!.name,
@@ -149,7 +152,7 @@ class AddLineState {
     lotReceivedAt: lot!.receivedAt,
     option: option!,
     quantity: quantity!,
-    price: price,
+    price: price!,
   );
 
   static const _keep = Object();
@@ -402,7 +405,7 @@ class _AddLineBodyState extends ConsumerState<_AddLineBody> {
     final o = c.option;
     final err = c.qtyError;
     final q = c.quantity;
-    final total = err == null && q != null ? (q * c.price).round() : 0;
+    final total = err == null && q != null ? (q * (c.price ?? 0)).round() : 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -473,15 +476,18 @@ class _AddLineBodyState extends ConsumerState<_AddLineBody> {
                       textAlign: TextAlign.right,
                       keyboardType: TextInputType.number,
                       inputFormatters: [MoneyInputFormatter()],
-                      error: c.price <= 0,
+                      error: c.price == null,
                       onChanged: n.setPrice,
                     ),
-                    FieldHint(
-                      c.price <= 0
-                          ? 'Giá bán phải lớn hơn 0'
-                          : 'Thành tiền ${money(total)}',
-                      error: c.price <= 0,
-                    ),
+                    if (c.price == 0)
+                      const UnpricedHint()
+                    else
+                      FieldHint(
+                        c.price == null
+                            ? 'Nhập giá bán, chưa chốt giá thì nhập 0'
+                            : 'Thành tiền ${money(total)}',
+                        error: c.price == null,
+                      ),
                   ],
                 ),
               ),

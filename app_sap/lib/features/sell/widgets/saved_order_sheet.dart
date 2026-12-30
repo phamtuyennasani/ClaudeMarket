@@ -12,6 +12,7 @@ import '../../../widgets/display.dart';
 import '../../../widgets/modals.dart';
 import '../../../widgets/payment_proofs.dart';
 import '../../../widgets/transfer_qr.dart';
+import '../../../widgets/unpriced.dart';
 import '../sell_api.dart';
 import '../sell_data.dart';
 
@@ -141,13 +142,21 @@ class _SavedBody extends ConsumerWidget {
           style: AppText.s(25, w: AppText.semibold, lh: 36.5),
         ),
         const SizedBox(height: 8),
-        StatusTag(
-          sale.paymentStatusLabel,
-          tone: paymentTone(sale.paymentStatus),
-        ),
+        // Đơn chưa chốt giá thì chưa thể gọi là "Trả đủ".
+        if (sale.unpricedCount == 0 || sale.paymentStatus != 'paid')
+          StatusTag(
+            sale.paymentStatusLabel,
+            tone: paymentTone(sale.paymentStatus),
+          )
+        else
+          const UnpricedTag(),
         const SizedBox(height: 14),
         summary,
         const SizedBox(height: 12),
+        if (sale.unpricedCount > 0) ...[
+          UnpricedNote(count: sale.unpricedCount),
+          const SizedBox(height: 12),
+        ],
         if (proofs != null) ...[proofs, const SizedBox(height: 12)],
         if (sale.isPending) ...[
           Callout(

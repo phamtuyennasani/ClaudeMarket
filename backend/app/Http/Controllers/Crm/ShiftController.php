@@ -324,6 +324,10 @@ class ShiftController extends CrmController
                 'received_at' => MarketTime::iso($lot->received_at),
                 'book_qty' => Qty::num($lot->remaining_qty),
             ])->values()->all(),
+            // Đơn còn món chưa chốt giá: phải nhập giá trước rồi mới chốt được.
+            'unpriced_sales' => $shift->isOpen()
+                ? $this->shifts->unpricedSales($shift)->map(fn (Sale $s): array => Present::unpricedSale($s))->all()
+                : [],
             // Khoản chi vựa đã lưu nháp trên app: điền sẵn vào khối "Chi trong ca".
             'expense_draft' => $shift->isOpen() ? Present::expenseDraft($shift->loadMissing('draftSaver')) : null,
         ];

@@ -413,14 +413,20 @@ final class Present
             'payment_method' => $sale->payment_method->value,
             'payment_method_label' => $sale->payment_method->label(),
             'returned_amount' => $sale->returned_amount,
-            'has_returns' => $sale->returned_amount > 0,
+            // Trả lại món chưa chốt giá thì tiền trả là 0đ, nên xét cả số lần trả.
+            'has_returns' => $sale->returned_amount > 0
+                || ($sale->relationLoaded('returns') ? $sale->returns->isNotEmpty() : ($sale->returns_count ?? 0) > 0),
+            // Số món chưa chốt giá (0đ). Lớn hơn 0 thì app và CRM làm nổi đơn này; phải nhập giá trước khi chốt ca.
+            'unpriced_lines_count' => $sale->relationLoaded('lines')
+                ? $sale->lines->filter(fn (SaleLine $l): bool => $l->isUnpriced())->count()
+                : (int) ($sale->unpriced_lines_count ?? 0),
             // Số ảnh chứng minh thanh toán; ảnh nằm trong `proofs` của chi tiết đơn.
             'proofs_count' => $sale->relationLoaded('proofs') ? $sale->proofs->count() : (int) ($sale->proofs_count ?? 0),
         ];
 
         if ($detail) {
             $open = $sale->shift->isOpen();
-            $data['can_edit'] = $open && $sale->returned_amount === 0;
+            $data['can_edit'] = $open && ! $data['has_returns'];
             $data['can_return'] = $sale->lines->contains(fn (SaleLine $l): bool => $l->quantity > $l->returned_quantity);
             // Phần tiền khách đưa đã trừ vào nợ cũ (không tính vào paid_amount của đơn).
             $data['debt_payment_amount'] = (int) $sale->debtCollections()->whereNull('reversed_at')->sum('amount');
@@ -432,6 +438,27 @@ final class Present
         }
 
         return $data;
+    }
+
+    /**
+     * Đơn còn món chưa chốt giá, gọn để liệt kê ở màn chốt ca.
+     *
+     * @return array<string, mixed>
+     */
+    public static function unpricedSale(Sale $sale): array
+    {
+        return [
+            'id' => $sale->id,
+            'code' => $sale->code,
+            'created_at' => MarketTime::iso($sale->created_at),
+            'customer_label' => $sale->customer === null ? 'Khách lẻ' : $sale->customer->name,
+            'lines' => $sale->unpricedLines->map(fn (SaleLine $l): array => [
+                'id' => $l->id,
+                'product_name' => $l->product->name,
+                'unit_name' => $l->unit_name,
+                'quantity' => Qty::num($l->quantity),
+            ])->values()->all(),
+        ];
     }
 
     /** @return array<string, mixed> */

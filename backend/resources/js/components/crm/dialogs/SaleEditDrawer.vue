@@ -175,7 +175,8 @@ function rowError(row: Row): string | null {
         return `Lô chỉ còn đủ ${qty(maxOf(row), unitOf(row))}.`;
     }
 
-    return row.price ? null : 'Nhập giá bán.';
+    // 0đ là chưa chốt giá, vẫn lưu được; ô trống thì chưa.
+    return row.price === null ? 'Nhập giá bán.' : null;
 }
 
 const amountOf = (row: Row) =>
@@ -411,6 +412,12 @@ function submit() {
                                 >
                                     {{ rowError(row) }}
                                 </div>
+                                <div
+                                    v-else-if="!row.removed && row.price === 0"
+                                    class="text-xs font-medium text-warn-strong"
+                                >
+                                    Chưa chốt giá, nhập trước khi chốt ca.
+                                </div>
                             </td>
                             <td>
                                 <span
@@ -471,7 +478,7 @@ function submit() {
                                     v-model="row.price"
                                     compact
                                     class="ml-auto w-[120px]"
-                                    :invalid="!row.price"
+                                    :invalid="row.price === null"
                                     :aria-label="`Giá bán ${row.line?.product_name ?? row.lot?.product_name}`"
                                 />
                             </td>

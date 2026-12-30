@@ -111,6 +111,7 @@ Nội dung `POST /sales`:
 ```
 
 - `customer_id` để `null` là khách lẻ. Khách lẻ phải trả đủ, thiếu thì 422 `RETAIL_MUST_PAY_FULL`.
+- `unit_price` từ 0đ (30/12/2026, trước đó tối thiểu 1đ). 0đ nghĩa là chưa chốt giá: vựa giao hàng trước, nhập giá sau bằng `PUT /sales/{id}`, chậm nhất là trước khi chốt ca. Bỏ trống `unit_price` vẫn là 422. Đơn trả về có `unpriced_lines_count` (cả ở `GET /sales`): số dòng 0đ mà khách chưa trả lại hết. Lớn hơn 0 thì app làm nổi đơn và không ghi "Trả đủ", vì `payment_status` của đơn 0đ vẫn là `paid`.
 - `payment_method` là hình thức của `cash_given`: `cash` (tiền mặt, mặc định khi không gửi) hoặc `transfer` (chuyển khoản). Chuyển khoản không có tiền thối: `cash_given` tối đa bằng tiền đơn cộng nợ cũ, dư thì 422 `TRANSFER_OVERPAID` (`meta.max_amount`). Phần dư trừ vào nợ cũ ghi thành lần thu nợ cùng hình thức với đơn. `POST /sales/quote` trả lại `payment_method`.
 - Mỗi dòng bán theo một trong ba cách, ứng với một mục trong `sale_options` của lô:
 
@@ -182,6 +183,8 @@ Lọc thêm:
 ### Sửa đơn và trả hàng
 
 Sửa đơn chỉ được khi ca của đơn còn mở và đơn chưa có trả hàng. Không đổi khách, không xóa hết dòng.
+
+Đơn có dòng chưa chốt giá (0đ): trả hàng mà dòng đó vẫn còn phần khách giữ thì 409 `SALE_UNPRICED`, vì có trả hàng rồi thì không sửa đơn để nhập giá được. Nhập giá trước rồi ghi trả hàng, hoặc trả hết dòng đó.
 
 - Dòng đang có (gửi kèm `id`): sửa trên đúng lô đã bán, đổi được `quantity` và `unit_price`. Dòng không gửi lên hoặc gửi `quantity` bằng 0 là bỏ dòng đó. Không đổi lô, cách bán và hệ số của dòng đang có.
 - Dòng thêm mới (không có `id`): gửi như một dòng của `POST /sales`, tức `lot_id`, `quantity`, `unit_price` và cách bán (`packaging_id`, `by_base_unit`, `unit_base_qty`). Dòng mới lấy hàng sau khi các dòng cũ đã trả phần giảm về lô.
@@ -440,6 +443,8 @@ Mỗi ca trả thêm phần đầu mối xác nhận (thêm ngày 09/12/2026). S
 | `confirm_note`, `confirmed_at` | Ghi chú của đầu mối (bắt buộc khi có chênh lệch) và thời điểm xác nhận. |
 
 `stats` của `GET /shifts/current/count-sheet` có `collected` là số tiền sẽ phải nộp nếu chốt ngay lúc đó, tách thành `sales_paid` (tiền bán hàng trong ca), `debt_collected` (tiền thu nợ cũ) và `cash_refunded` (tiền mặt trả lại khách, đã trừ trong `collected`). Cùng số `collected` đó tách theo hình thức: `transfer_collected` (đơn trả bằng chuyển khoản cộng lần thu nợ chuyển khoản, trừ lần thu chuyển khoản bị đảo trong ca) và `cash_collected` (phần còn lại, đã trừ tiền trả lại khách). Khi đầu mối xác nhận, sạp nhận thông báo loại `shift.confirmed`; `data.diff` là tiền thực nhận trừ tiền phải nộp (âm là thiếu, 0 là khớp).
+
+`GET /shifts/current/count-sheet` có thêm `unpriced_sales` (thêm ngày 30/12/2026): các đơn của ca còn dòng 0đ chưa chốt giá, cũ trước, dạng `[{id, code, created_at, customer_label, lines: [{id, product_name, unit_name, quantity}]}]`. Còn đơn nào thì `POST /shifts/current/close` trả 409 `SALES_UNPRICED`, `meta.sales` cùng dạng này, vì ca đã chốt thì không sửa đơn được nữa.
 
 `GET /shifts/current/count-sheet` có thêm `next_shift` (thêm ngày 15/12/2026): `{work_date, slot, label}` của ca sẽ tự mở nếu chốt lúc này, để app ghi ở hộp xác nhận chốt ca. Ca mở thật là `current` trong kết quả chốt.
 

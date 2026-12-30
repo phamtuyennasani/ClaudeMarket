@@ -1353,6 +1353,16 @@ Lô cà tím 20 thùng, qua ngày thứ ba có trái hư: vựa lựa bỏ phầ
 - Bảng thu gọn khi màn hẹp: tiêu đề Lợi nhuận thương lái, nhãn Quá hạn và dòng "Phần dư của" tự xuống dòng.
 - Migration `2027_01_01_100000_add_stall_paid_to_receipts_table`, đã chạy thử lên, lùi trên một cơ sở dữ liệu MySQL nháp.
 
+### 2.88 Bán khi chưa chốt giá: giá 0đ, nhập lại trước khi chốt ca (30/12/2026)
+
+- **Giá bán 0đ nghĩa là chưa chốt giá.** Trước đây tối thiểu 1đ. Phải gõ số 0; để trống ô giá vẫn báo thiếu giá. Tạo đơn, tính thử, đơn bán lúc mất mạng và sửa đơn (app, CRM) đều nhận.
+- **Không chốt ca được khi còn đơn chưa chốt giá**, vì ca đã chốt thì không sửa đơn được nữa. App và CRM (chốt ca thay) liệt kê các đơn còn thiếu giá; máy chủ chặn bằng `SALES_UNPRICED`.
+  - Màn Chốt ca của app có nút Nhập giá ở từng đơn, mở thẳng Sửa đơn, lưu xong về lại màn chốt ca, số đã đếm giữ nguyên.
+  - Hệ quả: hàng cho không cũng phải ghi ít nhất 1đ thì mới chốt ca được.
+- **Trả hàng**: đơn có trả hàng thì khóa sửa, nên không cho trả khi món 0đ vẫn còn phần khách giữ (`SALE_UNPRICED`). Trả hết món đó thì được.
+- **Làm nổi đơn 0đ** bằng nền cam và nhãn "Chưa chốt giá", thay cho nhãn "Trả đủ": danh sách đơn, chi tiết đơn, đơn đang tạo, màn Thanh toán và hộp Đã lưu đơn trên app; danh sách và chi tiết Đơn bán trên CRM.
+- Không có migration. Vựa phải cài bản APK dựng sau ngày này mới nhập được giá 0đ.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

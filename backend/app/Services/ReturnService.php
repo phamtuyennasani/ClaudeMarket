@@ -221,6 +221,23 @@ class ReturnService
             throw DomainException::invalid('Chưa nhập số lượng trả ở dòng nào.', 'RETURN_EMPTY');
         }
 
+        // Đơn có trả hàng thì không sửa được nữa, nên món chưa chốt giá mà khách còn giữ sẽ không nhập giá được
+        // và vựa không chốt ca được. Khách trả lại hết món đó thì không cần giá.
+        $returning = [];
+        foreach ($rows as $row) {
+            $returning[$row['line']->id] = $row['quantity'];
+        }
+
+        foreach ($saleLines as $line) {
+            if ($line->isUnpriced() && $line->returned_quantity + ($returning[$line->id] ?? 0) < $line->quantity) {
+                throw DomainException::conflict(
+                    sprintf('%s chưa chốt giá. Sửa đơn để nhập giá trước rồi mới ghi trả hàng, hoặc ghi trả hết món này.', $line->product->name),
+                    'SALE_UNPRICED',
+                    ['sale_line_id' => $line->id],
+                );
+            }
+        }
+
         $offset = 0;
 
         if ($customerDebt !== null && $sale->debt_amount > 0) {

@@ -8,8 +8,10 @@ use App\Enums\ShiftSlot;
 use App\Enums\ShiftStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\DomainException;
+use App\Http\Presenters\Present;
 use App\Models\Lot;
 use App\Models\LotRepack;
+use App\Models\Sale;
 use App\Models\Shift;
 use App\Models\ShiftCount;
 use App\Models\ShiftExpense;
@@ -20,6 +22,7 @@ use App\Support\MarketTime;
 use App\Support\Qty;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -200,6 +203,22 @@ class ShiftService
     }
 
     /**
+     * Các đơn của ca còn món chưa chốt giá (0đ), cũ trước. Ca đã chốt thì không sửa đơn được nữa nên phải nhập
+     * giá hết các đơn này rồi mới chốt ca được.
+     *
+     * @return Collection<int, Sale>
+     */
+    public function unpricedSales(Shift $shift): Collection
+    {
+        return Sale::query()
+            ->where('shift_id', $shift->id)
+            ->whereHas('unpricedLines')
+            ->with(['customer', 'unpricedLines.product'])
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
      * Chốt ca đang mở: so số đếm với sổ, ghi hao hụt, ghi các khoản vựa chi trong ca,
      * khóa số liệu ca và mở ca kế. Tiền vựa nộp về thương lái là tiền đã thu trừ tổng chi.
      *
@@ -235,6 +254,21 @@ class ShiftService
                         : sprintf('%s chốt được từ %s ngày %s.', $shift->label(), $due->format('H:i'), $due->format('d/m')),
                     'SHIFT_NOT_DUE',
                     ['work_date' => $shift->work_date->format('Y-m-d'), 'due_at' => MarketTime::iso($due)],
+                );
+            }
+
+            $unpriced = $this->unpricedSales($shift);
+
+            if ($unpriced->isNotEmpty()) {
+                throw DomainException::conflict(
+                    sprintf(
+                        'Còn %d đơn chưa chốt giá: %s%s. Nhập giá bán rồi mới chốt ca được, vì chốt xong không sửa đơn được nữa.',
+                        $unpriced->count(),
+                        $unpriced->take(3)->pluck('code')->implode(', '),
+                        $unpriced->count() > 3 ? sprintf(' và %d đơn khác', $unpriced->count() - 3) : '',
+                    ),
+                    'SALES_UNPRICED',
+                    ['sales' => $unpriced->map(fn (Sale $s): array => Present::unpricedSale($s))->all()],
                 );
             }
 

@@ -226,4 +226,34 @@ class SaleEditTest extends CrmWebTestCase
         $this->act('post', "/sales/{$sale->id}/returns", $return)->assertSessionHasErrors('domain');
         $this->assertSame(1515000, $sale->refresh()->total_amount);
     }
+
+    public function test_unpriced_orders_are_marked_and_block_closing_on_behalf(): void
+    {
+        $sale = $this->sell();
+        $this->signIn($this->admin);
+
+        // Thương lái đưa một món về 0đ: đơn được đánh dấu ở danh sách và chi tiết.
+        $lines = $this->lines($sale);
+        $lines[1]['unit_price'] = 0;
+        $this->act('put', "/sales/{$sale->id}", ['lines' => $lines, 'revision' => 0, 'reason' => 'Chưa chốt giá su su'])->assertSessionHasNoErrors();
+        $this->get("/sales?sale={$sale->id}")->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sales.data.0.unpriced_lines_count', 1)
+            ->where('sale.unpriced_lines_count', 1)
+            ->where('sale.lines.1.unit_price', 0));
+
+        $shift = Shift::query()->findOrFail($sale->shift_id);
+        $this->at('2026-12-09 09:30');
+        $this->get('/shifts?close='.$shift->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('closing.unpriced_sales', 1)
+            ->where('closing.unpriced_sales.0.code', $sale->code)
+            ->where('closing.unpriced_sales.0.lines.0.product_name', 'Su su'));
+
+        $this->act('post', "/shifts/{$shift->id}/close")->assertSessionHas('error');
+        $this->assertTrue($shift->refresh()->isOpen());
+
+        $lines[1]['unit_price'] = 95000;
+        $this->act('put', "/sales/{$sale->id}", ['lines' => $lines, 'revision' => 1, 'reason' => 'Chốt giá su su'])->assertSessionHasNoErrors();
+        $this->act('post', "/shifts/{$shift->id}/close")->assertRedirect('/shifts/'.$shift->id);
+        $this->assertFalse($shift->refresh()->isOpen());
+    }
 }

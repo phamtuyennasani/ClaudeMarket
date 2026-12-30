@@ -351,6 +351,37 @@ class CountSheetLine {
   final double bookQty;
 }
 
+/// Đơn của ca còn món bán giá 0đ (`unpriced_sales`): phải nhập giá rồi mới chốt ca được.
+class UnpricedSale {
+  const UnpricedSale({
+    required this.id,
+    required this.code,
+    required this.createdAt,
+    required this.customerLabel,
+    required this.items,
+  });
+
+  factory UnpricedSale.fromJson(Json j) => UnpricedSale(
+    id: j.integer('id'),
+    code: j.str('code'),
+    createdAt: j.date('created_at'),
+    customerLabel: j.strOrNull('customer_label') ?? 'Khách lẻ',
+    items: j.listOf(
+      'lines',
+      (l) =>
+          '${l.str('product_name')} ${qty(l.number('quantity'))} ${l.str('unit_name')}',
+    ),
+  );
+
+  final int id;
+  final String code;
+  final DateTime createdAt;
+  final String customerLabel;
+
+  /// Các món chưa có giá: "Cà tím 2 thùng".
+  final List<String> items;
+}
+
 /// Bảng đếm tồn để chốt ca (F02).
 class CountSheet {
   const CountSheet({
@@ -366,6 +397,7 @@ class CountSheet {
     this.transferCollected,
     this.expenseDraft,
     this.nextShift,
+    this.unpricedSales = const [],
   });
 
   factory CountSheet.fromJson(Json j) {
@@ -389,10 +421,14 @@ class CountSheet {
         final Json s => ShiftName.fromJson(s),
         null => null,
       },
+      unpricedSales: j.listOf('unpriced_sales', UnpricedSale.fromJson),
     );
   }
 
   final ShiftInfo shift;
+
+  /// Đơn còn món chưa chốt giá, cũ trước. Rỗng khi đã đủ giá, máy chủ cũ hoặc lúc mất mạng.
+  final List<UnpricedSale> unpricedSales;
   final int ordersCount;
   final int revenue;
 

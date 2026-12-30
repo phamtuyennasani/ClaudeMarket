@@ -119,9 +119,10 @@ class SaleOption {
       : !other.isBaseUnit && other.packagingId == packagingId;
 
   /// Giá gợi ý khi đổi hệ số: quy theo giá gợi ý của hệ số mặc định.
-  int priceFor(double factor) {
-    final p = suggestedPrice ?? 0;
-    if (p == 0 || baseQty <= 0 || factor == baseQty) return p;
+  int? priceFor(double factor) {
+    final p = suggestedPrice;
+    if (p == null || p == 0) return null;
+    if (baseQty <= 0 || factor == baseQty) return p;
     return (p * factor / baseQty).round();
   }
 }
@@ -292,6 +293,7 @@ class SavedSale {
     this.debtPaymentFromServer,
     this.method = SalePaymentMethod.cash,
     this.pendingId,
+    this.unpricedCount = 0,
   });
 
   /// Một đơn trong `data` của `POST /sales` ([justSaved], kèm `debt_after`)
@@ -321,6 +323,7 @@ class SavedSale {
       justSaved: justSaved,
       debtPaymentFromServer: j.integerOrNull('debt_payment_amount'),
       method: SalePaymentMethod.parse(j.strOrNull('payment_method')),
+      unpricedCount: j.integerOrNull('unpriced_lines_count') ?? 0,
     );
   }
 
@@ -349,6 +352,9 @@ class SavedSale {
   final bool justSaved;
 
   bool get isRetail => customerId == null;
+
+  /// Số món bán giá 0đ, chưa chốt giá.
+  final int unpricedCount;
 
   /// Đơn lưu lúc mất mạng, đang nằm trong hàng chờ gửi (mã giao dịch trên máy): chưa có
   /// [id] và [code] của máy chủ.

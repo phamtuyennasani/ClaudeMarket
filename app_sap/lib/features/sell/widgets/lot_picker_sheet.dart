@@ -17,6 +17,7 @@ import '../../../widgets/inputs.dart';
 import '../../../widgets/load_states.dart';
 import '../../../widgets/modals.dart';
 import '../../../widgets/product_photo.dart';
+import '../../../widgets/unpriced.dart';
 import '../sell_api.dart';
 
 /// A03 Chọn lô và số lượng: ngăn dưới trên điện thoại, hộp giữa 660 trên tablet.
@@ -91,7 +92,7 @@ class LotPickerState {
     this.editIndex,
   });
 
-  const LotPickerState._loading() : this._(null, null, null, null, 0, 1, 0);
+  const LotPickerState._loading() : this._(null, null, null, null, 0, 1, null);
 
   /// `null` khi đang tải hoặc tải lỗi.
   final ProductLots? data;
@@ -103,7 +104,10 @@ class LotPickerState {
   /// Hệ số của cách bán đang chọn (sửa được ở quy cách khác của sản phẩm).
   final double factor;
   final num quantity;
-  final int price;
+
+  /// Giá bán một đơn vị; `null` khi ô giá còn trống. 0đ là chưa chốt giá: bán trước, nhập giá
+  /// sau, chậm nhất là lúc chốt ca.
+  final int? price;
 
   /// Các dòng của đơn lúc mở hộp, để trừ phần lô đã nằm trong đơn.
   final List<DraftLine> lines;
@@ -173,17 +177,23 @@ class LotPickerState {
   /// Bán tối đa bao nhiêu theo lô, cách bán và hệ số đang chọn.
   double get maxQty => ready ? unitsLeft(lot, option, factor) : 0;
 
-  int get total => (quantity * price).round();
+  int get total => (quantity * (price ?? 0)).round();
 
   bool get canAdd =>
-      ready && factor > 0 && quantity > 0 && quantity <= maxQty && price > 0;
+      ready &&
+      factor > 0 &&
+      quantity > 0 &&
+      quantity <= maxQty &&
+      price != null;
+
+  static const _keep = Object();
 
   LotPickerState _with({
     SellLot? lot,
     SaleOption? option,
     double? factor,
     num? quantity,
-    int? price,
+    Object? price = _keep,
   }) => LotPickerState._(
     data,
     error,
@@ -191,7 +201,7 @@ class LotPickerState {
     option ?? _option,
     factor ?? this.factor,
     quantity ?? this.quantity,
-    price ?? this.price,
+    identical(price, _keep) ? this.price : price as int?,
     lines: lines,
     editIndex: editIndex,
   );
@@ -237,7 +247,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
     } on Object catch (e) {
       if (!ref.mounted) return;
       if (e is ApiException && e.isNetwork && _useSnapshot()) return;
-      state = LotPickerState._(null, e, null, null, 0, 1, 0);
+      state = LotPickerState._(null, e, null, null, 0, 1, null);
     }
   }
 
@@ -271,7 +281,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
       SaleOption? option,
       double factor,
       num quantity,
-      int price,
+      int? price,
     ) => LotPickerState._(
       data,
       null,
@@ -284,10 +294,10 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
       editIndex: editIndex,
     );
 
-    if (lots.isEmpty) return pick(null, null, 0, 1, 0);
+    if (lots.isEmpty) return pick(null, null, 0, 1, null);
     final existing = editIndex == null ? null : lines[editIndex];
     if (existing == null) {
-      final empty = pick(null, null, 0, 1, 0);
+      final empty = pick(null, null, 0, 1, null);
       final visible = empty.lots;
       if (visible.isEmpty) return empty;
       final lot = visible.first;
@@ -337,17 +347,14 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
   /// Bịch, thùng thực tế khác hệ số mặc định: giá gợi ý quy theo hệ số mới.
   void setFactor(double value) {
     if (value == state.factor) return;
-    state = state
-        ._with(
-          factor: value,
-          price: value > 0 ? state.option.priceFor(value) : null,
-        )
+    final next = state._with(factor: value);
+    state = (value > 0 ? next._with(price: state.option.priceFor(value)) : next)
         ._clamped();
   }
 
   void setQuantity(num value) => state = state._with(quantity: value);
 
-  void setPrice(int value) {
+  void setPrice(int? value) {
     if (value == state.price) return;
     state = state._with(price: value);
   }
@@ -357,7 +364,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
   void commit() {
     final s = state;
     final d = s.data;
-    if (d == null || !s.ready) return;
+    if (d == null || !s.ready || s.price == null) return;
     final option = s.option;
     final line = DraftLine(
       productId: d.productId,
@@ -376,7 +383,7 @@ class LotPickerNotifier extends Notifier<LotPickerState> {
       unitName: option.unitName,
       baseUnit: d.baseUnit,
       quantity: s.quantity,
-      unitPrice: s.price,
+      unitPrice: s.price!,
     );
     final draft = ref.read(orderDraftProvider.notifier);
     final i = s.editIndex;
@@ -409,8 +416,9 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
   /// Đổi lô, cách bán hoặc hệ số thì nạp lại giá mặc định và hệ số vào ô nhập.
   void _fill(LotPickerState c) {
     if (!c.ready) return;
-    if (parseMoney(_price.text) != c.price) {
-      _price.text = c.price == 0 ? '' : number(c.price);
+    final price = c.price;
+    if (parseMoneyOrNull(_price.text) != price) {
+      _price.text = price == null ? '' : number(price);
     }
     if (_parseFactor(_factor.text) != c.factor) {
       _factor.text = c.factor == 0 ? '' : qty(c.factor);
@@ -492,13 +500,16 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
           keyboardType: TextInputType.number,
           textAlign: TextAlign.end,
           inputFormatters: [MoneyInputFormatter()],
-          onChanged: (t) => _picker.setPrice(parseMoney(t)),
+          onChanged: (t) => _picker.setPrice(parseMoneyOrNull(t)),
         ),
-        FieldHint(
-          c.option.suggestedPrice == null
-              ? 'Lô chưa có giá bán mặc định, nhập giá tay'
-              : 'Nạp sẵn giá mặc định của lô, sửa được',
-        ),
+        if (c.price == 0)
+          const UnpricedHint()
+        else
+          FieldHint(
+            c.option.suggestedPrice == null
+                ? 'Lô chưa có giá bán mặc định, nhập giá tay. Chưa chốt giá thì nhập 0'
+                : 'Nạp sẵn giá mặc định của lô, sửa được. Chưa chốt giá thì nhập 0',
+          ),
       ],
     );
 
@@ -551,7 +562,7 @@ class _LotPickerBodyState extends ConsumerState<_LotPickerBody> {
             children: [
               Expanded(
                 child: Text(
-                  '${tablet ? 'Thành tiền, ' : ''}${qty(c.quantity)} $unit × ${money(c.price)}',
+                  '${tablet ? 'Thành tiền, ' : ''}${qty(c.quantity)} $unit × ${money(c.price ?? 0)}',
                   style: AppText.s(15, c: AppColors.textSecondary, lh: 22),
                 ),
               ),

@@ -23,6 +23,7 @@ import 'orders_data.dart';
 import 'widgets/add_line_sheet.dart';
 import 'widgets/order_bits.dart';
 import '../../widgets/supplier_text.dart';
+import '../../widgets/unpriced.dart';
 
 /// Một dòng đang sửa: dòng đang có của đơn ([line]) hoặc dòng thêm mới ([added]).
 class _EditRow {
@@ -62,6 +63,10 @@ class _EditRow {
   num? get quantity => parseQty(qtyCtrl.text);
   int get price => parseMoney(priceCtrl.text);
 
+  /// Ô giá còn trống. Gõ 0 thì được: 0đ là chưa chốt giá, nhập trước khi chốt ca.
+  bool get priceMissing => parseMoneyOrNull(priceCtrl.text) == null;
+  bool get unpriced => !priceMissing && price == 0;
+
   bool get qtyInvalid {
     final q = quantity;
     final a = available;
@@ -73,7 +78,7 @@ class _EditRow {
     if (q == null || q <= 0) return 'Số lượng phải lớn hơn 0';
     final a = available;
     if (a != null && q - soldQty > a) return 'Lô chỉ còn ${qty(a)} $unit';
-    if (price <= 0) return 'Giá bán phải lớn hơn 0';
+    if (priceMissing) return 'Nhập giá bán, chưa chốt giá thì nhập 0';
     return null;
   }
 
@@ -711,7 +716,10 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
               ],
             ),
           ),
-          if (error != null) FieldHint(error, error: true),
+          if (error != null)
+            FieldHint(error, error: true)
+          else if (r.unpriced)
+            const UnpricedHint(),
         ],
       ),
     );
@@ -857,7 +865,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                 r.name,
                 _lotNote(r),
                 supplier: r.supplierName,
-                below: r.changed || _rowError(r) != null
+                below: r.changed || r.unpriced || _rowError(r) != null
                     ? Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: _rowError(r) != null
@@ -869,6 +877,8 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
                                   lh: 18,
                                 ),
                               )
+                            : r.unpriced
+                            ? const UnpricedTag(fontSize: 12)
                             : _changedTag(r),
                       )
                     : null,
@@ -930,7 +940,7 @@ class _OrderEditScreenState extends ConsumerState<OrderEditScreen> {
     enabled: !_saving,
     keyboardType: TextInputType.number,
     inputFormatters: [MoneyInputFormatter()],
-    error: r.price <= 0,
+    error: r.priceMissing,
     onChanged: (_) => _touched(),
   );
 

@@ -1636,10 +1636,17 @@ void main() {
       await _settle(tester);
 
       expect(
-        find.text('Lô chưa có giá bán mặc định, nhập giá tay'),
+        find.text(
+          'Lô chưa có giá bán mặc định, nhập giá tay. Chưa chốt giá thì nhập 0',
+        ),
         findsOneWidget,
       );
-      expect(find.text('Nạp sẵn giá mặc định của lô, sửa được'), findsNothing);
+      expect(
+        find.text(
+          'Nạp sẵn giá mặc định của lô, sửa được. Chưa chốt giá thì nhập 0',
+        ),
+        findsNothing,
+      );
       expect(_button(tester, 'Thêm vào đơn').onPressed, isNull);
       await unmountApp(tester);
     },

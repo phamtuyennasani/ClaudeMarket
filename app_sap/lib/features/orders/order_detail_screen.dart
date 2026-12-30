@@ -20,6 +20,7 @@ import 'orders_data.dart';
 import 'return_offline.dart';
 import 'widgets/order_bits.dart';
 import '../../widgets/supplier_text.dart';
+import '../../widgets/unpriced.dart';
 
 /// Nút ở chân ngăn chi tiết đơn trên tablet (và chỗ bấm tên khách sỉ).
 enum OrderSheetAction { edit, returnGoods, customer }
@@ -285,6 +286,7 @@ class OrderDetailBody extends StatelessWidget {
                 onTap: onTap,
                 child: _CustomerRow(sale: sale, tappable: onTap != null),
               ),
+        if (sale.unpriced) ...[gap, UnpricedNote(count: sale.unpricedCount)],
         if (sale.lines.isNotEmpty) ...[
           gap,
           tablet ? _LinesTable(sale: sale) : _LinesCard(sale: sale),
@@ -414,6 +416,15 @@ Widget? _returnedNote(SaleLine l, {bool end = false}) => l.returnedQuantity > 0
       )
     : null;
 
+/// Nhãn dưới tên món bán giá 0đ.
+const _unpricedTag = Padding(
+  padding: EdgeInsets.only(top: 4),
+  child: UnpricedTag(fontSize: 12),
+);
+
+/// Dòng thêm dưới tên món trên điện thoại: chưa chốt giá, hoặc đã trả bao nhiêu.
+Widget? _lineNote(SaleLine l) => l.unpriced ? _unpricedTag : _returnedNote(l);
+
 /// Điện thoại: mỗi dòng hàng một hàng trong thẻ, tiền bên phải.
 class _LinesCard extends StatelessWidget {
   const _LinesCard({required this.sale});
@@ -438,7 +449,7 @@ class _LinesCard extends StatelessWidget {
                         sale.lines[i].productName,
                         sale.lines[i].lotLabel,
                         supplier: sale.lines[i].supplierName,
-                        below: _returnedNote(sale.lines[i]),
+                        below: _lineNote(sale.lines[i]),
                       ),
                     ),
                   ),
@@ -478,6 +489,10 @@ class _LinesTable extends StatelessWidget {
       child: AppTable(
         bordered: false,
         rowHeight: 67,
+        attentionRows: {
+          for (var i = 0; i < sale.lines.length; i++)
+            if (sale.lines[i].unpriced) i,
+        },
         columns: const [
           TableCol('Sản phẩm và lô', flex: 1810),
           TableCol('Số lượng', flex: 830, align: TextAlign.right),
@@ -494,6 +509,7 @@ class _LinesTable extends StatelessWidget {
                   l.productName,
                   l.lotLabel,
                   supplier: l.supplierName,
+                  below: l.unpriced ? _unpricedTag : null,
                 ),
               ),
               Column(

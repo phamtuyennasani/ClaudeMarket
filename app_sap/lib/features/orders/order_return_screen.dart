@@ -141,7 +141,23 @@ class ReturnDraft {
     for (var i = 0; i < lines.length; i++) _checked[i] && hasError(i),
   ].contains(true);
 
-  bool get canSubmit => !submitting && !anyError && body.isNotEmpty;
+  /// Món chưa chốt giá (0đ) mà lần trả này chưa trả hết. Đơn có trả hàng thì không sửa được nữa,
+  /// nên phần khách còn giữ sẽ không nhập giá được. Cùng luật với máy chủ (`SALE_UNPRICED`), kiểm
+  /// ở đây để lúc mất mạng không xếp hàng một lần trả chắc chắn bị từ chối.
+  String? get unpricedProblem {
+    if (body.isEmpty) return null;
+    for (var i = 0; i < lines.length; i++) {
+      final max = maxOf(i);
+      if (lines[i].unitPrice != 0 || max <= 0) continue;
+      if (!_checked[i] || (_qty[i] ?? 0) < max) {
+        return '${lines[i].productName} chưa chốt giá. Sửa đơn để nhập giá trước rồi mới ghi trả hàng, hoặc ghi trả hết món này.';
+      }
+    }
+    return null;
+  }
+
+  bool get canSubmit =>
+      !submitting && !anyError && body.isNotEmpty && unpricedProblem == null;
 
   /// Đã chọn hàng trả nhưng chưa có kết quả tính thử của máy chủ.
   bool get awaitingQuote => body.isNotEmpty && quote == null;
@@ -259,7 +275,9 @@ class ReturnDraftNotifier extends Notifier<ReturnDraft> {
       submitError: null,
       lineErrors: const {},
     );
-    if (state.body.isEmpty || state.anyError) return;
+    if (state.body.isEmpty || state.anyError || state.unpricedProblem != null) {
+      return;
+    }
     _timer = Timer(quoteDelay, _runQuote);
   }
 
@@ -628,7 +646,9 @@ class _ReturnFormState extends ConsumerState<ReturnForm> {
           SizedBox(height: tablet ? 14 : 12),
         ],
         _MoneyBox(draft: d),
-        if (d.quoteError != null && d.submitError == null)
+        if (d.unpricedProblem case final problem?)
+          FieldHint(problem, error: true)
+        else if (d.quoteError != null && d.submitError == null)
           FieldHint(errorText(d.quoteError!), error: true)
         else if (d.offlineQuote)
           const FieldHint(
@@ -837,7 +857,9 @@ class _MoneyBox extends StatelessWidget {
     );
     // Chờ máy chủ tính thì hiện "…", tính không được (mất mạng) thì "–".
     String amount(int? v) => draft.awaitingQuote || v == null
-        ? (draft.quoteError == null ? '…' : '–')
+        ? (draft.quoteError == null && draft.unpricedProblem == null
+              ? '…'
+              : '–')
         : money(v);
     final customer = draft.sale.customer;
     final rows = [

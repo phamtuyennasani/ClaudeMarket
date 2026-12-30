@@ -128,6 +128,10 @@ SavedSale savedFromOp(OutboxOp op) {
     debtPaymentFromServer: i.integerOrNull('debt_payment'),
     method: SalePaymentMethod.parse(i.strOrNull('method')),
     pendingId: op.status == OutboxStatus.sent ? null : op.id,
+    unpricedCount: i
+        .listOf('lines', DraftLine.fromStorage)
+        .where((l) => l.unpriced)
+        .length,
   );
 }
 

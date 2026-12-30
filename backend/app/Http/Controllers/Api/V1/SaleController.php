@@ -65,7 +65,7 @@ class SaleController extends ApiController
 
         $page = (clone $query)
             ->with(['customer', 'seller', 'shift'])
-            ->withCount(['lines', 'proofs'])
+            ->withCount(['lines', 'proofs', 'returns', 'unpricedLines'])
             ->orderByDesc('id')
             ->paginate($this->perPage($request));
 
@@ -358,7 +358,8 @@ class SaleController extends ApiController
             'lines.*.by_base_unit' => ['nullable', 'boolean'],
             'lines.*.unit_base_qty' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
-            'lines.*.unit_price' => ['required', 'integer', 'min:1', 'max:1000000000'],
+            // 0đ là chưa chốt giá: bán trước, nhập giá sau, chậm nhất là lúc chốt ca.
+            'lines.*.unit_price' => ['required', 'integer', 'min:0', 'max:1000000000'],
         ]);
 
         return $data;

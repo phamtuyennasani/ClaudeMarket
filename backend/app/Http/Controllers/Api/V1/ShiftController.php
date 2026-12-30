@@ -6,6 +6,7 @@ use App\Enums\ShiftExpenseKind;
 use App\Enums\ShiftStatus;
 use App\Http\Presenters\Present;
 use App\Models\Lot;
+use App\Models\Sale;
 use App\Models\Shift;
 use App\Services\MetricsService;
 use App\Services\ProductImage;
@@ -96,6 +97,8 @@ class ShiftController extends ApiController
                 'packaging_label' => $lot->packaging_label,
                 'book_qty' => Qty::num($lot->remaining_qty),
             ])->all(),
+            // Đơn còn món chưa chốt giá: app liệt kê để vựa nhập giá trước khi chốt.
+            'unpriced_sales' => $this->shifts->unpricedSales($shift)->map(fn (Sale $s): array => Present::unpricedSale($s))->all(),
             // Khoản chi đã lưu nháp trong ca (máy nào lưu cũng được), để app điền sẵn.
             'expense_draft' => Present::expenseDraft($shift->loadMissing('draftSaver')),
             // Ca sẽ tự mở nếu chốt lúc này.

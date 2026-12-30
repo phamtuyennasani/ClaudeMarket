@@ -67,6 +67,9 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   /// Ô ghi chú cho cả ca; tạo khi bảng đã tải để điền sẵn ghi chú đã lưu nháp.
   TextEditingController? _closeNote;
 
+  final _unpricedKey = GlobalKey();
+  final _phoneScroll = ScrollController();
+
   /// Bảng đếm của lần dựng này (gán ở đầu [build]).
   CountSheetModel _model = const CountSheetModel();
 
@@ -91,6 +94,7 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       c.dispose();
     }
     _closeNote?.dispose();
+    _phoneScroll.dispose();
     super.dispose();
   }
 
@@ -169,6 +173,18 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
       if (view && mounted) unawaited(context.push(kPendingPath));
       return;
     }
+    // Máy khác có thể vừa nhập giá xong: xem lại trước khi báo.
+    if (ref.read(_provider).sheet?.unpricedSales.isNotEmpty ?? false) {
+      await _notifier.refresh();
+      if (!mounted) return;
+      final left = ref.read(_provider).sheet?.unpricedSales.length ?? 0;
+      if (left > 0) {
+        _showUnpriced(
+          'Còn $left đơn chưa chốt giá. Nhập giá rồi hãy chốt ca, vì chốt xong không sửa đơn được nữa.',
+        );
+        return;
+      }
+    }
     final model = ref.read(_provider);
     final problem = model.firstProblem();
     if (problem != null) {
@@ -241,6 +257,113 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
     }
   }
 
+  /// Báo còn đơn chưa chốt giá và cuộn tới danh sách các đơn đó.
+  void _showUnpriced(String message) {
+    showToast(context, message);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _unpricedKey.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 250),
+          alignment: 0.05,
+        );
+      } else if (_phoneScroll.hasClients) {
+        // Danh sách nằm ở đầu màn, đã cuộn qua nên chưa dựng.
+        _phoneScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  /// Mở Sửa đơn để nhập giá, xong thì tải lại tiền của ca và các đơn còn thiếu giá.
+  Future<void> _priceSale(UnpricedSale sale) async {
+    FocusScope.of(context).unfocus();
+    await context.push('/don/${sale.id}/sua');
+    if (mounted) await _notifier.refresh();
+  }
+
+  /// Khối "Đơn chưa chốt giá": hàng đã bán với giá 0đ, nhập giá ở đây trước khi chốt ca.
+  Widget? _unpricedSales({required bool tablet}) {
+    final sales = _model.sheet?.unpricedSales ?? const <UnpricedSale>[];
+    if (sales.isEmpty) return null;
+    return AppCard(
+      key: _unpricedKey,
+      attention: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${sales.length} đơn chưa chốt giá',
+                  style: AppText.s(
+                    tablet ? 16 : 15,
+                    w: AppText.semibold,
+                    c: AppColors.orangeText,
+                    lh: 22,
+                  ),
+                ),
+                Text(
+                  'Nhập giá hết các đơn này rồi mới chốt ca được.',
+                  style: AppText.s(13, c: AppColors.textSecondary, lh: 18.5),
+                ),
+              ],
+            ),
+          ),
+          for (final s in sales) ...[
+            const HDivider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s.customerLabel}, ${time(s.createdAt)}',
+                          style: AppText.s(14.5, w: AppText.semibold, lh: 19),
+                        ),
+                        Text(
+                          s.items.join(', '),
+                          style: AppText.s(13.5, lh: 18.5),
+                        ),
+                        Text(
+                          s.code,
+                          style: AppText.s(
+                            12.5,
+                            c: AppColors.textSecondary,
+                            lh: 17,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  AppButton(
+                    label: 'Nhập giá',
+                    height: 44,
+                    fontSize: 14.5,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    onPressed: () => _priceSale(s),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// "Lưu nháp": gửi các khoản chi và ghi chú đang nhập lên máy chủ, chưa chốt ca.
   Future<void> _onSaveDraft() async {
     FocusScope.of(context).unfocus();
@@ -308,6 +431,10 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
         showToast(context, e.message);
       case 'SHIFT_ALREADY_CLOSED':
         _leaveClosedShift();
+      case 'SALES_UNPRICED':
+        // Có đơn giá 0đ mới bán trong lúc đếm.
+        await _notifier.refresh();
+        if (mounted) _showUnpriced(e.message);
       case 'COUNT_OUT_OF_RANGE' || 'SHRINK_NOTE_REQUIRED':
         final lot = _notifier.applyLotError(e);
         setState(() {
@@ -920,8 +1047,13 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
   Widget _phoneBody() {
     final lots = _visibleLots;
     return ListView(
+      controller: _phoneScroll,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
+        if (_unpricedSales(tablet: false) case final block?) ...[
+          block,
+          const SizedBox(height: 10),
+        ],
         _money(_model, tablet: false),
         const SizedBox(height: 10),
         _info,
@@ -1144,6 +1276,10 @@ class _CloseShiftScreenState extends ConsumerState<CloseShiftScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_unpricedSales(tablet: true) case final block?) ...[
+                  block,
+                  const SizedBox(height: 14),
+                ],
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.surface,

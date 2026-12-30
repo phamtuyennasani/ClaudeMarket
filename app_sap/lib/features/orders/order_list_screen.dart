@@ -17,6 +17,7 @@ import '../../widgets/display.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_more.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/unpriced.dart';
 import 'order_detail_screen.dart';
 import 'order_return_screen.dart';
 import 'orders_api.dart';
@@ -804,7 +805,9 @@ class _OrderCard extends StatelessWidget {
         : '$offline. ${sale.paymentNote}';
     final note = sale.shiftClosed ? 'Ca đã chốt. $pay' : pay;
     return AppCard(
-      selected: selected,
+      // Đơn vừa bán luôn được tô xanh; chưa chốt giá thì màu cam phải thắng để còn nhận ra.
+      selected: selected && !sale.unpriced,
+      attention: sale.unpriced,
       color: selected ? OrderColors.selectedCardBg : AppColors.surface,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
       onTap: onTap,
@@ -827,7 +830,10 @@ class _OrderCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              OrderTags(sale, returnFirst: true),
+              // Hai nhãn thì mã đơn bị cắt. Còn nợ bao nhiêu đã có ở dòng dưới cùng.
+              sale.unpriced
+                  ? const UnpricedTag()
+                  : OrderTags(sale, returnFirst: true),
             ],
           ),
           const SizedBox(height: 4.5),
@@ -927,7 +933,10 @@ class _TabletBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final highlightRow = sales.indexWhere((o) => o.id == highlight);
+    // Đơn chưa chốt giá giữ nền cam, kể cả khi là đơn vừa bán.
+    final highlightRow = sales.indexWhere(
+      (o) => o.id == highlight && !o.unpriced,
+    );
     final anyClosed = sales.any((s) => s.shiftClosed);
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -975,6 +984,10 @@ class _TabletBody extends StatelessWidget {
                   columns: columns,
                   rowHeight: 51,
                   highlightRow: highlightRow < 0 ? null : highlightRow,
+                  attentionRows: {
+                    for (var i = 0; i < sales.length; i++)
+                      if (sales[i].unpriced) i,
+                  },
                   onRowTap: (i) => onOpen(sales[i]),
                   rows: [for (final o in sales) _row(o, columns)],
                 );
@@ -1041,7 +1054,12 @@ class _TabletBody extends StatelessWidget {
         o.cashGiven > 0 ? _PaidCell(o) : cellText('–', color: muted),
       'Ghi nợ' =>
         o.debt > 0 ? cellText(money(o.debt)) : cellText('–', color: muted),
-      _ => FittedBox(fit: BoxFit.scaleDown, child: OrderTags(o, gap: 4)),
+      // Cột hẹp chỉ vừa một nhãn. Đơn chưa chốt giá thì nhãn đó là "Chưa chốt giá", còn nợ bao
+      // nhiêu đã có ở cột Ghi nợ.
+      _ => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: o.unpriced ? const UnpricedTag() : OrderTags(o, gap: 4),
+      ),
     };
     return [for (final c in columns) cell(c.label)];
   }
