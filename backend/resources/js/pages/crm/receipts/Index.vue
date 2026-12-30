@@ -63,6 +63,8 @@ type Row = {
     hub_profit?: number | null;
     /** Vựa đã nhận hàng và mọi lô đủ giá cho lái: xác nhận thanh toán được. */
     stall_payable: boolean;
+    /** Tiền vựa phải trả: giá cho lái nhân số thực nhận, cộng mọi lô. Null khi chưa đủ giá. */
+    stall_due_amount: number | null;
     stall_paid_at: string | null;
     stall_paid_by: string | null;
 };
@@ -151,6 +153,8 @@ function supplierText(names: string[]): string {
     return names.length === 1 ? names[0] : `${names[0]}, +${names.length - 1}`;
 }
 
+const DUE_TITLE = 'Tiền vựa cần trả: giá cho lái nhân số thực nhận';
+
 function paidTitle(row: Row): string {
     return row.stall_paid_by
         ? `${row.stall_paid_by} xác nhận lúc ${dateTime(row.stall_paid_at)}`
@@ -164,13 +168,14 @@ function paidDetails(row: Row) {
             value: `${row.code}, ngày ${date(row.receipt_date)}`,
         },
         { label: 'Vựa', value: row.stall?.name ?? '–' },
+        { label: 'Vựa cần trả', value: money(row.stall_due_amount) },
     ];
 }
 
 async function markPaid(row: Row) {
     const ok = await confirm({
         title: 'Xác nhận vựa đã thanh toán?',
-        body: 'Đánh dấu vựa đã trả tiền lấy hàng của phiếu này. Không ghi số tiền và không đổi sổ nào.',
+        body: 'Đánh dấu vựa đã trả tiền lấy hàng của phiếu này. Chỉ đánh dấu, không đổi sổ nào.',
         icon: IconCheck,
         confirmText: 'Đã thanh toán',
         details: paidDetails(row),
@@ -339,8 +344,10 @@ async function unmarkPaid(row: Row) {
                         </td>
                         <td>{{ date(row.receipt_date) }}</td>
                         <td><StallCode :stall="row.stall" with-name /></td>
-                        <td :title="row.suppliers.join(', ')">
-                            {{ supplierText(row.suppliers) }}
+                        <td class="wrap" :title="row.suppliers.join(', ')">
+                            <div class="min-w-28">
+                                {{ supplierText(row.suppliers) }}
+                            </div>
                         </td>
                         <td>
                             <span class="flex flex-wrap items-center gap-1.5">
@@ -398,16 +405,49 @@ async function unmarkPaid(row: Row) {
                             <span v-else class="text-ink-3">–</span>
                         </td>
                         <td>
-                            <template v-if="row.stall_paid_at">
-                                <StatusBadge tone="ok" :title="paidTitle(row)">
-                                    Đã thanh toán
-                                </StatusBadge>
-                                <div
-                                    class="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-3"
+                            <div
+                                v-if="
+                                    row.stall_payable &&
+                                    !row.stall_paid_at &&
+                                    mayConfirmPaid
+                                "
+                                class="flex items-center gap-2.5"
+                            >
+                                <span class="font-semibold" :title="DUE_TITLE">
+                                    {{ money(row.stall_due_amount) }}
+                                </span>
+                                <button
+                                    type="button"
+                                    class="crm-btn crm-btn-secondary crm-btn-sm"
+                                    :aria-label="`Xác nhận vựa đã thanh toán phiếu ${row.code}`"
+                                    :disabled="action.busy.value"
+                                    @click.stop="markPaid(row)"
                                 >
-                                    {{ date(row.stall_paid_at) }}
+                                    Xác nhận
+                                </button>
+                            </div>
+                            <template
+                                v-else-if="
+                                    row.stall_payable || row.stall_paid_at
+                                "
+                            >
+                                <div
+                                    class="flex items-center gap-1.5 text-ink-3"
+                                >
+                                    <StatusBadge
+                                        v-if="row.stall_paid_at"
+                                        tone="ok"
+                                        :title="paidTitle(row)"
+                                    >
+                                        Đã thanh toán
+                                    </StatusBadge>
+                                    <StatusBadge v-else tone="warn">
+                                        Chưa thanh toán
+                                    </StatusBadge>
                                     <button
-                                        v-if="mayConfirmPaid"
+                                        v-if="
+                                            row.stall_paid_at && mayConfirmPaid
+                                        "
                                         type="button"
                                         class="-my-1 rounded p-1 hover:text-ink"
                                         title="Bỏ xác nhận"
@@ -418,21 +458,20 @@ async function unmarkPaid(row: Row) {
                                         <IconUndo class="size-3.5" />
                                     </button>
                                 </div>
-                            </template>
-                            <template v-else-if="row.stall_payable">
-                                <button
-                                    v-if="mayConfirmPaid"
-                                    type="button"
-                                    class="crm-btn crm-btn-secondary crm-btn-sm"
-                                    :aria-label="`Xác nhận vựa đã thanh toán phiếu ${row.code}`"
-                                    :disabled="action.busy.value"
-                                    @click.stop="markPaid(row)"
-                                >
-                                    Xác nhận
-                                </button>
-                                <StatusBadge v-else tone="warn">
-                                    Chưa thanh toán
-                                </StatusBadge>
+                                <div class="mt-0.5 flex items-center gap-1.5">
+                                    <span
+                                        class="font-semibold"
+                                        :title="DUE_TITLE"
+                                    >
+                                        {{ money(row.stall_due_amount) }}
+                                    </span>
+                                    <span
+                                        v-if="row.stall_paid_at"
+                                        class="text-[13px] text-ink-3"
+                                    >
+                                        {{ date(row.stall_paid_at) }}
+                                    </span>
+                                </div>
                             </template>
                             <span v-else class="text-ink-3">–</span>
                         </td>

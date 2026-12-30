@@ -113,4 +113,15 @@ class Receipt extends Model
             && $this->lots->isNotEmpty()
             && $this->lots->every(fn (Lot $lot): bool => $lot->bao_price !== null);
     }
+
+    /**
+     * Tiền vựa phải trả cho phiếu: giá cho lái nhân số thực nhận sau điều chỉnh, cộng mọi lô.
+     * Null khi chưa đủ giá cho lái, vì cộng thiếu lô thì ra số sai.
+     */
+    public function stallDueAmount(): ?int
+    {
+        return $this->hasAllBaoPrices()
+            ? (int) $this->lots->sum(fn (Lot $lot): int => (int) $lot->baoCostOf($lot->netReceivedQty()))
+            : null;
+    }
 }

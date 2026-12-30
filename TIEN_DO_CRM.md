@@ -1363,6 +1363,13 @@ Lô cà tím 20 thùng, qua ngày thứ ba có trái hư: vựa lựa bỏ phầ
 - **Làm nổi đơn 0đ** bằng nền cam và nhãn "Chưa chốt giá", thay cho nhãn "Trả đủ": danh sách đơn, chi tiết đơn, đơn đang tạo, màn Thanh toán và hộp Đã lưu đơn trên app; danh sách và chi tiết Đơn bán trên CRM.
 - Không có migration. Vựa phải cài bản APK dựng sau ngày này mới nhập được giá 0đ.
 
+### 2.89 Phiếu nhập hàng: số tiền vựa cần trả ở cột Thanh toán (30/12/2026)
+
+- Cột **Thanh toán** hiện số tiền vựa cần trả ngay cạnh nút Xác nhận, và cạnh nhãn Đã thanh toán sau khi xác nhận. Hộp xác nhận cũng ghi số này.
+- Số tiền bằng giá cho lái nhân số thực nhận sau điều chỉnh, cộng mọi lô của phiếu (`Receipt::stallDueAmount()`, trả về trang là `stall_due_amount`). Vựa nhận thiếu thì tính theo số nhận được, không theo số ghi trên phiếu.
+- Phiếu còn lô chưa có giá cho lái vẫn hiện dấu gạch, vì cộng thiếu lô thì ra số sai.
+- Số tiền tính lúc mở trang, không lưu lại khi xác nhận: sửa giá cho lái hay điều chỉnh tồn sau đó thì số đổi theo. Không có migration.
+
 ## 3. Chưa làm
 
 Thứ tự dưới đây là thứ tự nên làm.

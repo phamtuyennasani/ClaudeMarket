@@ -358,8 +358,10 @@ class ReceiptPagesTest extends CrmWebTestCase
             ->where('receipts.data.0.id', $receipt->id)
             ->where('receipts.data.0.bao_done_count', 1)
             ->where('receipts.data.0.stall_payable', false)
+            ->where('receipts.data.0.stall_due_amount', null)
             ->where('receipts.data.0.stall_paid_at', null)
-            ->where('receipts.data.1.stall_payable', false));
+            ->where('receipts.data.1.stall_payable', false)
+            ->where('receipts.data.1.stall_due_amount', null));
         foreach ([$waiting, $receipt] as $blocked) {
             $this->act('post', '/receipts/'.$blocked->id.'/stall-paid')
                 ->assertSessionHas('error', 'Phiếu chưa đủ giá cho lái nên chưa xác nhận thanh toán được.');
@@ -368,7 +370,9 @@ class ReceiptPagesTest extends CrmWebTestCase
 
         // Đủ giá cho lái thì xác nhận được, không cần giá vốn.
         $this->setPrices($receipt, ['Cà tím' => ['bao' => 300000]]);
-        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page->where('receipts.data.0.stall_payable', true));
+        $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('receipts.data.0.stall_payable', true)
+            ->where('receipts.data.0.stall_due_amount', 5 * 80000 + 3 * 300000));
         $this->act('post', '/receipts/'.$receipt->id.'/stall-paid')
             ->assertRedirect('/')
             ->assertSessionHas('success', 'Đã xác nhận vựa thanh toán phiếu '.$receipt->code.'.');
@@ -379,6 +383,7 @@ class ReceiptPagesTest extends CrmWebTestCase
         $this->assertSame(ReceiptStatus::Received, $receipt->status);
         $this->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('receipts.data.0.stall_paid_by', 'Thương lái')
+            ->where('receipts.data.0.stall_due_amount', 1300000)
             ->whereNot('receipts.data.0.stall_paid_at', null));
         $this->get('/receipts/'.$receipt->id)->assertInertia(fn (AssertableInertia $page) => $page
             ->where('history.0.action', 'receipt.stall_paid')
@@ -392,6 +397,21 @@ class ReceiptPagesTest extends CrmWebTestCase
         $this->assertNull($receipt->refresh()->stall_paid_at);
         $this->assertNull($receipt->stall_paid_by);
         $this->act('delete', '/receipts/'.$receipt->id.'/stall-paid')->assertSessionHas('error');
+    }
+
+    public function test_stall_due_amount_uses_the_quantity_the_stall_really_received(): void
+    {
+        // Phiếu ghi 5 bịch và 3 thùng, vựa nhận 4 bịch và 2,5 thùng.
+        $receipt = $this->receivedReceipt($this->stall, [
+            ['Su su', 'Bịch 10 kg', 5, 'Đà Lạt', 95000, 80000],
+            ['Cà tím', 'Thùng 20 kg', 3, 'Lâm Đồng', 340000, 300000],
+        ], ['Su su' => 4, 'Cà tím' => 2.5]);
+
+        // Người không có quyền giá vốn vẫn thấy: số này chỉ tính từ giá cho lái.
+        $this->signIn($this->makeWholesale('warehouse'))->get('/receipts')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('receipts.data.0.id', $receipt->id)
+            ->where('receipts.data.0.stall_due_amount', 4 * 80000 + 750000)
+            ->missing('receipts.data.0.hub_profit'));
     }
 
     public function test_only_the_owner_can_confirm_the_stall_has_paid(): void

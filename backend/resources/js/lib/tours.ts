@@ -347,7 +347,7 @@ export const PAGE_TOURS: Record<string, PageTour> = {
                 side: 'top',
                 body:
                     'Bấm mã phiếu để mở chi tiết và làm bước tiếp theo: nhận hàng thay, xác nhận phiếu thiếu, nhập giá, hoàn tất. ' +
-                    'Phiếu đủ giá cho lái thì thương lái xác nhận vựa đã trả tiền ở cột <b>Thanh toán</b>.',
+                    'Phiếu đủ giá cho lái thì cột <b>Thanh toán</b> hiện số tiền vựa cần trả; thương lái bấm Xác nhận khi vựa đã trả.',
             },
             {
                 element: '[data-tour="create"]',

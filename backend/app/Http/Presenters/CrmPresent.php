@@ -193,6 +193,7 @@ final class CrmPresent
             'bao_price_overdue' => $baoMissing > 0 && $receipt->bao_price_due_at !== null && $receipt->bao_price_due_at->isPast(),
             // Vựa trả tiền lấy hàng: đủ giá cho lái mới xác nhận được, và chỉ là dấu xác nhận của thương lái.
             'stall_payable' => $receipt->hasAllBaoPrices(),
+            'stall_due_amount' => $receipt->stallDueAmount(),
             'stall_paid_at' => MarketTime::iso($receipt->stall_paid_at),
             'stall_paid_by' => $receipt->stallPaidConfirmer?->name,
         ];
